@@ -112,9 +112,9 @@ export class DVTSecureSocketProxyService extends BaseService {
     args.appendInt(channelCode);
     args.appendObj(identifier);
 
-    await this.sendMessage(0, '_requestChannelWithCode:identifier:', {args});
+    const messageId = await this.sendMessage(0, '_requestChannelWithCode:identifier:', {args});
 
-    const [ret] = await this.recvPlist();
+    const [ret] = await this.recvReplyPlist(0, messageId);
 
     // Check for NSError in response
     this.checkForNSError(ret, 'Failed to create channel');
@@ -429,9 +429,6 @@ export class DVTSecureSocketProxyService extends BaseService {
     this.isHandshakeComplete = true;
 
     log.debug(`DVT handshake complete. Found ${Object.keys(this.supportedIdentifiers).length} supported identifiers`);
-
-    // Consume any additional messages buffered after handshake
-    await this.drainBufferedMessages();
   }
 
   private extractSelectorFromResponse(ret: PlistValue): string {
@@ -460,35 +457,6 @@ export class DVTSecureSocketProxyService extends BaseService {
     }
 
     return extractCapabilityStrings(objects);
-  }
-
-  /**
-   * Drain any buffered messages that arrived during handshake
-   */
-  private async drainBufferedMessages(): Promise<void> {
-    this.consolidateReadBuffer();
-    if (this.readBuffer.length === 0) {
-      return;
-    }
-
-    try {
-      while (this.readBuffer.length >= DTX_CONSTANTS.MESSAGE_HEADER_SIZE) {
-        const headerData = this.readBuffer.subarray(0, DTX_CONSTANTS.MESSAGE_HEADER_SIZE);
-        const header = DTXMessage.parseMessageHeader(headerData);
-
-        const totalSize = DTX_CONSTANTS.MESSAGE_HEADER_SIZE + header.length;
-        if (this.readBuffer.length >= totalSize) {
-          // Consume complete buffered message
-          this.readBuffer = this.readBuffer.subarray(DTX_CONSTANTS.MESSAGE_HEADER_SIZE);
-          this.readBuffer = this.readBuffer.subarray(header.length);
-        } else {
-          break;
-        }
-      }
-    } catch (error) {
-      log.debug('Error while draining buffer:', error);
-    }
-    this.bufferedLength = this.readBuffer.length;
   }
 
   /**
