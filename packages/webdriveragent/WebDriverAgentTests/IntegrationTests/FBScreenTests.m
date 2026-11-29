@@ -225,6 +225,42 @@
   }
 }
 
+- (void)testScreenInfoRetriesAStaleStatusBarQuery
+{
+  NSDictionary *expected = [self screenInfoResponse];
+  XCTAssertNotNil(expected[@"statusBarSize"]);
+
+  Method method = class_getInstanceMethod(XCUIApplication.class, @selector(statusBars));
+  IMP original = method_getImplementation(method);
+  __block NSUInteger attempts = 0;
+  __block BOOL alwaysFail = NO;
+  __block NSExceptionName failure = FBStaleElementException;
+  IMP replacement = imp_implementationWithBlock(^XCUIElementQuery *(XCUIApplication *app) {
+    if (++attempts == 1 || alwaysFail) {
+      [NSException raise:failure format:@"SpringBoard replaced the status bar"];
+    }
+    return ((XCUIElementQuery *(*)(id, SEL))original)(app, @selector(statusBars));
+  });
+  method_setImplementation(method, replacement);
+  @try {
+    XCTAssertEqualObjects([self screenInfoResponse], expected);
+    XCTAssertEqual(attempts, 2u);
+
+    alwaysFail = YES;
+    attempts = 0;
+    XCTAssertThrowsSpecificNamed([self screenInfoResponse], NSException, FBStaleElementException);
+    XCTAssertEqual(attempts, 2u);
+
+    failure = NSInternalInconsistencyException;
+    attempts = 0;
+    XCTAssertThrowsSpecificNamed([self screenInfoResponse], NSException, NSInternalInconsistencyException);
+    XCTAssertEqual(attempts, 1u);
+  } @finally {
+    method_setImplementation(method, original);
+    imp_removeBlock(replacement);
+  }
+}
+
 - (void)testScreenInfoAcrossFoldStates
 {
   XCUIDevice *device = XCUIDevice.sharedDevice;
