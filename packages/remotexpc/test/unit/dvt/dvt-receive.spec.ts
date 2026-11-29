@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import {Duplex, PassThrough} from 'node:stream';
+import {type Duplex, PassThrough} from 'node:stream';
 import {describe, it} from 'node:test';
 
 import {ChannelFragmenter, isReplyTo} from '../../../src/services/ios/dvt/channel-fragmenter.js';
 import {DTX_CONSTANTS} from '../../../src/services/ios/dvt/dtx-message.js';
 import {DVTSecureSocketProxyService} from '../../../src/services/ios/dvt/index.js';
+import {buildDtxMessage, createSocketStub, isSettled, tick} from './dtx-fixtures.js';
 
 class TestableDVTService extends DVTSecureSocketProxyService {
   public attachSocket(socket: Duplex, channels: number[] = []): void {
@@ -38,53 +39,6 @@ class TestableDVTService extends DVTSecureSocketProxyService {
   }
 }
 
-/** Tracks whether a promise has settled, without awaiting it. */
-function isSettled(promise: Promise<unknown>): () => boolean {
-  let settled = false;
-  const mark = () => {
-    settled = true;
-  };
-  promise.then(mark, mark);
-  return () => settled;
-}
-
-function buildCorrelatedMessage(
-  payloadLength: number,
-  channelCode: number,
-  identifier: number,
-  conversationIndex: number,
-): Buffer {
-  const message = buildDtxMessage(payloadLength, channelCode);
-  message.writeUInt32LE(identifier, 16);
-  message.writeUInt32LE(conversationIndex, 20);
-  return message;
-}
-
-function createSocketStub(): Duplex {
-  return new Duplex({
-    read: () => {},
-    write: (_chunk, _encoding, callback) => callback(),
-  });
-}
-
-function tick(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve));
-}
-
-function buildDtxMessage(payloadLength: number, channelCode: number = 1): Buffer {
-  const header = Buffer.alloc(DTX_CONSTANTS.MESSAGE_HEADER_SIZE);
-  header.writeUInt32LE(DTX_CONSTANTS.MESSAGE_HEADER_MAGIC, 0);
-  header.writeUInt16LE(0, 8); // fragmentId
-  header.writeUInt16LE(1, 10); // fragmentCount
-  header.writeUInt32LE(DTX_CONSTANTS.PAYLOAD_HEADER_SIZE + payloadLength, 12); // length
-  header.writeInt32LE(channelCode, 24); // channelCode
-
-  const payloadHeader = Buffer.alloc(DTX_CONSTANTS.PAYLOAD_HEADER_SIZE);
-  payloadHeader.writeBigUInt64LE(BigInt(payloadLength), 8);
-
-  return Buffer.concat([header, payloadHeader, Buffer.alloc(payloadLength)]);
-}
-
 describe('DVTSecureSocketProxyService receive path', function () {
   it('should route a reply to the request that asked for it, not to a pending stream reader', async function () {
     const service = new TestableDVTService('test-udid');
@@ -99,8 +53,8 @@ describe('DVTSecureSocketProxyService receive path', function () {
     const replySettled = isSettled(replyPromise);
     await tick();
 
-    socket.write(buildCorrelatedMessage(99, 1, 7, 1)); // the reply
-    socket.write(buildCorrelatedMessage(12, 1, 8, 0)); // an unsolicited callback
+    socket.write(buildDtxMessage(99, {channelCode: 1, identifier: 7, conversationIndex: 1})); // the reply
+    socket.write(buildDtxMessage(12, {channelCode: 1, identifier: 8, conversationIndex: 0})); // an unsolicited callback
     await tick();
     await tick();
 
@@ -121,8 +75,8 @@ describe('DVTSecureSocketProxyService receive path', function () {
     const second = service.receiveReplyRaw(1, 11);
     await tick();
 
-    socket.write(buildCorrelatedMessage(64, 1, 11, 1));
-    socket.write(buildCorrelatedMessage(32, 1, 10, 1));
+    socket.write(buildDtxMessage(64, {channelCode: 1, identifier: 11, conversationIndex: 1}));
+    socket.write(buildDtxMessage(32, {channelCode: 1, identifier: 10, conversationIndex: 1}));
     await tick();
     await tick();
 
@@ -142,12 +96,12 @@ describe('DVTSecureSocketProxyService receive path', function () {
     const replySettled = isSettled(replyPromise);
     await tick();
 
-    socket.write(buildCorrelatedMessage(31, 1, 99, 1)); // a reply for someone else
+    socket.write(buildDtxMessage(31, {channelCode: 1, identifier: 99, conversationIndex: 1})); // a reply for someone else
     await tick();
     await tick();
     assert.ok(!replySettled(), 'must keep waiting for its own identifier');
 
-    socket.write(buildCorrelatedMessage(42, 1, 7, 1));
+    socket.write(buildDtxMessage(42, {channelCode: 1, identifier: 7, conversationIndex: 1}));
     await tick();
     await tick();
     const [data] = await replyPromise;
@@ -172,7 +126,7 @@ describe('DVTSecureSocketProxyService receive path', function () {
     service.attachSocket(socket, [1]);
 
     const payloadLength = 16;
-    const message = buildDtxMessage(payloadLength, 1);
+    const message = buildDtxMessage(payloadLength, {channelCode: 1});
 
     const first = service.receiveMessage(1);
     const second = service.receiveMessage(1);
@@ -196,8 +150,8 @@ describe('DVTSecureSocketProxyService receive path', function () {
     const first = service.receiveMessage(1);
     const second = service.receiveMessage(2);
 
-    const msg2 = buildDtxMessage(8, 2);
-    const msg1 = buildDtxMessage(12, 1);
+    const msg2 = buildDtxMessage(8, {channelCode: 2});
+    const msg1 = buildDtxMessage(12, {channelCode: 1});
 
     socket.write(msg2);
     socket.write(msg1);
@@ -238,7 +192,7 @@ describe('DVTSecureSocketProxyService receive path', function () {
     const nextSocket = new PassThrough();
     service.attachSocket(nextSocket, [1]);
     const nextPromise = service.receiveMessage(1);
-    nextSocket.write(buildDtxMessage(10, 1));
+    nextSocket.write(buildDtxMessage(10, {channelCode: 1}));
     const [data] = await nextPromise;
     assert.strictEqual(data?.length, 10);
   });
@@ -255,7 +209,7 @@ describe('DVTSecureSocketProxyService receive path', function () {
     await assert.rejects(abortedPromise, {name: 'AbortError'});
 
     const subsequentPromise = service.receiveMessage(1);
-    socket.write(buildDtxMessage(10, 1));
+    socket.write(buildDtxMessage(10, {channelCode: 1}));
     const [data] = await subsequentPromise;
     assert.strictEqual(data?.length, 10);
   });

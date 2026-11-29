@@ -125,9 +125,9 @@ export class DvtTestmanagedProxyService extends BaseService {
     args.appendInt(channelCode);
     args.appendObj(identifier);
 
-    await this.sendMessage(0, '_requestChannelWithCode:identifier:', {args});
+    const messageId = await this.sendMessage(0, '_requestChannelWithCode:identifier:', {args});
 
-    const [ret] = await this.recvPlist();
+    const [ret] = await this.recvReplyPlist(0, messageId);
 
     // Check for NSError in response
     this.checkForNSError(ret, 'Failed to create channel');
@@ -447,8 +447,6 @@ export class DvtTestmanagedProxyService extends BaseService {
     log.debug(
       `Testmanagerd handshake complete. Found ${Object.keys(this.supportedIdentifiers).length} supported identifiers`,
     );
-
-    this.drainBufferedMessages();
   }
 
   private extractSelectorFromResponse(ret: PlistValue): string {
@@ -477,28 +475,6 @@ export class DvtTestmanagedProxyService extends BaseService {
     }
 
     return extractCapabilityStrings(objects);
-  }
-
-  private drainBufferedMessages(): void {
-    if (this.readBuffer.length === 0) {
-      return;
-    }
-
-    try {
-      while (this.readBuffer.length >= DTX_CONSTANTS.MESSAGE_HEADER_SIZE) {
-        const headerData = this.readBuffer.subarray(0, DTX_CONSTANTS.MESSAGE_HEADER_SIZE);
-        const header = DTXMessage.parseMessageHeader(headerData);
-
-        const totalSize = DTX_CONSTANTS.MESSAGE_HEADER_SIZE + header.length;
-        if (this.readBuffer.length >= totalSize) {
-          this.readBuffer = this.readBuffer.subarray(totalSize);
-        } else {
-          break;
-        }
-      }
-    } catch (error) {
-      log.debug('Error while draining buffer:', error);
-    }
   }
 
   private async recvPacketFragments(channel: number, signal?: AbortSignal, filter?: MessageFilter): Promise<Buffer> {
