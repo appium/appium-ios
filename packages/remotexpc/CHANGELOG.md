@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.1.14](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.13...appium-ios-remotexpc@6.1.14) (2026-11-29)
+
+### Bug Fixes
+
+* **remotexpc:** stop dropping DTX messages buffered after the handshake ([#261](https://github.com/appium/appium-ios/issues/261)) ([328f462](https://github.com/appium/appium-ios/commit/328f462c6ae8fff9e5c79fb5ebb50d0ba6c12dc1))
+
+
 ## [6.1.13](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.12...appium-ios-remotexpc@6.1.13) (2026-11-27)
 
 ### Bug Fixes
