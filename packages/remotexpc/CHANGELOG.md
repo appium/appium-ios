@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.1.16](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.15...appium-ios-remotexpc@6.1.16) (2026-11-30)
+
+### Bug Fixes
+
+* **remotexpc:** keep DVT frames read during close out of the next connection ([#266](https://github.com/appium/appium-ios/issues/266)) ([8704c7f](https://github.com/appium/appium-ios/commit/8704c7fd51afb3ac830fde335846e58769a14f6a))
+
+
 ## [6.1.15](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.14...appium-ios-remotexpc@6.1.15) (2026-11-30)
 
 ### Bug Fixes
