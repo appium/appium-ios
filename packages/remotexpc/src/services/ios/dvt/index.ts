@@ -520,9 +520,18 @@ export class DVTSecureSocketProxyService extends BaseService {
     );
   }
 
+  /**
+   * Read frames off the socket while anyone waits for a message, queueing each for its channel.
+   * The pump stops once close() lets its socket go, so a frame read as close() runs never
+   * reaches the next connection.
+   */
   private async runPump(): Promise<void> {
+    const socket = this.socket;
     while (this.hasPendingWaiters()) {
       const headerData = await this.readExact(DTX_CONSTANTS.MESSAGE_HEADER_SIZE);
+      if (this.socket !== socket) {
+        return;
+      }
       const header = DTXMessage.parseMessageHeader(headerData);
 
       if (header.magic !== DTX_CONSTANTS.MESSAGE_HEADER_MAGIC) {
@@ -550,6 +559,9 @@ export class DVTSecureSocketProxyService extends BaseService {
       }
 
       const messageData = await this.readExact(header.length);
+      if (this.socket !== socket) {
+        return;
+      }
 
       const targetFragmenter = this.channelMessages.get(receivedChannel);
       if (!targetFragmenter) {
