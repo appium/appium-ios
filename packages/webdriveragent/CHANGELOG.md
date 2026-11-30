@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.2.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.1.11...appium-webdriveragent@17.2.0) (2026-11-30)
+
+### Features
+
+* **webdriveragent:** support modifiers and special keys in W3C key actions ([#254](https://github.com/appium/appium-ios/issues/254)) ([225ff72](https://github.com/appium/appium-ios/commit/225ff72c8ccb57f65f510e885b492b50d75eb07a))
+
+
 ## [17.1.11](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.1.10...appium-webdriveragent@17.1.11) (2026-11-28)
 
 ### Bug Fixes
