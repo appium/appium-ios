@@ -14,11 +14,15 @@ const SERVICES: Array<[string, new (udid: string) => DtxService]> = [
   ['DvtTestmanagedProxyService', DvtTestmanagedProxyService],
 ];
 
+/** The service's per-channel message queues. */
+function channelQueues(service: DtxService): Map<number, ChannelFragmenter> {
+  return (service as unknown as {channelMessages: Map<number, ChannelFragmenter>}).channelMessages;
+}
+
 /** Registers channels the way makeChannel does, so receivers can wait on them. */
 function openChannels(service: DtxService, ...channels: number[]): void {
-  const fragmenters = (service as unknown as {channelMessages: Map<number, ChannelFragmenter>}).channelMessages;
   for (const channel of channels) {
-    fragmenters.set(channel, new ChannelFragmenter());
+    channelQueues(service).set(channel, new ChannelFragmenter());
   }
 }
 
@@ -236,6 +240,51 @@ for (const [name, Service] of SERVICES) {
     });
 
     it(
+      'should not give the next connection a message read just as the service closes',
+      TEST_OPTIONS,
+      async function (t) {
+        for (let hops = 0; hops <= 8; hops++) {
+          const service = new Service('test-udid');
+          const oldSocket = await connectOverStub(t, service, {skipHandshake: true});
+          const pending = service.recvMessage(0);
+          pending.catch(() => {});
+          await tick();
+
+          oldSocket.push(buildDtxMessage(Buffer.alloc(8, 0xee)));
+          for (let hop = 0; hop < hops; hop++) {
+            await Promise.resolve();
+          }
+          await service.close();
+
+          await assertReceivesAfterReconnect(t, service);
+        }
+      },
+    );
+
+    it(
+      'should not add channels to the next connection from a header read just as the service closes',
+      TEST_OPTIONS,
+      async function (t) {
+        for (let hops = 0; hops <= 8; hops++) {
+          const service = new Service('test-udid');
+          const oldSocket = await connectOverStub(t, service, {skipHandshake: true});
+          const pending = service.recvMessage(0);
+          pending.catch(() => {});
+          await tick();
+
+          oldSocket.push(buildDtxMessage(8, {channelCode: 5}));
+          for (let hop = 0; hop < hops; hop++) {
+            await Promise.resolve();
+          }
+          await service.close();
+          await connectOverStub(t, service, {skipHandshake: true});
+
+          assert.ok(!channelQueues(service).has(5));
+        }
+      },
+    );
+
+    it(
       'should start clean after reconnecting when the device dropped the connection',
       TEST_OPTIONS,
       async function (t) {
@@ -303,25 +352,5 @@ describe('DvtTestmanagedProxyService auto-reply', function () {
 
     socket.push(buildDtxMessage(4, {channelCode: 1}));
     await first;
-  });
-});
-
-describe('DvtTestmanagedProxyService close', function () {
-  it('should not give the next connection a message read just as the service closes', TEST_OPTIONS, async function (t) {
-    for (let hops = 0; hops <= 8; hops++) {
-      const service = new DvtTestmanagedProxyService('test-udid');
-      const oldSocket = await connectOverStub(t, service, {skipHandshake: true});
-      const pending = service.recvMessage(0);
-      pending.catch(() => {});
-      await tick();
-
-      oldSocket.push(buildDtxMessage(Buffer.alloc(8, 0xee)));
-      for (let hop = 0; hop < hops; hop++) {
-        await Promise.resolve();
-      }
-      await service.close();
-
-      await assertReceivesAfterReconnect(t, service);
-    }
   });
 });
