@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.1.15](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.14...appium-ios-remotexpc@6.1.15) (2026-11-30)
+
+### Bug Fixes
+
+* **remotexpc:** stop concurrent testmanagerd receives from corrupting the DTX stream ([#265](https://github.com/appium/appium-ios/issues/265)) ([09f242d](https://github.com/appium/appium-ios/commit/09f242de9616d2f2c0078368920c1f3d0c961ca2))
+
+
 ## [6.1.14](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.13...appium-ios-remotexpc@6.1.14) (2026-11-29)
 
 ### Bug Fixes
