@@ -7,7 +7,7 @@ import {type ServiceConnection} from '../../../service-connection.js';
 import {BaseService, stripSSL} from '../base-service.js';
 import {ChannelFragmenter, type MessageFilter, isReplyTo} from '../dvt/channel-fragmenter.js';
 import {Channel} from '../dvt/channel.js';
-import {DTXMessage, DTX_CONSTANTS, MessageAux} from '../dvt/dtx-message.js';
+import {type DTXMessageHeader, DTXMessage, DTX_CONSTANTS, MessageAux} from '../dvt/dtx-message.js';
 import {decodeNSKeyedArchiver} from '../dvt/nskeyedarchiver-decoder.js';
 import {
   extractCapabilityStrings,
@@ -59,6 +59,7 @@ export class DvtTestmanagedProxyService extends BaseService {
   private readBuffer: Buffer = Buffer.alloc(0);
   private isReadingFrame: boolean = false;
   private readonly frameReadWaiters: Array<() => void> = [];
+  private readonly pendingReceivers: Map<number, Array<{filter: MessageFilter | undefined}>> = new Map();
 
   /** Captures socket death between reads so readExact() can fail immediately. */
   private _socketError: Error | null = null;
@@ -425,6 +426,7 @@ export class DvtTestmanagedProxyService extends BaseService {
     this.channelMessages.clear();
     this.lastReceivedMessageIdByChannel.clear();
     this.lastReceivedExpectsReplyByChannel.clear();
+    this.pendingReceivers.clear();
     this.channelMessages.set(DvtTestmanagedProxyService.BROADCAST_CHANNEL, new ChannelFragmenter());
     socketToDestroy?.destroy();
   }
@@ -492,80 +494,121 @@ export class DvtTestmanagedProxyService extends BaseService {
    * Receive the next complete message for `channel`, reading frames off the socket as needed.
    * One receiver reads at a time, a whole frame per turn, so concurrent receivers never split
    * a frame or read the same bytes; the others check their queue again each time a frame read ends.
+   * An unfiltered receiver skips messages that a filtered receiver on the same channel waits for.
    * A receive belongs to the connection it started on and fails once close() ends that connection.
    */
   private async recvPacketFragments(channel: number, signal?: AbortSignal, filter?: MessageFilter): Promise<Buffer> {
     const socket = this.socket;
-    while (true) {
-      if (this.socket !== socket) {
-        throw new Error('Service closed');
-      }
+    const receiver = {filter};
+    const receivers = this.pendingReceivers.get(channel) ?? [];
+    this.pendingReceivers.set(channel, receivers);
+    receivers.push(receiver);
+    try {
+      while (true) {
+        this.assertSameConnection(socket);
 
-      const fragmenter = this.channelMessages.get(channel);
-      if (!fragmenter) {
-        throw new Error(`No fragmenter for channel ${channel}`);
-      }
-
-      const message = fragmenter.get(filter);
-      if (message) {
-        return message;
-      }
-
-      if (this.isReadingFrame) {
-        await this.waitForFrameRead(signal);
-        continue;
-      }
-      this.isReadingFrame = true;
-      try {
-        const headerData = await this.readExact(socket, DTX_CONSTANTS.MESSAGE_HEADER_SIZE, signal);
-        const header = DTXMessage.parseMessageHeader(headerData);
-
-        const receivedChannel = Math.abs(header.channelCode);
-
-        if (!this.channelMessages.has(receivedChannel)) {
-          this.channelMessages.set(receivedChannel, new ChannelFragmenter());
+        const fragmenter = this.channelMessages.get(channel);
+        if (!fragmenter) {
+          throw new Error(`No fragmenter for channel ${channel}`);
         }
 
-        if (!header.conversationIndex && header.identifier > this.curMessageId) {
-          this.curMessageId = header.identifier;
-        }
-        this.lastReceivedMessageId = header.identifier;
-        this.lastReceivedMessageIdByChannel.set(receivedChannel, header.identifier);
-
-        // Only fragmentId 0 carries the expectsReply flag reliably.
-        if (header.fragmentId === 0) {
-          this.lastReceivedExpectsReplyByChannel.set(receivedChannel, header.expectsReply !== 0);
+        const message = fragmenter.get(filter ?? ((header) => !this.isClaimed(channel, header)));
+        if (message) {
+          return message;
         }
 
-        if (header.fragmentCount > 1 && header.fragmentId === 0) {
+        if (this.isReadingFrame) {
+          await this.waitForFrameRead(signal);
           continue;
         }
-
-        // No abort signal — payload must be read atomically to keep DTX framing aligned.
-        const messageData = await this.readExact(socket, header.length);
-
-        const targetFragmenter = this.channelMessages.get(receivedChannel);
-        if (!targetFragmenter) {
-          continue;
+        this.isReadingFrame = true;
+        try {
+          await this.readFrame(socket, channel, signal);
+        } finally {
+          this.endFrameRead();
         }
-        targetFragmenter.addFragment(header, messageData);
-
-        // Auto-reply to non-target channel messages to prevent testmanagerd timeouts.
-        if (
-          receivedChannel !== channel &&
-          !header.conversationIndex &&
-          this.lastReceivedExpectsReplyByChannel.get(receivedChannel)
-        ) {
-          try {
-            await this.sendReply(receivedChannel);
-          } catch (err) {
-            log.debug(`Auto-reply failed on channel ${receivedChannel}: ${(err as Error).message}`);
-          }
-        }
-      } finally {
-        this.endFrameRead();
+      }
+    } finally {
+      const index = receivers.indexOf(receiver);
+      if (index >= 0) {
+        receivers.splice(index, 1);
       }
     }
+  }
+
+  /**
+   * Read one frame off `socket` and queue it for its channel, on behalf of a receiver on `channel`.
+   * A message on another channel that expects a reply is auto-replied only when no receiver
+   * waiting on that channel will take it, and then no longer reports that it expects a reply.
+   * Fails if close() ends the connection while the frame is being read.
+   */
+  private async readFrame(socket: net.Socket | null, channel: number, signal?: AbortSignal): Promise<void> {
+    const headerData = await this.readExact(socket, DTX_CONSTANTS.MESSAGE_HEADER_SIZE, signal);
+    this.assertSameConnection(socket);
+    const header = DTXMessage.parseMessageHeader(headerData);
+
+    const receivedChannel = Math.abs(header.channelCode);
+
+    if (!this.channelMessages.has(receivedChannel)) {
+      this.channelMessages.set(receivedChannel, new ChannelFragmenter());
+    }
+
+    if (!header.conversationIndex && header.identifier > this.curMessageId) {
+      this.curMessageId = header.identifier;
+    }
+    this.lastReceivedMessageId = header.identifier;
+    this.lastReceivedMessageIdByChannel.set(receivedChannel, header.identifier);
+
+    // Only fragmentId 0 carries the expectsReply flag reliably.
+    if (header.fragmentId === 0) {
+      this.lastReceivedExpectsReplyByChannel.set(receivedChannel, header.expectsReply !== 0);
+    }
+
+    if (header.fragmentCount > 1 && header.fragmentId === 0) {
+      return;
+    }
+
+    // No abort signal — payload must be read atomically to keep DTX framing aligned.
+    const messageData = await this.readExact(socket, header.length);
+    this.assertSameConnection(socket);
+
+    const targetFragmenter = this.channelMessages.get(receivedChannel);
+    if (!targetFragmenter) {
+      return;
+    }
+    targetFragmenter.addFragment(header, messageData);
+
+    // Auto-reply to non-target channel messages to prevent testmanagerd timeouts.
+    if (
+      receivedChannel !== channel &&
+      !header.conversationIndex &&
+      this.lastReceivedExpectsReplyByChannel.get(receivedChannel) &&
+      !this.hasReceiverFor(receivedChannel, header)
+    ) {
+      try {
+        await this.sendReply(receivedChannel);
+        this.lastReceivedExpectsReplyByChannel.set(receivedChannel, false);
+      } catch (err) {
+        log.debug(`Auto-reply failed on channel ${receivedChannel}: ${(err as Error).message}`);
+      }
+    }
+  }
+
+  /** Throws once close() has ended the connection that `socket` belongs to. */
+  private assertSameConnection(socket: net.Socket | null): void {
+    if (this.socket !== socket) {
+      throw new Error('Service closed');
+    }
+  }
+
+  /** Whether a receiver waiting with a filter on `channel` is waiting for the message with `header`. */
+  private isClaimed(channel: number, header: DTXMessageHeader): boolean {
+    return this.pendingReceivers.get(channel)?.some((receiver) => receiver.filter?.(header) === true) ?? false;
+  }
+
+  /** Whether a receiver waiting on `channel` will take the message with `header`, so its caller can reply. */
+  private hasReceiverFor(channel: number, header: DTXMessageHeader): boolean {
+    return this.pendingReceivers.get(channel)?.some((receiver) => !receiver.filter || receiver.filter(header)) ?? false;
   }
 
   /** Resolves when the frame read in progress ends, or rejects if `signal` aborts first. */

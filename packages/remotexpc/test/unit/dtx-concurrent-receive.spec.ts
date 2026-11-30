@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import {type TestContext, describe, it} from 'node:test';
 
-import {ChannelFragmenter} from '../../src/services/ios/dvt/channel-fragmenter.js';
-import {DTX_CONSTANTS} from '../../src/services/ios/dvt/dtx-message.js';
+import {ChannelFragmenter, isReplyTo} from '../../src/services/ios/dvt/channel-fragmenter.js';
+import {DTX_CONSTANTS, DTXMessage} from '../../src/services/ios/dvt/dtx-message.js';
 import {DVTSecureSocketProxyService} from '../../src/services/ios/dvt/index.js';
 import {DvtTestmanagedProxyService} from '../../src/services/ios/testmanagerd/index.js';
-import {type DtxService, buildDtxMessage, connectOverStub, tick} from './dvt/dtx-fixtures.js';
+import {type DtxService, buildDtxMessage, connectOverStub, createSocketStub, tick} from './dvt/dtx-fixtures.js';
 
 const TEST_OPTIONS = {timeout: 2000};
 
@@ -34,6 +34,23 @@ async function assertReceivesAfterReconnect(t: TestContext, service: DtxService)
   socket.push(buildDtxMessage(body));
   const [data] = await received;
   assert.deepStrictEqual(data, body);
+}
+
+/** A device-initiated message on `channelCode` that expects a reply, the way testmanagerd sends callbacks. */
+function buildCallbackExpectingReply(channelCode: number, identifier: number): Buffer {
+  const payload = buildDtxMessage(8).subarray(DTX_CONSTANTS.MESSAGE_HEADER_SIZE);
+  const header = DTXMessage.buildMessageHeader({
+    magic: DTX_CONSTANTS.MESSAGE_HEADER_MAGIC,
+    cb: DTX_CONSTANTS.MESSAGE_HEADER_SIZE,
+    fragmentId: 0,
+    fragmentCount: 1,
+    length: payload.length,
+    identifier,
+    conversationIndex: 0,
+    channelCode,
+    expectsReply: 1,
+  });
+  return Buffer.concat([header, payload]);
 }
 
 for (const [name, Service] of SERVICES) {
@@ -126,6 +143,26 @@ for (const [name, Service] of SERVICES) {
       },
     );
 
+    it(
+      'should give a reply to the receiver waiting for it, not to a concurrent unfiltered receiver',
+      TEST_OPTIONS,
+      async function (t) {
+        const service = new Service('test-udid');
+        const socket = await connectOverStub(t, service, {skipHandshake: true});
+        const replyBody = Buffer.alloc(9, 0x77);
+        const callbackBody = Buffer.alloc(5, 0x55);
+
+        const unfiltered = service.recvMessage(0);
+        const reply = service.recvMessage(0, undefined, isReplyTo(7));
+        socket.push(buildDtxMessage(replyBody, {identifier: 7, conversationIndex: 1}));
+        socket.push(buildDtxMessage(callbackBody, {identifier: 8}));
+
+        const [[replyData], [unfilteredData]] = await Promise.all([reply, unfiltered]);
+        assert.deepStrictEqual(replyData, replyBody);
+        assert.deepStrictEqual(unfilteredData, callbackBody);
+      },
+    );
+
     it('should let a waiting receiver abort without disturbing the one reading', TEST_OPTIONS, async function (t) {
       const service = new Service('test-udid');
       const socket = await connectOverStub(t, service, {skipHandshake: true});
@@ -214,3 +251,77 @@ for (const [name, Service] of SERVICES) {
     );
   });
 }
+
+describe('DvtTestmanagedProxyService auto-reply', function () {
+  it('should auto-reply to a callback on a channel nobody is receiving on', TEST_OPTIONS, async function (t) {
+    const writes: Buffer[] = [];
+    const service = new DvtTestmanagedProxyService('test-udid');
+    const socket = await connectOverStub(t, service, {
+      socket: createSocketStub((chunk) => writes.push(chunk)),
+      skipHandshake: true,
+    });
+    openChannels(service, 1, 2);
+
+    const receiving = service.recvMessage(1);
+    socket.push(buildCallbackExpectingReply(2, 5));
+    socket.push(buildDtxMessage(4, {channelCode: 1}));
+    await receiving;
+
+    assert.strictEqual(writes.length, 1);
+    const reply = DTXMessage.parseMessageHeader(writes[0]);
+    assert.deepStrictEqual([reply.channelCode, reply.identifier, reply.conversationIndex], [2, 5, 1]);
+  });
+
+  it('should not report an auto-replied callback as still expecting a reply', TEST_OPTIONS, async function (t) {
+    const service = new DvtTestmanagedProxyService('test-udid');
+    const socket = await connectOverStub(t, service, {skipHandshake: true});
+    openChannels(service, 1, 2);
+
+    const receiving = service.recvMessage(1);
+    socket.push(buildCallbackExpectingReply(2, 5));
+    socket.push(buildDtxMessage(4, {channelCode: 1}));
+    await receiving;
+    await service.recvMessage(2);
+
+    assert.strictEqual(service.lastMessageExpectsReply(2), false);
+  });
+
+  it('should leave the reply to the receiver waiting on that channel', TEST_OPTIONS, async function (t) {
+    const writes: Buffer[] = [];
+    const service = new DvtTestmanagedProxyService('test-udid');
+    const socket = await connectOverStub(t, service, {
+      socket: createSocketStub((chunk) => writes.push(chunk)),
+      skipHandshake: true,
+    });
+    openChannels(service, 1, 2);
+
+    const first = service.recvMessage(1);
+    const second = service.recvMessage(2);
+    socket.push(buildCallbackExpectingReply(2, 5));
+    await second;
+    assert.strictEqual(writes.length, 0);
+
+    socket.push(buildDtxMessage(4, {channelCode: 1}));
+    await first;
+  });
+});
+
+describe('DvtTestmanagedProxyService close', function () {
+  it('should not give the next connection a message read just as the service closes', TEST_OPTIONS, async function (t) {
+    for (let hops = 0; hops <= 8; hops++) {
+      const service = new DvtTestmanagedProxyService('test-udid');
+      const oldSocket = await connectOverStub(t, service, {skipHandshake: true});
+      const pending = service.recvMessage(0);
+      pending.catch(() => {});
+      await tick();
+
+      oldSocket.push(buildDtxMessage(Buffer.alloc(8, 0xee)));
+      for (let hop = 0; hop < hops; hop++) {
+        await Promise.resolve();
+      }
+      await service.close();
+
+      await assertReceivesAfterReconnect(t, service);
+    }
+  });
+});
