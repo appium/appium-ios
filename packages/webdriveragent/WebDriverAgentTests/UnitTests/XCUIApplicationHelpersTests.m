@@ -8,6 +8,7 @@
 
 #import <XCTest/XCTest.h>
 
+#import "FBConfiguration.h"
 #import "FBDisplayGeometry.h"
 #import "FBSnapshotTreeDouble.h"
 #import "FBXCElementSnapshotWrapper.h"
@@ -116,7 +117,7 @@
     nodesCount++;
     XCTAssertNil(node[@"isVisible"], @"'isVisible' must be excluded from every node");
     for (NSString *key in @[@"isEnabled", @"isAccessible", @"isNativeAccessibilityElement", @"isFocused",
-                            @"traits", @"nativeFrame", @"customActions", @"frame", @"rect", @"type", @"name"]) {
+                            @"traits", @"nativeFrame", @"frame", @"rect", @"type", @"name"]) {
       XCTAssertTrue([node.allKeys containsObject:key], @"'%@' must remain", key);
     }
   }];
@@ -125,8 +126,21 @@
 
 - (void)testCustomActionsInJSONTree
 {
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  BOOL previous = config.includeCustomActionsInPageSource;
+  [self addTeardownBlock:^{
+    config.includeCustomActionsInPageSource = previous;
+  }];
+
   FBSnapshotTreeDouble *root = [self sampleTree];
+  config.includeCustomActionsInPageSource = NO;
   NSDictionary *tree = [XCUIApplication dictionaryForElement:root displaySnapshots:nil recursive:YES excludedAttributes:nil];
+  [self visitNodes:tree block:^(NSDictionary *node) {
+    XCTAssertNil(node[@"customActions"]);
+  }];
+
+  config.includeCustomActionsInPageSource = YES;
+  tree = [XCUIApplication dictionaryForElement:root displaySnapshots:nil recursive:YES excludedAttributes:nil];
   __block NSUInteger nodesCount = 0;
   __block NSUInteger customActionsCount = 0;
   [self visitNodes:tree block:^(NSDictionary *node) {

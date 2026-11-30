@@ -353,7 +353,7 @@ typedef NS_ENUM(NSInteger, FBConfigurationKeyboardPreference) {
 @property (atomic, assign) BOOL includeMinMaxValueInPageSource;
 
 /**
- * Whether to include `customActions` attribute in the XML page source.
+ * Whether to include the `customActions` attribute in XML and JSON page sources.
  * Custom actions represent accessibility actions available on UI elements.
  * This may affect performance if used on many elements.
  * Disabled by default.

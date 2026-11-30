@@ -9,6 +9,7 @@
 #import "XCUIApplication+FBHelpers.h"
 
 #import "FBActiveAppDetectionPoint.h"
+#import "FBConfiguration.h"
 #import "FBDisplayGeometry.h"
 #import "FBElementTypeTransformer.h"
 #import "FBKeyboard.h"
@@ -303,11 +304,14 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
   },
     FBExclusionAttributeTraits: ^{
     return wrappedSnapshot.wdTraits;
-  },
-    FBExclusionAttributeCustomActions: ^{
-    return (NSString *)FBValueOrNull(wrappedSnapshot.wdCustomActions);
   }
   } mutableCopy];
+
+  if (FBConfiguration.sharedInstance.includeCustomActionsInPageSource) {
+    blocks[FBExclusionAttributeCustomActions] = ^{
+      return (NSString *)FBValueOrNull(wrappedSnapshot.wdCustomActions);
+    };
+  }
   
   XCUIElementType elementType = wrappedSnapshot.elementType;
   
