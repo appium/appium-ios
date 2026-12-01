@@ -465,17 +465,20 @@ static id (^FBSystemApplicationLookup)(void);
 - (void)testSystemApplicationLookupTimeoutSkipsTermination
 {
   FBAUTLaunchApplicationDouble *app = [self prepareAUTLaunch];
-  dispatch_semaphore_t releaseLookup = dispatch_semaphore_create(0);
+  NSLock *lookupGate = [NSLock new];
   XCTestExpectation *finished = [self expectationWithDescription:@"System application lookup finished"];
   FBSystemApplicationLookup = ^id {
-    dispatch_semaphore_wait(releaseLookup, DISPATCH_TIME_FOREVER);
+    [lookupGate lock];
+    [lookupGate unlock];
     [finished fulfill];
     return nil;
   };
+  // Keep the lookup pending until the caller takes the timeout path.
+  [lookupGate lock];
   @try {
     XCTAssertTrue([self.session fb_isApplicationSameAsSystemApp:(id)app timeout:0.01]);
   } @finally {
-    dispatch_semaphore_signal(releaseLookup);
+    [lookupGate unlock];
     [self waitForExpectationsWithTimeout:5. handler:nil];
   }
 }

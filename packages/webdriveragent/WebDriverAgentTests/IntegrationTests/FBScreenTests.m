@@ -435,6 +435,10 @@
   IMP originalOrientation = method_getImplementation(orientationMethod);
   __block UIInterfaceOrientation orientation;
   IMP replacementOrientation = imp_implementationWithBlock(^UIInterfaceOrientation(id receiver) { return orientation; });
+  // Landscape correction requires a hinge even when the test selects a display explicitly.
+  Method hingeMethod = class_getInstanceMethod(XCUIDevice.class, @selector(fb_supportsHingeAngleReading));
+  IMP replacementHinge = imp_implementationWithBlock(^BOOL(id device) { return YES; });
+  IMP originalHinge = method_setImplementation(hingeMethod, replacementHinge);
   method_setImplementation(screenMethod, replacementScreen);
   method_setImplementation(orientationMethod, replacementOrientation);
   @try {
@@ -460,6 +464,8 @@
       XCTAssertEqual(selectedUnknown.displayID, 0);
     }
   } @finally {
+    method_setImplementation(hingeMethod, originalHinge);
+    imp_removeBlock(replacementHinge);
     method_setImplementation(screenMethod, originalScreen);
     method_setImplementation(orientationMethod, originalOrientation);
     imp_removeBlock(replacementScreen);
