@@ -333,17 +333,71 @@ describe('Plist Module', function () {
       assert.deepStrictEqual(parseXmlPlist(xml), {value: 1.5});
     });
 
+    it('should write negative, NaN and infinite numbers as <real>', function () {
+      const obj = {negative: -1.5, nan: NaN, positiveInfinity: Infinity, negativeInfinity: -Infinity};
+      const xml = createXmlPlist(obj);
+      for (const text of ['<real>-1.5</real>', '<real>NaN</real>', '<real>Infinity</real>', '<real>-Infinity</real>']) {
+        assert.ok(xml.includes(text), xml);
+      }
+      assert.deepStrictEqual(parseXmlPlist(xml), obj);
+    });
+
+    it('should write integer-valued numbers past 2^53 with their exact digits', function () {
+      const obj = {positive: 2 ** 63, negative: -(2 ** 63)};
+      const xml = createXmlPlist(obj);
+      assert.ok(xml.includes('<integer>9223372036854775808</integer>'), xml);
+      assert.ok(xml.includes('<integer>-9223372036854775808</integer>'), xml);
+      assert.deepStrictEqual(parseXmlPlist(xml), obj);
+    });
+
+    it('should write integer-valued numbers outside the <integer> range as <real>', function () {
+      const obj = {exponent: 1e21, aboveUint64: 2 ** 64, belowInt64: -(2 ** 64)};
+      const xml = createXmlPlist(obj);
+      assert.ok(xml.includes('<real>1e+21</real>'), xml);
+      assert.ok(xml.includes('<real>18446744073709552000</real>'), xml);
+      assert.ok(xml.includes('<real>-18446744073709552000</real>'), xml);
+      assert.deepStrictEqual(parseXmlPlist(xml), obj);
+    });
+
     it('should write Date values as <date>', function () {
-      const value = new Date('2026-01-01T00:00:00Z');
-      const xml = createXmlPlist({value});
+      const obj = {value: new Date('2026-01-01T00:00:00Z'), lastSupported: new Date('9999-12-31T23:59:59Z')};
+      const xml = createXmlPlist(obj);
       assert.ok(xml.includes('<date>2026-01-01T00:00:00Z</date>'), xml);
-      assert.deepStrictEqual(parseXmlPlist(xml), {value});
+      assert.ok(xml.includes('<date>9999-12-31T23:59:59Z</date>'), xml);
+      assert.deepStrictEqual(parseXmlPlist(xml), obj);
+    });
+
+    it('should write reals and dates nested in arrays and dicts', function () {
+      const date = new Date('2026-01-01T00:00:00Z');
+      const obj = {list: [1.5, date], nested: {ratio: -0.25, when: date}};
+      assert.deepStrictEqual(parseXmlPlist(createXmlPlist(obj)), obj);
+    });
+
+    it('should throw RangeError for an Invalid Date', function () {
+      assert.throws(() => createXmlPlist({value: new Date('')}), {name: 'RangeError', message: /Invalid Date/});
+    });
+
+    it('should throw RangeError for dates after year 9999', function () {
+      assert.throws(() => createXmlPlist({value: new Date('+010000-01-01T00:00:00Z')}), {
+        name: 'RangeError',
+        message: /years after 9999/,
+      });
     });
 
     it('should write bigint values as <integer>', function () {
-      const xml = createXmlPlist({small: 123n, large: 18446744073709551615n});
+      const xml = createXmlPlist({small: 123n, min: -(2n ** 63n), max: 18446744073709551615n});
       assert.ok(xml.includes('<integer>123</integer>'), xml);
+      assert.ok(xml.includes('<integer>-9223372036854775808</integer>'), xml);
       assert.ok(xml.includes('<integer>18446744073709551615</integer>'), xml);
+    });
+
+    it('should throw RangeError for bigint values outside the <integer> range', function () {
+      for (const value of [2n ** 64n, -(2n ** 63n) - 1n]) {
+        assert.throws(() => createXmlPlist({value}), {
+          name: 'RangeError',
+          message: new RegExp(`Cannot write ${value} `),
+        });
+      }
     });
   });
 });
