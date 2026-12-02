@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.2.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.2.0...appium-webdriveragent@17.2.1) (2026-12-02)
+
+### Bug Fixes
+
+* **wda:** retry stale status bar lookup in GET /wda/screen ([#262](https://github.com/appium/appium-ios/issues/262)) ([07b0bb1](https://github.com/appium/appium-ios/commit/07b0bb1f7c815803d23bcad52118134c6b95ba05))
+
+
 ## [17.2.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.1.11...appium-webdriveragent@17.2.0) (2026-11-30)
 
 ### Features
