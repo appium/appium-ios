@@ -225,6 +225,42 @@
   }
 }
 
+- (void)testScreenInfoRetriesAStaleStatusBarQuery
+{
+  NSDictionary *expected = [self screenInfoResponse];
+  XCTAssertNotNil(expected[@"statusBarSize"]);
+
+  Method method = class_getInstanceMethod(XCUIApplication.class, @selector(statusBars));
+  IMP original = method_getImplementation(method);
+  __block NSUInteger attempts = 0;
+  __block BOOL alwaysFail = NO;
+  __block NSExceptionName failure = FBStaleElementException;
+  IMP replacement = imp_implementationWithBlock(^XCUIElementQuery *(XCUIApplication *app) {
+    if (++attempts == 1 || alwaysFail) {
+      [NSException raise:failure format:@"SpringBoard replaced the status bar"];
+    }
+    return ((XCUIElementQuery *(*)(id, SEL))original)(app, @selector(statusBars));
+  });
+  method_setImplementation(method, replacement);
+  @try {
+    XCTAssertEqualObjects([self screenInfoResponse], expected);
+    XCTAssertEqual(attempts, 2u);
+
+    alwaysFail = YES;
+    attempts = 0;
+    XCTAssertThrowsSpecificNamed([self screenInfoResponse], NSException, FBStaleElementException);
+    XCTAssertEqual(attempts, 2u);
+
+    failure = NSInternalInconsistencyException;
+    attempts = 0;
+    XCTAssertThrowsSpecificNamed([self screenInfoResponse], NSException, NSInternalInconsistencyException);
+    XCTAssertEqual(attempts, 1u);
+  } @finally {
+    method_setImplementation(method, original);
+    imp_removeBlock(replacement);
+  }
+}
+
 - (void)testScreenInfoAcrossFoldStates
 {
   XCUIDevice *device = XCUIDevice.sharedDevice;
@@ -399,6 +435,10 @@
   IMP originalOrientation = method_getImplementation(orientationMethod);
   __block UIInterfaceOrientation orientation;
   IMP replacementOrientation = imp_implementationWithBlock(^UIInterfaceOrientation(id receiver) { return orientation; });
+  // Landscape correction requires a hinge even when the test selects a display explicitly.
+  Method hingeMethod = class_getInstanceMethod(XCUIDevice.class, @selector(fb_supportsHingeAngleReading));
+  IMP replacementHinge = imp_implementationWithBlock(^BOOL(id device) { return YES; });
+  IMP originalHinge = method_setImplementation(hingeMethod, replacementHinge);
   method_setImplementation(screenMethod, replacementScreen);
   method_setImplementation(orientationMethod, replacementOrientation);
   @try {
@@ -424,6 +464,8 @@
       XCTAssertEqual(selectedUnknown.displayID, 0);
     }
   } @finally {
+    method_setImplementation(hingeMethod, originalHinge);
+    imp_removeBlock(replacementHinge);
     method_setImplementation(screenMethod, originalScreen);
     method_setImplementation(orientationMethod, originalOrientation);
     imp_removeBlock(replacementScreen);
