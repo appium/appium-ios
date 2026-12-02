@@ -325,4 +325,25 @@ describe('Plist Module', function () {
       assert.ok(xmlResult.includes('测试'));
     });
   });
+
+  describe('XML Plist Value Types', function () {
+    it('should write non-integer numbers as <real>', function () {
+      const xml = createXmlPlist({value: 1.5});
+      assert.ok(xml.includes('<real>1.5</real>'), xml);
+      assert.deepStrictEqual(parseXmlPlist(xml), {value: 1.5});
+    });
+
+    it('should write Date values as <date>', function () {
+      const value = new Date('2026-01-01T00:00:00Z');
+      const xml = createXmlPlist({value});
+      assert.ok(xml.includes('<date>2026-01-01T00:00:00Z</date>'), xml);
+      assert.deepStrictEqual(parseXmlPlist(xml), {value});
+    });
+
+    it('should write bigint values as <integer>', function () {
+      const xml = createXmlPlist({small: 123n, large: 18446744073709551615n});
+      assert.ok(xml.includes('<integer>123</integer>'), xml);
+      assert.ok(xml.includes('<integer>18446744073709551615</integer>'), xml);
+    });
+  });
 });

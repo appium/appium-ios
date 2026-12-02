@@ -15,6 +15,9 @@ export function createPlist(obj: PlistDictionary): string {
    */
   function convert(value: PlistValue): string {
     if (typeof value === 'number') {
+      return Number.isInteger(value) ? `<integer>${value}</integer>` : `<real>${value}</real>`;
+    }
+    if (typeof value === 'bigint') {
       return `<integer>${value}</integer>`;
     }
     if (typeof value === 'boolean') {
@@ -26,6 +29,9 @@ export function createPlist(obj: PlistDictionary): string {
     if (Buffer.isBuffer(value)) {
       const base64Data = value.toString('base64');
       return `<data>${base64Data}</data>`;
+    }
+    if (value instanceof Date) {
+      return `<date>${value.toISOString().replace(/\.\d{3}Z$/, 'Z')}</date>`;
     }
     if (Array.isArray(value)) {
       return `<array>${value.map((item) => convert(item)).join('')}</array>`;
