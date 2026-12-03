@@ -25,9 +25,10 @@ export function createPlist(obj: PlistDictionary): string {
   /**
    * Convert a plist-compatible value into its XML representation.
    *
-   * Integer-valued numbers within the `<integer>` range are written with their exact digits,
-   * since past 2^53 `String(number)` rounds them or switches to exponent notation. All other
-   * numbers, including NaN and the infinities, are written as `<real>`. Dates are written as
+   * Safe integers are written as `<integer>` directly. Larger integer-valued numbers within the
+   * `<integer>` range go through BigInt for their exact digits, since past 2^53 `String(number)`
+   * rounds them or switches to exponent notation. All other numbers, including NaN and the
+   * infinities, are written as `<real>`. Dates are written as
    * `YYYY-MM-DDTHH:MM:SSZ`, the format the plist DTD requires.
    *
    * @throws {RangeError} For a bigint outside the `<integer>` range, an Invalid Date, or a date
@@ -35,6 +36,9 @@ export function createPlist(obj: PlistDictionary): string {
    */
   function convert(value: PlistValue): string {
     if (typeof value === 'number') {
+      if (Number.isSafeInteger(value)) {
+        return `<integer>${value}</integer>`;
+      }
       if (Number.isInteger(value) && fitsPlistInteger(BigInt(value))) {
         return `<integer>${BigInt(value)}</integer>`;
       }
