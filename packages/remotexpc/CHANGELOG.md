@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.1.17](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.16...appium-ios-remotexpc@6.1.17) (2026-12-03)
+
+### Bug Fixes
+
+* **remotexpc:** write floats, dates and bigints correctly in XML plists ([#267](https://github.com/appium/appium-ios/issues/267)) ([63a3e3b](https://github.com/appium/appium-ios/commit/63a3e3b4c8c4c5270186d87c1b4811b8ec239c88))
+
+
 ## [6.1.16](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.15...appium-ios-remotexpc@6.1.16) (2026-11-30)
 
 ### Bug Fixes
