@@ -4,11 +4,10 @@ on:
     types: [opened, synchronize]
     branches: [main]
 
-permissions: read-all
-
 jobs:
   labeler:
     permissions:
+      contents: read
       pull-requests: write
     name: Auto-Label PRs
     runs-on: ubuntu-latest
