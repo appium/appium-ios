@@ -231,22 +231,7 @@ export class ScreenStreamCapture {
       return undefined; // RTCP or malformed; not our concern here.
     }
     this.keepalive?.observeSequence(packet.sequence);
-    const unit = this.assembler.push(packet);
-    if (this.assembler.takeResyncRequest()) {
-      // Pictures are being dropped after a resolution switch; do not wait for the scheduled keyframe
-      void this.requestKeyFrameQuietly();
-    }
-    return unit;
-  }
-
-  private async requestKeyFrameQuietly(): Promise<void> {
-    try {
-      await this.requestKeyFrame();
-    } catch (error) {
-      log.debug(
-        `Keyframe request after a resolution switch failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
+    return this.assembler.push(packet);
   }
 }
 

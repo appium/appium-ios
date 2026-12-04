@@ -221,8 +221,7 @@ describe('AccessUnitAssembler', function () {
     assert.strictEqual(assembler.stats.packetsReceived, 2);
   });
 
-  describe('resolution switches', function () {
-    /** The device's size trailer: coded w/h, 00 00 03 00 00, display w/h, 03. */
+  describe('picture size', function () {
     function sized(nalType: number, codedWidth: number, codedHeight: number): Buffer {
       const trailer = Buffer.alloc(14);
       trailer.writeUInt16BE(codedWidth, 0);
@@ -234,14 +233,10 @@ describe('AccessUnitAssembler', function () {
       return makeNal(nalType, Buffer.concat([Buffer.from('slice'), trailer]));
     }
 
-    function feed(assembler: AccessUnitAssembler, nal: Buffer, sequence: number) {
-      return assembler.push(packet(nal, {sequence, marker: true}));
-    }
-
     it('attaches the picture size and strips the trailer', function () {
       const assembler = new AccessUnitAssembler();
 
-      const unit = feed(assembler, sized(HevcNalType.IDR_W_RADL, 1632, 2176), 1);
+      const unit = assembler.push(packet(sized(HevcNalType.IDR_W_RADL, 1632, 2176), {sequence: 1, marker: true}));
 
       assert.deepStrictEqual(unit?.size, {
         codedWidth: 1632,
@@ -252,58 +247,21 @@ describe('AccessUnitAssembler', function () {
       assert.deepStrictEqual(unit?.nals[0].subarray(2), Buffer.from('slice'));
     });
 
-    it('drops the pictures after a switch until the next keyframe and asks for one', function () {
+    it('delivers pictures coded at another size than their keyframe, each with its own size', function () {
       const assembler = new AccessUnitAssembler();
 
-      assert.ok(feed(assembler, sized(HevcNalType.IDR_W_RADL, 1632, 2176), 1));
-      assert.ok(feed(assembler, sized(1, 1632, 2176), 2));
-      assert.strictEqual(assembler.takeResyncRequest(), false);
+      const key = assembler.push(packet(sized(HevcNalType.IDR_W_RADL, 1632, 2176), {sequence: 1, marker: true}));
+      const delta = assembler.push(packet(sized(1, 1648, 2384), {sequence: 2, marker: true}));
 
-      // Switched to the SPS size: refs are rescaled, a standard decoder smears
-      assert.strictEqual(feed(assembler, sized(1, 1648, 2384), 3), undefined);
-      assert.strictEqual(assembler.takeResyncRequest(), true);
-      assert.strictEqual(assembler.takeResyncRequest(), false);
-      // Back at the keyframe size, but its reference is gone
-      assert.strictEqual(feed(assembler, sized(1, 1632, 2176), 4), undefined);
-
-      assert.ok(feed(assembler, sized(HevcNalType.IDR_W_RADL, 1632, 2176), 5));
-      assert.ok(feed(assembler, sized(1, 1632, 2176), 6));
-      assert.deepStrictEqual(assembler.stats.resolutionSwitches, 1);
-      assert.strictEqual(assembler.stats.accessUnitsDropped, 2);
-      assert.strictEqual(assembler.stats.accessUnitsEmitted, 4);
+      assert.strictEqual(key?.size?.codedHeight, 2176);
+      assert.strictEqual(delta?.size?.codedHeight, 2384);
+      assert.strictEqual(assembler.stats.accessUnitsDropped, 0);
     });
 
-    it('does not ask for a keyframe when the keyframe is followed by a switch at once', function () {
+    it('leaves the size unset when the stream carries no trailer', function () {
       const assembler = new AccessUnitAssembler();
 
-      assert.ok(feed(assembler, sized(HevcNalType.IDR_W_RADL, 1632, 2176), 1));
-      assert.strictEqual(feed(assembler, sized(1, 1648, 2384), 2), undefined);
-
-      assert.strictEqual(assembler.takeResyncRequest(), false);
-      assert.strictEqual(assembler.stats.resolutionSwitches, 1);
-    });
-
-    it('does not report a switch for pictures that follow a lost keyframe', function () {
-      const assembler = new AccessUnitAssembler();
-
-      assert.ok(feed(assembler, sized(HevcNalType.IDR_W_RADL, 1632, 2176), 1));
-      // The next keyframe never arrives (sequence gap), its GOP runs at another size
-      assert.strictEqual(feed(assembler, sized(HevcNalType.IDR_W_RADL, 1648, 2384), 3), undefined);
-      assert.ok(feed(assembler, sized(1, 1648, 2384), 4));
-
-      assert.strictEqual(assembler.stats.resolutionSwitches, 0);
-    });
-
-    it('keeps a stream that never switches, or carries no size, intact', function () {
-      const steady = new AccessUnitAssembler();
-      assert.ok(feed(steady, sized(HevcNalType.IDR_W_RADL, 1216, 2656), 1));
-      assert.ok(feed(steady, sized(1, 1216, 2656), 2));
-      assert.strictEqual(steady.stats.resolutionSwitches, 0);
-
-      const unsized = new AccessUnitAssembler();
-      assert.ok(feed(unsized, IDR, 1));
-      assert.ok(feed(unsized, DELTA, 2));
-      assert.strictEqual(unsized.stats.accessUnitsDropped, 0);
+      assert.strictEqual(assembler.push(packet(IDR, {sequence: 1, marker: true}))?.size, undefined);
     });
   });
 });
