@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.0](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.17...appium-ios-remotexpc@6.2.0) (2026-12-04)
+
+### Features
+
+* **remotexpc:** expose the per-picture size of the screen stream ([#269](https://github.com/appium/appium-ios/issues/269)) ([95d220d](https://github.com/appium/appium-ios/commit/95d220d02ed1572f9753225ac950bde8e926fefe))
+
+
 ## [6.1.17](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.16...appium-ios-remotexpc@6.1.17) (2026-12-03)
 
 ### Bug Fixes

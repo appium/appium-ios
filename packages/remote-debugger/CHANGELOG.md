@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.1.39](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.38...appium-remote-debugger@19.1.39) (2026-12-04)
+
+**Note:** Version bump only for package appium-remote-debugger
+
+
+
+
+
 ## [19.1.38](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.37...appium-remote-debugger@19.1.38) (2026-12-03)
 
 **Note:** Version bump only for package appium-remote-debugger
