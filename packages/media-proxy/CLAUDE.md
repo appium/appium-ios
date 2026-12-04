@@ -11,8 +11,8 @@ an LGPL-only FFmpeg build; TS wrapper under `src/`.
 - `npm run build:prebuilds [-- --arch x64]` — prebuildify + bundles the FFmpeg libs into `prebuilds/<platform>-<arch>` (CI)
 - `node scripts/bench.mjs clip.h265` — real-time fps/latency/RSS-growth report (use a UI-like clip: OpenH264's screen-content mode is tuned for it and is slower on synthetic test patterns)
 - `npm run test:unit` — pure TS, fake native backend, no addon needed
-- `npm run test:integration` — needs the addon (`build:addon` first); the pixel checks need the `ffmpeg` CLI and skip without it, unless
-  `MEDIA_PROXY_TEST_REQUIRE_FFMPEG` is set (CI sets it on Ubuntu)
+- `npm run test:integration` — needs the addon (`build:addon` first); the checks that decode the output need the `ffmpeg` CLI and skip
+  without it (`SKIP_WITHOUT_FFMPEG`, `test/helpers/ffmpeg.ts`), unless `MEDIA_PROXY_TEST_REQUIRE_FFMPEG=1` (CI sets it on Ubuntu)
 - `npm run format:cpp:check` / `lint:cpp` — clang-format / clang-tidy over `src/native`
 
 ## Layout

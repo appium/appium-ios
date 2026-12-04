@@ -73,7 +73,8 @@ void ReferenceScaler::Track(const AVCodecContext& ctx, const AVFrame& frame) {
   }
   // The frame is coded_width x coded_height here (HEVC exports its cropping, FF_CODEC_CAP_EXPORTS_CROPPING). Output
   // frames are trimmed to the conformance window, ctx.width x ctx.height, and so are the content sizes; the min keeps
-  // Fit inside the planes should that ever differ.
+  // Fit inside the planes should that ever differ. The content region is measured from the buffer origin, which
+  // assumes the window only trims the right and bottom (the devices pad there); a left or top offset is not tracked.
   ref->width = std::min(ctx.width, frame.width);
   ref->height = std::min(ctx.height, frame.height);
   const auto tag = reinterpret_cast<uintptr_t>(frame.opaque);

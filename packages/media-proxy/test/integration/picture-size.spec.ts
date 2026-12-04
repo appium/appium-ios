@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 import {createTranscoder} from '../../src/transcoder.js';
 import type {JpegFrame, MjpegOptions, NalAccessUnit} from '../../src/types.js';
 import {jpegSize, readHevcFixture, RTP_TICKS_PER_FRAME} from '../helpers/annexb.js';
+import {SKIP_WITHOUT_FFMPEG} from '../helpers/ffmpeg.js';
 
 // A static 1056x1056 picture (luma = 16 + (x + y) * 219 / 2110) scaled into the top-left 800x592 and padded with
 // grey, coded once as an IDR and then as P-frames that copy it. Generated with:
@@ -27,10 +28,6 @@ const SCALED = {width: 800, height: 592};
 const SCALE = 25;
 const OUT = SIZE / 4;
 const PACE_MS = 10;
-
-const HAS_FFMPEG = spawnSync('ffmpeg', ['-version']).status === 0;
-// CI sets this where it installs the CLI, so the checks that prove the scaling cannot be skipped there
-const PIXEL_CHECKS_SKIP = HAS_FFMPEG || process.env.MEDIA_PROXY_TEST_REQUIRE_FFMPEG ? false : 'ffmpeg is not installed';
 
 /** `[picture w][picture h] 00 00 03 00 00 [display w][display h] 03`, as the device appends it to each picture. */
 function trailer(width: number, height: number): Buffer {
@@ -106,7 +103,7 @@ for (const [kind, {file, displayOrder}] of Object.entries(FIXTURES)) {
       }
     });
 
-    describe('shows the whole screen in every frame', {skip: PIXEL_CHECKS_SKIP}, () => {
+    describe('shows the whole screen in every frame', {skip: SKIP_WITHOUT_FFMPEG}, () => {
       it('scales the picture up and predicts from references scaled to each new size', async () => {
         const distances = (await jpegs(units())).map((frame) => distanceToSource(frame.data));
         for (const [i, distance] of distances.entries()) {

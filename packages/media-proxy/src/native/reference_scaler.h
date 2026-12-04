@@ -9,7 +9,6 @@ extern "C" {
 #include <libavcodec/version.h>
 #include <libavcodec/version_major.h>
 #include <libavutil/frame.h>
-#include <libavutil/macros.h>
 #include <libswscale/swscale.h>
 }
 
