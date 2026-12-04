@@ -34,22 +34,50 @@ export function nalTypeOf(nal: Buffer): number {
   return (nal[0] >> 1) & 0x3f;
 }
 
-/**
- * Apple's DisplayService appends this fixed 14-byte proprietary footer after
- * the final fragment of each coded-slice NAL. It is not part of the HEVC
- * bitstream — `avconferenced` (the receiver Xcode uses) strips it before
- * decode, whereas plain RFC 7798 reassembly would hand it to the decoder as
- * trailing slice data. Matched as an exact suffix, so this is a no-op on
- * streams that do not carry it.
- */
-const DISPLAY_SERVICE_NAL_TRAILER = Buffer.from('04f00ac0000003000004ec0ab003', 'hex');
+/** Size metadata the device appends to every coded picture, in luma samples. */
+export interface PictureSize {
+  /** Size the picture was actually encoded at; the device can switch it mid-GOP (rate adaptation). */
+  codedWidth: number;
+  codedHeight: number;
+  /** Size of the screen content the picture shows. */
+  displayWidth: number;
+  displayHeight: number;
+}
 
-function stripDisplayServiceTrailer(nal: Buffer): Buffer {
-  const start = nal.length - DISPLAY_SERVICE_NAL_TRAILER.length;
-  if (start > 0 && nal.subarray(start).equals(DISPLAY_SERVICE_NAL_TRAILER)) {
-    return nal.subarray(0, start);
+/**
+ * Apple's DisplayService appends a 14-byte proprietary trailer after the final fragment of each coded-slice NAL:
+ * `[coded w:16][coded h:16] 00 00 03 00 00 [display w:16][display h:16] 03`. It is not part of the HEVC bitstream:
+ * `avconferenced` (the receiver Xcode uses) strips it before decode, whereas plain RFC 7798 reassembly would hand it
+ * to the decoder as trailing slice data. The sizes vary per device and even per picture, so it is matched by shape.
+ */
+const TRAILER_LENGTH = 14;
+const MAX_TRAILER_DIMENSION = 16384;
+
+/** Returns the size metadata when `nal` is a coded slice that ends with the device's trailer. */
+export function parseDisplayServiceTrailer(nal: Buffer): PictureSize | undefined {
+  const start = nal.length - TRAILER_LENGTH;
+  // Only VCL NAL units (types 0..31) carry it, and the 00 00 03 00 00 / 03 markers make a false match unlikely
+  if (start <= 2 || nalTypeOf(nal) >= HevcNalType.VPS) {
+    return undefined;
   }
-  return nal;
+  if (
+    nal[start + 4] !== 0 ||
+    nal[start + 5] !== 0 ||
+    nal[start + 6] !== 3 ||
+    nal[start + 7] !== 0 ||
+    nal[start + 8] !== 0 ||
+    nal[nal.length - 1] !== 3
+  ) {
+    return undefined;
+  }
+  const size: PictureSize = {
+    codedWidth: nal.readUInt16BE(start),
+    codedHeight: nal.readUInt16BE(start + 2),
+    displayWidth: nal.readUInt16BE(start + 9),
+    displayHeight: nal.readUInt16BE(start + 11),
+  };
+  const dimensions = Object.values(size);
+  return dimensions.every((d) => d > 0 && d <= MAX_TRAILER_DIMENSION) ? size : undefined;
 }
 
 /** The most bytes one reassembled NAL unit may have; a larger one is dropped instead of growing without limit. */
@@ -69,6 +97,7 @@ export class HevcDepacketizer {
   private fuBytes = 0;
   private fuActive = false;
   private oversized = false;
+  private pictureSize: PictureSize | undefined;
 
   /**
    * Feeds one RTP payload and returns whatever complete NAL units it produced
@@ -85,7 +114,7 @@ export class HevcDepacketizer {
     if (nalType === HevcNalType.FU) {
       return this.pushFragmentationUnit(payload);
     }
-    return [stripDisplayServiceTrailer(payload)];
+    return [this.stripTrailer(payload)];
   }
 
   /**
@@ -108,6 +137,26 @@ export class HevcDepacketizer {
     return oversized;
   }
 
+  /**
+   * Returns the size metadata of the latest coded slice since the last call, or `undefined` if none carried it,
+   * so the caller can attach it to the picture those slices belong to.
+   */
+  takePictureSize(): PictureSize | undefined {
+    const {pictureSize} = this;
+    this.pictureSize = undefined;
+    return pictureSize;
+  }
+
+  /** Removes the device's trailer from a slice NAL, remembering the size it carried. */
+  private stripTrailer(nal: Buffer): Buffer {
+    const size = parseDisplayServiceTrailer(nal);
+    if (!size) {
+      return nal;
+    }
+    this.pictureSize = size;
+    return nal.subarray(0, nal.length - TRAILER_LENGTH);
+  }
+
   private pushAggregationPacket(payload: Buffer): Buffer[] {
     const nals: Buffer[] = [];
     // Skip the 2-byte PayloadHdr, then walk [16-bit size][NAL] pairs.
@@ -117,7 +166,7 @@ export class HevcDepacketizer {
       offset += 2;
       // A truncated trailing entry means the packet is malformed; take what fits.
       const end = Math.min(offset + size, payload.length);
-      nals.push(payload.subarray(offset, end));
+      nals.push(this.stripTrailer(payload.subarray(offset, end)));
       offset = end;
     }
     return nals;
@@ -158,7 +207,7 @@ export class HevcDepacketizer {
     if (isEnd && this.fuActive) {
       const nal = Buffer.concat(this.fuBuffer);
       this.reset();
-      return nal.length > 0 ? [stripDisplayServiceTrailer(nal)] : [];
+      return nal.length > 0 ? [this.stripTrailer(nal)] : [];
     }
     return [];
   }

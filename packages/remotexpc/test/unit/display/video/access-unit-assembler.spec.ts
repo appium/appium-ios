@@ -220,4 +220,48 @@ describe('AccessUnitAssembler', function () {
 
     assert.strictEqual(assembler.stats.packetsReceived, 2);
   });
+
+  describe('picture size', function () {
+    function sized(nalType: number, codedWidth: number, codedHeight: number): Buffer {
+      const trailer = Buffer.alloc(14);
+      trailer.writeUInt16BE(codedWidth, 0);
+      trailer.writeUInt16BE(codedHeight, 2);
+      trailer.set([0, 0, 3, 0, 0], 4);
+      trailer.writeUInt16BE(1640, 9);
+      trailer.writeUInt16BE(2360, 11);
+      trailer[13] = 3;
+      return makeNal(nalType, Buffer.concat([Buffer.from('slice'), trailer]));
+    }
+
+    it('attaches the picture size and strips the trailer', function () {
+      const assembler = new AccessUnitAssembler();
+
+      const unit = assembler.push(packet(sized(HevcNalType.IDR_W_RADL, 1632, 2176), {sequence: 1, marker: true}));
+
+      assert.deepStrictEqual(unit?.size, {
+        codedWidth: 1632,
+        codedHeight: 2176,
+        displayWidth: 1640,
+        displayHeight: 2360,
+      });
+      assert.deepStrictEqual(unit?.nals[0].subarray(2), Buffer.from('slice'));
+    });
+
+    it('delivers pictures coded at another size than their keyframe, each with its own size', function () {
+      const assembler = new AccessUnitAssembler();
+
+      const key = assembler.push(packet(sized(HevcNalType.IDR_W_RADL, 1632, 2176), {sequence: 1, marker: true}));
+      const delta = assembler.push(packet(sized(1, 1648, 2384), {sequence: 2, marker: true}));
+
+      assert.strictEqual(key?.size?.codedHeight, 2176);
+      assert.strictEqual(delta?.size?.codedHeight, 2384);
+      assert.strictEqual(assembler.stats.accessUnitsDropped, 0);
+    });
+
+    it('leaves the size unset when the stream carries no trailer', function () {
+      const assembler = new AccessUnitAssembler();
+
+      assert.strictEqual(assembler.push(packet(IDR, {sequence: 1, marker: true}))?.size, undefined);
+    });
+  });
 });
