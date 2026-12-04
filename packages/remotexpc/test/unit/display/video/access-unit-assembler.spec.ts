@@ -273,6 +273,27 @@ describe('AccessUnitAssembler', function () {
       assert.strictEqual(assembler.stats.accessUnitsEmitted, 4);
     });
 
+    it('does not ask for a keyframe when the keyframe is followed by a switch at once', function () {
+      const assembler = new AccessUnitAssembler();
+
+      assert.ok(feed(assembler, sized(HevcNalType.IDR_W_RADL, 1632, 2176), 1));
+      assert.strictEqual(feed(assembler, sized(1, 1648, 2384), 2), undefined);
+
+      assert.strictEqual(assembler.takeResyncRequest(), false);
+      assert.strictEqual(assembler.stats.resolutionSwitches, 1);
+    });
+
+    it('does not report a switch for pictures that follow a lost keyframe', function () {
+      const assembler = new AccessUnitAssembler();
+
+      assert.ok(feed(assembler, sized(HevcNalType.IDR_W_RADL, 1632, 2176), 1));
+      // The next keyframe never arrives (sequence gap), its GOP runs at another size
+      assert.strictEqual(feed(assembler, sized(HevcNalType.IDR_W_RADL, 1648, 2384), 3), undefined);
+      assert.ok(feed(assembler, sized(1, 1648, 2384), 4));
+
+      assert.strictEqual(assembler.stats.resolutionSwitches, 0);
+    });
+
     it('keeps a stream that never switches, or carries no size, intact', function () {
       const steady = new AccessUnitAssembler();
       assert.ok(feed(steady, sized(HevcNalType.IDR_W_RADL, 1216, 2656), 1));

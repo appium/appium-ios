@@ -99,6 +99,8 @@ export class AccessUnitAssembler {
   private gopSize: PictureSize | undefined;
   /** Set while pictures are being dropped until the next keyframe after a resolution switch. */
   private awaitingKeyFrame = false;
+  /** Pictures delivered since the current GOP's keyframe. */
+  private gopPictures = 0;
   private resyncRequested = false;
 
   /**
@@ -241,6 +243,8 @@ export class AccessUnitAssembler {
     this.currentCorrupt = false;
 
     if (corrupt || nals.length === 0) {
+      // A lost keyframe would leave the previous GOP's size to be compared against the next GOP's pictures
+      this.gopSize = undefined;
       if (corrupt) {
         this.statsInternal.accessUnitsDropped += 1;
       }
@@ -266,6 +270,7 @@ export class AccessUnitAssembler {
   private followsResolutionSwitch(isKeyFrame: boolean, size: PictureSize | undefined): boolean {
     if (isKeyFrame) {
       this.gopSize = size;
+      this.gopPictures = 0;
       this.awaitingKeyFrame = false;
       return false;
     }
@@ -274,6 +279,7 @@ export class AccessUnitAssembler {
     }
     const {gopSize} = this;
     if (!gopSize || !size || (size.codedWidth === gopSize.codedWidth && size.codedHeight === gopSize.codedHeight)) {
+      this.gopPictures += 1;
       return false;
     }
     this.statsInternal.resolutionSwitches += 1;
@@ -285,7 +291,8 @@ export class AccessUnitAssembler {
         `${size.codedWidth}x${size.codedHeight} inside a GOP; dropping pictures until the next keyframe`,
     );
     this.awaitingKeyFrame = true;
-    this.resyncRequested = true;
+    // A keyframe that switches right away would make every request trigger the next one; leave that to the schedule
+    this.resyncRequested = this.gopPictures > 0;
     return true;
   }
 }

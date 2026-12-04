@@ -234,9 +234,19 @@ export class ScreenStreamCapture {
     const unit = this.assembler.push(packet);
     if (this.assembler.takeResyncRequest()) {
       // Pictures are being dropped after a resolution switch; do not wait for the scheduled keyframe
-      void this.requestKeyFrame();
+      void this.requestKeyFrameQuietly();
     }
     return unit;
+  }
+
+  private async requestKeyFrameQuietly(): Promise<void> {
+    try {
+      await this.requestKeyFrame();
+    } catch (error) {
+      log.debug(
+        `Keyframe request after a resolution switch failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 }
 

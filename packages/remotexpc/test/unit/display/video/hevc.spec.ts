@@ -210,6 +210,24 @@ describe('HEVC helpers', function () {
       assert.strictEqual(depacketizer.takePictureSize(), undefined);
     });
 
+    it('reads the size from an aggregated and from a fragmented slice', function () {
+      const trailer = Buffer.from('0660088000000300000668093803', 'hex');
+      const expected = {codedWidth: 1632, codedHeight: 2176, displayWidth: 1640, displayHeight: 2360};
+      const slice = makeNal(1, Buffer.concat([Buffer.from('slice'), trailer]));
+
+      const aggregated = new HevcDepacketizer();
+      const size = Buffer.alloc(2);
+      size.writeUInt16BE(slice.length);
+      const [fromAp] = aggregated.push(Buffer.concat([nalHeader(HevcNalType.AP), size, slice]));
+      assert.deepStrictEqual(fromAp.subarray(2), Buffer.from('slice'));
+      assert.deepStrictEqual(aggregated.takePictureSize(), expected);
+
+      const fragmented = new HevcDepacketizer();
+      fragmented.push(makeFu(1, Buffer.from('slice'), true, false));
+      fragmented.push(makeFu(1, trailer, false, true));
+      assert.deepStrictEqual(fragmented.takePictureSize(), expected);
+    });
+
     it('does not read a trailer off a parameter set or a slice with other trailing bytes', function () {
       assert.strictEqual(parseDisplayServiceTrailer(makeNal(HevcNalType.SPS, DISPLAY_SERVICE_TRAILER)), undefined);
       const wrongMarker = Buffer.from(DISPLAY_SERVICE_TRAILER);
