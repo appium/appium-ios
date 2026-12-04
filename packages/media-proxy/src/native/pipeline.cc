@@ -20,6 +20,7 @@ extern "C" {
 
 #include "ffmpeg_util.h"
 #include "h264_encoder.h"
+#include "reference_scaler.h"
 
 namespace media_proxy {
 
@@ -150,6 +151,7 @@ class Pipeline::Impl {
     decoder_->flags |= AV_CODEC_FLAG_LOW_DELAY;
     decoder_->thread_type = FF_THREAD_SLICE;
     decoder_->thread_count = CodecThreads();
+    referenceScaler_.Attach(decoder_.get());
     if (const int ret = avcodec_open2(decoder_.get(), decoder, nullptr); ret < 0) {
       throw Fatal("Could not open the HEVC decoder", ret);
     }
@@ -158,12 +160,20 @@ class Pipeline::Impl {
     converted_.reset(av_frame_alloc());
     rotated_.reset(av_frame_alloc());
     sws_.reset(sws_alloc_context());
+    // Also scales pictures the device scaled down back up to the frame size, ~4 MP per frame on a tablet.
+    sws_->threads = CodecThreads();
   }
 
   void Decode(const Input& input) {
+    // A key frame predicts from nothing, and an IDR drops every held picture anyway: scaling them would be wasted work.
+    // Pictures after a CRA that still predict from earlier ones (RASL) are not key frames, so Fit runs before them.
+    if (!input.isKeyFrame) {
+      referenceScaler_.Fit(input.pictureWidth, input.pictureHeight);
+    }
     if (const int ret = av_new_packet(packet_.get(), static_cast<int>(input.data.size())); ret < 0) {
       throw Fatal("Could not allocate a packet", ret);
     }
+    packet_->opaque = ReferenceScaler::SizeTag(input.pictureWidth, input.pictureHeight);
     std::copy(input.data.begin(), input.data.end(), packet_->data);
     packet_->pts = input.timestampMicros;
     packet_->dts = input.timestampMicros;
@@ -174,6 +184,7 @@ class Pipeline::Impl {
       throw Fatal("HEVC decode failed", ret);
     }
     DrainDecoder();
+    referenceScaler_.Prune();
   }
 
   [[nodiscard]] bool EncoderOpen() const { return h264_ || mjpegCtx_; }
@@ -224,17 +235,18 @@ class Pipeline::Impl {
       if (ret < 0) {
         throw Fatal("HEVC decode failed", ret);
       }
-      Encode(decoded_.get());
+      Encode(decoded_.get(), referenceScaler_.ContentSize(*decoded_));
       av_frame_unref(decoded_.get());
     }
   }
 
-  void Encode(AVFrame* decoded) {
+  // `content` is the part of the frame that holds the screen (see ReferenceScaler).
+  void Encode(AVFrame* decoded, std::pair<int, int> content) {
     const int64_t pts = decoded->pts;
     if (!AcceptFrame(pts)) {
       return;
     }
-    ApplyCrop(decoded);
+    const auto [visibleWidth, visibleHeight] = ApplyCrop(decoded, content);
     const int rotation = rotation_.load();
     if (rotation != appliedRotation_) {
       appliedRotation_ = rotation;
@@ -242,8 +254,8 @@ class Pipeline::Impl {
       keyFrameRequested_.store(true);
     }
     const bool turned = rotation == 90 || rotation == 270;
-    const int width = ScaledSize(decoded->width);
-    const int height = ScaledSize(decoded->height);
+    const int width = ScaledSize(visibleWidth);
+    const int height = ScaledSize(visibleHeight);
     const int outWidth = turned ? height : width;
     const int outHeight = turned ? width : height;
     OpenEncoder(outWidth, outHeight);
@@ -275,13 +287,26 @@ class Pipeline::Impl {
   }
 
   // Keeps the top-left part of the picture, without copying: only the size changes, the rows keep their stride.
-  void ApplyCrop(AVFrame* frame) const {
-    if (config_.cropWidth <= 0 || config_.cropHeight <= 0) {
-      return;
+  // Returns the visible size in whole-frame pixels: a picture the device scaled down is cropped to the matching
+  // smaller region, which the conversion scales back up, so the output size stays the same.
+  std::pair<int, int> ApplyCrop(AVFrame* frame, std::pair<int, int> content) const {
+    const bool cropped = config_.cropWidth > 0 && config_.cropHeight > 0;
+    const int visibleWidth = cropped ? std::min(config_.cropWidth, frame->width) : frame->width;
+    const int visibleHeight = cropped ? std::min(config_.cropHeight, frame->height) : frame->height;
+    const auto region = [](int visible, int whole, int part) {
+      if (part <= 0 || part >= whole) {
+        return visible;
+      }
+      return std::max(1, static_cast<int>(std::lround(static_cast<double>(visible) * part / whole)));
+    };
+    const int regionWidth = region(visibleWidth, frame->width, content.first);
+    const int regionHeight = region(visibleHeight, frame->height, content.second);
+    if (regionWidth != frame->width || regionHeight != frame->height) {
+      frame->crop_right = static_cast<size_t>(frame->width - regionWidth);
+      frame->crop_bottom = static_cast<size_t>(frame->height - regionHeight);
+      av_frame_apply_cropping(frame, AV_FRAME_CROP_UNALIGNED);
     }
-    frame->crop_right = static_cast<size_t>(std::max(0, frame->width - config_.cropWidth));
-    frame->crop_bottom = static_cast<size_t>(std::max(0, frame->height - config_.cropHeight));
-    av_frame_apply_cropping(frame, AV_FRAME_CROP_UNALIGNED);
+    return {visibleWidth, visibleHeight};
   }
 
   // A hardware session can die mid-stream (media-service reset): reopen once and retry; the new session starts
@@ -413,6 +438,8 @@ class Pipeline::Impl {
   bool sawKeyFrame_ = false;
   int openWidth_ = 0;
   int openHeight_ = 0;
+  // Declared before the decoder, which calls into it, so it is destroyed after the decoder.
+  ReferenceScaler referenceScaler_;
   CodecContext decoder_;
   CodecContext mjpegCtx_;
   Packet packet_;
@@ -461,7 +488,8 @@ Pipeline::~Pipeline() {
   }
 }
 
-void Pipeline::Push(std::vector<uint8_t> accessUnit, int64_t timestampMicros, bool isKeyFrame) {
+void Pipeline::Push(std::vector<uint8_t> accessUnit, int64_t timestampMicros, bool isKeyFrame, int pictureWidth,
+                    int pictureHeight) {
   {
     const std::scoped_lock<std::mutex> lock(mutex_);
     if (finishing_ || aborting_) {
@@ -482,7 +510,7 @@ void Pipeline::Push(std::vector<uint8_t> accessUnit, int64_t timestampMicros, bo
         return;
       }
     }
-    queue_.push_back({std::move(accessUnit), timestampMicros, isKeyFrame});
+    queue_.push_back({std::move(accessUnit), timestampMicros, isKeyFrame, pictureWidth, pictureHeight});
   }
   wake_.notify_one();
 }

@@ -7,7 +7,7 @@ import type {NalAccessUnit} from '../../src/types.js';
 export const H264_ENCODERS = listH264Encoders();
 export const HAS_H264 = H264_ENCODERS.length > 0;
 
-const RTP_TICKS_PER_FRAME = 400; // 60 fps at the device's 24 kHz video clock
+export const RTP_TICKS_PER_FRAME = 400; // 60 fps at the device's 24 kHz video clock
 
 function splitNals(stream: Buffer): Buffer[] {
   const starts: {at: number; length: number}[] = [];

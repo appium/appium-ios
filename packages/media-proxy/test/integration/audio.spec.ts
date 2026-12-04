@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {createTranscoder, transcode} from '../../src/transcoder.js';
 import type {AudioAccessUnit, NalAccessUnit, VideoAccessUnit} from '../../src/types.js';
 import {HAS_H264, readHevcFixture} from '../helpers/annexb.js';
+import {SKIP_WITHOUT_FFMPEG} from '../helpers/ffmpeg.js';
 
 const HEVC_FIXTURE = fileURLToPath(new URL('../../../test/fixtures/hevc-360x640-30f.h265', import.meta.url));
 // 1 s of 440 Hz (left) / 880 Hz (right) from AudioToolbox (`afconvert -d aace@48000`), stored as u16 BE length +
@@ -62,7 +63,7 @@ describe('AAC-ELD -> ADTS AAC-LC', {skip: !HAS_H264}, () => {
     });
   });
 
-  it('decodes back to the original tones', {skip: spawnSync('ffmpeg', ['-version']).error !== undefined}, async () => {
+  it('decodes back to the original tones', {skip: SKIP_WITHOUT_FFMPEG}, async () => {
     const adts = Buffer.concat((await transcodeAudio(readEld())).map((u) => u.data));
     const decoded = spawnSync('ffmpeg', ['-loglevel', 'error', '-f', 'aac', '-i', 'pipe:0', '-f', 's16le', 'pipe:1'], {
       input: adts,

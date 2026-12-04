@@ -3,6 +3,7 @@
 
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -111,7 +112,17 @@ class Session : public std::enable_shared_from_this<Session> {
     if (unit.empty()) {
       return;
     }
-    pipeline_->Push(std::move(unit), info[1].As<Napi::Number>().Int64Value(), info[2].As<Napi::Boolean>().Value());
+    // A picture size outside 1..16384 (or not an integer) is ignored: the picture is taken as the whole frame.
+    const auto optionalSize = [&info](size_t index) {
+      constexpr double kMaxSide = 16384;
+      if (info.Length() <= index || !info[index].IsNumber()) {
+        return 0;
+      }
+      const double value = info[index].As<Napi::Number>().DoubleValue();
+      return value >= 1 && value <= kMaxSide && std::floor(value) == value ? static_cast<int>(value) : 0;
+    };
+    pipeline_->Push(std::move(unit), info[1].As<Napi::Number>().Int64Value(), info[2].As<Napi::Boolean>().Value(),
+                    optionalSize(3), optionalSize(4));
   }
 
   void PushAudio(const Napi::CallbackInfo& info) {

@@ -11,6 +11,7 @@ import {loadNative} from '../../src/native.js';
 import {createTranscoder, resolveOptions} from '../../src/transcoder.js';
 import type {NativeConfig, NativeUnit, NalAccessUnit, VideoAccessUnit} from '../../src/types.js';
 import {h264NalTypes, H264_ENCODERS, readHevcFixture} from '../helpers/annexb.js';
+import {SKIP_WITHOUT_FFMPEG} from '../helpers/ffmpeg.js';
 
 const FIXTURE = fileURLToPath(new URL('../../../test/fixtures/hevc-360x640-30f.h265', import.meta.url));
 const BT709_FIXTURE = fileURLToPath(new URL('../../../test/fixtures/hevc-128x128-bt709-10f.h265', import.meta.url));
@@ -144,96 +145,84 @@ eachEncoder('HEVC -> H.264', (encoder) => {
     assert.strictEqual(units.length, FRAMES / 2);
   });
 
-  it(
-    'is decodable by an independent decoder',
-    {skip: spawnSync('ffprobe', ['-version']).error !== undefined},
-    async () => {
-      const units = await encode();
-      const dir = mkdtempSync(join(tmpdir(), 'media-proxy-'));
-      try {
-        const file = join(dir, 'out.h264');
-        writeFileSync(file, Buffer.concat(units.map((u) => u.data)));
-        const probe = spawnSync('ffprobe', [
-          '-v',
-          'error',
-          '-count_frames',
-          '-select_streams',
-          'v:0',
-          '-show_entries',
-          'stream=codec_name,width,height,nb_read_frames',
-          '-of',
-          'csv=p=0',
-          file,
-        ]);
-        assert.strictEqual(probe.stdout.toString().trim(), `h264,360,640,${FRAMES}`, probe.stderr.toString());
-      } finally {
-        rmSync(dir, {recursive: true, force: true});
-      }
-    },
-  );
+  it('is decodable by an independent decoder', {skip: SKIP_WITHOUT_FFMPEG}, async () => {
+    const units = await encode();
+    const dir = mkdtempSync(join(tmpdir(), 'media-proxy-'));
+    try {
+      const file = join(dir, 'out.h264');
+      writeFileSync(file, Buffer.concat(units.map((u) => u.data)));
+      const probe = spawnSync('ffprobe', [
+        '-v',
+        'error',
+        '-count_frames',
+        '-select_streams',
+        'v:0',
+        '-show_entries',
+        'stream=codec_name,width,height,nb_read_frames',
+        '-of',
+        'csv=p=0',
+        file,
+      ]);
+      assert.strictEqual(probe.stdout.toString().trim(), `h264,360,640,${FRAMES}`, probe.stderr.toString());
+    } finally {
+      rmSync(dir, {recursive: true, force: true});
+    }
+  });
 
-  it(
-    'keeps the pixel values of a BT.709 source',
-    {skip: spawnSync('ffmpeg', ['-version']).error !== undefined},
-    async () => {
-      // The fixture is a flat (Y, U, V) = (63, 102, 240) picture tagged BT.709, like the H.264 output.
-      const size = 128;
-      const units = await encode({}, BT709_FIXTURE);
-      const dir = mkdtempSync(join(tmpdir(), 'media-proxy-'));
-      try {
-        const file = join(dir, 'out.h264');
-        writeFileSync(file, Buffer.concat(units.map((u) => u.data)));
-        const raw = spawnSync(
-          'ffmpeg',
-          ['-v', 'error', '-i', file, '-frames:v', '1', '-pix_fmt', 'yuv420p', '-f', 'rawvideo', '-'],
-          {maxBuffer: 1 << 24},
-        ).stdout;
-        const chroma = (size / 2) ** 2;
-        const centre = (plane: number, width: number) => raw[plane + (width / 2) * width + width / 2];
-        const [y, u, v] = [centre(0, size), centre(size * size, size / 2), centre(size * size + chroma, size / 2)];
-        for (const [got, want] of [
-          [y, 63],
-          [u, 102],
-          [v, 240],
-        ]) {
-          assert.ok(Math.abs(got - want) <= 3, `expected ${want}, got ${got} (Y,U,V = ${y},${u},${v})`);
-        }
-      } finally {
-        rmSync(dir, {recursive: true, force: true});
+  it('keeps the pixel values of a BT.709 source', {skip: SKIP_WITHOUT_FFMPEG}, async () => {
+    // The fixture is a flat (Y, U, V) = (63, 102, 240) picture tagged BT.709, like the H.264 output.
+    const size = 128;
+    const units = await encode({}, BT709_FIXTURE);
+    const dir = mkdtempSync(join(tmpdir(), 'media-proxy-'));
+    try {
+      const file = join(dir, 'out.h264');
+      writeFileSync(file, Buffer.concat(units.map((u) => u.data)));
+      const raw = spawnSync(
+        'ffmpeg',
+        ['-v', 'error', '-i', file, '-frames:v', '1', '-pix_fmt', 'yuv420p', '-f', 'rawvideo', '-'],
+        {maxBuffer: 1 << 24},
+      ).stdout;
+      const chroma = (size / 2) ** 2;
+      const centre = (plane: number, width: number) => raw[plane + (width / 2) * width + width / 2];
+      const [y, u, v] = [centre(0, size), centre(size * size, size / 2), centre(size * size + chroma, size / 2)];
+      for (const [got, want] of [
+        [y, 63],
+        [u, 102],
+        [v, 240],
+      ]) {
+        assert.ok(Math.abs(got - want) <= 3, `expected ${want}, got ${got} (Y,U,V = ${y},${u},${v})`);
       }
-    },
-  );
+    } finally {
+      rmSync(dir, {recursive: true, force: true});
+    }
+  });
 
-  it(
-    'tags the stream as limited-range BT.709',
-    {skip: spawnSync('ffprobe', ['-version']).error !== undefined},
-    async () => {
-      const units = await encode({}, BT709_FIXTURE);
-      const dir = mkdtempSync(join(tmpdir(), 'media-proxy-'));
-      try {
-        const file = join(dir, 'out.h264');
-        writeFileSync(file, Buffer.concat(units.map((u) => u.data)));
-        const probe = spawnSync('ffprobe', [
-          '-v',
-          'error',
-          '-select_streams',
-          'v:0',
-          '-of',
-          'json',
-          '-show_entries',
-          'stream=color_range,color_space,color_transfer,color_primaries',
-          file,
-        ]);
-        const [stream] = JSON.parse(probe.stdout.toString()).streams;
-        assert.deepStrictEqual(
-          [stream.color_range, stream.color_space, stream.color_transfer, stream.color_primaries],
-          ['tv', 'bt709', 'bt709', 'bt709'],
-        );
-      } finally {
-        rmSync(dir, {recursive: true, force: true});
-      }
-    },
-  );
+  it('tags the stream as limited-range BT.709', {skip: SKIP_WITHOUT_FFMPEG}, async () => {
+    const units = await encode({}, BT709_FIXTURE);
+    const dir = mkdtempSync(join(tmpdir(), 'media-proxy-'));
+    try {
+      const file = join(dir, 'out.h264');
+      writeFileSync(file, Buffer.concat(units.map((u) => u.data)));
+      const probe = spawnSync('ffprobe', [
+        '-v',
+        'error',
+        '-select_streams',
+        'v:0',
+        '-of',
+        'json',
+        '-show_entries',
+        'stream=color_range,color_space,color_transfer,color_primaries',
+        file,
+      ]);
+      const [stream] = JSON.parse(probe.stdout.toString()).streams;
+      assert.deepStrictEqual(
+        [stream.color_range, stream.color_space, stream.color_transfer, stream.color_primaries],
+        ['tv', 'bt709', 'bt709', 'bt709'],
+      );
+    } finally {
+      rmSync(dir, {recursive: true, force: true});
+    }
+  });
 
   // OpenH264 rejects some parameter combinations that the other encoders take in stride.
   it('encodes frames too short for several slices', {skip: encoder !== 'libopenh264'}, async () => {

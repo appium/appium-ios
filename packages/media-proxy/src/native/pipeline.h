@@ -72,8 +72,11 @@ class Pipeline {
   // changes shape, makes the encoder start a new stream with a key frame.
   void SetRotation(int degrees) { rotation_.store(degrees); }
 
-  // One access unit with 4-byte start codes. Non-blocking; overflow drops to the next key frame.
-  void Push(std::vector<uint8_t> accessUnit, int64_t timestampMicros, bool isKeyFrame);
+  // One access unit with 4-byte start codes. Non-blocking; overflow drops to the next key frame. `pictureWidth` and
+  // `pictureHeight` are the top-left part of the decoded frame that holds the screen, as the device reports it per
+  // picture; 0 means the whole frame.
+  void Push(std::vector<uint8_t> accessUnit, int64_t timestampMicros, bool isKeyFrame, int pictureWidth = 0,
+            int pictureHeight = 0);
   // Drains queued input, flushes the codecs, then calls `onDone` from the worker thread (once).
   void Finish(DoneCallback onDone);
 
@@ -86,6 +89,8 @@ class Pipeline {
     std::vector<uint8_t> data;
     int64_t timestampMicros = 0;
     bool isKeyFrame = false;
+    int pictureWidth = 0;
+    int pictureHeight = 0;
   };
   class Impl;
 
