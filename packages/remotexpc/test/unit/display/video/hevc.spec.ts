@@ -9,6 +9,7 @@ import {
   hevcCodecStringFromSps,
   isKeyNalType,
   nalTypeOf,
+  parseDisplayServiceTrailer,
   toAnnexB,
   toLengthPrefixed,
 } from '../../../../src/services/ios/display/video/hevc.js';
@@ -189,6 +190,36 @@ describe('HEVC helpers', function () {
       const [result] = depacketizer.push(nal);
 
       assert.deepStrictEqual(result.subarray(2), Buffer.from('slice'));
+    });
+
+    it('reports the sizes the trailer carries and strips trailers of any size', function () {
+      const depacketizer = new HevcDepacketizer();
+      // iPad 1632x2176 coded, 1640x2360 display
+      const trailer = Buffer.from('06600880000003000006680938' + '03', 'hex');
+      const nal = makeNal(1, Buffer.concat([Buffer.from('slice'), trailer]));
+
+      const [result] = depacketizer.push(nal);
+
+      assert.deepStrictEqual(result.subarray(2), Buffer.from('slice'));
+      assert.deepStrictEqual(depacketizer.takePictureSize(), {
+        codedWidth: 1632,
+        codedHeight: 2176,
+        displayWidth: 1640,
+        displayHeight: 2360,
+      });
+      assert.strictEqual(depacketizer.takePictureSize(), undefined);
+    });
+
+    it('does not read a trailer off a parameter set or a slice with other trailing bytes', function () {
+      assert.strictEqual(parseDisplayServiceTrailer(makeNal(HevcNalType.SPS, DISPLAY_SERVICE_TRAILER)), undefined);
+      const wrongMarker = Buffer.from(DISPLAY_SERVICE_TRAILER);
+      wrongMarker[6] = 0x01;
+      assert.strictEqual(parseDisplayServiceTrailer(makeNal(1, wrongMarker)), undefined);
+      const zeroSize = Buffer.from('0000000000000300000000000003', 'hex');
+      assert.strictEqual(
+        parseDisplayServiceTrailer(makeNal(1, Buffer.concat([Buffer.from('x'), zeroSize]))),
+        undefined,
+      );
     });
 
     it('leaves a NAL without the trailer untouched', function () {

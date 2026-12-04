@@ -220,4 +220,69 @@ describe('AccessUnitAssembler', function () {
 
     assert.strictEqual(assembler.stats.packetsReceived, 2);
   });
+
+  describe('resolution switches', function () {
+    /** The device's size trailer: coded w/h, 00 00 03 00 00, display w/h, 03. */
+    function sized(nalType: number, codedWidth: number, codedHeight: number): Buffer {
+      const trailer = Buffer.alloc(14);
+      trailer.writeUInt16BE(codedWidth, 0);
+      trailer.writeUInt16BE(codedHeight, 2);
+      trailer.set([0, 0, 3, 0, 0], 4);
+      trailer.writeUInt16BE(1640, 9);
+      trailer.writeUInt16BE(2360, 11);
+      trailer[13] = 3;
+      return makeNal(nalType, Buffer.concat([Buffer.from('slice'), trailer]));
+    }
+
+    function feed(assembler: AccessUnitAssembler, nal: Buffer, sequence: number) {
+      return assembler.push(packet(nal, {sequence, marker: true}));
+    }
+
+    it('attaches the picture size and strips the trailer', function () {
+      const assembler = new AccessUnitAssembler();
+
+      const unit = feed(assembler, sized(HevcNalType.IDR_W_RADL, 1632, 2176), 1);
+
+      assert.deepStrictEqual(unit?.size, {
+        codedWidth: 1632,
+        codedHeight: 2176,
+        displayWidth: 1640,
+        displayHeight: 2360,
+      });
+      assert.deepStrictEqual(unit?.nals[0].subarray(2), Buffer.from('slice'));
+    });
+
+    it('drops the pictures after a switch until the next keyframe and asks for one', function () {
+      const assembler = new AccessUnitAssembler();
+
+      assert.ok(feed(assembler, sized(HevcNalType.IDR_W_RADL, 1632, 2176), 1));
+      assert.ok(feed(assembler, sized(1, 1632, 2176), 2));
+      assert.strictEqual(assembler.takeResyncRequest(), false);
+
+      // Switched to the SPS size: refs are rescaled, a standard decoder smears
+      assert.strictEqual(feed(assembler, sized(1, 1648, 2384), 3), undefined);
+      assert.strictEqual(assembler.takeResyncRequest(), true);
+      assert.strictEqual(assembler.takeResyncRequest(), false);
+      // Back at the keyframe size, but its reference is gone
+      assert.strictEqual(feed(assembler, sized(1, 1632, 2176), 4), undefined);
+
+      assert.ok(feed(assembler, sized(HevcNalType.IDR_W_RADL, 1632, 2176), 5));
+      assert.ok(feed(assembler, sized(1, 1632, 2176), 6));
+      assert.deepStrictEqual(assembler.stats.resolutionSwitches, 1);
+      assert.strictEqual(assembler.stats.accessUnitsDropped, 2);
+      assert.strictEqual(assembler.stats.accessUnitsEmitted, 4);
+    });
+
+    it('keeps a stream that never switches, or carries no size, intact', function () {
+      const steady = new AccessUnitAssembler();
+      assert.ok(feed(steady, sized(HevcNalType.IDR_W_RADL, 1216, 2656), 1));
+      assert.ok(feed(steady, sized(1, 1216, 2656), 2));
+      assert.strictEqual(steady.stats.resolutionSwitches, 0);
+
+      const unsized = new AccessUnitAssembler();
+      assert.ok(feed(unsized, IDR, 1));
+      assert.ok(feed(unsized, DELTA, 2));
+      assert.strictEqual(unsized.stats.accessUnitsDropped, 0);
+    });
+  });
 });

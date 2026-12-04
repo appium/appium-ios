@@ -4,6 +4,7 @@ import {type RtpPacket, isNextSequence} from '../transport/rtp.js';
 import {
   HevcDepacketizer,
   HevcNalType,
+  type PictureSize,
   buildHevcDecoderConfigurationRecord,
   hevcCodecStringFromSps,
   isKeyNalType,
@@ -29,6 +30,8 @@ export interface VideoAccessUnit {
   timestamp: number;
   /** Monotonic host time when the unit completed, from `performance.now()`. */
   receivedAt: number;
+  /** Coded and display size the device reported for this picture; absent if the stream carries no size trailer. */
+  size?: PictureSize;
 }
 
 /** The HEVC parameter sets cached from the stream. */
@@ -49,8 +52,13 @@ export interface ScreenStreamStats {
   packetsLost: number;
   /** Access units completed and delivered. */
   accessUnitsEmitted: number;
-  /** Access units discarded because a packet in them was lost. */
+  /** Access units discarded because a packet in them was lost, or because they follow a resolution switch. */
   accessUnitsDropped: number;
+  /**
+   * Times the device re-coded the pictures of a GOP at another size than its keyframe. A standard decoder cannot follow
+   * that (the references are rescaled), so the pictures are dropped until the next keyframe.
+   */
+  resolutionSwitches: number;
 }
 
 /**
@@ -78,6 +86,7 @@ export class AccessUnitAssembler {
     packetsLost: 0,
     accessUnitsEmitted: 0,
     accessUnitsDropped: 0,
+    resolutionSwitches: 0,
   };
 
   private currentNals: Buffer[] = [];
@@ -86,6 +95,11 @@ export class AccessUnitAssembler {
   private currentTimestamp = 0;
   private currentCorrupt = false;
   private lastSequence: number | undefined;
+  /** Coded size of the keyframe that started the current GOP; `undefined` until a keyframe arrives. */
+  private gopSize: PictureSize | undefined;
+  /** Set while pictures are being dropped until the next keyframe after a resolution switch. */
+  private awaitingKeyFrame = false;
+  private resyncRequested = false;
 
   /**
    * Feeds one RTP packet, returning a completed access unit when the packet
@@ -115,6 +129,16 @@ export class AccessUnitAssembler {
     }
 
     return packet.marker ? this.completeAccessUnit() : undefined;
+  }
+
+  /**
+   * Returns whether a resolution switch made the assembler start dropping pictures since the last call, so the
+   * caller can ask the device for a keyframe instead of waiting for the next scheduled one.
+   */
+  takeResyncRequest(): boolean {
+    const {resyncRequested} = this;
+    this.resyncRequested = false;
+    return resyncRequested;
   }
 
   /** Parameter sets seen so far; complete once VPS, SPS and PPS have arrived. */
@@ -209,6 +233,7 @@ export class AccessUnitAssembler {
     const nals = this.currentNals;
     const isKeyFrame = this.currentIsKey;
     const corrupt = this.currentCorrupt;
+    const size = this.depacketizer.takePictureSize();
 
     this.currentNals = [];
     this.currentBytes = 0;
@@ -222,7 +247,45 @@ export class AccessUnitAssembler {
       return undefined;
     }
 
+    if (this.followsResolutionSwitch(isKeyFrame, size)) {
+      this.statsInternal.accessUnitsDropped += 1;
+      return undefined;
+    }
+
     this.statsInternal.accessUnitsEmitted += 1;
-    return {nals, isKeyFrame, timestamp: this.currentTimestamp, receivedAt: performance.now()};
+    return {nals, isKeyFrame, timestamp: this.currentTimestamp, receivedAt: performance.now(), size};
+  }
+
+  /**
+   * Tracks the coded size of the current GOP and returns whether this picture cannot be decoded because of it.
+   *
+   * The device can re-code the pictures after a keyframe at another size, predicting them from the rescaled
+   * keyframe. Only Apple's own receiver can decode that; FFmpeg and VideoToolbox render smeared blocks that grow
+   * until the next keyframe, so everything from the switch on is dropped.
+   */
+  private followsResolutionSwitch(isKeyFrame: boolean, size: PictureSize | undefined): boolean {
+    if (isKeyFrame) {
+      this.gopSize = size;
+      this.awaitingKeyFrame = false;
+      return false;
+    }
+    if (this.awaitingKeyFrame) {
+      return true;
+    }
+    const {gopSize} = this;
+    if (!gopSize || !size || (size.codedWidth === gopSize.codedWidth && size.codedHeight === gopSize.codedHeight)) {
+      return false;
+    }
+    this.statsInternal.resolutionSwitches += 1;
+    // Every GOP can switch, so warn once and keep the rest at debug level
+    const logSwitch = this.statsInternal.resolutionSwitches === 1 ? log.warn : log.debug;
+    logSwitch.call(
+      log,
+      `The device switched the picture size from ${gopSize.codedWidth}x${gopSize.codedHeight} to ` +
+        `${size.codedWidth}x${size.codedHeight} inside a GOP; dropping pictures until the next keyframe`,
+    );
+    this.awaitingKeyFrame = true;
+    this.resyncRequested = true;
+    return true;
   }
 }
