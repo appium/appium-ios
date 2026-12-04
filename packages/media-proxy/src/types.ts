@@ -1,4 +1,4 @@
-/** Per-picture size metadata (structural: remotexpc's `PictureSize`). */
+/** Per-picture size metadata, the same shape as remotexpc's `PictureSize` (structural, no dependency on it). */
 export interface PictureSizeInfo {
   codedWidth: number;
   codedHeight: number;

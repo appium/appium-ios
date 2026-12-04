@@ -1,7 +1,7 @@
 import type {NalAccessUnit} from './types.js';
 
-/** Width and height in pixels. */
-export interface PictureSize {
+/** The size, in pixels, the device coded a picture at: the part of the decoded frame that holds the screen. */
+export interface CodedSize {
   width: number;
   height: number;
 }
@@ -26,7 +26,7 @@ const isDimension = (value: unknown): value is number =>
  * stripped it, as remotexpc does when the version in use provides it), otherwise the trailer still on its last slice.
  * Undefined when neither is there or the values are out of range; then the picture fills the decoded frame.
  */
-export function pictureSizeOf(au: Pick<NalAccessUnit, 'nals' | 'size'>): PictureSize | undefined {
+export function pictureSizeOf(au: Pick<NalAccessUnit, 'nals' | 'size'>): CodedSize | undefined {
   if (au.size) {
     const {codedWidth, codedHeight} = au.size;
     return isDimension(codedWidth) && isDimension(codedHeight) ? {width: codedWidth, height: codedHeight} : undefined;

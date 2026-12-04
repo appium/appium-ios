@@ -36,6 +36,7 @@ export type {
   JpegStreamOptions,
   MjpegOptions,
   NalAccessUnit,
+  PictureSizeInfo,
   Rotation,
   TranscoderOptions,
   VideoAccessUnit,

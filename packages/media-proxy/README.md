@@ -101,7 +101,9 @@ codes 1632x2176 of its 1648x2384 frames after most keyframes) and switch back wi
 then predicts from reference pictures scaled to the new size. Each picture reports its size: remotexpc passes it as
 `VideoAccessUnit.size` when the version in use provides it (pass the unit to `push()` as it is), otherwise it is read from the trailer after the
 picture's slice data. The pipeline follows it: it scales the reference pictures before decoding a picture of another size
-and scales the picture back up, so the output keeps the full frame size and `crop` stays in full-frame pixels.
+and scales the picture back up, so the output keeps the full frame size and `crop` stays in full-frame pixels. This
+covers 8-bit 4:2:0 streams, which is what the devices send; in any other pixel format the sizes are ignored and the
+picture is decoded as it is.
 Without this, the picture smears until the next keyframe.
 
 Options, defaults and validation (`RangeError`) match coresim's `VideoStreamOptions` and

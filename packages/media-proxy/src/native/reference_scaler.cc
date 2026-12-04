@@ -17,6 +17,9 @@ namespace {
 
 constexpr unsigned kSizeBits = 16U;
 constexpr uintptr_t kSizeMask = (uintptr_t{1} << kSizeBits) - 1;
+// More pictures than any HEVC DPB holds: an access unit with many pictures that are never output (RASL,
+// pic_output_flag=0) prunes released ones before the packet returns.
+constexpr size_t kPruneAbove = 32;
 
 int ScalerThreads() {
   constexpr int kMaxThreads = 4;
@@ -60,14 +63,19 @@ void ReferenceScaler::Track(const AVCodecContext& ctx, const AVFrame& frame) {
   if (frame.format != AV_PIX_FMT_YUV420P && frame.format != AV_PIX_FMT_YUVJ420P) {
     return;
   }
+  if (references_.size() >= kPruneAbove) {
+    Prune();
+  }
   Frame ref(av_frame_clone(&frame));
   // Untracked (out of memory), the picture is never scaled; the decode itself is unaffected.
   if (!ref) {
     return;
   }
-  // get_buffer2 sees the aligned allocation size; the decoder trims the frame to the stream's size afterwards.
-  ref->width = ctx.width;
-  ref->height = ctx.height;
+  // The frame is coded_width x coded_height here (HEVC exports its cropping, FF_CODEC_CAP_EXPORTS_CROPPING). Output
+  // frames are trimmed to the conformance window, ctx.width x ctx.height, and so are the content sizes; the min keeps
+  // Fit inside the planes should that ever differ.
+  ref->width = std::min(ctx.width, frame.width);
+  ref->height = std::min(ctx.height, frame.height);
   const auto tag = reinterpret_cast<uintptr_t>(frame.opaque);
   const int width = Fitted(static_cast<int>(tag >> kSizeBits), ref->width);
   const int height = Fitted(static_cast<int>(tag & kSizeMask), ref->height);
@@ -89,7 +97,7 @@ void ReferenceScaler::Fit(int width, int height) {
 
 std::pair<int, int> ReferenceScaler::ContentSize(const AVFrame& frame) const {
   for (const Reference& ref : references_) {
-    if (ref.frame->data[0] == frame.data[0]) {
+    if (frame.buf[0] != nullptr && ref.frame->buf[0]->data == frame.buf[0]->data) {
       return {std::min(ref.width, frame.width), std::min(ref.height, frame.height)};
     }
   }

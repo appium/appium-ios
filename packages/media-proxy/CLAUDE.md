@@ -11,7 +11,8 @@ an LGPL-only FFmpeg build; TS wrapper under `src/`.
 - `npm run build:prebuilds [-- --arch x64]` — prebuildify + bundles the FFmpeg libs into `prebuilds/<platform>-<arch>` (CI)
 - `node scripts/bench.mjs clip.h265` — real-time fps/latency/RSS-growth report (use a UI-like clip: OpenH264's screen-content mode is tuned for it and is slower on synthetic test patterns)
 - `npm run test:unit` — pure TS, fake native backend, no addon needed
-- `npm run test:integration` — needs the addon (`build:addon` first)
+- `npm run test:integration` — needs the addon (`build:addon` first); the pixel checks need the `ffmpeg` CLI and skip without it, unless
+  `MEDIA_PROXY_TEST_REQUIRE_FFMPEG` is set (CI sets it on Ubuntu)
 - `npm run format:cpp:check` / `lint:cpp` — clang-format / clang-tidy over `src/native`
 
 ## Layout
@@ -61,4 +62,5 @@ Released through the repo's lerna flow like `tuntap`/`coresim`: `release.yml` ru
 package is being published (`PREBUILT` in `scripts/detect-release-packages.mjs`) and merges the artifacts into `prebuilds/`.
 Bumping FFmpeg needs the pins in `build-ffmpeg.sh` and `THIRD_PARTY_NOTICES.md` (the source pointer for the LGPL).
 `reference_scaler.h` relies on libavcodec internals (when `get_buffer2` runs and that decoder-held reference pictures
-can be written in place) and `static_assert`s the libavcodec major: re-check it and the `picture-size` integration tests on a bump.
+can be written in place) and `static_assert`s libavcodec 62.28: any other version fails the build until it is re-checked
+with the `picture-size` integration tests.

@@ -118,5 +118,14 @@ jobs:
           "$(command -v python3 || command -v python)" packages/media-proxy/scripts/ci/fetch-openh264.py
           echo "MEDIA_PROXY_OPENH264_PATH=${MEDIA_PROXY_OPENH264_PATH}" >> "$GITHUB_ENV"
 
+      # The pixel checks decode the output with the ffmpeg CLI and skip without it; on Ubuntu they must run, since
+      # they are what proves the reference scaling (picture-size.spec.ts).
+      - name: Install the ffmpeg CLI
+        if: ${{ contains(inputs.image, 'ubuntu') && inputs.test-command == 'test:integration' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          echo "MEDIA_PROXY_TEST_REQUIRE_FFMPEG=1" >> "$GITHUB_ENV"
+
       - name: Run ${{ inputs.test-name }}
         run: npm run ${{ inputs.test-command }} --workspace packages/media-proxy

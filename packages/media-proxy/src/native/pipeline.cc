@@ -165,7 +165,11 @@ class Pipeline::Impl {
   }
 
   void Decode(const Input& input) {
-    referenceScaler_.Fit(input.pictureWidth, input.pictureHeight);
+    // A key frame predicts from nothing, and an IDR drops every held picture anyway: scaling them would be wasted work.
+    // Pictures after a CRA that still predict from earlier ones (RASL) are not key frames, so Fit runs before them.
+    if (!input.isKeyFrame) {
+      referenceScaler_.Fit(input.pictureWidth, input.pictureHeight);
+    }
     if (const int ret = av_new_packet(packet_.get(), static_cast<int>(input.data.size())); ret < 0) {
       throw Fatal("Could not allocate a packet", ret);
     }
