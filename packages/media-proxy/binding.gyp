@@ -14,7 +14,8 @@
         "src/native/h264_encoder.cc",
         "src/native/openh264_encoder.cc",
         "src/native/audio_pipeline.cc",
-        "src/native/pipeline.cc"
+        "src/native/pipeline.cc",
+        "src/native/reference_scaler.cc"
       ],
       "include_dirs": [
         "<!@(node -p \"require('node-addon-api').include\")",

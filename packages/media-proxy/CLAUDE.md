@@ -20,7 +20,7 @@ an LGPL-only FFmpeg build; TS wrapper under `src/`.
   `Transcoder` (takes an injectable `NativeModule`, which is how unit tests run), `transcode()`.
 - `src/native.ts` — lazy memoized loader; throws `MediaProxyUnavailableError` (never at import).
 - `src/picture-size.ts` — reads the per-picture size trailer the device appends to its slices; `push()` passes it to
-  the native side, which scales the decoder's reference pictures in place when the size changes (`pipeline.cc`).
+  the native side, which scales the decoder's reference pictures in place when the size changes (`reference_scaler.{h,cc}`).
 - `src/queue.ts` — bounded queue; on overflow drops until the next keyframe (H.264) like coresim's.
 - `src/framing/` — APST (mirrors the Android settings app's streaming-protocol) and MJPEG multipart/HTTP.
 - `src/native/` — C++. `audio_pipeline.{h,cc}` is its own worker (AAC-ELD decode → FIFO → native AAC-LC encode → ADTS
@@ -60,3 +60,5 @@ an LGPL-only FFmpeg build; TS wrapper under `src/`.
 Released through the repo's lerna flow like `tuntap`/`coresim`: `release.yml` runs `media-proxy-prebuild.yml` when the
 package is being published (`PREBUILT` in `scripts/detect-release-packages.mjs`) and merges the artifacts into `prebuilds/`.
 Bumping FFmpeg needs the pins in `build-ffmpeg.sh` and `THIRD_PARTY_NOTICES.md` (the source pointer for the LGPL).
+`reference_scaler.h` relies on libavcodec internals (when `get_buffer2` runs and that decoder-held reference pictures
+can be written in place) and `static_assert`s the libavcodec major: re-check it and the `picture-size` integration tests on a bump.

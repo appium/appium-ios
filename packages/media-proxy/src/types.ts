@@ -1,3 +1,11 @@
+/** Per-picture size metadata (structural: remotexpc's `PictureSize`). */
+export interface PictureSizeInfo {
+  codedWidth: number;
+  codedHeight: number;
+  displayWidth?: number;
+  displayHeight?: number;
+}
+
 /**
  * One native HEVC access unit as produced by `appium-ios-remotexpc`'s `ScreenStreamCapture`
  * (structural, so this package has no dependency on it): bare NAL units, no start codes.
@@ -10,10 +18,11 @@ export interface NalAccessUnit {
   /** `performance.now()` when the unit arrived; aligns video with audio. Defaults to the push time. */
   receivedAt?: number;
   /**
-   * Size the device coded this picture at, from remotexpc's `VideoAccessUnit.size`. When it is smaller than the frame
-   * the device scaled the screen into its top-left part; see `pictureSizeOf()`.
+   * Size the device coded this picture at, as `appium-ios-remotexpc` reports it in `VideoAccessUnit.size` when the
+   * version in use provides it. A size smaller than the frame means the device scaled the screen into the frame's
+   * top-left part. Without it, the size is read from the trailer the device appends to the last slice, if present.
    */
-  size?: {codedWidth: number; codedHeight: number};
+  size?: PictureSizeInfo;
 }
 
 /**
@@ -142,7 +151,7 @@ export interface NativeConfig {
 export interface NativeTranscoderHandle {
   /**
    * Each chunk is one bare HEVC NAL unit (no start code). `pictureWidth`/`pictureHeight` are the part of the decoded
-   * frame that holds the screen (`pictureSizeOf()`); 0 or omitted means the whole frame.
+   * frame that holds the screen (see `NalAccessUnit.size`); 0 or omitted means the whole frame.
    */
   push(
     chunks: Buffer[],
