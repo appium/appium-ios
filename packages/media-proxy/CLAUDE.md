@@ -19,6 +19,8 @@ an LGPL-only FFmpeg build; TS wrapper under `src/`.
 - `src/transcoder.ts` — option validation/defaults, `TimestampConverter` (RTP 32-bit unwrap → µs),
   `Transcoder` (takes an injectable `NativeModule`, which is how unit tests run), `transcode()`.
 - `src/native.ts` — lazy memoized loader; throws `MediaProxyUnavailableError` (never at import).
+- `src/picture-size.ts` — reads the per-picture size trailer the device appends to its slices; `push()` passes it to
+  the native side, which scales the decoder's reference pictures in place when the size changes (`pipeline.cc`).
 - `src/queue.ts` — bounded queue; on overflow drops until the next keyframe (H.264) like coresim's.
 - `src/framing/` — APST (mirrors the Android settings app's streaming-protocol) and MJPEG multipart/HTTP.
 - `src/native/` — C++. `audio_pipeline.{h,cc}` is its own worker (AAC-ELD decode → FIFO → native AAC-LC encode → ADTS

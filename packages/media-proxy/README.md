@@ -96,6 +96,14 @@ are also the clockwise degrees to pass as `rotation`). The crop is applied first
 without a copy, then the picture is scaled and turned, so `scale` and the output size refer to the cropped,
 turned picture. A crop larger than the picture keeps the whole picture.
 
+Some devices scale the screen into a smaller top-left part of the frame for a while (an iPad (A16) on iPadOS 27.0
+codes 1632x2176 of its 1648x2384 frames after most keyframes) and switch back without a keyframe; their own decoder
+then predicts from reference pictures scaled to the new size. Each picture reports its size: remotexpc passes it as
+`VideoAccessUnit.size` (pass the unit to `push()` as it is), otherwise it is read from the trailer after the
+picture's slice data. The pipeline follows it: it scales the reference pictures before decoding a picture of another size
+and scales the picture back up, so the output keeps the full frame size and `crop` stays in full-frame pixels.
+Without this, the picture smears until the next keyframe.
+
 Options, defaults and validation (`RangeError`) match coresim's `VideoStreamOptions` and
 `JpegStreamOptions`. Android-only options (`resolution`, `localPort`, ...) are not supported.
 

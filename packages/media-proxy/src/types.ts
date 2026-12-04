@@ -9,6 +9,11 @@ export interface NalAccessUnit {
   timestamp: number;
   /** `performance.now()` when the unit arrived; aligns video with audio. Defaults to the push time. */
   receivedAt?: number;
+  /**
+   * Size the device coded this picture at, from remotexpc's `VideoAccessUnit.size`. When it is smaller than the frame
+   * the device scaled the screen into its top-left part; see `pictureSizeOf()`.
+   */
+  size?: {codedWidth: number; codedHeight: number};
 }
 
 /**
@@ -135,8 +140,17 @@ export interface NativeConfig {
 }
 
 export interface NativeTranscoderHandle {
-  /** Each chunk is one bare HEVC NAL unit (no start code). */
-  push(chunks: Buffer[], timestampMicros: number, isKeyFrame: boolean): void;
+  /**
+   * Each chunk is one bare HEVC NAL unit (no start code). `pictureWidth`/`pictureHeight` are the part of the decoded
+   * frame that holds the screen (`pictureSizeOf()`); 0 or omitted means the whole frame.
+   */
+  push(
+    chunks: Buffer[],
+    timestampMicros: number,
+    isKeyFrame: boolean,
+    pictureWidth?: number,
+    pictureHeight?: number,
+  ): void;
   /** One AAC-ELD access unit (only with `audio`). */
   pushAudio(data: Buffer, timestampMicros: number): void;
   /** Forces the next H.264 output to be an IDR frame (used to resync after an overflow). */

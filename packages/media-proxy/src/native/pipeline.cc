@@ -5,14 +5,18 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <deque>
 #include <exception>
 #include <mutex>
 #include <utility>
+#include <vector>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
+#include <libavutil/buffer.h>
 #include <libavutil/error.h>
 #include <libavutil/frame.h>
+#include <libavutil/imgutils.h>
 #include <libavutil/log.h>
 #include <libavutil/opt.h>
 #include <libswscale/swscale.h>
@@ -161,6 +165,8 @@ class Pipeline::Impl {
   }
 
   void Decode(const Input& input) {
+    FitReferences(input.pictureWidth, input.pictureHeight);
+    pictureSizes_.push_back({input.timestampMicros, input.pictureWidth, input.pictureHeight});
     if (const int ret = av_new_packet(packet_.get(), static_cast<int>(input.data.size())); ret < 0) {
       throw Fatal("Could not allocate a packet", ret);
     }
@@ -174,6 +180,7 @@ class Pipeline::Impl {
       throw Fatal("HEVC decode failed", ret);
     }
     DrainDecoder();
+    DropReleasedReferences();
   }
 
   [[nodiscard]] bool EncoderOpen() const { return h264_ || mjpegCtx_; }
@@ -224,17 +231,114 @@ class Pipeline::Impl {
       if (ret < 0) {
         throw Fatal("HEVC decode failed", ret);
       }
-      Encode(decoded_.get());
+      const PictureSize picture = TakePictureSize(decoded_->pts);
+      if (picture.width > 0 && picture.height > 0) {
+        TrackReference(*decoded_, picture);
+      }
+      Encode(decoded_.get(), picture);
       av_frame_unref(decoded_.get());
     }
   }
 
-  void Encode(AVFrame* decoded) {
+  struct PictureSize {
+    int64_t pts = 0;
+    int width = 0;
+    int height = 0;
+  };
+
+  struct Reference {
+    Frame frame;
+    int width = 0;
+    int height = 0;
+  };
+
+  PictureSize TakePictureSize(int64_t pts) {
+    while (!pictureSizes_.empty() && pictureSizes_.front().pts < pts) {
+      pictureSizes_.pop_front();
+    }
+    if (pictureSizes_.empty() || pictureSizes_.front().pts != pts) {
+      return {};
+    }
+    const PictureSize size = pictureSizes_.front();
+    pictureSizes_.pop_front();
+    return size;
+  }
+
+  // The device can scale the screen into a smaller top-left part of the frame and switch back without a key frame;
+  // its own decoder then predicts the next picture from the reference pictures scaled to the new size. A standard
+  // decoder uses them as they are, so the picture smears until the next key frame. Pictures the decoder still holds
+  // (it shares their buffers with the frames it outputs) are kept here with the size of their content, and are
+  // scaled in place before a picture of another size is decoded.
+  void TrackReference(const AVFrame& frame, const PictureSize& picture) {
+    if (frame.format != AV_PIX_FMT_YUV420P && frame.format != AV_PIX_FMT_YUVJ420P) {
+      return;
+    }
+    Frame clone(av_frame_clone(&frame));
+    if (!clone) {
+      throw PipelineError{"MediaProxyError", "Could not reference a decoded picture"};
+    }
+    references_.push_back(
+        {std::move(clone), std::min(picture.width, frame.width), std::min(picture.height, frame.height)});
+  }
+
+  // A buffer held only here is no longer in the decoder's picture buffer.
+  void DropReleasedReferences() {
+    references_.erase(
+        std::remove_if(references_.begin(), references_.end(),
+                       [](const Reference& ref) { return av_buffer_get_ref_count(ref.frame->buf[0]) <= 1; }),
+        references_.end());
+  }
+
+  void FitReferences(int pictureWidth, int pictureHeight) {
+    for (Reference& ref : references_) {
+      const int width = pictureWidth > 0 ? std::min(pictureWidth, ref.frame->width) : ref.frame->width;
+      const int height = pictureHeight > 0 ? std::min(pictureHeight, ref.frame->height) : ref.frame->height;
+      if (width == ref.width && height == ref.height) {
+        continue;
+      }
+      ScaleInPlace(*ref.frame, ref.width, ref.height, width, height);
+      ref.width = width;
+      ref.height = height;
+    }
+  }
+
+  // Scales the top-left fromWidth x fromHeight of `frame` to toWidth x toHeight, in place (through a copy).
+  void ScaleInPlace(AVFrame& frame, int fromWidth, int fromHeight, int toWidth, int toHeight) {
+    const auto format = static_cast<AVPixelFormat>(frame.format);
+    if (!scratch_ || scratch_->width != fromWidth || scratch_->height != fromHeight || scratch_->format != format) {
+      scratch_.reset(av_frame_alloc());
+      scratch_->format = format;
+      scratch_->width = fromWidth;
+      scratch_->height = fromHeight;
+      if (const int ret = av_frame_get_buffer(scratch_.get(), 0); ret < 0) {
+        throw Fatal("Could not allocate a reference picture copy", ret);
+      }
+    }
+    av_image_copy(scratch_->data, scratch_->linesize, frame.data, frame.linesize, format, fromWidth, fromHeight);
+    if (!referenceSws_) {
+      referenceSws_.reset(sws_alloc_context());
+      // Bilinear came closest to the device's own scaling (the picture it predicts from) on an iPad (A16).
+      referenceSws_->flags = SWS_BILINEAR;
+      referenceSws_->threads = CodecThreads();
+    }
+    // A view of the reference picture: swscale writes straight into the decoder's buffer.
+    Frame view(av_frame_alloc());
+    view->format = format;
+    view->width = toWidth;
+    view->height = toHeight;
+    std::copy(std::begin(frame.data), std::end(frame.data), std::begin(view->data));
+    std::copy(std::begin(frame.linesize), std::end(frame.linesize), std::begin(view->linesize));
+    if (const int ret = sws_scale_frame(referenceSws_.get(), view.get(), scratch_.get()); ret < 0) {
+      throw Fatal("Could not scale a reference picture", ret);
+    }
+  }
+
+  void Encode(AVFrame* decoded, const PictureSize& picture) {
     const int64_t pts = decoded->pts;
     if (!AcceptFrame(pts)) {
       return;
     }
-    ApplyCrop(decoded);
+    const auto [visibleWidth, visibleHeight] = ApplyCrop(decoded, picture);
     const int rotation = rotation_.load();
     if (rotation != appliedRotation_) {
       appliedRotation_ = rotation;
@@ -242,8 +346,8 @@ class Pipeline::Impl {
       keyFrameRequested_.store(true);
     }
     const bool turned = rotation == 90 || rotation == 270;
-    const int width = ScaledSize(decoded->width);
-    const int height = ScaledSize(decoded->height);
+    const int width = ScaledSize(visibleWidth);
+    const int height = ScaledSize(visibleHeight);
     const int outWidth = turned ? height : width;
     const int outHeight = turned ? width : height;
     OpenEncoder(outWidth, outHeight);
@@ -275,13 +379,26 @@ class Pipeline::Impl {
   }
 
   // Keeps the top-left part of the picture, without copying: only the size changes, the rows keep their stride.
-  void ApplyCrop(AVFrame* frame) const {
-    if (config_.cropWidth <= 0 || config_.cropHeight <= 0) {
-      return;
+  // Returns the visible size in whole-frame pixels: a picture the device scaled down is cropped to the matching
+  // smaller region, which the conversion scales back up, so the output size stays the same.
+  std::pair<int, int> ApplyCrop(AVFrame* frame, const PictureSize& picture) const {
+    const bool cropped = config_.cropWidth > 0 && config_.cropHeight > 0;
+    const int visibleWidth = cropped ? std::min(config_.cropWidth, frame->width) : frame->width;
+    const int visibleHeight = cropped ? std::min(config_.cropHeight, frame->height) : frame->height;
+    const auto region = [](int visible, int whole, int content) {
+      if (content <= 0 || content >= whole) {
+        return visible;
+      }
+      return std::max(1, static_cast<int>(std::lround(static_cast<double>(visible) * content / whole)));
+    };
+    const int regionWidth = region(visibleWidth, frame->width, picture.width);
+    const int regionHeight = region(visibleHeight, frame->height, picture.height);
+    if (regionWidth != frame->width || regionHeight != frame->height) {
+      frame->crop_right = static_cast<size_t>(frame->width - regionWidth);
+      frame->crop_bottom = static_cast<size_t>(frame->height - regionHeight);
+      av_frame_apply_cropping(frame, AV_FRAME_CROP_UNALIGNED);
     }
-    frame->crop_right = static_cast<size_t>(std::max(0, frame->width - config_.cropWidth));
-    frame->crop_bottom = static_cast<size_t>(std::max(0, frame->height - config_.cropHeight));
-    av_frame_apply_cropping(frame, AV_FRAME_CROP_UNALIGNED);
+    return {visibleWidth, visibleHeight};
   }
 
   // A hardware session can die mid-stream (media-service reset): reopen once and retry; the new session starts
@@ -420,6 +537,10 @@ class Pipeline::Impl {
   Frame converted_;
   Frame rotated_;
   Sws sws_;
+  std::deque<PictureSize> pictureSizes_;
+  std::vector<Reference> references_;
+  Frame scratch_;
+  Sws referenceSws_;
 };
 
 Capabilities Pipeline::Probe() {
@@ -461,7 +582,8 @@ Pipeline::~Pipeline() {
   }
 }
 
-void Pipeline::Push(std::vector<uint8_t> accessUnit, int64_t timestampMicros, bool isKeyFrame) {
+void Pipeline::Push(std::vector<uint8_t> accessUnit, int64_t timestampMicros, bool isKeyFrame, int pictureWidth,
+                    int pictureHeight) {
   {
     const std::scoped_lock<std::mutex> lock(mutex_);
     if (finishing_ || aborting_) {
@@ -482,7 +604,7 @@ void Pipeline::Push(std::vector<uint8_t> accessUnit, int64_t timestampMicros, bo
         return;
       }
     }
-    queue_.push_back({std::move(accessUnit), timestampMicros, isKeyFrame});
+    queue_.push_back({std::move(accessUnit), timestampMicros, isKeyFrame, pictureWidth, pictureHeight});
   }
   wake_.notify_one();
 }

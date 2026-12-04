@@ -1,6 +1,7 @@
 import {releaseQuietly} from './background.js';
 import {MediaProxyOptionError, wrapNativeError} from './errors.js';
 import {loadNative} from './native.js';
+import {pictureSizeOf} from './picture-size.js';
 import {MAX_BUFFERED_UNITS, UnitQueue} from './queue.js';
 import type {
   AudioAccessUnit,
@@ -193,7 +194,8 @@ export class Transcoder<U extends OutputUnit = OutputUnit> {
     try {
       const micros = this.clock.toMicros(au.timestamp);
       this.videoOffset ??= this.offsetFrom(au.receivedAt);
-      this.handle.push(au.nals, micros + this.videoOffset, au.isKeyFrame);
+      const picture = pictureSizeOf(au);
+      this.handle.push(au.nals, micros + this.videoOffset, au.isKeyFrame, picture?.width ?? 0, picture?.height ?? 0);
     } catch (err) {
       throw wrapNativeError(err);
     }

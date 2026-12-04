@@ -111,7 +111,11 @@ class Session : public std::enable_shared_from_this<Session> {
     if (unit.empty()) {
       return;
     }
-    pipeline_->Push(std::move(unit), info[1].As<Napi::Number>().Int64Value(), info[2].As<Napi::Boolean>().Value());
+    const auto optionalSize = [&info](size_t index) {
+      return info.Length() > index && info[index].IsNumber() ? info[index].As<Napi::Number>().Int32Value() : 0;
+    };
+    pipeline_->Push(std::move(unit), info[1].As<Napi::Number>().Int64Value(), info[2].As<Napi::Boolean>().Value(),
+                    optionalSize(3), optionalSize(4));
   }
 
   void PushAudio(const Napi::CallbackInfo& info) {
