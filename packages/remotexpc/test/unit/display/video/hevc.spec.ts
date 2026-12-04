@@ -229,15 +229,22 @@ describe('HEVC helpers', function () {
     });
 
     it('does not read a trailer off a parameter set or a slice with other trailing bytes', function () {
-      assert.strictEqual(parseDisplayServiceTrailer(makeNal(HevcNalType.SPS, DISPLAY_SERVICE_TRAILER)), undefined);
-      const wrongMarker = Buffer.from(DISPLAY_SERVICE_TRAILER);
-      wrongMarker[6] = 0x01;
-      assert.strictEqual(parseDisplayServiceTrailer(makeNal(1, wrongMarker)), undefined);
-      const zeroSize = Buffer.from('0000000000000300000000000003', 'hex');
+      // Slice data in front of the trailer, so only the NAL type and marker checks can reject these
+      const body = Buffer.from('slice');
+      assert.ok(parseDisplayServiceTrailer(makeNal(1, Buffer.concat([body, DISPLAY_SERVICE_TRAILER]))));
       assert.strictEqual(
-        parseDisplayServiceTrailer(makeNal(1, Buffer.concat([Buffer.from('x'), zeroSize]))),
+        parseDisplayServiceTrailer(makeNal(HevcNalType.SPS, Buffer.concat([body, DISPLAY_SERVICE_TRAILER]))),
         undefined,
       );
+      const wrongMarker = Buffer.from(DISPLAY_SERVICE_TRAILER);
+      wrongMarker[6] = 0x01;
+      assert.strictEqual(parseDisplayServiceTrailer(makeNal(1, Buffer.concat([body, wrongMarker]))), undefined);
+      const zeroSize = Buffer.from('0000000000000300000000000003', 'hex');
+      assert.strictEqual(parseDisplayServiceTrailer(makeNal(1, Buffer.concat([body, zeroSize]))), undefined);
+    });
+
+    it('does not read a trailer off a NAL that is only a header and the trailer', function () {
+      assert.strictEqual(parseDisplayServiceTrailer(makeNal(1, DISPLAY_SERVICE_TRAILER)), undefined);
     });
 
     it('leaves a NAL without the trailer untouched', function () {
