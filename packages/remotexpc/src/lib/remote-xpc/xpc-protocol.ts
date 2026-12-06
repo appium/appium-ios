@@ -189,7 +189,7 @@ export function encodeMessage(message: XPCMessage): Buffer {
   encodeDictionary(bodyWriter, body);
   const bodyBuffer = bodyWriter.concat();
 
-  // Write header: flags, payload length + 8 for the body header, msg id.
+  // Write header: flags, payload length + XPC_BODY_HEADER_SIZE for the body header, msg id.
   writer.writeUInt32LE(message.flags);
   writer.writeBigUInt64LE(BigInt(bodyBuffer.length + XPC_BODY_HEADER_SIZE));
   writer.writeBigUInt64LE(messageId);
@@ -297,7 +297,7 @@ export function decodeMessage(buffer: Buffer): DecodedXpcMessage {
   if (version !== BODY_VERSION) {
     throw new Error(`Unexpected body version: 0x${version.toString(16)}`);
   }
-  // The remaining body is (bodyLen - 8) bytes.
+  // The remaining body is (bodyLen - XPC_BODY_HEADER_SIZE) bytes.
   const bodyPayloadLength = Number(bodyLen) - XPC_BODY_HEADER_SIZE;
   const bodyBuffer = reader.readBytes(bodyPayloadLength);
   const decodedValue = decodeObject(new Reader(bodyBuffer));
