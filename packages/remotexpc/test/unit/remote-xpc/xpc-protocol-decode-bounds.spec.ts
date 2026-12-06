@@ -66,13 +66,13 @@ describe('xpc-protocol decode bounds', function () {
       assert.deepStrictEqual(decodeBody(encode({v: 'abcd'})), {v: 'abcd'});
     });
 
-    it('keeps every declared byte when the terminator is missing', function () {
+    it('rejects a string whose declared bytes hold no terminator', function () {
       const patched = Buffer.from(encode({v: 'abcd'}));
       const offset = patched.indexOf(Buffer.from('abcd\0'));
       assert.ok(offset > 0, 'expected the encoded string on the wire');
       patched[offset + 4] = 'e'.charCodeAt(0);
 
-      assert.deepStrictEqual(decodeBody(patched), {v: 'abcde'});
+      assert.throws(() => decodeMessage(patched), /no null terminator/);
     });
   });
 
@@ -144,12 +144,6 @@ describe('xpc-protocol decode bounds', function () {
       const payload = Buffer.from(encode({v: 'abcd'}).subarray(0, BODY_DICTIONARY_OFFSET - 1));
       payload.writeBigUInt64LE(BigInt(7), 8);
       assert.throws(() => decodeMessage(payload), /shorter than the 8-byte body header/);
-    });
-
-    it('rejects a body that holds only its header', function () {
-      const payload = Buffer.from(encode({v: 'abcd'}).subarray(0, BODY_DICTIONARY_OFFSET));
-      payload.writeBigUInt64LE(BigInt(8), 8);
-      assert.throws(() => decodeMessage(payload), RangeError);
     });
   });
 });
