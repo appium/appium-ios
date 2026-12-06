@@ -425,6 +425,25 @@ describe('rpc-client', function () {
       await new Promise(setImmediate);
       assert.deepStrictEqual(client.messageHandler.eventNames(), []);
     });
+
+    it('should reject an in-flight command and waitForTarget when disconnect() is called', async function () {
+      const client = connectedClient();
+      sinon.stub(client, 'sendMessage').resolves();
+
+      const pendingCommand = client.sendToDevice('Runtime.evaluate', {
+        appIdKey: 'PID:1',
+        pageIdKey: '1',
+        expression: '1 + 1',
+      });
+      const pendingTarget = client.waitForTarget('PID:1', '1');
+      await new Promise(setImmediate);
+
+      await client.disconnect();
+
+      await assert.rejects(pendingCommand, /disconnected/i);
+      await assert.rejects(pendingTarget, /disconnected/i);
+      assert.deepStrictEqual((client as any).messageHandler.eventNames(), []);
+    });
   });
 
   describe('.selectApp', function () {

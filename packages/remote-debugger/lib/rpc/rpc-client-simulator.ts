@@ -137,7 +137,7 @@ export class RpcClientSimulator extends RpcClient {
       if (decodeError) {
         log.error(`Cannot decode Web Inspector data: ${decodeError.message}`);
         // 'close' fires on a later tick; mark the client as disconnected right away
-        this.isConnected = false;
+        this.failConnection(decodeError);
         socket.destroy();
       }
     });
@@ -161,7 +161,7 @@ export class RpcClientSimulator extends RpcClient {
       socket.on('error', (err) => {
         if (this.socket === socket && this.isConnected) {
           log.error(`Socket error: ${err.message}`);
-          this.isConnected = false;
+          this.failConnection(err);
         }
 
         // the connection was refused, so reject the connect promise
