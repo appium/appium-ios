@@ -102,7 +102,7 @@ jobs:
         fi
       env:
         PLATFORM_VERSION: ${{matrix.test_targets.PLATFORM_VERSION}}
-    - uses: ./.github/actions/slim-simulator
+    - uses: appium/appium-workflows/.github/actions/slim-simulator@b65e1c003aa744056ca38a63dca5d6d4f5ffac91 # main
       if: matrix.test_targets.PLATFORM_NAME == 'iOS'
       with:
         platform: iOS
