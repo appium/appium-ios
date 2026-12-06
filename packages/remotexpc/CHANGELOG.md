@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.1](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.0...appium-ios-remotexpc@6.2.1) (2026-12-06)
+
+### Bug Fixes
+
+* **remotexpc:** reject bad XPC lengths and encode negative bigints as int64 ([#278](https://github.com/appium/appium-ios/issues/278)) ([18f4f66](https://github.com/appium/appium-ios/commit/18f4f66bf7dc6a2d9713fd617813fcd5a79f5d1a))
+
+
 ## [6.2.0](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.17...appium-ios-remotexpc@6.2.0) (2026-12-04)
 
 ### Features
