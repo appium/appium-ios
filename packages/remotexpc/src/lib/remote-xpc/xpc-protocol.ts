@@ -134,18 +134,30 @@ class Reader {
     return val;
   }
 
+  /** @throws {RangeError} if fewer than `n` bytes remain; a short slice would hide a corrupt length. */
   readBytes(n: number): Buffer {
-    const buf = this.buffer.slice(this.offset, this.offset + n);
+    this.ensureAvailable(n);
+    const buf = this.buffer.subarray(this.offset, this.offset + n);
     this.offset += n;
     return buf;
   }
 
+  /** @throws {RangeError} if fewer than `n` bytes remain, e.g. a payload truncated before its alignment padding. */
   skip(n: number): void {
+    this.ensureAvailable(n);
     this.offset += n;
   }
 
   getOffset(): number {
     return this.offset;
+  }
+
+  private ensureAvailable(n: number): void {
+    if (this.offset + n > this.buffer.length) {
+      throw new RangeError(
+        `XPC read of ${n} bytes at offset ${this.offset} exceeds buffer length ${this.buffer.length}`,
+      );
+    }
   }
 }
 
@@ -222,6 +234,8 @@ export function getXpcMessageByteLength(buffer: Buffer): number {
  * Non-throwing framing check: separates "wait for more bytes" from "stream unusable".
  * An oversized declared length is desync, not a partial read — treating it as
  * incomplete would buffer the rest of the stream forever.
+ * A non-zero length shorter than the 8-byte body header is desync too: no such
+ * wrapper exists, and framing by it would cut into the message behind it.
  */
 export function probeXpcFraming(buffer: Buffer): XpcFramingProbe {
   if (buffer.length < XPC_WRAPPER_HEADER_SIZE) {
@@ -235,6 +249,12 @@ export function probeXpcFraming(buffer: Buffer): XpcFramingProbe {
   if (bodyLength > MAX_XPC_BODY_SIZE) {
     return {status: 'desynced', reason: `XPC body length ${bodyLength} exceeds ${MAX_XPC_BODY_SIZE}`};
   }
+  if (bodyLength > BigInt(0) && bodyLength < BigInt(8)) {
+    return {
+      status: 'desynced',
+      reason: `XPC body length ${bodyLength} is shorter than the 8-byte body header`,
+    };
+  }
   const byteLength = XPC_WRAPPER_HEADER_SIZE + Number(bodyLength);
   if (buffer.length < byteLength) {
     return {status: 'incomplete', byteLength};
@@ -245,6 +265,8 @@ export function probeXpcFraming(buffer: Buffer): XpcFramingProbe {
 /**
  * Decodes an XPC Buffer into a message object.
  * (Keep this function if you plan to handle incoming messages.)
+ * @throws if the wrapper is invalid or incomplete, the body length is non-zero but shorter than the
+ * 8-byte body header, or the body does not decode as a dictionary
  */
 export function decodeMessage(buffer: Buffer): DecodedXpcMessage {
   const bytesConsumed = getXpcMessageByteLength(buffer);
@@ -261,6 +283,9 @@ export function decodeMessage(buffer: Buffer): DecodedXpcMessage {
       message: {flags, id: msgId, body: null},
       bytesConsumed,
     };
+  }
+  if (bodyLen < BigInt(8)) {
+    throw new Error(`XPC body length ${bodyLen} is shorter than the 8-byte body header`);
   }
   // Read body header.
   const objMagic = reader.readUInt32LE();
@@ -328,7 +353,10 @@ function encodeDictionaryKey(writer: Writer, key: string): void {
 
 /**
  * Encodes a JavaScript value into XPC format.
- * Supports: null, booleans, numbers (as int64 or double), strings, Date, Buffer/Uint8Array, arrays, and objects.
+ * Supports: null, booleans, numbers (as int64 or double), bigints, strings, Date, Buffer/Uint8Array, arrays, and objects.
+ * A bigint is written as uint64, or as int64 when negative, so a decoded int64 below the
+ * safe-integer range keeps its wire type when re-encoded.
+ * @throws {RangeError} if a bigint fits neither uint64 nor int64
  */
 function encodeObject(writer: Writer, value: XPCValue): void {
   if (value === null || value === undefined) {
@@ -352,8 +380,13 @@ function encodeObject(writer: Writer, value: XPCValue): void {
     return;
   }
   if (typeof value === 'bigint') {
-    writer.writeUInt32LE(XPC_TYPES.uint64);
-    writer.writeBigUInt64LE(value);
+    if (value < BigInt(0)) {
+      writer.writeUInt32LE(XPC_TYPES.int64);
+      writer.writeBigInt64LE(value);
+    } else {
+      writer.writeUInt32LE(XPC_TYPES.uint64);
+      writer.writeBigUInt64LE(value);
+    }
     return;
   }
   if (typeof value === 'string') {
@@ -417,6 +450,8 @@ function toSafeInteger(value: bigint): number | bigint {
 
 /**
  * Decodes an XPC object from the provided reader.
+ * A string is cut at its first null byte; one with no terminator keeps every declared byte.
+ * @throws {RangeError} if a declared length or alignment padding runs past the end of the reader's buffer
  */
 function decodeObject(reader: Reader): XPCValue {
   const type = reader.readUInt32LE();
@@ -451,7 +486,7 @@ function decodeObject(reader: Reader): XPCValue {
       const strBuf = reader.readBytes(strLen);
       // Remove the trailing null terminator.
       const nullIndex = strBuf.indexOf(0);
-      const str = strBuf.slice(0, nullIndex).toString('utf8');
+      const str = (nullIndex === -1 ? strBuf : strBuf.subarray(0, nullIndex)).toString('utf8');
       const pad = calcPadding(strLen);
       reader.skip(pad);
       return str;
