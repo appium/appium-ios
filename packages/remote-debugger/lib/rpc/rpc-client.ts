@@ -369,14 +369,25 @@ export class RpcClient {
     const waitMs = Math.max(MIN_WAIT_FOR_TARGET_TIMEOUT_MS, this.pageLoadTimeoutMs || 0);
     log.debug(`Waiting up to ${waitMs}ms for a target to be created for app '${appIdKey}' and page '${pageIdKey}'`);
     const deadline = Date.now() + waitMs;
+    const combineWithCaller = (connectionSignal: AbortSignal): AbortSignal =>
+      signal ? AbortSignal.any([signal, connectionSignal]) : connectionSignal;
     // Only bind to an active connection; if already disconnected, keep waiting for reconnect.
-    let connectionSignal = this.connectionController.signal.aborted ? undefined : this.connectionController.signal;
+    const initialConnectionSignal = this.connectionController.signal;
+    let boundConnectionSignal: AbortSignal | undefined = initialConnectionSignal.aborted
+      ? undefined
+      : initialConnectionSignal;
+    let effectiveSignal: AbortSignal | undefined = boundConnectionSignal
+      ? combineWithCaller(boundConnectionSignal)
+      : signal;
     while (true) {
-      if (!connectionSignal && !this.connectionController.signal.aborted) {
-        connectionSignal = this.connectionController.signal;
+      if (!boundConnectionSignal) {
+        const currentSignal = this.connectionController.signal;
+        // Re-bind once a new connection starts (including if it already dropped within the tick).
+        if (!currentSignal.aborted || currentSignal !== initialConnectionSignal) {
+          boundConnectionSignal = currentSignal;
+          effectiveSignal = combineWithCaller(boundConnectionSignal);
+        }
       }
-      const effectiveSignal =
-        signal && connectionSignal ? AbortSignal.any([signal, connectionSignal]) : (signal ?? connectionSignal);
       effectiveSignal?.throwIfAborted();
       target = this.getTarget(appIdKey, pageIdKey);
       if (!util.isEmpty(target)) {
@@ -384,9 +395,13 @@ export class RpcClient {
       }
       const remainingMs = deadline - Date.now();
       if (remainingMs <= 0) {
-        throw new Error(
-          `No targets could be matched for the app '${appIdKey}' and page '${pageIdKey}' after ${waitMs}ms`,
-        );
+        const message = `No targets could be matched for the app '${appIdKey}' and page '${pageIdKey}' after ${waitMs}ms`;
+        if (this.connectionController.signal.aborted) {
+          const disconnectReason = this.connectionController.signal.reason;
+          const reasonMessage = disconnectReason instanceof Error ? disconnectReason.message : String(disconnectReason);
+          throw new Error(`${message} (last disconnect: ${reasonMessage})`, {cause: disconnectReason});
+        }
+        throw new Error(message);
       }
       try {
         await delay(Math.min(WAIT_FOR_TARGET_INTERVAL_MS, remainingMs), undefined, {signal: effectiveSignal});
@@ -423,6 +438,7 @@ export class RpcClient {
       if (messageLc.includes(NO_TARGET_SUPPORTED_ERROR)) {
         return await this.sendToDevice(command, opts, waitForResponse, signal);
       } else if (appIdKey && NO_TARGET_PRESENT_YET_ERRORS.some((error) => messageLc.includes(error))) {
+        this.connectionController.signal.throwIfAborted();
         await this.waitForTarget(appIdKey, pageIdKey as PageIdKey, signal);
         signal?.throwIfAborted();
         return await this.sendToDevice(command, opts, waitForResponse, signal);
