@@ -340,7 +340,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/wda-derived-data"
           tar -C "$RUNNER_TEMP/wda-derived-data" -xzf "$RUNNER_TEMP/wda-products/wda-products.tgz"
       # Cuts idle simulator CPU (it saturates the 3-core runner) before xcodebuild boots the device
-      - uses: ./.github/actions/slim-simulator
+      - uses: appium/appium-workflows/.github/actions/slim-simulator@b65e1c003aa744056ca38a63dca5d6d4f5ffac91 # main
         if: matrix.config.dest == 'iphone' || matrix.config.dest == 'ipad'
         with:
           platform: iOS
