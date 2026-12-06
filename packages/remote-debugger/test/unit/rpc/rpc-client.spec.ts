@@ -250,6 +250,7 @@ describe('rpc-client', function () {
         msgId: 1,
         connId: 'connection-id',
         senderId: 'default-sender-id',
+        connectionController: new AbortController(),
         messageHandler: {
           on: sinon.stub(),
           once: sinon.stub(),
@@ -282,6 +283,7 @@ describe('rpc-client', function () {
         msgId: 1,
         connId: 'connection-id',
         senderId: 'default-sender-id',
+        connectionController: new AbortController(),
         messageHandler: {
           on: sinon.stub(),
           once: sinon.stub(),
@@ -303,6 +305,7 @@ describe('rpc-client', function () {
         msgId: 1,
         connId: 'connection-id',
         senderId: 'sender-id',
+        connectionController: new AbortController(),
         messageHandler,
         remoteMessages: {
           getRemoteCommand: () => ({
@@ -443,6 +446,69 @@ describe('rpc-client', function () {
       await assert.rejects(pendingCommand, /disconnected/i);
       await assert.rejects(pendingTarget, /disconnected/i);
       assert.deepStrictEqual((client as any).messageHandler.eventNames(), []);
+    });
+
+    it('should reject sendToDevice immediately with the disconnect cause when already disconnected', async function () {
+      const client = connectedClient();
+      const sendMessage = sinon.stub(client, 'sendMessage').resolves();
+      const cause = new Error('Frame exceeds maximum length');
+      (client as any).failConnection(cause);
+
+      await assert.rejects(
+        client.sendToDevice('Runtime.evaluate', {
+          appIdKey: 'PID:1',
+          pageIdKey: '1',
+          expression: '1 + 1',
+        }),
+        (err: unknown) => err === cause,
+      );
+      sinon.assert.notCalled(sendMessage);
+    });
+
+    it('should reject pending page settings with the underlying failConnection cause', async function () {
+      const client = connectedClient();
+      sinon.stub(client, 'send').resolves();
+      await addPage(client, 'page-1');
+      const entered = deferred();
+      sinon.stub(client, 'sendMessage').callsFake(async () => {
+        entered.resolve();
+      });
+
+      const cause = new Error('Socket reset by peer');
+      const pendingSettings = client.setWebInspectorPageSettings({userAgent: 'Pending/1'});
+      await entered.promise;
+      (client as any).failConnection(cause);
+
+      await assert.rejects(pendingSettings, (err: unknown) => err === cause);
+    });
+
+    it('should let waitForTarget wait across a disconnect window and resolve after reconnect', async function () {
+      const client = connectedClient();
+      await client.disconnect();
+
+      const pendingTarget = client.waitForTarget('PID:1', '1');
+      await new Promise((resolve) => setTimeout(resolve, 25));
+
+      client.isConnected = true;
+      (client.targets as any)['PID:1'] = {'1': 'target-reconnected', lock: new AsyncLock()};
+
+      assert.strictEqual(await pendingTarget, 'target-reconnected');
+    });
+
+    it('should reject waitForTarget if a reconnected session disconnects again before target arrives', async function () {
+      const client = connectedClient();
+      await client.disconnect();
+
+      const pendingTarget = client.waitForTarget('PID:1', '1');
+      await new Promise((resolve) => setTimeout(resolve, 25));
+
+      client.isConnected = true;
+      await new Promise((resolve) => setTimeout(resolve, 125));
+
+      const cause = new Error('Reconnect dropped');
+      (client as any).failConnection(cause);
+
+      await assert.rejects(pendingTarget, (err: unknown) => err === cause);
     });
   });
 

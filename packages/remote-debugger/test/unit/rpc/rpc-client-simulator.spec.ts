@@ -317,4 +317,43 @@ describe('RpcClientSimulator in-flight command failures', function () {
       [],
     );
   });
+
+  it('rejects an in-flight command promptly when the simulator socket ends cleanly', async function () {
+    client = new RpcClientSimulator({host: '127.0.0.1', port, udid: 'sim'});
+    await client.connect();
+
+    const pending = sendEval(client);
+    await waitFor(() => received.length === 1 && !!serverSocket);
+    serverSocket!.end();
+
+    await assert.rejects(pending, /disconnected/i);
+    assert.strictEqual(client.isConnected, false);
+    assert.deepStrictEqual(
+      (client as any).messageHandler.eventNames().filter((e: string) => /^\d+$/.test(e)),
+      [],
+    );
+  });
+
+  it('preserves the socket error cause when end is followed by ECONNRESET and close', async function () {
+    client = new RpcClientSimulator({host: '127.0.0.1', port, udid: 'sim'});
+    await client.connect();
+
+    const pending = sendEval(client);
+    await waitFor(() => received.length === 1 && !!serverSocket);
+
+    const resetError = Object.assign(new Error('read ECONNRESET'), {code: 'ECONNRESET'});
+    const socket = (client as any).socket as net.Socket;
+    socket.emit('end');
+    socket.emit('error', resetError);
+    socket.emit('close', true);
+
+    await assert.rejects(pending, (err: unknown) => err === resetError);
+    assert.strictEqual(client.isConnected, false);
+    assert.strictEqual((client as any).socket, null);
+    socket.destroy();
+    assert.deepStrictEqual(
+      (client as any).messageHandler.eventNames().filter((e: string) => /^\d+$/.test(e)),
+      [],
+    );
+  });
 });

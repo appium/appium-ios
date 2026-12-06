@@ -114,7 +114,6 @@ export class RpcClient {
   protected readonly fullPageInitialization?: boolean;
   private pageOverrides: Map<string, PageOverride>;
   private readonly pageSettingsLock = new AsyncLock();
-  private pageSettingsConnection = new AbortController();
   private connectionController = new AbortController();
   // Track lifetime before any initialization RPC or lock wait begins.
   private readonly pageTargets = new Map<string, PageTarget>();
@@ -236,7 +235,6 @@ export class RpcClient {
   set isConnected(connected: boolean) {
     this.connected = !!connected;
     if (!this.connected) {
-      this.pageSettingsConnection.abort(new Error('Web Inspector disconnected while applying page settings'));
       if (!this.connectionController.signal.aborted) {
         this.connectionController.abort(new Error('Web Inspector disconnected'));
       }
@@ -246,14 +244,9 @@ export class RpcClient {
       for (const app of Object.keys(this.targets)) {
         delete this.targets[app];
       }
-    } else {
-      if (this.pageSettingsConnection.signal.aborted) {
-        // In-flight work retains the old signal and cannot register on this connection.
-        this.pageSettingsConnection = new AbortController();
-      }
-      if (this.connectionController.signal.aborted) {
-        this.connectionController = new AbortController();
-      }
+    } else if (this.connectionController.signal.aborted) {
+      // In-flight work retains the old signal and cannot register on this connection.
+      this.connectionController = new AbortController();
     }
   }
 
@@ -365,10 +358,7 @@ export class RpcClient {
    * @throws Error if no target is found after the timeout.
    */
   async waitForTarget(appIdKey: AppIdKey, pageIdKey: PageIdKey, signal?: AbortSignal): Promise<TargetId | undefined> {
-    const connectionSignal = this.connectionController?.signal;
-    const effectiveSignal =
-      signal && connectionSignal ? AbortSignal.any([signal, connectionSignal]) : (signal ?? connectionSignal);
-    effectiveSignal?.throwIfAborted();
+    signal?.throwIfAborted();
     let target = this.getTarget(appIdKey, pageIdKey);
     if (target) {
       log.debug(`The target '${target}' for app '${appIdKey}' and page '${pageIdKey}' already exists, no need to wait`);
@@ -379,7 +369,14 @@ export class RpcClient {
     const waitMs = Math.max(MIN_WAIT_FOR_TARGET_TIMEOUT_MS, this.pageLoadTimeoutMs || 0);
     log.debug(`Waiting up to ${waitMs}ms for a target to be created for app '${appIdKey}' and page '${pageIdKey}'`);
     const deadline = Date.now() + waitMs;
+    // Only bind to an active connection; if already disconnected, keep waiting for reconnect.
+    let connectionSignal = this.connectionController.signal.aborted ? undefined : this.connectionController.signal;
     while (true) {
+      if (!connectionSignal && !this.connectionController.signal.aborted) {
+        connectionSignal = this.connectionController.signal;
+      }
+      const effectiveSignal =
+        signal && connectionSignal ? AbortSignal.any([signal, connectionSignal]) : (signal ?? connectionSignal);
       effectiveSignal?.throwIfAborted();
       target = this.getTarget(appIdKey, pageIdKey);
       if (!util.isEmpty(target)) {
@@ -456,6 +453,8 @@ export class RpcClient {
     signal?: AbortSignal,
   ): Promise<TWaitForResponse extends true ? any : RemoteCommandOpts> {
     signal?.throwIfAborted();
+    const connectionSignal = this.connectionController.signal;
+    connectionSignal.throwIfAborted();
     const msgId = this.msgId++;
     const wrapperMsgId = this.msgId++;
     const {appIdKey, pageIdKey} = opts;
@@ -481,7 +480,6 @@ export class RpcClient {
         this.messageHandler.removeListener(event, listener);
       }
     };
-    const connectionSignal = this.connectionController?.signal;
     let onAbort: (() => void) | undefined;
     let onDisconnect: (() => void) | undefined;
     try {
@@ -498,10 +496,8 @@ export class RpcClient {
           onAbort = () => reject(signal.reason);
           signal.addEventListener('abort', onAbort, {once: true});
         }
-        if (connectionSignal && !connectionSignal.aborted) {
-          onDisconnect = () => reject(connectionSignal.reason);
-          connectionSignal.addEventListener('abort', onDisconnect, {once: true});
-        }
+        onDisconnect = () => reject(connectionSignal.reason);
+        connectionSignal.addEventListener('abort', onDisconnect, {once: true});
         if (wrapped) {
           // an error can follow the ack: awaited commands listen until they settle, no-wait ones stop at the ack
           listen(String(wrapperMsgId), (err: Error | null) => err && reject(err), waitForResponse ? 'on' : 'once');
@@ -543,7 +539,7 @@ export class RpcClient {
         signal?.removeEventListener('abort', onAbort);
       }
       if (onDisconnect) {
-        connectionSignal?.removeEventListener('abort', onDisconnect);
+        connectionSignal.removeEventListener('abort', onDisconnect);
       }
     }
   }
@@ -609,7 +605,7 @@ export class RpcClient {
     if (!this.isConnected) {
       return;
     }
-    const connectionSignal = this.pageSettingsConnection.signal;
+    const connectionSignal = this.connectionController.signal;
     const key = toPageTargetKey(appIdKey, targetInfo.targetId);
     const target = this.pageTargets.get(key) ?? {
       appIdKey,
@@ -989,7 +985,7 @@ export class RpcClient {
   /** Replaces overrides on current targets and retains the complete policy for future targets. */
   async setWebInspectorPageSettings(settings: WebInspectorPageSettings): Promise<void> {
     const next = toPageOverrides(settings);
-    const {signal} = this.pageSettingsConnection;
+    const {signal} = this.connectionController;
     await this.pageSettingsLock.acquire('settings', async () => {
       signal.throwIfAborted();
       await this.replacePageOverrides(next, signal);

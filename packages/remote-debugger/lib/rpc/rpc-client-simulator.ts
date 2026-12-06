@@ -94,6 +94,7 @@ export class RpcClientSimulator extends RpcClient {
     const socket = this.socket;
     socket.setNoDelay(true);
     socket.setKeepAlive(true);
+    let socketError: Error | undefined;
     socket.on('close', () => {
       if (this.socket !== socket) {
         return;
@@ -101,12 +102,12 @@ export class RpcClientSimulator extends RpcClient {
       if (this.isConnected) {
         log.debug('Debugger socket disconnected');
       }
-      this.isConnected = false;
       this.socket = null;
+      this.failConnection(socketError);
     });
     socket.on('end', () => {
       if (this.socket === socket) {
-        this.isConnected = false;
+        log.debug('Debugger socket ended');
       }
     });
     const decoder = (this.decoder = new WebInspectorFrameDecoder(this.webInspectorMaxFrameLength));
@@ -159,9 +160,12 @@ export class RpcClientSimulator extends RpcClient {
         resolve();
       });
       socket.on('error', (err) => {
-        if (this.socket === socket && this.isConnected) {
-          log.error(`Socket error: ${err.message}`);
-          this.failConnection(err);
+        if (this.socket === socket) {
+          socketError ??= err;
+          if (this.isConnected) {
+            log.error(`Socket error: ${err.message}`);
+            this.failConnection(err);
+          }
         }
 
         // the connection was refused, so reject the connect promise
