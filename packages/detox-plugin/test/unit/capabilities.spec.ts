@@ -12,11 +12,14 @@ describe('parseDetoxOptions', () => {
     const opts = parseDetoxOptions({
       connectTimeout: 5000,
       port: 8099,
-      frameworkPath: '/x/Detox.framework',
       syncSettings: {maxTimerWait: 1500, blacklistURLs: ['.*foo'], disabled: false},
     });
     assert.equal(opts.port, 8099);
     assert.deepEqual(opts.syncSettings, {maxTimerWait: 1500, blacklistURLs: ['.*foo'], disabled: false});
+  });
+
+  it('does not let clients choose the framework to inject', () => {
+    assert.throws(() => parseDetoxOptions({frameworkPath: '/tmp/evil.dylib'}), /Unknown.*frameworkPath/);
   });
 
   it('rejects unknown, mistyped and out-of-range values', () => {
@@ -28,7 +31,7 @@ describe('parseDetoxOptions', () => {
       {connectTimout: 1},
       {port: 70000},
       {connectTimeout: 0},
-      {frameworkPath: ''},
+      {frameworkPath: '/x/Detox.framework'},
     ]) {
       assert.throws(() => parseDetoxOptions(bad), /InvalidArgument|invalid|must be|Unknown/i, JSON.stringify(bad));
     }

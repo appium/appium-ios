@@ -1,51 +1,40 @@
-import {homedir} from 'node:os';
+import {randomUUID} from 'node:crypto';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
+import {strongbox} from '@appium/strongbox';
 import {errors} from 'appium/driver.js';
 import {fs, zip} from 'appium/support.js';
 
 const VENDOR_DIR = fileURLToPath(new URL('../../vendor/', import.meta.url));
 const FRAMEWORK_ZIP = 'Detox-ios-framework.zip';
 const FRAMEWORK_META = 'detox-framework.json';
+const CACHE_NAME = 'appium-detox-xcuitest';
 
 /**
- * Resolves the `Detox.framework/Detox` binary to inject: either a user-provided path
- * (`.framework` dir or the binary itself) or the bundled one, extracted once into a cache.
+ * Resolves the `Detox.framework/Detox` binary to inject. Only the bundled framework is supported
+ * (a client-chosen path would let a session load arbitrary code); it is extracted once into
+ * `cacheRoot`, which defaults to the strongbox container of this package.
  */
-export async function resolveFramework(customPath?: string): Promise<string> {
-  return customPath ? await resolveCustomFramework(customPath) : await resolveBundledFramework();
-}
-
-async function resolveCustomFramework(customPath: string): Promise<string> {
-  const binary = customPath.endsWith('.framework') ? path.join(customPath, 'Detox') : customPath;
-  if (!(await isFile(binary))) {
-    throw new errors.InvalidArgumentError(`'appium:detox.frameworkPath' does not point to a Detox binary: ${binary}`);
-  }
-  return binary;
-}
-
-async function resolveBundledFramework(): Promise<string> {
+export async function resolveFramework(cacheRoot: string = strongbox(CACHE_NAME).container): Promise<string> {
   const archive = path.join(VENDOR_DIR, FRAMEWORK_ZIP);
   if (!(await isFile(archive))) {
     throw new errors.UnknownError(
-      `The bundled ${FRAMEWORK_ZIP} is missing (a source checkout?). ` +
-        `Run 'npm run fetch-framework' in the package or set 'appium:detox.frameworkPath'`,
+      `The bundled ${FRAMEWORK_ZIP} is missing (a source checkout?). Run 'npm run fetch-framework' in the package`,
     );
   }
   const {version} = JSON.parse(await fs.readFile(path.join(VENDOR_DIR, FRAMEWORK_META), 'utf8')) as {version: string};
-  const root = path.join(cacheRoot(), version);
+  const root = path.join(cacheRoot, 'framework', version);
   const binary = path.join(root, 'Detox.framework', 'Detox');
   if (await isFile(binary)) {
     return binary;
   }
-  // Extract next to the target, then rename, so concurrent sessions never see a half-written dir
-  const tmp = `${root}.${process.pid}.tmp`;
-  await fs.rimraf(tmp);
+  // Extract to a unique sibling, then rename: no session ever sees a half-written dir, and
+  // concurrent first sessions cannot clobber each other (the loser finds the binary in place).
+  const tmp = `${root}.${randomUUID()}.tmp`;
   await fs.mkdirp(tmp);
   try {
     await zip.extractAllTo(archive, tmp);
-    await fs.rimraf(root);
     await fs.rename(tmp, root);
   } catch (err) {
     await fs.rimraf(tmp);
@@ -55,10 +44,6 @@ async function resolveBundledFramework(): Promise<string> {
     throw err;
   }
   return binary;
-}
-
-function cacheRoot(): string {
-  return path.join(process.env.APPIUM_HOME ?? path.join(homedir(), '.appium'), 'detox-xcuitest', 'framework');
 }
 
 async function isFile(p: string): Promise<boolean> {

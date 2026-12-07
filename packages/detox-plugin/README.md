@@ -30,7 +30,6 @@ Opt in per session with the `appium:detox` capability (`true` or an object):
 |---|---|---|
 | `connectTimeout` | `30000` | ms to wait for the app to log in when switching to `DETOX` |
 | `port` | `0` (free port) | port of the local ws server the app dials |
-| `frameworkPath` | bundled | path to another `Detox.framework` (or its binary) |
 | `syncSettings` | none | `{maxTimerWait, blacklistURLs, disabled}`, sent to Detox after connecting |
 
 The plugin starts a local WebSocket server, extends `appium:processArguments` so the app is launched with the Detox
@@ -42,4 +41,4 @@ fails only the `setContext('DETOX')` call, and the switch can be retried.
 
 The prebuilt `Detox.framework` (MIT, see `vendor/LICENSE.detox`) is fetched from the pinned `detox` npm package (`config.detoxVersion`)
 when the package is packed (repacked as a zip; extracting needs no external tools). In a source checkout, run `npm run fetch-framework`. It is extracted once into
-`$APPIUM_HOME/detox-xcuitest/framework/<version>`.
+the strongbox container of `appium-detox-xcuitest` (on macOS `~/Library/Application Support/appium-detox-xcuitest-nodejs/strongbox/framework/<version>`). Only the bundled framework can be used: a client-supplied path would let a session load arbitrary code into the app.

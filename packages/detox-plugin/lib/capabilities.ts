@@ -8,7 +8,7 @@ const PROCESS_ARGUMENTS_CAP = 'appium:processArguments';
 const UDID_CAP = 'appium:udid';
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 30_000;
-const KNOWN_OPTION_KEYS = ['connectTimeout', 'port', 'frameworkPath', 'syncSettings'];
+const KNOWN_OPTION_KEYS = ['connectTimeout', 'port', 'syncSettings'];
 
 /** Initial Detox sync settings, sent with `setSyncSettings`. */
 export interface SyncSettings {
@@ -26,8 +26,6 @@ export interface DetoxOptions {
   connectTimeout: number;
   /** ws server port; `0` picks a free one. */
   port: number;
-  /** Detox.framework (or its binary) to inject instead of the bundled one. */
-  frameworkPath?: string;
   /** Sent to Detox right after the app connects. */
   syncSettings?: SyncSettings;
 }
@@ -74,16 +72,12 @@ export function parseDetoxOptions(raw: unknown): DetoxOptions {
       `Unknown '${DETOX_CAP}' option(s): ${unknownKeys.join(', ')}. Known options: ${KNOWN_OPTION_KEYS.join(', ')}`,
     );
   }
-  const {connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS, port = 0, frameworkPath, syncSettings} = raw;
+  const {connectTimeout = DEFAULT_CONNECT_TIMEOUT_MS, port = 0, syncSettings} = raw;
   assertInteger('connectTimeout', connectTimeout, 1);
   assertInteger('port', port, 0, 65535);
-  if (frameworkPath !== undefined && (typeof frameworkPath !== 'string' || !frameworkPath)) {
-    throw new errors.InvalidArgumentError(`'${DETOX_CAP}.frameworkPath' must be a non-empty string`);
-  }
   return {
     connectTimeout,
     port,
-    ...(frameworkPath === undefined ? {} : {frameworkPath}),
     ...(syncSettings === undefined ? {} : {syncSettings: parseSyncSettings(syncSettings)}),
   };
 }

@@ -38,7 +38,7 @@ export class DetoxXcuitestPlugin extends BasePlugin {
         `'${DETOX_CAP}' is not supported on real devices: Detox has no iOS real-device support (udid '${udid}')`,
       );
     }
-    const framework = await resolveFramework(options.frameworkPath);
+    const framework = await this.resolveFrameworkBinary();
     const detox = await DetoxSession.start({port: options.port});
     try {
       const patched = mergeProcessArguments(strippedCaps, source, {
@@ -117,6 +117,11 @@ export class DetoxXcuitestPlugin extends BasePlugin {
   /** Stops the Detox session when the driver session dies. */
   async onUnexpectedShutdown(): Promise<void> {
     await this.stopDetox();
+  }
+
+  /** Path of the Detox binary to inject; overridable in tests. */
+  protected async resolveFrameworkBinary(): Promise<string> {
+    return await resolveFramework();
   }
 
   /** Whether `udid` is a simulator; overridable in tests. */

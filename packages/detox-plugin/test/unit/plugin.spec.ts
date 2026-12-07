@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
-import {mkdtemp, writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
 import {afterEach, beforeEach, describe, it} from 'node:test';
 
 import {DetoxXcuitestPlugin} from '../../lib/plugin.js';
 import {FakeApp} from './fake-app.js';
 
+const FRAMEWORK = '/fake/Detox.framework/Detox';
+
 class TestPlugin extends DetoxXcuitestPlugin {
   simulator = true;
+  protected override async resolveFrameworkBinary(): Promise<string> {
+    return FRAMEWORK;
+  }
   protected override async isSimulator(): Promise<boolean> {
     return this.simulator;
   }
@@ -16,24 +18,21 @@ class TestPlugin extends DetoxXcuitestPlugin {
 
 describe('DetoxXcuitestPlugin', () => {
   let plugin: TestPlugin;
-  let frameworkPath: string;
   let created: any[];
   const driver: any = {createSession: async (caps: any) => (created.push(caps), ['sid', {}])};
   const noNext = async () => {
     throw new Error('next() must not be called');
   };
 
-  beforeEach(async () => {
+  beforeEach(() => {
     plugin = new TestPlugin('detox-xcuitest');
     created = [];
-    frameworkPath = path.join(await mkdtemp(path.join(tmpdir(), 'detox-fw-')), 'Detox');
-    await writeFile(frameworkPath, 'binary');
   });
   afterEach(async () => {
     await plugin.deleteSession(async () => null);
   });
 
-  const caps = (detox: unknown = {frameworkPath, connectTimeout: 300}, extra: Record<string, any> = {}) => ({
+  const caps = (detox: unknown = {connectTimeout: 300}, extra: Record<string, any> = {}) => ({
     alwaysMatch: {platformName: 'iOS', 'appium:detox': detox, ...extra},
   });
   const launchArgs = () => created[0].alwaysMatch['appium:processArguments'].args as string[];
@@ -54,7 +53,7 @@ describe('DetoxXcuitestPlugin', () => {
     const {args, env} = forwarded['appium:processArguments'];
     assert.equal(args[0], '-detoxServer');
     assert.match(args[1], /^ws:\/\/127\.0\.0\.1:\d+$/);
-    assert.equal(env.DYLD_INSERT_LIBRARIES, frameworkPath);
+    assert.equal(env.DYLD_INSERT_LIBRARIES, FRAMEWORK);
     assert.equal(env.GULGeneratedClassDisposeDisabled, 'YES');
   });
 
@@ -104,7 +103,7 @@ describe('DetoxXcuitestPlugin', () => {
     await plugin.createSession(
       noNext,
       driver,
-      caps({frameworkPath, connectTimeout: 300, syncSettings: {maxTimerWait: 1500, disabled: false}}),
+      caps({connectTimeout: 300, syncSettings: {maxTimerWait: 1500, disabled: false}}),
     );
     const app = FakeApp.fromArgs(launchArgs());
     await app.connect();
