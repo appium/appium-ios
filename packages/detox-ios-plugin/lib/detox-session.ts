@@ -1,0 +1,220 @@
+import {randomUUID} from 'node:crypto';
+import type {AddressInfo} from 'node:net';
+
+import {WebSocket, WebSocketServer, type RawData} from 'ws';
+
+import {
+  DetoxAppDisconnectedError,
+  DetoxConnectTimeoutError,
+  DetoxRequestTimeoutError,
+  DetoxTestFailedError,
+} from './errors.js';
+import {APP_ROLE, READY_MESSAGE_ID, type DetoxMessage} from './protocol.js';
+
+const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
+
+export interface DetoxSessionOptions {
+  /** `0` picks a free port. */
+  port?: number;
+  host?: string;
+  sessionId?: string;
+}
+
+export interface SendOptions {
+  timeoutMs?: number;
+  messageId?: number;
+}
+
+/** ws server the Detox in-app client dials; also the "tester" side of the protocol. */
+export class DetoxSession {
+  readonly sessionId: string;
+  readonly port: number;
+  readonly host: string;
+
+  private appSocket?: WebSocket;
+  private counter = 0;
+  private readonly pending = new Map<number, PendingRequest>();
+  private readonly waiters = new Set<() => void>();
+
+  private constructor(
+    private readonly server: WebSocketServer,
+    host: string,
+    sessionId: string,
+  ) {
+    this.host = host;
+    this.sessionId = sessionId;
+    this.port = (server.address() as AddressInfo).port;
+    server.on('connection', (socket) => this.onConnection(socket));
+  }
+
+  static async start(opts: DetoxSessionOptions = {}): Promise<DetoxSession> {
+    const host = opts.host ?? '127.0.0.1';
+    const server = new WebSocketServer({host, port: opts.port ?? 0});
+    await new Promise<void>((resolve, reject) => {
+      server.once('listening', resolve);
+      server.once('error', reject);
+    });
+    return new DetoxSession(server, host, opts.sessionId ?? randomUUID());
+  }
+
+  get isAppConnected(): boolean {
+    return this.appSocket?.readyState === WebSocket.OPEN;
+  }
+
+  /** Launch arguments that make the app dial this server. */
+  get launchArguments(): string[] {
+    return ['-detoxServer', `ws://${this.host}:${this.port}`, '-detoxSessionId', this.sessionId];
+  }
+
+  /** Resolves once the app has logged in and answered `isReady`. */
+  async waitForApp(timeoutMs: number): Promise<void> {
+    const deadline = Date.now() + timeoutMs;
+    const timeLeft = () => Math.max(deadline - Date.now(), 1);
+    try {
+      await this.waitForLogin(timeLeft());
+      await this.send('isReady', {}, {messageId: READY_MESSAGE_ID, timeoutMs: timeLeft()});
+    } catch (err) {
+      if (err instanceof DetoxRequestTimeoutError) {
+        throw new DetoxConnectTimeoutError(timeoutMs);
+      }
+      throw err;
+    }
+  }
+
+  async send(type: string, params: Record<string, any> = {}, opts: SendOptions = {}): Promise<DetoxMessage> {
+    const socket = this.appSocket;
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      throw new DetoxAppDisconnectedError('The app is not connected to Detox');
+    }
+    const messageId = opts.messageId ?? this.counter++;
+    const timeoutMs = opts.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    return await new Promise<DetoxMessage>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(messageId);
+        reject(new DetoxRequestTimeoutError(type, timeoutMs));
+      }, timeoutMs);
+      this.pending.set(messageId, {resolve, reject, timer});
+      socket.send(JSON.stringify({type, params, messageId}), (err) => {
+        if (err) {
+          this.settle(messageId)?.reject(err);
+        }
+      });
+    });
+  }
+
+  /** `invoke` that maps `testFailed` / `error` answers to {@link DetoxTestFailedError}. */
+  async invoke(params: Record<string, any>, opts?: SendOptions): Promise<Record<string, any>> {
+    const res = await this.send('invoke', params, opts);
+    switch (res.type) {
+      case 'invokeResult':
+        return res.params ?? {};
+      case 'testFailed':
+        throw new DetoxTestFailedError(String(res.params?.details ?? 'unknown'), res.params?.viewHierarchy);
+      case 'error':
+        throw new DetoxTestFailedError(String(res.params?.error ?? 'unknown'));
+      default:
+        throw new Error(`Unexpected response to invoke: ${JSON.stringify(res).slice(0, 300)}`);
+    }
+  }
+
+  /** Asks the app to clean up (best effort), then closes the server. */
+  async stop(): Promise<void> {
+    if (this.isAppConnected) {
+      await this.send('cleanup', {stopRunner: true}, {timeoutMs: 1000}).catch(() => {});
+    }
+    this.rejectAllPending(new DetoxAppDisconnectedError('The Detox session was stopped'));
+    for (const client of this.server.clients) {
+      client.terminate();
+    }
+    await new Promise<void>((resolve) => this.server.close(() => resolve()));
+  }
+
+  private async waitForLogin(timeoutMs: number): Promise<void> {
+    if (this.isAppConnected) {
+      return;
+    }
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.waiters.delete(onLogin);
+        reject(new DetoxConnectTimeoutError(timeoutMs));
+      }, timeoutMs);
+      const onLogin = () => {
+        clearTimeout(timer);
+        this.waiters.delete(onLogin);
+        resolve();
+      };
+      this.waiters.add(onLogin);
+    });
+  }
+
+  private onConnection(socket: WebSocket): void {
+    socket.on('message', (raw) => this.onMessage(socket, rawToString(raw)));
+    socket.on('close', () => {
+      if (this.appSocket === socket) {
+        this.appSocket = undefined;
+        this.rejectAllPending(new DetoxAppDisconnectedError());
+      }
+    });
+    socket.on('error', () => {});
+  }
+
+  private onMessage(socket: WebSocket, raw: string): void {
+    let msg: DetoxMessage;
+    try {
+      msg = JSON.parse(raw) as DetoxMessage;
+    } catch {
+      return;
+    }
+    if (msg.type === 'login') {
+      this.onLogin(socket, msg);
+      return;
+    }
+    if (socket !== this.appSocket || msg.messageId === undefined) {
+      return;
+    }
+    this.settle(msg.messageId)?.resolve(msg);
+  }
+
+  private onLogin(socket: WebSocket, msg: DetoxMessage): void {
+    if (msg.params?.role !== APP_ROLE || msg.params?.sessionId !== this.sessionId) {
+      socket.close();
+      return;
+    }
+    // A relaunched app logs in again; the old socket is stale
+    const previous = this.appSocket;
+    this.appSocket = socket;
+    if (previous && previous !== socket) {
+      this.rejectAllPending(new DetoxAppDisconnectedError());
+      previous.terminate();
+    }
+    socket.send(JSON.stringify({...msg, type: 'loginSuccess', params: {testerConnected: true, appConnected: true}}));
+    for (const notify of this.waiters) {
+      notify();
+    }
+  }
+
+  private settle(messageId: number): PendingRequest | undefined {
+    const req = this.pending.get(messageId);
+    if (req) {
+      clearTimeout(req.timer);
+      this.pending.delete(messageId);
+    }
+    return req;
+  }
+
+  private rejectAllPending(err: Error): void {
+    for (const id of this.pending.keys()) {
+      this.settle(id)?.reject(err);
+    }
+  }
+}
+
+interface PendingRequest {
+  resolve: (msg: DetoxMessage) => void;
+  reject: (err: Error) => void;
+  timer: NodeJS.Timeout;
+}
+
+function rawToString(raw: RawData): string {
+  return (Array.isArray(raw) ? Buffer.concat(raw) : Buffer.from(raw as ArrayBuffer)).toString('utf8');
+}
