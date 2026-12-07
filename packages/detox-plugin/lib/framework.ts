@@ -1,9 +1,9 @@
-import {mkdir, readFile, rename, rm, stat} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import {errors} from 'appium/driver.js';
+import {fs} from 'appium/support.js';
 import {exec} from 'teen_process';
 
 const VENDOR_DIR = fileURLToPath(new URL('../../vendor/', import.meta.url));
@@ -34,7 +34,7 @@ async function resolveBundledFramework(): Promise<string> {
         `Run 'npm run fetch-framework' in the package or set 'appium:detox.frameworkPath'`,
     );
   }
-  const {version} = JSON.parse(await readFile(path.join(VENDOR_DIR, FRAMEWORK_META), 'utf8')) as {version: string};
+  const {version} = JSON.parse(await fs.readFile(path.join(VENDOR_DIR, FRAMEWORK_META), 'utf8')) as {version: string};
   const root = path.join(cacheRoot(), version);
   const binary = path.join(root, 'Detox.framework', 'Detox');
   if (await isFile(binary)) {
@@ -42,14 +42,14 @@ async function resolveBundledFramework(): Promise<string> {
   }
   // Extract next to the target, then rename, so concurrent sessions never see a half-written dir
   const tmp = `${root}.${process.pid}.tmp`;
-  await rm(tmp, {recursive: true, force: true});
-  await mkdir(tmp, {recursive: true});
+  await fs.rimraf(tmp);
+  await fs.mkdirp(tmp);
   try {
     await exec('tar', ['-xjf', tbz, '-C', tmp]);
-    await rm(root, {recursive: true, force: true});
-    await rename(tmp, root);
+    await fs.rimraf(root);
+    await fs.rename(tmp, root);
   } catch (err) {
-    await rm(tmp, {recursive: true, force: true});
+    await fs.rimraf(tmp);
     if (await isFile(binary)) {
       return binary;
     }
@@ -64,7 +64,7 @@ function cacheRoot(): string {
 
 async function isFile(p: string): Promise<boolean> {
   try {
-    return (await stat(p)).isFile();
+    return (await fs.stat(p)).isFile();
   } catch {
     return false;
   }

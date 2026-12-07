@@ -1,4 +1,5 @@
 import {errors, promoteAppiumOptionsForObject} from 'appium/driver.js';
+import {util} from 'appium/support.js';
 
 export const DETOX_CAP = 'appium:detox';
 const PROCESS_ARGUMENTS_CAP = 'appium:processArguments';
@@ -49,7 +50,7 @@ export function parseDetoxOptions(raw: unknown): DetoxOptions {
   if (raw === true) {
     return {connectTimeout: DEFAULT_CONNECT_TIMEOUT_MS, port: 0};
   }
-  if (!isPlainObject(raw)) {
+  if (!util.isPlainObject(raw)) {
     throw new errors.InvalidArgumentError(`'${DETOX_CAP}' must be true or an object`);
   }
   const unknownKeys = Object.keys(raw).filter((k) => !KNOWN_OPTION_KEYS.includes(k));
@@ -77,18 +78,20 @@ export function parseDetoxOptions(raw: unknown): DetoxOptions {
  * so the driver does not warn about an unrecognized capability.
  */
 export function extractDetoxCaps(w3c: W3CCapsLike): DetoxCapsExtraction {
-  if (!isPlainObject(w3c)) {
+  if (!util.isPlainObject(w3c)) {
     return {caps: w3c};
   }
   const caps = structuredClone(w3c);
   const entries: [DetoxCapsExtraction['source'], CapsRecord][] = [];
-  if (isPlainObject(caps.alwaysMatch)) {
+  if (util.isPlainObject(caps.alwaysMatch)) {
     caps.alwaysMatch = promoteAppiumOptionsForObject(caps.alwaysMatch);
     entries.push(['alwaysMatch', caps.alwaysMatch]);
   }
   if (Array.isArray(caps.firstMatch)) {
-    caps.firstMatch = caps.firstMatch.map((e: CapsRecord) => (isPlainObject(e) ? promoteAppiumOptionsForObject(e) : e));
-    caps.firstMatch.forEach((e: CapsRecord, i: number) => isPlainObject(e) && entries.push([i, e]));
+    caps.firstMatch = caps.firstMatch.map((e: CapsRecord) =>
+      util.isPlainObject(e) ? promoteAppiumOptionsForObject(e) : e,
+    );
+    caps.firstMatch.forEach((e: CapsRecord, i: number) => util.isPlainObject(e) && entries.push([i, e]));
   }
 
   let options: DetoxOptions | undefined;
@@ -118,15 +121,21 @@ export function mergeProcessArguments(
 ): W3CCapsLike {
   const result = structuredClone(caps);
   const target = source === 'alwaysMatch' ? result.alwaysMatch : result.firstMatch?.[source];
-  if (!isPlainObject(target)) {
+  if (!util.isPlainObject(target)) {
     throw new errors.InvalidArgumentError(`Cannot find the capability set that requested '${DETOX_CAP}'`);
   }
-  if (source !== 'alwaysMatch' && isPlainObject(result.alwaysMatch) && PROCESS_ARGUMENTS_CAP in result.alwaysMatch) {
+  if (
+    source !== 'alwaysMatch' &&
+    util.isPlainObject(result.alwaysMatch) &&
+    PROCESS_ARGUMENTS_CAP in result.alwaysMatch
+  ) {
     throw new errors.InvalidArgumentError(
       `'${PROCESS_ARGUMENTS_CAP}' is in alwaysMatch, so '${DETOX_CAP}' must be in alwaysMatch too`,
     );
   }
-  const current: ProcessArguments = isPlainObject(target[PROCESS_ARGUMENTS_CAP]) ? target[PROCESS_ARGUMENTS_CAP] : {};
+  const current: ProcessArguments = util.isPlainObject(target[PROCESS_ARGUMENTS_CAP])
+    ? target[PROCESS_ARGUMENTS_CAP]
+    : {};
   target[PROCESS_ARGUMENTS_CAP] = {
     ...current,
     args: [...(current.args ?? []), ...(extra.args ?? [])],
@@ -136,7 +145,7 @@ export function mergeProcessArguments(
 }
 
 function parseSyncSettings(raw: unknown): SyncSettings {
-  if (!isPlainObject(raw)) {
+  if (!util.isPlainObject(raw)) {
     throw new errors.InvalidArgumentError(`'${DETOX_CAP}.syncSettings' must be an object`);
   }
   const {maxTimerWait, blacklistURLs, disabled, ...rest} = raw;
@@ -173,12 +182,4 @@ function assertInteger(
   if (!Number.isInteger(value) || (value as number) < min || (value as number) > max) {
     throw new errors.InvalidArgumentError(`'${DETOX_CAP}.${name}' must be an integer between ${min} and ${max}`);
   }
-}
-
-function isPlainObject(value: unknown): value is CapsRecord {
-  if (value === null || typeof value !== 'object') {
-    return false;
-  }
-  const proto = Object.getPrototypeOf(value);
-  return proto === null || proto === Object.prototype;
 }
