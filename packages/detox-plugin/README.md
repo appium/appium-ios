@@ -42,3 +42,10 @@ fails only the `setContext('DETOX')` call, and the switch can be retried.
 The prebuilt `Detox.framework` (MIT, see `vendor/LICENSE.detox`) is fetched from the pinned `detox` npm package (`config.detoxVersion`)
 when the package is packed (repacked as a zip; extracting needs no external tools). The downloaded tarball must match `config.detoxIntegrity` (an npm `sha512-…` string; get it with `npm view detox@<version> dist.integrity`), so a version bump changes both values. In a source checkout, run `npm run fetch-framework`. It is extracted once into
 the strongbox container of `appium-detox-xcuitest` (on macOS `~/Library/Application Support/appium-detox-xcuitest-nodejs/strongbox/framework/<version>`). Only the bundled framework can be used: a client-supplied path would let a session load arbitrary code into the app.
+
+## Adding a command
+
+Commands live in `lib/commands/*.ts` as functions with `this: DetoxXcuitestPlugin`, plus a `declare module '../plugin.js'`
+entry that types them on the class. List each one in `lib/commands/index.ts`; `plugin.ts` assigns that list to the
+plugin prototype. Session lifecycle (`createSession`, `deleteSession`) and the overridable hooks stay in the class.
+`mobile:` commands also need an entry in `executeMethodMap`.

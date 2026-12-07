@@ -161,7 +161,7 @@ describe('DetoxXcuitestPlugin', () => {
     await first.connect();
     await plugin.setContext(noNext, driver, 'DETOX');
     first.disconnect();
-    while ((plugin as any).detox.isAppConnected) {
+    while ((plugin as any)._detox.isAppConnected) {
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
 
@@ -171,5 +171,13 @@ describe('DetoxXcuitestPlugin', () => {
     assert.equal(await source, '<UIWindow/>');
     assert.ok(second.received.some((m) => m.type === 'isReady'));
     assert.deepEqual(second.received.find((m) => m.type === 'setSyncSettings')?.params, {disabled: true});
+  });
+  it('routes mobile: extension commands to the mixed-in commands', async () => {
+    await plugin.createSession(noNext, driver, caps());
+    await FakeApp.fromArgs(launchArgs()).connect();
+    await plugin.setContext(noNext, driver, 'DETOX');
+    assert.deepEqual(await plugin.execute(noNext, driver, 'mobile: detoxStatus', [{}]), {app_status: 'idle'});
+    assert.equal(await plugin.execute(noNext, driver, 'mobile: detoxReloadReactNative', [{}]), null);
+    assert.equal(await plugin.execute(async () => 'passed on', driver, 'mobile: unknown', [{}]), 'passed on');
   });
 });

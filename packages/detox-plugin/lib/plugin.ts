@@ -3,16 +3,14 @@ import {errors} from 'appium/driver.js';
 import {BasePlugin} from 'appium/plugin.js';
 
 import {DETOX_CAP, extractDetoxCaps, mergeProcessArguments, type DetoxOptions, type W3CCaps} from './capabilities.js';
+import {commands} from './commands/index.js';
+import {DETOX_CONTEXT} from './constants.js';
 import {DetoxSession} from './detox-session.js';
 import {DetoxConnectTimeoutError} from './errors.js';
 import {resolveFramework} from './framework.js';
-import {READY_MESSAGE_ID} from './protocol.js';
 import {isSimulatorUdid} from './simulator.js';
+import type {Next} from './types.js';
 
-/** Name of the context served by Detox. */
-export const DETOX_CONTEXT = 'DETOX';
-
-type Next = () => Promise<any>;
 type CreateSessionDriver = ExternalDriver & {createSession: (caps: W3CCaps) => Promise<unknown>};
 
 /** Adds a `DETOX` context to XCUITest simulator sessions; commands there go to Detox's in-app client. */
@@ -23,10 +21,12 @@ export class DetoxXcuitestPlugin extends BasePlugin {
     'mobile: detoxReloadReactNative': {command: 'detoxReloadReactNative'},
   } as const satisfies ExecuteMethodMap<DetoxXcuitestPlugin>;
 
-  private detox?: DetoxSession;
+  /** @internal Not public API; exposed (not `private`) only for the command mixins in `commands/`. */
+  _detox?: DetoxSession;
+  /** @internal See {@link DetoxXcuitestPlugin._detox}. */
+  _inDetoxContext = false;
   private options?: DetoxOptions;
   private readyLogin?: number;
-  private inDetoxContext = false;
 
   /** Injects Detox into the launched app when `appium:detox` is set; otherwise passes through. */
   async createSession(next: Next, driver: CreateSessionDriver, caps: W3CCaps): Promise<unknown> {
@@ -57,62 +57,13 @@ export class DetoxXcuitestPlugin extends BasePlugin {
         await detox.stop().catch(() => {});
         return result;
       }
-      this.detox = detox;
+      this._detox = detox;
       this.options = options;
       return result;
     } catch (err) {
       await detox.stop().catch(() => {});
       throw err;
     }
-  }
-
-  /** Appends `DETOX` to the driver's contexts when the session opted in. */
-  async getContexts(next: Next): Promise<string[]> {
-    const contexts = (await next()) as string[];
-    return this.detox ? [...contexts, DETOX_CONTEXT] : contexts;
-  }
-
-  /** Reports `DETOX` while that context is active. */
-  async getCurrentContext(next: Next): Promise<string> {
-    return this.inDetoxContext ? DETOX_CONTEXT : await next();
-  }
-
-  /** Switches to or from `DETOX`; entering it waits for the app to connect. */
-  async setContext(next: Next, _driver: ExternalDriver, name: string): Promise<unknown> {
-    if (name !== DETOX_CONTEXT) {
-      const res = await next();
-      this.inDetoxContext = false;
-      return res;
-    }
-    if (!this.detox) {
-      throw new errors.UnsupportedOperationError(
-        `The ${DETOX_CONTEXT} context is only available when the session was created with '${DETOX_CAP}'`,
-      );
-    }
-    await this.ensureAppReady();
-    this.inDetoxContext = true;
-    return null;
-  }
-
-  /** In `DETOX`, returns Detox's view hierarchy XML. */
-  async getPageSource(next: Next): Promise<string> {
-    if (!this.inDetoxContext) {
-      return await next();
-    }
-    const res = await (await this.activeDetox()).send('generateViewHierarchyXml', {shouldInjectTestIds: false});
-    return String(res.params?.viewHierarchy ?? '');
-  }
-
-  /** `mobile: detoxStatus`: the app's Detox sync status (busy resources). */
-  async detoxStatus(_next: Next, _driver: ExternalDriver): Promise<unknown> {
-    const res = await (await this.activeDetox()).send('currentStatus', {});
-    return res.params?.status ?? {};
-  }
-
-  /** `mobile: detoxReloadReactNative`: reloads the React Native bundle and waits until it is ready. */
-  async detoxReloadReactNative(_next: Next, _driver: ExternalDriver): Promise<null> {
-    await (await this.activeDetox()).send('reactNativeReload', {}, {messageId: READY_MESSAGE_ID});
-    return null;
   }
 
   /** Routes `mobile:` extension commands through {@link DetoxXcuitestPlugin.executeMethodMap}. */
@@ -141,17 +92,24 @@ export class DetoxXcuitestPlugin extends BasePlugin {
     return await isSimulatorUdid(udid);
   }
 
-  /** The session, once the app (also a relaunched one) is ready; only valid in the `DETOX` context. */
-  private async activeDetox(): Promise<DetoxSession> {
-    if (!this.detox || !this.inDetoxContext) {
+  /**
+   * The session, once the app (also a relaunched one) is ready; only valid in the `DETOX` context.
+   * @internal For the command mixins.
+   */
+  async _activeDetox(): Promise<DetoxSession> {
+    if (!this._detox || !this._inDetoxContext) {
       throw new errors.InvalidContextError(`Switch to the ${DETOX_CONTEXT} context first`);
     }
-    await this.ensureAppReady();
-    return this.detox;
+    await this._ensureAppReady();
+    return this._detox;
   }
 
-  private async ensureAppReady(): Promise<void> {
-    const {detox, options} = this;
+  /**
+   * Waits for the app to log in (again after a relaunch) and applies the initial sync settings.
+   * @internal For the command mixins.
+   */
+  async _ensureAppReady(): Promise<void> {
+    const {_detox: detox, options} = this;
     if (!detox || !options) {
       return;
     }
@@ -177,10 +135,12 @@ export class DetoxXcuitestPlugin extends BasePlugin {
   }
 
   private async stopDetox(): Promise<void> {
-    const detox = this.detox;
-    this.detox = undefined;
-    this.inDetoxContext = false;
+    const detox = this._detox;
+    this._detox = undefined;
+    this._inDetoxContext = false;
     this.readyLogin = undefined;
     await detox?.stop().catch((err) => this.log.warn(`Could not stop the Detox session cleanly: ${err}`));
   }
 }
+
+Object.assign(DetoxXcuitestPlugin.prototype, commands);
