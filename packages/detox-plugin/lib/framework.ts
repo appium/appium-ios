@@ -58,7 +58,7 @@ async function resolveBundledFramework(): Promise<string> {
 }
 
 function cacheRoot(): string {
-  return path.join(process.env.APPIUM_HOME ?? path.join(homedir(), '.appium'), 'detox-ios', 'framework');
+  return path.join(process.env.APPIUM_HOME ?? path.join(homedir(), '.appium'), 'detox-xcuitest', 'framework');
 }
 
 async function isFile(p: string): Promise<boolean> {

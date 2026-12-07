@@ -4,17 +4,17 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {afterEach, beforeEach, describe, it} from 'node:test';
 
-import {DetoxIosPlugin} from '../../lib/plugin.js';
+import {DetoxXcuitestPlugin} from '../../lib/plugin.js';
 import {FakeApp} from './fake-app.js';
 
-class TestPlugin extends DetoxIosPlugin {
+class TestPlugin extends DetoxXcuitestPlugin {
   simulator = true;
   protected override async isSimulator(): Promise<boolean> {
     return this.simulator;
   }
 }
 
-describe('DetoxIosPlugin', () => {
+describe('DetoxXcuitestPlugin', () => {
   let plugin: TestPlugin;
   let frameworkPath: string;
   let created: any[];
@@ -24,7 +24,7 @@ describe('DetoxIosPlugin', () => {
   };
 
   beforeEach(async () => {
-    plugin = new TestPlugin('detox-ios');
+    plugin = new TestPlugin('detox-xcuitest');
     created = [];
     frameworkPath = path.join(await mkdtemp(path.join(tmpdir(), 'detox-fw-')), 'Detox');
     await writeFile(frameworkPath, 'binary');

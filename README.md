@@ -15,7 +15,7 @@
 - [`node-devicectl`][]: Node.js wrapper around Apple's `devicectl` tool
 - [`node-simctl`][]: Node.js wrapper around Apple's `simctl` tool
 - [`appium-webdriveragent`][]: WebDriverAgent, the iOS/tvOS/watchOS WebDriver server used by the XCUITest driver
-- [`@appium/detox-ios-plugin`][]: Appium plugin that adds a `DETOX` context (in-app automation via Detox) to XCUITest simulator sessions
+- [`@appium/detox-xcuitest-plugin`][]: Appium plugin that adds a `DETOX` context (in-app automation via Detox) to XCUITest simulator sessions
 
 ## More Info
 
@@ -32,7 +32,7 @@ See the main [Appium site](https://appium.io) or [Appium GitHub repository](http
 [`node-devicectl`]: https://github.com/appium/appium-ios/tree/main/packages/devicectl
 [`node-simctl`]: https://github.com/appium/appium-ios/tree/main/packages/simctl
 [`appium-webdriveragent`]: https://github.com/appium/appium-ios/tree/main/packages/webdriveragent
-[`@appium/detox-ios-plugin`]: https://github.com/appium/appium-ios/tree/main/packages/detox-plugin
+[`@appium/detox-xcuitest-plugin`]: https://github.com/appium/appium-ios/tree/main/packages/detox-plugin
 
 ## License
 

@@ -13,11 +13,11 @@ export const DETOX_CONTEXT = 'DETOX';
 type Next = () => Promise<any>;
 type CreateSessionDriver = ExternalDriver & {createSession: (caps: W3CCaps) => Promise<unknown>};
 
-export class DetoxIosPlugin extends BasePlugin {
+export class DetoxXcuitestPlugin extends BasePlugin {
   static override executeMethodMap = {
     'mobile: detoxStatus': {command: 'detoxStatus'},
     'mobile: detoxReloadReactNative': {command: 'detoxReloadReactNative'},
-  } as const satisfies ExecuteMethodMap<DetoxIosPlugin>;
+  } as const satisfies ExecuteMethodMap<DetoxXcuitestPlugin>;
 
   private detox?: DetoxSession;
   private options?: DetoxOptions;

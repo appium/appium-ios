@@ -1,6 +1,6 @@
-# @appium/detox-ios-plugin
+# @appium/detox-xcuitest-plugin
 
-An Appium plugin (`detox-ios`) that adds a `DETOX` context to XCUITest **simulator** sessions. In that context, commands are
+An Appium plugin (`detox-xcuitest`) that adds a `DETOX` context to XCUITest **simulator** sessions. In that context, commands are
 served by [Detox](https://github.com/wix/Detox)'s in-app client (the app is driven from inside its own process) instead of
 WebDriverAgent. The `NATIVE_APP` context keeps using XCUITest as usual.
 
@@ -11,7 +11,7 @@ WebDriverAgent. The `NATIVE_APP` context keeps using XCUITest as usual.
 
 ```
 appium plugin install --source=local /path/to/appium-ios/packages/detox-plugin
-appium --use-plugins=detox-ios
+appium --use-plugins=detox-xcuitest
 ```
 
 Opt in per session with the `appium:detox` capability (`true` or an object):
@@ -42,4 +42,4 @@ fails only the `setContext('DETOX')` call, and the switch can be retried.
 
 The prebuilt `Detox.framework` (MIT, see `vendor/LICENSE.detox`) is fetched from the pinned `detox` npm package (`config.detoxVersion`)
 when the package is packed (repacked as a zip; extracting needs no external tools). In a source checkout, run `npm run fetch-framework`. It is extracted once into
-`$APPIUM_HOME/detox-ios/framework/<version>`.
+`$APPIUM_HOME/detox-xcuitest/framework/<version>`.

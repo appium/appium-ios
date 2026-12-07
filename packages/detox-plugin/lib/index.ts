@@ -1,4 +1,4 @@
-export {DetoxIosPlugin} from './plugin.js';
+export {DetoxXcuitestPlugin} from './plugin.js';
 export {DetoxSession, type DetoxSessionOptions} from './detox-session.js';
 export {
   DetoxAppDisconnectedError,
