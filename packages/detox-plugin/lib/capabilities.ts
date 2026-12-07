@@ -50,8 +50,8 @@ type LooseW3CCaps = {alwaysMatch?: CapsRecord; firstMatch?: CapsRecord[]};
 export interface DetoxCapsExtraction {
   /** Present only when the `appium:detox` capability was requested. */
   options?: DetoxOptions;
-  /** `appium:udid` of the requested session, if any. */
-  udid?: string;
+  /** Every `appium:udid` the capability sets mention (the driver picks one of them). */
+  udids: string[];
   /** Copy of the input without `appium:detox` (and with `appium:options` promoted where needed). */
   caps: W3CCaps;
   /** Entry that carried the capability: `'alwaysMatch'` or an index into `firstMatch`. */
@@ -88,7 +88,7 @@ export function parseDetoxOptions(raw: unknown): DetoxOptions {
  */
 export function extractDetoxCaps(w3c: W3CCaps): DetoxCapsExtraction {
   if (!util.isPlainObject(w3c)) {
-    return {caps: w3c};
+    return {caps: w3c, udids: []};
   }
   const caps = structuredClone(w3c) as LooseW3CCaps;
   const entries: [DetoxCapsExtraction['source'], CapsRecord][] = [];
@@ -105,10 +105,10 @@ export function extractDetoxCaps(w3c: W3CCaps): DetoxCapsExtraction {
 
   let options: DetoxOptions | undefined;
   let source: DetoxCapsExtraction['source'];
-  let udid: string | undefined;
+  const udids: string[] = [];
   for (const [entrySource, entry] of entries) {
-    if (udid === undefined && typeof entry[UDID_CAP] === 'string') {
-      udid = entry[UDID_CAP];
+    if (typeof entry[UDID_CAP] === 'string') {
+      udids.push(entry[UDID_CAP]);
     }
     if (!(DETOX_CAP in entry)) {
       continue;
@@ -119,7 +119,13 @@ export function extractDetoxCaps(w3c: W3CCaps): DetoxCapsExtraction {
     }
     delete entry[DETOX_CAP];
   }
-  return {options, udid, caps: caps as W3CCaps, source};
+  if (typeof source === 'number' && (caps.firstMatch?.length ?? 0) > 1) {
+    // The driver picks one firstMatch entry; only alwaysMatch is guaranteed to apply
+    throw new errors.InvalidArgumentError(
+      `'${DETOX_CAP}' must be in alwaysMatch (or the only firstMatch entry), not one of several firstMatch entries`,
+    );
+  }
+  return {options, udids, caps: caps as W3CCaps, source};
 }
 
 /** Merges extra launch arguments/env into `appium:processArguments` of the entry that carried the capability. */

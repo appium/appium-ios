@@ -7,19 +7,21 @@ import {FakeApp} from './fake-app.js';
 const FRAMEWORK = '/fake/Detox.framework/Detox';
 
 class TestPlugin extends DetoxXcuitestPlugin {
-  simulator = true;
+  simulator: boolean | ((udid: string) => boolean) = true;
   protected override async resolveFrameworkBinary(): Promise<string> {
     return FRAMEWORK;
   }
-  protected override async isSimulator(): Promise<boolean> {
-    return this.simulator;
+  protected override async isSimulator(udid: string): Promise<boolean> {
+    return typeof this.simulator === 'function' ? this.simulator(udid) : this.simulator;
   }
 }
 
 describe('DetoxXcuitestPlugin', () => {
   let plugin: TestPlugin;
   let created: any[];
-  const driver: any = {createSession: async (caps: any) => (created.push(caps), ['sid', {}])};
+  const driver: any = {
+    createSession: async (caps: any) => (created.push(caps), {protocol: 'W3C', value: ['sid', {}, 'W3C']}),
+  };
   const noNext = async () => {
     throw new Error('next() must not be called');
   };
@@ -66,10 +68,32 @@ describe('DetoxXcuitestPlugin', () => {
     assert.deepEqual(created, []);
   });
 
-  it('stops the ws server when the driver fails to create the session', async () => {
-    const failing: any = {createSession: async () => Promise.reject(new Error('xcuitest failed'))};
-    await assert.rejects(plugin.createSession(noNext, failing, caps()), /xcuitest failed/);
-    assert.equal(await plugin.getContexts(async () => ['NATIVE_APP']).then((c) => c.includes('DETOX')), false);
+  it('stops the ws server when the driver returns an error envelope', async () => {
+    const failing: any = {
+      createSession: async (caps: any) => (created.push(caps), {protocol: 'W3C', error: new Error('xcuitest failed')}),
+    };
+    const res: any = await plugin.createSession(noNext, failing, caps());
+    assert.equal(res.error.message, 'xcuitest failed');
+    assert.deepEqual(await plugin.getContexts(async () => ['NATIVE_APP']), ['NATIVE_APP']);
+    await assert.rejects(FakeApp.fromArgs(launchArgs()).connect(), 'the port is closed');
+  });
+
+  it('stops the ws server when the driver throws', async () => {
+    const failing: any = {createSession: async (caps: any) => (created.push(caps), Promise.reject(new Error('boom')))};
+    await assert.rejects(plugin.createSession(noNext, failing, caps()), /boom/);
+    await assert.rejects(FakeApp.fromArgs(launchArgs()).connect());
+  });
+
+  it('refuses the session when any candidate udid is a real device', async () => {
+    plugin.simulator = (udid: string) => udid === 'SIM';
+    await assert.rejects(
+      plugin.createSession(noNext, driver, {
+        alwaysMatch: {'appium:detox': true},
+        firstMatch: [{'appium:udid': 'SIM'}, {'appium:udid': 'REAL'}],
+      }),
+      /real devices/,
+    );
+    assert.deepEqual(created, []);
   });
 
   it('lists DETOX and switches to it once the app is ready', async () => {
@@ -119,5 +143,33 @@ describe('DetoxXcuitestPlugin', () => {
     await plugin.setContext(noNext, driver, 'DETOX');
     await plugin.detoxReloadReactNative(noNext, driver);
     assert.ok(app.received.some((m) => m.type === 'reactNativeReload' && m.messageId === -1000));
+  });
+  it('stays in DETOX when the driver rejects a switch to an unknown context', async () => {
+    await plugin.createSession(noNext, driver, caps());
+    await FakeApp.fromArgs(launchArgs()).connect();
+    await plugin.setContext(noNext, driver, 'DETOX');
+    await assert.rejects(
+      plugin.setContext(async () => Promise.reject(new Error('no such context')), driver, 'BOGUS'),
+      /no such context/,
+    );
+    assert.equal(await plugin.getCurrentContext(noNext), 'DETOX');
+  });
+
+  it('waits for a relaunched app and applies the sync settings again', async () => {
+    await plugin.createSession(noNext, driver, caps({connectTimeout: 1000, syncSettings: {disabled: true}}));
+    const first = FakeApp.fromArgs(launchArgs());
+    await first.connect();
+    await plugin.setContext(noNext, driver, 'DETOX');
+    first.disconnect();
+    while ((plugin as any).detox.isAppConnected) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+
+    const second = FakeApp.fromArgs(launchArgs());
+    const source = plugin.getPageSource(noNext);
+    await second.connect();
+    assert.equal(await source, '<UIWindow/>');
+    assert.ok(second.received.some((m) => m.type === 'isReady'));
+    assert.deepEqual(second.received.find((m) => m.type === 'setSyncSettings')?.params, {disabled: true});
   });
 });

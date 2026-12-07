@@ -14,7 +14,10 @@ const {config} = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'
 const version = config.detoxVersion;
 const metaPath = path.join(vendor, 'detox-framework.json');
 
-if (existsSync(metaPath) && JSON.parse(readFileSync(metaPath, 'utf8')).version === version) {
+const complete = ['detox-framework.json', 'Detox-ios-framework.zip', 'LICENSE.detox'].every((f) =>
+  existsSync(path.join(vendor, f)),
+);
+if (complete && JSON.parse(readFileSync(metaPath, 'utf8')).version === version) {
   process.stdout.write(`Detox ${version} framework is already in ${vendor}` + '\n');
   process.exit(0);
 }

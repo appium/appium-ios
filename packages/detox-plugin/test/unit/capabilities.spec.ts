@@ -46,7 +46,7 @@ describe('extractDetoxCaps', () => {
     const w3c = {alwaysMatch: {platformName: 'iOS', 'appium:udid': 'U1'}};
     const res = extractDetoxCaps(w3c);
     assert.equal(res.options, undefined);
-    assert.equal(res.udid, 'U1');
+    assert.deepEqual(res.udids, ['U1']);
     assert.deepEqual(res.caps, w3c);
   });
 
@@ -62,16 +62,31 @@ describe('extractDetoxCaps', () => {
   it('finds the capability inside appium:options', () => {
     const res = extractDetoxCaps({alwaysMatch: {'appium:options': {detox: {port: 9000}, udid: 'U2'}}});
     assert.equal(res.options?.port, 9000);
-    assert.equal(res.udid, 'U2');
+    assert.deepEqual(res.udids, ['U2']);
     assert.equal(res.caps.alwaysMatch?.['appium:udid'], 'U2');
     assert.equal('appium:options' in res.caps.alwaysMatch!, false);
   });
 
-  it('finds the capability in a firstMatch entry and reports its index', () => {
-    const res = extractDetoxCaps({alwaysMatch: {}, firstMatch: [{'appium:foo': 1}, {'appium:detox': {port: 1}}]});
-    assert.equal(res.source, 1);
+  it('finds the capability in the only firstMatch entry and reports its index', () => {
+    const res = extractDetoxCaps({alwaysMatch: {}, firstMatch: [{'appium:detox': {port: 1}}]});
+    assert.equal(res.source, 0);
     assert.equal(res.options?.port, 1);
-    assert.equal('appium:detox' in res.caps.firstMatch![1], false);
+    assert.equal('appium:detox' in res.caps.firstMatch![0], false);
+  });
+
+  it('reports the udid of every capability set', () => {
+    const res = extractDetoxCaps({
+      alwaysMatch: {'appium:detox': true},
+      firstMatch: [{'appium:udid': 'SIM'}, {'appium:udid': 'REAL'}],
+    });
+    assert.deepEqual(res.udids, ['SIM', 'REAL']);
+  });
+
+  it('refuses the capability in one of several firstMatch entries', () => {
+    assert.throws(
+      () => extractDetoxCaps({alwaysMatch: {}, firstMatch: [{}, {'appium:detox': true}]}),
+      /must be in alwaysMatch/,
+    );
   });
 
   it('validates the value', () => {

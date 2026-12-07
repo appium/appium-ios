@@ -21,6 +21,8 @@ export interface DetoxSessionOptions {
   host?: string;
   /** Id the app must log in with (random by default). */
   sessionId?: string;
+  /** Called with server errors that happen after startup (ignored by default). */
+  onError?: (err: Error) => void;
 }
 
 /** Options for a single request to the app. */
@@ -41,6 +43,7 @@ export class DetoxSession {
   readonly host: string;
 
   private appSocket?: WebSocket;
+  private logins = 0;
   private counter = 0;
   private readonly pending = new Map<number, PendingRequest>();
   private readonly waiters = new Set<() => void>();
@@ -61,10 +64,20 @@ export class DetoxSession {
     const host = opts.host ?? '127.0.0.1';
     const server = new WebSocketServer({host, port: opts.port ?? 0});
     await new Promise<void>((resolve, reject) => {
-      server.once('listening', resolve);
       server.once('error', reject);
+      server.once('listening', () => {
+        server.off('error', reject);
+        resolve();
+      });
     });
+    // An unhandled 'error' event would crash the Appium server
+    server.on('error', (err) => opts.onError?.(err));
     return new DetoxSession(server, host, opts.sessionId ?? randomUUID());
+  }
+
+  /** Number of accepted app logins; grows when a relaunched app logs in again. */
+  get loginCount(): number {
+    return this.logins;
   }
 
   /** Whether an app is logged in over an open socket. */
@@ -100,6 +113,9 @@ export class DetoxSession {
     }
     const messageId = opts.messageId ?? this.counter++;
     const timeoutMs = opts.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    if (this.pending.has(messageId)) {
+      throw new Error(`A '${type}' request with message id ${messageId} is already in flight`);
+    }
     return await new Promise<DetoxMessage>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(messageId);
@@ -195,6 +211,7 @@ export class DetoxSession {
     // A relaunched app logs in again; the old socket is stale
     const previous = this.appSocket;
     this.appSocket = socket;
+    this.logins++;
     if (previous && previous !== socket) {
       this.rejectAllPending(new DetoxAppDisconnectedError());
       previous.terminate();

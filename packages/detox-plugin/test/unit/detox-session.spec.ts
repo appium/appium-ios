@@ -133,6 +133,41 @@ describe('DetoxSession', () => {
     assert.equal((await session.send('currentStatus')).type, 'currentStatusResult');
   });
 
+  it('counts logins, so a relaunch is noticeable', async () => {
+    session = await DetoxSession.start();
+    assert.equal(session.loginCount, 0);
+    const first = FakeApp.fromArgs(session.launchArguments);
+    await first.connect();
+    await session.waitForApp(2000);
+    assert.equal(session.loginCount, 1);
+    first.disconnect();
+    await FakeApp.fromArgs(session.launchArguments).connect();
+    await session.waitForApp(2000);
+    assert.equal(session.loginCount, 2);
+  });
+
+  it('rejects a second in-flight request with the same message id', async () => {
+    session = await DetoxSession.start();
+    const app = FakeApp.fromArgs(session.launchArguments, (msg) =>
+      msg.type === 'isReady' ? {type: 'ready'} : undefined,
+    );
+    await app.connect();
+    await session.waitForApp(2000);
+    const first = session.send('reactNativeReload', {}, {messageId: -1000, timeoutMs: 100});
+    await assert.rejects(session.send('isReady', {}, {messageId: -1000}), /already in flight/);
+    await assert.rejects(first, DetoxRequestTimeoutError);
+  });
+
+  it('reports server errors after startup instead of crashing', async () => {
+    const errors: Error[] = [];
+    session = await DetoxSession.start({onError: (e) => errors.push(e)});
+    (session as any).server.emit('error', new Error('accept failed'));
+    assert.deepEqual(
+      errors.map((e) => e.message),
+      ['accept failed'],
+    );
+  });
+
   it('stop() asks the app to clean up and closes the server', async () => {
     session = await DetoxSession.start();
     const app = FakeApp.fromArgs(session.launchArguments);

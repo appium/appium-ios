@@ -12,9 +12,8 @@ const FRAMEWORK_META = 'detox-framework.json';
 const CACHE_NAME = 'appium-detox-xcuitest';
 
 /**
- * Resolves the `Detox.framework/Detox` binary to inject. Only the bundled framework is supported
- * (a client-chosen path would let a session load arbitrary code); it is extracted once into
- * `cacheRoot`, which defaults to the strongbox container of this package.
+ * Returns the bundled `Detox.framework/Detox`, extracted once into `cacheRoot` (the strongbox container by default).
+ * There is no custom path: a client-chosen one would load arbitrary code into the app.
  */
 export async function resolveFramework(cacheRoot: string = strongbox(CACHE_NAME).container): Promise<string> {
   const archive = path.join(VENDOR_DIR, FRAMEWORK_ZIP);
