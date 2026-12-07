@@ -107,6 +107,22 @@
   XCTAssertTrue([FBGestureQueue waitUntilIdleWithTimeout:2.0]);
 }
 
+- (void)testRecoversAStuckGesture
+{
+  FBGestureEnqueueResult first = [FBGestureQueue enqueueEvent:[self tapEvent]
+                                                        name:@"drag"
+                                                   gestureId:@"stuck"];
+  XCTAssertEqual(first, FBGestureEnqueueResultQueued);
+  [NSThread sleepForTimeInterval:31.0];
+  FBGestureEnqueueResult second = [FBGestureQueue enqueueEvent:[self tapEvent]
+                                                         name:@"drag"
+                                                    gestureId:@"after-stuck"];
+  XCTAssertEqual(second, FBGestureEnqueueResultQueued);
+  XCTAssertGreaterThanOrEqual([[FBGestureQueue stats][@"failed"] integerValue], 1);
+  [self releaseSynthesisGate:2];
+  XCTAssertTrue([FBGestureQueue waitUntilIdleWithTimeout:2.0]);
+}
+
 - (void)testRejectsFastElementTaps
 {
   XCUIElementDouble *element = [XCUIElementDouble new];
