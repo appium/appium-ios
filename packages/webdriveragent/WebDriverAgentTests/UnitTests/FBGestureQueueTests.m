@@ -121,6 +121,23 @@
   XCTAssertEqualObjects(error.localizedDescription, @"gestureId must be a string");
 }
 
+- (void)testExpiresACompletedGestureIdAfterTheResultLifetime
+{
+  FBGestureEnqueueResult first = [FBGestureQueue enqueueEvent:[self tapEvent]
+                                                        name:@"tap"
+                                                   gestureId:@"expire"];
+  XCTAssertEqual(first, FBGestureEnqueueResultQueued);
+  [self releaseSynthesisGate:1];
+  XCTAssertTrue([FBGestureQueue waitUntilIdleWithTimeout:2.0]);
+  [NSThread sleepForTimeInterval:61.0];
+  FBGestureEnqueueResult second = [FBGestureQueue enqueueEvent:[self tapEvent]
+                                                         name:@"tap"
+                                                    gestureId:@"expire"];
+  XCTAssertEqual(second, FBGestureEnqueueResultQueued);
+  [self releaseSynthesisGate:1];
+  XCTAssertTrue([FBGestureQueue waitUntilIdleWithTimeout:2.0]);
+}
+
 - (void)testRecoversAStuckGesture
 {
   FBGestureEnqueueResult first = [FBGestureQueue enqueueEvent:[self tapEvent]
