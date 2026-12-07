@@ -12,6 +12,10 @@ import {fs, tempDir, zip} from 'appium/support.js';
 
 const execFileAsync = promisify(execFile);
 
+// The tarball is a few MB; these are generous for a slow CI runner
+const NPM_VIEW_TIMEOUT_MS = 60_000;
+const DOWNLOAD_TIMEOUT_MS = 120_000;
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const VENDOR = path.join(ROOT, 'vendor');
 const META_FILE = 'detox-framework.json';
@@ -64,8 +68,14 @@ async function isComplete(version, integrity) {
 
 /** Asks npm (so its registry settings apply) where the tarball of the pinned version lives. */
 async function getTarballUrl(version) {
-  const {stdout} = await execFileAsync('npm', ['view', `detox@${version}`, 'dist.tarball']);
-  return stdout.trim();
+  try {
+    const {stdout} = await execFileAsync('npm', ['view', `detox@${version}`, 'dist.tarball'], {
+      timeout: NPM_VIEW_TIMEOUT_MS,
+    });
+    return stdout.trim();
+  } catch (err) {
+    throw err.killed ? new Error(`'npm view' took longer than ${NPM_VIEW_TIMEOUT_MS / 1000}s`, {cause: err}) : err;
+  }
 }
 
 /**
@@ -74,7 +84,13 @@ async function getTarballUrl(version) {
  * @returns {Promise<string>} the npm-style `sha512-<base64>` integrity of the downloaded bytes
  */
 async function downloadAndExtract(url, dir, members) {
-  const res = await fetch(url);
+  // The signal also covers reading the body, so a stalled download cannot hang the pack
+  let res;
+  try {
+    res = await fetch(url, {signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)});
+  } catch (err) {
+    throw describeDownloadError(err, url);
+  }
   if (!res.ok || !res.body) {
     throw new Error(`Cannot download ${url}: HTTP ${res.status}`);
   }
@@ -84,18 +100,30 @@ async function downloadAndExtract(url, dir, members) {
     tar.once('error', reject);
     tar.once('close', (code) => (code === 0 ? resolve() : reject(new Error(`tar exited with code ${code}`))));
   });
-  await pipeline(
-    Readable.fromWeb(res.body),
-    async function* (source) {
-      for await (const chunk of source) {
-        hash.update(chunk);
-        yield chunk;
-      }
-    },
-    tar.stdin,
-  );
+  try {
+    await pipeline(
+      Readable.fromWeb(res.body),
+      async function* (source) {
+        for await (const chunk of source) {
+          hash.update(chunk);
+          yield chunk;
+        }
+      },
+      tar.stdin,
+    );
+  } catch (err) {
+    tar.kill();
+    await exited.catch(() => {});
+    throw describeDownloadError(err, url);
+  }
   await exited;
   return `sha512-${hash.digest('base64')}`;
+}
+
+function describeDownloadError(err, url) {
+  return err.name === 'TimeoutError'
+    ? new Error(`Downloading ${url} took longer than ${DOWNLOAD_TIMEOUT_MS / 1000}s`, {cause: err})
+    : err;
 }
 
 /** Compares an npm-style `sha512-<base64>` integrity with the pinned one. */
