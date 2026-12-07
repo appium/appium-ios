@@ -1,8 +1,10 @@
 // Downloads the pinned `detox` npm tarball, verifies it against the pinned integrity, and keeps its prebuilt iOS framework (repacked as a zip,
 // so the plugin can extract it with Node alone; bzip2 needs `tar` here) and license.
-import {execFile} from 'node:child_process';
+import {execFile, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import path from 'node:path';
+import {Readable} from 'node:stream';
+import {pipeline} from 'node:stream/promises';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {promisify} from 'node:util';
 
@@ -31,19 +33,11 @@ export async function fetchFramework() {
 
   const work = await tempDir.openDir();
   try {
-    await execFileAsync('npm', [
-      'pack',
-      `detox@${version}`,
-      '--pack-destination',
-      work,
-      '--ignore-scripts',
-      '--silent',
-    ]);
-    const tarball = path.join(work, `detox-${version}.tgz`);
-    await assertIntegrity(tarball, integrity);
     const frameworkTbz = 'package/Detox-ios-framework.tbz';
     const license = 'package/LICENSE';
-    await execFileAsync('tar', ['-xzf', tarball, '-C', work, frameworkTbz, license]);
+    // Nothing extracted here is used before the integrity check has passed
+    const actual = await downloadAndExtract(await getTarballUrl(version), work, [frameworkTbz, license]);
+    assertIntegrity(actual, integrity);
 
     const unpacked = path.join(work, 'framework');
     await fs.mkdirp(unpacked);
@@ -68,11 +62,44 @@ async function isComplete(version, integrity) {
   return meta.version === version && meta.integrity === integrity;
 }
 
-/** Compares the tarball with an npm-style `sha512-<base64>` integrity string. */
-async function assertIntegrity(file, expected) {
-  const actual = `sha512-${createHash('sha512')
-    .update(await fs.readFile(file))
-    .digest('base64')}`;
+/** Asks npm (so its registry settings apply) where the tarball of the pinned version lives. */
+async function getTarballUrl(version) {
+  const {stdout} = await execFileAsync('npm', ['view', `detox@${version}`, 'dist.tarball']);
+  return stdout.trim();
+}
+
+/**
+ * Streams the tarball from `url` straight into `tar`, which extracts only `members` into `dir`.
+ *
+ * @returns {Promise<string>} the npm-style `sha512-<base64>` integrity of the downloaded bytes
+ */
+async function downloadAndExtract(url, dir, members) {
+  const res = await fetch(url);
+  if (!res.ok || !res.body) {
+    throw new Error(`Cannot download ${url}: HTTP ${res.status}`);
+  }
+  const hash = createHash('sha512');
+  const tar = spawn('tar', ['-xz', '-C', dir, ...members], {stdio: ['pipe', 'ignore', 'inherit']});
+  const exited = new Promise((resolve, reject) => {
+    tar.once('error', reject);
+    tar.once('close', (code) => (code === 0 ? resolve() : reject(new Error(`tar exited with code ${code}`))));
+  });
+  await pipeline(
+    Readable.fromWeb(res.body),
+    async function* (source) {
+      for await (const chunk of source) {
+        hash.update(chunk);
+        yield chunk;
+      }
+    },
+    tar.stdin,
+  );
+  await exited;
+  return `sha512-${hash.digest('base64')}`;
+}
+
+/** Compares an npm-style `sha512-<base64>` integrity with the pinned one. */
+function assertIntegrity(actual, expected) {
   if (actual !== expected) {
     throw new Error(
       `The detox tarball does not match the pinned integrity (config.detoxIntegrity).\n  expected ${expected}\n  actual   ${actual}`,
