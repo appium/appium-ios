@@ -2,6 +2,7 @@ import type {Constraints, W3CCapabilities} from '@appium/types';
 import {errors, promoteAppiumOptionsForObject} from 'appium/driver.js';
 import {util} from 'appium/support.js';
 
+/** Name of the capability that opts a session in. */
 export const DETOX_CAP = 'appium:detox';
 const PROCESS_ARGUMENTS_CAP = 'appium:processArguments';
 const UDID_CAP = 'appium:udid';
@@ -9,31 +10,45 @@ const UDID_CAP = 'appium:udid';
 const DEFAULT_CONNECT_TIMEOUT_MS = 30_000;
 const KNOWN_OPTION_KEYS = ['connectTimeout', 'port', 'frameworkPath', 'syncSettings'];
 
+/** Initial Detox sync settings, sent with `setSyncSettings`. */
 export interface SyncSettings {
+  /** Longest timer duration (ms) that Detox waits for. */
   maxTimerWait?: number;
+  /** URL patterns Detox ignores when tracking network activity. */
   blacklistURLs?: string[];
+  /** Turns Detox's synchronization off. */
   disabled?: boolean;
 }
 
+/** Validated `appium:detox` value with the defaults applied. */
 export interface DetoxOptions {
+  /** ms to wait for the app to log in. */
   connectTimeout: number;
+  /** ws server port; `0` picks a free one. */
   port: number;
+  /** Detox.framework (or its binary) to inject instead of the bundled one. */
   frameworkPath?: string;
+  /** Sent to Detox right after the app connects. */
   syncSettings?: SyncSettings;
 }
 
+/** Shape of `appium:processArguments`. */
 export interface ProcessArguments {
+  /** Launch arguments. */
   args?: string[];
+  /** Launch environment. */
   env?: Record<string, string>;
 }
 
 type CapsRecord = Record<string, any>;
 
+/** W3C capabilities as `createSession` receives them. */
 export type W3CCaps = W3CCapabilities<Constraints>;
 
 /** Entries are inspected by arbitrary `appium:*` keys, which the typed capability maps do not model. */
 type LooseW3CCaps = {alwaysMatch?: CapsRecord; firstMatch?: CapsRecord[]};
 
+/** Result of {@link extractDetoxCaps}. */
 export interface DetoxCapsExtraction {
   /** Present only when the `appium:detox` capability was requested. */
   options?: DetoxOptions;

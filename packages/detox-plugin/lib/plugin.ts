@@ -8,12 +8,15 @@ import {DetoxConnectTimeoutError} from './errors.js';
 import {resolveFramework} from './framework.js';
 import {isSimulatorUdid} from './simulator.js';
 
+/** Name of the context served by Detox. */
 export const DETOX_CONTEXT = 'DETOX';
 
 type Next = () => Promise<any>;
 type CreateSessionDriver = ExternalDriver & {createSession: (caps: W3CCaps) => Promise<unknown>};
 
+/** Adds a `DETOX` context to XCUITest simulator sessions; commands there go to Detox's in-app client. */
 export class DetoxXcuitestPlugin extends BasePlugin {
+  /** `mobile:` extension commands handled by the plugin. */
   static override executeMethodMap = {
     'mobile: detoxStatus': {command: 'detoxStatus'},
     'mobile: detoxReloadReactNative': {command: 'detoxReloadReactNative'},
@@ -24,6 +27,7 @@ export class DetoxXcuitestPlugin extends BasePlugin {
   private appReady = false;
   private inDetoxContext = false;
 
+  /** Injects Detox into the launched app when `appium:detox` is set; otherwise passes through. */
   async createSession(next: Next, driver: CreateSessionDriver, caps: W3CCaps): Promise<unknown> {
     const {options, udid, caps: strippedCaps, source} = extractDetoxCaps(caps);
     if (!options || source === undefined) {
@@ -51,15 +55,18 @@ export class DetoxXcuitestPlugin extends BasePlugin {
     }
   }
 
+  /** Appends `DETOX` to the driver's contexts when the session opted in. */
   async getContexts(next: Next): Promise<string[]> {
     const contexts = (await next()) as string[];
     return this.detox ? [...contexts, DETOX_CONTEXT] : contexts;
   }
 
+  /** Reports `DETOX` while that context is active. */
   async getCurrentContext(next: Next): Promise<string> {
     return this.inDetoxContext ? DETOX_CONTEXT : await next();
   }
 
+  /** Switches to or from `DETOX`; entering it waits for the app to connect. */
   async setContext(next: Next, _driver: ExternalDriver, name: string): Promise<unknown> {
     if (name !== DETOX_CONTEXT) {
       this.inDetoxContext = false;
@@ -75,6 +82,7 @@ export class DetoxXcuitestPlugin extends BasePlugin {
     return null;
   }
 
+  /** In `DETOX`, returns Detox's view hierarchy XML. */
   async getPageSource(next: Next): Promise<string> {
     if (!this.inDetoxContext) {
       return await next();
@@ -83,29 +91,35 @@ export class DetoxXcuitestPlugin extends BasePlugin {
     return String(res.params?.viewHierarchy ?? '');
   }
 
+  /** `mobile: detoxStatus`: the app's Detox sync status (busy resources). */
   async detoxStatus(_next: Next, _driver: ExternalDriver): Promise<unknown> {
     const res = await this.requireDetox().send('currentStatus', {});
     return res.params?.status ?? {};
   }
 
+  /** `mobile: detoxReloadReactNative`: reloads the React Native bundle and waits until it is ready. */
   async detoxReloadReactNative(_next: Next, _driver: ExternalDriver): Promise<null> {
     await this.requireDetox().send('reactNativeReload', {}, {messageId: -1000});
     return null;
   }
 
+  /** Routes `mobile:` extension commands through {@link DetoxXcuitestPlugin.executeMethodMap}. */
   async execute(next: Next, driver: ExternalDriver, script: string, args: unknown[]): Promise<unknown> {
     return await this.executeMethod(next, driver as any, script, args);
   }
 
+  /** Stops the Detox session, then ends the driver session. */
   async deleteSession(next: Next): Promise<unknown> {
     await this.stopDetox();
     return await next();
   }
 
+  /** Stops the Detox session when the driver session dies. */
   async onUnexpectedShutdown(): Promise<void> {
     await this.stopDetox();
   }
 
+  /** Whether `udid` is a simulator; overridable in tests. */
   protected async isSimulator(udid: string): Promise<boolean> {
     return await isSimulatorUdid(udid);
   }

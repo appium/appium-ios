@@ -13,22 +13,31 @@ import {APP_ROLE, READY_MESSAGE_ID, type DetoxMessage} from './protocol.js';
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
 
+/** Options for {@link DetoxSession.start}. */
 export interface DetoxSessionOptions {
   /** `0` picks a free port. */
   port?: number;
+  /** Interface to listen on (`127.0.0.1` by default). */
   host?: string;
+  /** Id the app must log in with (random by default). */
   sessionId?: string;
 }
 
+/** Options for a single request to the app. */
 export interface SendOptions {
+  /** How long to wait for the answer (60 s by default). */
   timeoutMs?: number;
+  /** Fixed message id, for Detox's well-known ids such as `isReady`. */
   messageId?: number;
 }
 
 /** ws server the Detox in-app client dials; also the "tester" side of the protocol. */
 export class DetoxSession {
+  /** Id the app logs in with. */
   readonly sessionId: string;
+  /** Port the server listens on. */
   readonly port: number;
+  /** Interface the server listens on. */
   readonly host: string;
 
   private appSocket?: WebSocket;
@@ -47,6 +56,7 @@ export class DetoxSession {
     server.on('connection', (socket) => this.onConnection(socket));
   }
 
+  /** Starts the ws server on `host`:`port` (a free local port by default). */
   static async start(opts: DetoxSessionOptions = {}): Promise<DetoxSession> {
     const host = opts.host ?? '127.0.0.1';
     const server = new WebSocketServer({host, port: opts.port ?? 0});
@@ -57,6 +67,7 @@ export class DetoxSession {
     return new DetoxSession(server, host, opts.sessionId ?? randomUUID());
   }
 
+  /** Whether an app is logged in over an open socket. */
   get isAppConnected(): boolean {
     return this.appSocket?.readyState === WebSocket.OPEN;
   }
@@ -81,6 +92,7 @@ export class DetoxSession {
     }
   }
 
+  /** Sends a message to the app and resolves with its answer (matched by `messageId`). */
   async send(type: string, params: Record<string, any> = {}, opts: SendOptions = {}): Promise<DetoxMessage> {
     const socket = this.appSocket;
     if (!socket || socket.readyState !== WebSocket.OPEN) {

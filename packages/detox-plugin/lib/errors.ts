@@ -16,7 +16,9 @@ export class DetoxAppDisconnectedError extends Error {
 
 /** The app answered `testFailed` or `error` to a request. */
 export class DetoxTestFailedError extends Error {
+  /** Failure text reported by the app. */
   readonly details: string;
+  /** View hierarchy dump the app attached to the failure, if any. */
   readonly viewHierarchy?: string;
 
   constructor(details: string, viewHierarchy?: string) {
