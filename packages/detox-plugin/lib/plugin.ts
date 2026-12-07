@@ -2,13 +2,7 @@ import type {ExecuteMethodMap, ExternalDriver} from '@appium/types';
 import {errors} from 'appium/driver.js';
 import {BasePlugin} from 'appium/plugin.js';
 
-import {
-  DETOX_CAP,
-  extractDetoxCaps,
-  mergeProcessArguments,
-  type DetoxOptions,
-  type W3CCapsLike,
-} from './capabilities.js';
+import {DETOX_CAP, extractDetoxCaps, mergeProcessArguments, type DetoxOptions, type W3CCaps} from './capabilities.js';
 import {DetoxSession} from './detox-session.js';
 import {DetoxConnectTimeoutError} from './errors.js';
 import {resolveFramework} from './framework.js';
@@ -17,7 +11,7 @@ import {isSimulatorUdid} from './simulator.js';
 export const DETOX_CONTEXT = 'DETOX';
 
 type Next = () => Promise<any>;
-type CreateSessionDriver = ExternalDriver & {createSession: (caps: W3CCapsLike) => Promise<unknown>};
+type CreateSessionDriver = ExternalDriver & {createSession: (caps: W3CCaps) => Promise<unknown>};
 
 export class DetoxIosPlugin extends BasePlugin {
   static override executeMethodMap = {
@@ -30,7 +24,7 @@ export class DetoxIosPlugin extends BasePlugin {
   private appReady = false;
   private inDetoxContext = false;
 
-  async createSession(next: Next, driver: CreateSessionDriver, caps: W3CCapsLike): Promise<unknown> {
+  async createSession(next: Next, driver: CreateSessionDriver, caps: W3CCaps): Promise<unknown> {
     const {options, udid, caps: strippedCaps, source} = extractDetoxCaps(caps);
     if (!options || source === undefined) {
       return await next();

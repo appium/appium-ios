@@ -1,3 +1,4 @@
+import type {Constraints, W3CCapabilities} from '@appium/types';
 import {errors, promoteAppiumOptionsForObject} from 'appium/driver.js';
 import {util} from 'appium/support.js';
 
@@ -28,11 +29,10 @@ export interface ProcessArguments {
 
 type CapsRecord = Record<string, any>;
 
-export interface W3CCapsLike {
-  alwaysMatch?: CapsRecord;
-  firstMatch?: CapsRecord[];
-  [key: string]: any;
-}
+export type W3CCaps = W3CCapabilities<Constraints>;
+
+/** Entries are inspected by arbitrary `appium:*` keys, which the typed capability maps do not model. */
+type LooseW3CCaps = {alwaysMatch?: CapsRecord; firstMatch?: CapsRecord[]};
 
 export interface DetoxCapsExtraction {
   /** Present only when the `appium:detox` capability was requested. */
@@ -40,7 +40,7 @@ export interface DetoxCapsExtraction {
   /** `appium:udid` of the requested session, if any. */
   udid?: string;
   /** Copy of the input without `appium:detox` (and with `appium:options` promoted where needed). */
-  caps: W3CCapsLike;
+  caps: W3CCaps;
   /** Entry that carried the capability: `'alwaysMatch'` or an index into `firstMatch`. */
   source?: 'alwaysMatch' | number;
 }
@@ -77,11 +77,11 @@ export function parseDetoxOptions(raw: unknown): DetoxOptions {
  * Finds `appium:detox` in `alwaysMatch` / `firstMatch` (also inside `appium:options`) and strips it,
  * so the driver does not warn about an unrecognized capability.
  */
-export function extractDetoxCaps(w3c: W3CCapsLike): DetoxCapsExtraction {
+export function extractDetoxCaps(w3c: W3CCaps): DetoxCapsExtraction {
   if (!util.isPlainObject(w3c)) {
     return {caps: w3c};
   }
-  const caps = structuredClone(w3c);
+  const caps = structuredClone(w3c) as LooseW3CCaps;
   const entries: [DetoxCapsExtraction['source'], CapsRecord][] = [];
   if (util.isPlainObject(caps.alwaysMatch)) {
     caps.alwaysMatch = promoteAppiumOptionsForObject(caps.alwaysMatch);
@@ -110,16 +110,16 @@ export function extractDetoxCaps(w3c: W3CCapsLike): DetoxCapsExtraction {
     }
     delete entry[DETOX_CAP];
   }
-  return {options, udid, caps, source};
+  return {options, udid, caps: caps as W3CCaps, source};
 }
 
 /** Merges extra launch arguments/env into `appium:processArguments` of the entry that carried the capability. */
 export function mergeProcessArguments(
-  caps: W3CCapsLike,
+  caps: W3CCaps,
   source: NonNullable<DetoxCapsExtraction['source']>,
   extra: ProcessArguments,
-): W3CCapsLike {
-  const result = structuredClone(caps);
+): W3CCaps {
+  const result = structuredClone(caps) as LooseW3CCaps;
   const target = source === 'alwaysMatch' ? result.alwaysMatch : result.firstMatch?.[source];
   if (!util.isPlainObject(target)) {
     throw new errors.InvalidArgumentError(`Cannot find the capability set that requested '${DETOX_CAP}'`);
@@ -141,7 +141,7 @@ export function mergeProcessArguments(
     args: [...(current.args ?? []), ...(extra.args ?? [])],
     env: {...current.env, ...extra.env},
   };
-  return result;
+  return result as W3CCaps;
 }
 
 function parseSyncSettings(raw: unknown): SyncSettings {
