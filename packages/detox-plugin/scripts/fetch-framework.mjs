@@ -1,9 +1,12 @@
-// Downloads the pinned `detox` npm tarball and keeps only its prebuilt iOS framework + license.
+// Downloads the pinned `detox` npm tarball and keeps its prebuilt iOS framework (repacked as a zip,
+// so the plugin can extract it with Node alone; bzip2 needs `tar` here) and license.
 import {execFileSync} from 'node:child_process';
 import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+
+import {zip} from 'appium/support.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const vendor = path.join(root, 'vendor');
@@ -24,8 +27,11 @@ try {
   const tarball = path.join(work, `detox-${version}.tgz`);
   const wanted = ['package/Detox-ios-framework.tbz', 'package/LICENSE'];
   execFileSync('tar', ['-xzf', tarball, '-C', work, ...wanted]);
+  const unpacked = path.join(work, 'framework');
+  mkdirSync(unpacked);
+  execFileSync('tar', ['-xjf', path.join(work, wanted[0]), '-C', unpacked]);
   mkdirSync(vendor, {recursive: true});
-  copyFileSync(path.join(work, wanted[0]), path.join(vendor, 'Detox-ios-framework.tbz'));
+  await zip.toArchive(path.join(vendor, 'Detox-ios-framework.zip'), {cwd: unpacked, pattern: '**/*'});
   copyFileSync(path.join(work, wanted[1]), path.join(vendor, 'LICENSE.detox'));
   writeFileSync(metaPath, JSON.stringify({version}, null, 2) + '\n');
   process.stdout.write(`Fetched the Detox ${version} iOS framework into ${vendor}` + '\n');

@@ -3,11 +3,10 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import {errors} from 'appium/driver.js';
-import {fs} from 'appium/support.js';
-import {exec} from 'teen_process';
+import {fs, zip} from 'appium/support.js';
 
 const VENDOR_DIR = fileURLToPath(new URL('../../vendor/', import.meta.url));
-const FRAMEWORK_TBZ = 'Detox-ios-framework.tbz';
+const FRAMEWORK_ZIP = 'Detox-ios-framework.zip';
 const FRAMEWORK_META = 'detox-framework.json';
 
 /**
@@ -27,10 +26,10 @@ async function resolveCustomFramework(customPath: string): Promise<string> {
 }
 
 async function resolveBundledFramework(): Promise<string> {
-  const tbz = path.join(VENDOR_DIR, FRAMEWORK_TBZ);
-  if (!(await isFile(tbz))) {
+  const archive = path.join(VENDOR_DIR, FRAMEWORK_ZIP);
+  if (!(await isFile(archive))) {
     throw new errors.UnknownError(
-      `The bundled ${FRAMEWORK_TBZ} is missing (a source checkout?). ` +
+      `The bundled ${FRAMEWORK_ZIP} is missing (a source checkout?). ` +
         `Run 'npm run fetch-framework' in the package or set 'appium:detox.frameworkPath'`,
     );
   }
@@ -45,7 +44,7 @@ async function resolveBundledFramework(): Promise<string> {
   await fs.rimraf(tmp);
   await fs.mkdirp(tmp);
   try {
-    await exec('tar', ['-xjf', tbz, '-C', tmp]);
+    await zip.extractAllTo(archive, tmp);
     await fs.rimraf(root);
     await fs.rename(tmp, root);
   } catch (err) {

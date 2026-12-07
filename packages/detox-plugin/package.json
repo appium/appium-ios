@@ -55,7 +55,6 @@
   },
   "dependencies": {
     "@appium/coresim": "^2.2.0",
-    "teen_process": "^5.0.0",
     "ws": "^8.18.2"
   },
   "devDependencies": {

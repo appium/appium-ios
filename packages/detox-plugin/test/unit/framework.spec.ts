@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 
 import {resolveFramework} from '../../lib/framework.js';
 
-const BUNDLED = fileURLToPath(new URL('../../../vendor/Detox-ios-framework.tbz', import.meta.url));
+const BUNDLED = fileURLToPath(new URL('../../../vendor/Detox-ios-framework.zip', import.meta.url));
 
 describe('resolveFramework', () => {
   it('accepts a .framework directory or the binary itself', async () => {

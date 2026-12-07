@@ -41,5 +41,5 @@ fails only the `setContext('DETOX')` call, and the switch can be retried.
 ## Detox framework
 
 The prebuilt `Detox.framework` (MIT, see `vendor/LICENSE.detox`) is fetched from the pinned `detox` npm package (`config.detoxVersion`)
-when the package is packed. In a source checkout, run `npm run fetch-framework`. It is extracted once into
+when the package is packed (repacked as a zip; extracting needs no external tools). In a source checkout, run `npm run fetch-framework`. It is extracted once into
 `$APPIUM_HOME/detox-ios/framework/<version>`.
