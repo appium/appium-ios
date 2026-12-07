@@ -9,12 +9,22 @@
 #import <XCTest/XCTest.h>
 #import <objc/runtime.h>
 
+#import "FBElementCommands.h"
 #import "FBGestureQueue.h"
+#import "FBRouteRequest-Private.h"
 #import "FBXCTestDaemonsProxy.h"
+#import "RouteResponse.h"
 #import "XCUIApplication+FBTouchAction.h"
+#import "XCUIElementDouble.h"
 #import "XCSynthesizedEventRecord.h"
 
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
+
+@interface FBElementCommands (FastTapTestable)
++ (id<FBResponsePayload>)tapElement:(XCUIElement *)element
+                            offset:(nullable NSValue *)offset
+                           request:(nullable FBRouteRequest *)request;
+@end
 
 @interface FBGestureQueueTests : XCTestCase
 @property (nonatomic) dispatch_semaphore_t synthesisGate;
@@ -95,6 +105,21 @@
   XCTAssertEqual(overflow, FBGestureEnqueueResultQueueFull);
   [self releaseSynthesisGate:16];
   XCTAssertTrue([FBGestureQueue waitUntilIdleWithTimeout:2.0]);
+}
+
+- (void)testRejectsFastElementTaps
+{
+  XCUIElementDouble *element = [XCUIElementDouble new];
+  element.elementType = XCUIElementTypeButton;
+  FBRouteRequest *request = [FBRouteRequest routeRequestWithURL:[NSURL URLWithString:@"http://localhost:8100/wda/element/1/tap"]
+                                                       parameters:@{@"uuid": @"1"}
+                                                        arguments:@{@"fast": @YES}];
+  id<FBResponsePayload> payload = [FBElementCommands tapElement:(XCUIElement *)element
+                                                         offset:nil
+                                                        request:request];
+  RouteResponse *response = [RouteResponse new];
+  [payload dispatchWithResponse:response];
+  XCTAssertEqual(response.statusCode, 500);
 }
 
 - (void)testRejectsADuplicateLiveGestureId
