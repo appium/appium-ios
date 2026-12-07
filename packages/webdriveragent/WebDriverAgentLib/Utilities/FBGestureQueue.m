@@ -110,8 +110,10 @@ static const NSTimeInterval FBMaxGestureSynthesisAge = 30.0;
       NSDictionary *existing = fbGestureResults[gestureId];
       if (nil != existing) {
         BOOL pending = [existing[@"state"] isEqualToString:@"pending"];
+        BOOL completed = [existing[@"state"] isEqualToString:@"completed"];
         NSTimeInterval age = [[NSDate date] timeIntervalSince1970] - [existing[@"updatedAt"] doubleValue];
-        if (pending || age <= FBGestureResultLifetime) {
+        // A failed id may be retried immediately; only a live or recently completed id is reserved.
+        if (pending || (completed && age <= FBGestureResultLifetime)) {
           atomic_fetch_add_explicit(&fbGesturesRejected, 1, memory_order_relaxed);
           return FBGestureEnqueueResultDuplicateGestureId;
         }
