@@ -69,6 +69,7 @@
     "appium": "^4.0.0"
   },
   "config": {
+    "detoxIntegrity": "sha512-tVes0sVV+jdr5Hp3XONRDtLqLvbTHZORfEAImY50MYdrUgtnrSHx8HsgqZqAuw3ulRdfp4kN6RH5P1s0Aoagng==",
     "detoxVersion": "20.51.4"
   },
   "engines": {
