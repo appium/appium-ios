@@ -32,7 +32,7 @@ See the main [Appium site](https://appium.io) or [Appium GitHub repository](http
 [`node-devicectl`]: https://github.com/appium/appium-ios/tree/main/packages/devicectl
 [`node-simctl`]: https://github.com/appium/appium-ios/tree/main/packages/simctl
 [`appium-webdriveragent`]: https://github.com/appium/appium-ios/tree/main/packages/webdriveragent
-[`@appium/detox-ios-plugin`]: https://github.com/appium/appium-ios/tree/main/packages/detox-ios-plugin
+[`@appium/detox-ios-plugin`]: https://github.com/appium/appium-ios/tree/main/packages/detox-plugin
 
 ## License
 

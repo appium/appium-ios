@@ -49,7 +49,7 @@
       "allowBranch": ["main"]
     }
   },
-  "ignoreChanges": ["**/test/**", "**/*.md", "packages/detox-ios-plugin/**"],
+  "ignoreChanges": ["**/test/**", "**/*.md", "packages/detox-plugin/**"],
   "useNx": false,
   "version": "independent"
 }

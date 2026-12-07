@@ -10,7 +10,7 @@ WebDriverAgent. The `NATIVE_APP` context keeps using XCUITest as usual.
 ## Usage
 
 ```
-appium plugin install --source=local /path/to/appium-ios/packages/detox-ios-plugin
+appium plugin install --source=local /path/to/appium-ios/packages/detox-plugin
 appium --use-plugins=detox-ios
 ```
 
