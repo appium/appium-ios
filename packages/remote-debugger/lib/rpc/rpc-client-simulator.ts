@@ -108,6 +108,8 @@ export class RpcClientSimulator extends RpcClient {
     socket.on('end', () => {
       if (this.socket === socket) {
         log.debug('Debugger socket ended');
+        // Peer cannot send replies after EOF; destroy immediately so buffered writes cannot delay 'close'.
+        socket.destroy();
       }
     });
     const decoder = (this.decoder = new WebInspectorFrameDecoder(this.webInspectorMaxFrameLength));

@@ -334,6 +334,45 @@ describe('RpcClientSimulator in-flight command failures', function () {
     );
   });
 
+  it('rejects an in-flight command promptly on EOF even when buffered writes cannot drain', async function () {
+    client = new RpcClientSimulator({host: '127.0.0.1', port, udid: 'sim'});
+    await client.connect();
+
+    const pending = sendEval(client);
+    await waitFor(() => received.length === 1 && !!serverSocket);
+
+    // Pause server reads and fill the client socket's send buffer so Node would delay 'close' on FIN.
+    serverSocket!.removeAllListeners('data');
+    serverSocket!.pause();
+    const clientSocket = (client as any).socket as net.Socket;
+    const chunk = Buffer.alloc(1024 * 1024, 0x61);
+    for (let i = 0; i < 64 && clientSocket.write(chunk); i++) {
+      // keep writing until backpressure queues data in the client socket
+    }
+    assert.ok(clientSocket.writableLength > 0, 'expected client socket to have buffered writes');
+
+    serverSocket!.end();
+
+    let timeout: NodeJS.Timeout | undefined;
+    const result = await Promise.race([
+      pending.then(
+        () => 'resolved',
+        (err) => err,
+      ),
+      new Promise((r) => {
+        timeout = setTimeout(() => r('timeout'), 1000);
+      }),
+    ]).finally(() => clearTimeout(timeout));
+    assert.ok(result instanceof Error, `expected pending RPC to reject promptly on EOF, got ${String(result)}`);
+    assert.match(result.message, /disconnected/i);
+    assert.strictEqual(client.isConnected, false);
+    assert.strictEqual((client as any).socket, null);
+    assert.deepStrictEqual(
+      (client as any).messageHandler.eventNames().filter((e: string) => /^\d+$/.test(e)),
+      [],
+    );
+  });
+
   it('preserves the socket error cause when end is followed by ECONNRESET and close', async function () {
     client = new RpcClientSimulator({host: '127.0.0.1', port, udid: 'sim'});
     await client.connect();
