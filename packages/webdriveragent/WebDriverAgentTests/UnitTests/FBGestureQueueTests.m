@@ -1,0 +1,132 @@
+/**
+ * Copyright (c) 2015-present, Facebook, Inc.
+ * All rights reserved.
+ *
+ * This source code is licensed under the BSD-style license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+#import <XCTest/XCTest.h>
+#import <objc/runtime.h>
+
+#import "FBGestureQueue.h"
+#import "FBXCTestDaemonsProxy.h"
+#import "XCUIApplication+FBTouchAction.h"
+#import "XCSynthesizedEventRecord.h"
+
+#if !TARGET_OS_TV && !TARGET_OS_WATCH
+
+@interface FBGestureQueueTests : XCTestCase
+@property (nonatomic) dispatch_semaphore_t synthesisGate;
+@property (nonatomic) IMP originalSynthesis;
+@property (nonatomic) IMP replacementSynthesis;
+@end
+
+@implementation FBGestureQueueTests
+
+- (void)setUp
+{
+  [super setUp];
+  [FBGestureQueue resetSessionState];
+  self.synthesisGate = dispatch_semaphore_create(0);
+  [self stubSynthesis];
+}
+
+- (void)tearDown
+{
+  for (NSInteger i = 0; i < 32; i++) {
+    dispatch_semaphore_signal(self.synthesisGate);
+  }
+  [FBGestureQueue waitUntilIdleWithTimeout:2.0];
+  [FBGestureQueue resetSessionState];
+  [self restoreSynthesis];
+  [super tearDown];
+}
+
+- (void)stubSynthesis
+{
+  Method method = class_getClassMethod(FBXCTestDaemonsProxy.class,
+                                       @selector(synthesizeEventWithRecord:error:));
+  self.originalSynthesis = method_getImplementation(method);
+  dispatch_semaphore_t gate = self.synthesisGate;
+  self.replacementSynthesis = imp_implementationWithBlock(^BOOL(id target, XCSynthesizedEventRecord *record, NSError **error) {
+    dispatch_semaphore_wait(gate, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)));
+    return YES;
+  });
+  method_setImplementation(method, self.replacementSynthesis);
+}
+
+- (void)restoreSynthesis
+{
+  Method method = class_getClassMethod(FBXCTestDaemonsProxy.class,
+                                       @selector(synthesizeEventWithRecord:error:));
+  method_setImplementation(method, self.originalSynthesis);
+  if (nil != self.replacementSynthesis) {
+    imp_removeBlock(self.replacementSynthesis);
+    self.replacementSynthesis = nil;
+  }
+}
+
+- (XCSynthesizedEventRecord *)tapEvent
+{
+  return [XCUIApplication fb_tapEventFromPoint:CGPointMake(100, 100)
+                                     displayID:0
+                          interfaceOrientation:UIInterfaceOrientationPortrait];
+}
+
+- (void)releaseSynthesisGate:(NSInteger)count
+{
+  for (NSInteger i = 0; i < count; i++) {
+    dispatch_semaphore_signal(self.synthesisGate);
+  }
+}
+
+- (void)testRejectsTheSeventeenthPendingGesture
+{
+  for (NSInteger i = 0; i < 16; i++) {
+    FBGestureEnqueueResult result = [FBGestureQueue enqueueEvent:[self tapEvent]
+                                                           name:@"tap"
+                                                      gestureId:[NSString stringWithFormat:@"cap-%ld", (long)i]];
+    XCTAssertEqual(result, FBGestureEnqueueResultQueued);
+  }
+  FBGestureEnqueueResult overflow = [FBGestureQueue enqueueEvent:[self tapEvent]
+                                                           name:@"tap"
+                                                      gestureId:@"cap-overflow"];
+  XCTAssertEqual(overflow, FBGestureEnqueueResultQueueFull);
+  [self releaseSynthesisGate:16];
+  XCTAssertTrue([FBGestureQueue waitUntilIdleWithTimeout:2.0]);
+}
+
+- (void)testRejectsADuplicateLiveGestureId
+{
+  FBGestureEnqueueResult first = [FBGestureQueue enqueueEvent:[self tapEvent]
+                                                        name:@"tap"
+                                                   gestureId:@"dup"];
+  XCTAssertEqual(first, FBGestureEnqueueResultQueued);
+  FBGestureEnqueueResult duplicate = [FBGestureQueue enqueueEvent:[self tapEvent]
+                                                            name:@"tap"
+                                                       gestureId:@"dup"];
+  XCTAssertEqual(duplicate, FBGestureEnqueueResultDuplicateGestureId);
+  [self releaseSynthesisGate:1];
+  XCTAssertTrue([FBGestureQueue waitUntilIdleWithTimeout:2.0]);
+}
+
+- (void)testResetAllowsTheSameGestureIdInTheNextSession
+{
+  FBGestureEnqueueResult first = [FBGestureQueue enqueueEvent:[self tapEvent]
+                                                        name:@"tap"
+                                                   gestureId:@"stale"];
+  XCTAssertEqual(first, FBGestureEnqueueResultQueued);
+  [FBGestureQueue resetSessionState];
+  XCTAssertEqual(0, [[FBGestureQueue stats][@"pending"] integerValue]);
+  FBGestureEnqueueResult retry = [FBGestureQueue enqueueEvent:[self tapEvent]
+                                                        name:@"tap"
+                                                   gestureId:@"stale"];
+  XCTAssertEqual(retry, FBGestureEnqueueResultQueued);
+  [self releaseSynthesisGate:2];
+  XCTAssertTrue([FBGestureQueue waitUntilIdleWithTimeout:2.0]);
+}
+
+@end
+
+#endif

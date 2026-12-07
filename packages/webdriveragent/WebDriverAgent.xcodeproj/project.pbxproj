@@ -627,6 +627,7 @@
 		22E5DA296E688F2FEE8BD857 /* XCUIElementScrollingTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 5353F27B287D52C5113E2EA8 /* XCUIElementScrollingTests.m */; };
 		58308203101AE047FE15CAD3 /* XCUIApplicationTouchActionTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 733489603E35E977168967D2 /* XCUIApplicationTouchActionTests.m */; };
 		DB95E4C9EAC76F21686382A3 /* FBGestureCoordinateContextTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 5707F16F26C1B062C0E49AB8 /* FBGestureCoordinateContextTests.m */; };
+		A11C0FFEE000000000000002 /* FBGestureQueueTests.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C0FFEE000000000000003 /* FBGestureQueueTests.m */; };
 		6BA69D3C4CC687956C399C09 /* FBW3CActionsSynthesizerTests.m in Sources */ = {isa = PBXBuildFile; fileRef = C6C41765AE727E20E786BE5A /* FBW3CActionsSynthesizerTests.m */; };
 		3AB4BCF3981E8621EF7ABDA1 /* XCUIDeviceHelpersTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 7082725E6C3C09257F396CBD /* XCUIDeviceHelpersTests.m */; };
 		3744A3B1610ECCF2119EA11C /* FBHIDOperationsRotationLogicTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 2D2F875367566BF48B995ACD /* FBHIDOperationsRotationLogicTests.m */; };
@@ -1712,6 +1713,7 @@
 		5353F27B287D52C5113E2EA8 /* XCUIElementScrollingTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = XCUIElementScrollingTests.m; sourceTree = "<group>"; };
 		733489603E35E977168967D2 /* XCUIApplicationTouchActionTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = XCUIApplicationTouchActionTests.m; sourceTree = "<group>"; };
 		5707F16F26C1B062C0E49AB8 /* FBGestureCoordinateContextTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FBGestureCoordinateContextTests.m; sourceTree = "<group>"; };
+		A11C0FFEE000000000000003 /* FBGestureQueueTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FBGestureQueueTests.m; sourceTree = "<group>"; };
 		C6C41765AE727E20E786BE5A /* FBW3CActionsSynthesizerTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FBW3CActionsSynthesizerTests.m; sourceTree = "<group>"; };
 		7082725E6C3C09257F396CBD /* XCUIDeviceHelpersTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = XCUIDeviceHelpersTests.m; sourceTree = "<group>"; };
 		2D2F875367566BF48B995ACD /* FBHIDOperationsRotationLogicTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FBHIDOperationsRotationLogicTests.m; sourceTree = "<group>"; };
@@ -2875,6 +2877,7 @@
 				5353F27B287D52C5113E2EA8 /* XCUIElementScrollingTests.m */,
 				733489603E35E977168967D2 /* XCUIApplicationTouchActionTests.m */,
 				5707F16F26C1B062C0E49AB8 /* FBGestureCoordinateContextTests.m */,
+				A11C0FFEE000000000000003 /* FBGestureQueueTests.m */,
 				C6C41765AE727E20E786BE5A /* FBW3CActionsSynthesizerTests.m */,
 				7082725E6C3C09257F396CBD /* XCUIDeviceHelpersTests.m */,
 				2D2F875367566BF48B995ACD /* FBHIDOperationsRotationLogicTests.m */,
@@ -5086,6 +5089,7 @@
 				22E5DA296E688F2FEE8BD857 /* XCUIElementScrollingTests.m in Sources */,
 				58308203101AE047FE15CAD3 /* XCUIApplicationTouchActionTests.m in Sources */,
 				DB95E4C9EAC76F21686382A3 /* FBGestureCoordinateContextTests.m in Sources */,
+				A11C0FFEE000000000000002 /* FBGestureQueueTests.m in Sources */,
 				6BA69D3C4CC687956C399C09 /* FBW3CActionsSynthesizerTests.m in Sources */,
 				3AB4BCF3981E8621EF7ABDA1 /* XCUIDeviceHelpersTests.m in Sources */,
 				3744A3B1610ECCF2119EA11C /* FBHIDOperationsRotationLogicTests.m in Sources */,
