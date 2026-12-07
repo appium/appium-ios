@@ -15,6 +15,7 @@
 #import <CoreLocation/CoreLocation.h>
 
 #import "FBConfiguration.h"
+#import "FBExceptions.h"
 #import "FBKeyboard.h"
 #import "FBNotificationsHelper.h"
 #import "FBMathUtils.h"
@@ -163,6 +164,29 @@
 
 #pragma mark - Helpers
 
++ (CGSize)statusBarSizeForScreen:(XCUIScreen *)screen screenSize:(CGSize)screenSize
+{
+  // SpringBoard can expose hidden status bars belonging to other displays, and
+  // Duo also exposes full-screen containers for its side-mounted status UI.
+  // Only a visible horizontal bar at the top of this display can be subtracted
+  // from a rectangular viewport.
+  for (XCUIElement *statusBar in XCUIApplication.fb_systemApplication.statusBars.allElementsBoundByIndex) {
+    // Resolve the element before reading its screen: displayID can be zero on
+    // an unresolved query result even when the bar belongs to the main screen.
+    CGRect frame = statusBar.frame;
+    // A live visibility query can dismiss Control Center on Duo. Only ask for
+    // visibility after the frame and display qualify as a top status bar.
+    if (fabs(CGRectGetMinY(frame)) <= 1 && fabs(CGRectGetMinX(frame)) <= 1
+        && fabs(CGRectGetWidth(frame) - screenSize.width) <= 1
+        && CGRectGetHeight(frame) > 0 && CGRectGetHeight(frame) < screenSize.height
+        && CGRectGetHeight(frame) < CGRectGetWidth(frame)
+        && statusBar.screen.displayID == screen.displayID && statusBar.fb_isVisible) {
+      return frame.size;
+    }
+  }
+  return CGSizeZero;
+}
+
 + (id<FBResponsePayload>)handleGetScreen:(FBRouteRequest *)request
 {
   NSError *error = nil;
@@ -171,7 +195,6 @@
     return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:error.localizedDescription
                                                                      traceback:nil]);
   }
-  XCUIApplication *app = XCUIApplication.fb_systemApplication;
   CGSize screenSize = CGSizeMake(CGRectGetWidth(screen.bounds) / screen.scale,
                                  CGRectGetHeight(screen.bounds) / screen.scale);
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
@@ -186,25 +209,15 @@
   screenSize = FBAdjustDimensionsForApplication(screenSize, orientation);
 #endif
 
-  // SpringBoard can expose hidden status bars belonging to other displays, and
-  // Duo also exposes full-screen containers for its side-mounted status UI.
-  // Only a visible horizontal bar at the top of this display can be subtracted
-  // from a rectangular viewport.
-  CGSize statusBarSize = CGSizeZero;
-  for (XCUIElement *statusBar in app.statusBars.allElementsBoundByIndex) {
-    // Resolve the element before reading its screen: displayID can be zero on
-    // an unresolved query result even when the bar belongs to the main screen.
-    CGRect frame = statusBar.frame;
-    if (statusBar.screen.displayID != screen.displayID || !statusBar.fb_isVisible) {
-      continue;
+  CGSize statusBarSize;
+  @try {
+    statusBarSize = [self statusBarSizeForScreen:screen screenSize:screenSize];
+  } @catch (NSException *exception) {
+    if (![exception.name isEqualToString:FBStaleElementException]) {
+      @throw;
     }
-    if (fabs(CGRectGetMinY(frame)) <= 1 && fabs(CGRectGetMinX(frame)) <= 1
-        && fabs(CGRectGetWidth(frame) - screenSize.width) <= 1
-        && CGRectGetHeight(frame) > 0 && CGRectGetHeight(frame) < screenSize.height
-        && CGRectGetHeight(frame) < CGRectGetWidth(frame)) {
-      statusBarSize = frame.size;
-      break;
-    }
+    // SpringBoard can replace the status bars while the Duo is folding.
+    statusBarSize = [self statusBarSizeForScreen:screen screenSize:screenSize];
   }
 
   return FBResponseWithObject(
@@ -419,7 +432,11 @@
 
 + (id <FBResponsePayload>)handleLaunchUnattachedApp:(FBRouteRequest *)request
 {
-  NSString *bundle = (NSString *)request.arguments[@"bundleId"];
+  id bundle = request.arguments[@"bundleId"];
+  id<FBResponsePayload> errorResponse = FBInvalidBundleIdResponse(bundle, YES);
+  if (nil != errorResponse) {
+    return errorResponse;
+  }
   if ([FBUnattachedAppLauncher launchAppWithBundleId:bundle]) {
     return FBResponseWithOK();
   }
@@ -554,6 +571,7 @@
     @"userInterfaceIdiom": @(UIDevice.currentDevice.userInterfaceIdiom),
 #endif
     @"userInterfaceStyle": self.userInterfaceStyle,
+    @"hasHinge": @(XCUIDevice.sharedDevice.fb_supportsHingeAngleReading),
 #if TARGET_OS_SIMULATOR
     @"isSimulator": @(YES),
 #else

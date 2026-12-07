@@ -12,7 +12,7 @@ import {appendFile, readFile, readdir} from 'node:fs/promises';
 import {promisify} from 'node:util';
 
 const execFileAsync = promisify(execFile);
-const PREBUILT = {tuntap: 'appium-ios-tuntap', coresim: '@appium/coresim'};
+const PREBUILT = {tuntap: 'appium-ios-tuntap', coresim: '@appium/coresim', 'media-proxy': '@appium/media-proxy'};
 // Packages whose GitHub release gets assets attached (see the lerna-release action)
 const RELEASE_ASSET_PACKAGES = ['ios-uicatalog', 'appium-webdriveragent'];
 
@@ -99,7 +99,9 @@ async function main() {
   }
 }
 
-main().catch((err) => {
+try {
+  await main();
+} catch (err) {
   process.stderr.write(`${err?.stack ?? err}\n`);
   process.exit(1);
-});
+}

@@ -104,6 +104,7 @@ async function main() {
     fps: options.fps,
     scale: options.scale,
     quality: options.quality,
+    videoClockRate: RTP_CLOCK_HZ,
   });
   const sentAt = new Float64Array(options.frames);
   const {stats, done} = collect(transcoder, sentAt, options.fps);
@@ -113,7 +114,9 @@ async function main() {
   console.log(JSON.stringify(summarize(options, units, stats, elapsed, rssSamples)));
 }
 
-main().catch((err) => {
-  console.error(err?.message ?? err);
+try {
+  await main();
+} catch (err) {
+  console.error(err instanceof Error ? err.message : err);
   process.exit(1);
-});
+}

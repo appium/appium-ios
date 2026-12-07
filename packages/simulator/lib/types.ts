@@ -58,8 +58,32 @@ export interface SpawnedProcess extends EventEmitter {
 /** Port UUID string or unsigned 32-bit guest screen ID (XCTest/WDA displayID). */
 export type DisplayId = string | number;
 
+/** A renderable Simulator display, as returned by {@link SupportsDisplays.getDisplays}. */
+export interface DisplayInfo {
+  /** Port UUID identifying the display — pass it as `displayId` to screenshot/recording/stream APIs. */
+  id: string;
+  /**
+   * Guest screen ID, when available. Matches XCTest's displayID, so it can be used to associate
+   * a display with the one WDA reports, and is also accepted as a numeric `displayId` by `getScreenshot`.
+   */
+  screenId?: number;
+  /** Raw `SimDisplayDescriptorState.displayClass` — 0 is always a built-in display. */
+  displayClass: number;
+  /**
+   * Whether `displayClass === 0`. This does not identify a unique primary display: multiple
+   * integrated displays can have class 0 (e.g. both iPhone Duo panels report `true`), and it is
+   * not interchangeable with XCTest's `isMainScreen`. Use `screenId` to tell such displays apart.
+   */
+  isMain: boolean;
+}
+
 /** Options for {@link SupportsScreenshot.getScreenshot}. */
 export interface ScreenshotOptions {
+  /**
+   * Opt in to CoreSim's boot-scoped numeric display-ID cache. Defaults to `false`.
+   * See [CoreSim screenshot options](../../coresim/src/types.ts) for retry and topology-change semantics.
+   */
+  cacheDisplayId?: boolean;
   /** Image encoding — defaults to `'png'`. */
   format?: 'png' | 'jpeg';
   /**
@@ -270,7 +294,7 @@ export interface LaunchAppOptions {
 }
 
 /** Which of an app's on-disk containers {@link InteractsWithApps.getAppContainer} should resolve. */
-export type AppContainerType = 'app' | 'data' | 'groups' | string;
+export type AppContainerType = 'app' | 'data' | 'groups' | (string & Record<never, never>);
 
 export interface InteractsWithApps {
   installApp(app: string): Promise<void>;
@@ -304,7 +328,11 @@ export interface SupportsBiometric {
 }
 
 export interface SupportsGeolocation {
-  setGeolocation(latitude: string | number, longitude: string | number): Promise<boolean>;
+  setGeolocation(
+    latitude: string | number,
+    longitude: string | number,
+    altitude?: string | number | null,
+  ): Promise<boolean>;
 }
 
 export interface InteractsWithKeychain {
@@ -400,6 +428,15 @@ export interface SupportsScreenshot {
    * display), and `quality` (JPEG only, 0-100).
    */
   getScreenshot(options?: ScreenshotOptions): Promise<Buffer>;
+}
+
+export interface SupportsDisplays {
+  /**
+   * Lists the Simulator's renderable displays. The Simulator must be booted.
+   * Use a display's `id` as the `displayId` of the screenshot/recording/stream APIs.
+   * On multi-display devices such as iPhone Duo, tell the displays apart by `screenId`.
+   */
+  getDisplays(): Promise<DisplayInfo[]>;
 }
 
 /** Options for {@link SupportsScreenRecording.startVideoRecording}. Requires Xcode 26+. */
@@ -595,6 +632,11 @@ export interface VideoStream extends EventEmitter {
    * than silently sharing (and corrupting) the first one's single internal waiter slot.
    */
   accessUnits(signal?: AbortSignal): AsyncGenerator<VideoAccessUnit>;
+  /**
+   * Makes the next encoded video frame a keyframe, e.g. for a consumer that joins mid-stream. It is
+   * produced on the next poll even if the screen has not changed. A no-op once the stream is stopped.
+   */
+  requestKeyFrame(): void;
   /** Stops the stream and releases the underlying encoder. Idempotent, including concurrently. */
   stop(): Promise<void>;
 }
@@ -692,7 +734,6 @@ export type Simulator = CoreSimulator &
   InteractsWithSafariBrowser &
   InteractsWithApps &
   HasSettings &
-  InteractsWithApps &
   SupportsBiometric &
   SupportsGeolocation &
   InteractsWithKeychain &
@@ -700,6 +741,7 @@ export type Simulator = CoreSimulator &
   HasMiscFeatures &
   SupportsPasteboard &
   SupportsScreenshot &
+  SupportsDisplays &
   SupportsScreenRecording &
   SupportsScreenStreaming &
   SupportsOrientation &

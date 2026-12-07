@@ -37,6 +37,9 @@ export class WebInspectorService extends BaseService {
   private static readonly RPC_FORWARD_SOCKET_DATA = '_rpc_forwardSocketData:';
   private static readonly RPC_FORWARD_INDICATE_WEB_VIEW = '_rpc_forwardIndicateWebView:';
 
+  // Blank frame sent after each message over usbmux
+  private static readonly FLUSH_FRAME: PlistDictionary = {};
+
   private connection: ServiceConnection | null = null;
   private connectionPromise: Promise<ServiceConnection> | null = null;
   private messageEmitter: EventEmitter = new EventEmitter();
@@ -78,6 +81,11 @@ export class WebInspectorService extends BaseService {
     log.debug(`Sending WebInspector message: ${selector}`);
 
     connection.sendPlist(message);
+    if (this.serviceTransport.kind === 'usbmux') {
+      // webinspectord over lockdown may hold a command until more bytes arrive
+      // (appium-ios-device sent a blank frame after each message)
+      connection.sendPlist(WebInspectorService.FLUSH_FRAME);
+    }
   }
 
   /**
@@ -254,7 +262,7 @@ export class WebInspectorService extends BaseService {
       WIRSessionIdentifierKey: sessionId,
       WIRSessionCapabilitiesKey: {
         ...defaultCapabilities,
-        ...(capabilities ?? {}),
+        ...capabilities,
       },
     });
   }
@@ -345,17 +353,6 @@ export class WebInspectorService extends BaseService {
     try {
       const connection = await this.startLockdownService(WebInspectorService.RSD_SERVICE_NAME);
       this.connection = connection;
-
-      // Consume the StartService response from RSDCheckin so it does not reach the message
-      // handler as an "invalid plist". Continue if nothing is received within 500ms.
-      try {
-        const extra = await connection.receive(500);
-        if (extra) {
-          log.debug(`Consumed post-checkin response during connection setup: ${JSON.stringify(extra)}`);
-        }
-      } catch {
-        // Timeout is normal when the device does not send a post-checkin response
-      }
 
       // Send the initial connection identifier.
       // NOTE: setConnectionKey() in the appium-remote-debugger connect mixin also

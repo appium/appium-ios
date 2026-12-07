@@ -4,6 +4,7 @@ import {type RtpPacket, isNextSequence} from '../transport/rtp.js';
 import {
   HevcDepacketizer,
   HevcNalType,
+  type PictureSize,
   buildHevcDecoderConfigurationRecord,
   hevcCodecStringFromSps,
   isKeyNalType,
@@ -11,6 +12,13 @@ import {
 } from './hevc.js';
 
 const log = getLogger('AccessUnitAssembler');
+
+/**
+ * Limits of one access unit. A real picture stays far below them; a stream that never sets the marker bit
+ * would otherwise grow without limit, so the picture is dropped once it exceeds either.
+ */
+export const MAX_ACCESS_UNIT_BYTES = 32 * 1024 * 1024;
+export const MAX_ACCESS_UNIT_NALS = 4096;
 
 /** One decoded video access unit (all NAL units of a single picture). */
 export interface VideoAccessUnit {
@@ -22,6 +30,12 @@ export interface VideoAccessUnit {
   timestamp: number;
   /** Monotonic host time when the unit completed, from `performance.now()`. */
   receivedAt: number;
+  /**
+   * Coded and display size the device reported for this picture; absent if the stream carries no size trailer.
+   * The device can re-code the pictures of a GOP at another size than its keyframe, which a decoder has to follow
+   * by scaling its reference pictures.
+   */
+  size?: PictureSize;
 }
 
 /** The HEVC parameter sets cached from the stream. */
@@ -74,6 +88,7 @@ export class AccessUnitAssembler {
   };
 
   private currentNals: Buffer[] = [];
+  private currentBytes = 0;
   private currentIsKey = false;
   private currentTimestamp = 0;
   private currentCorrupt = false;
@@ -100,6 +115,10 @@ export class AccessUnitAssembler {
 
     for (const nal of this.depacketizer.push(packet.payload)) {
       this.absorbNal(nal);
+    }
+    if (this.depacketizer.takeOversized()) {
+      // The picture lost a NAL, so it is dropped at its marker bit like one that lost a packet
+      this.discardPicture();
     }
 
     return packet.marker ? this.completeAccessUnit() : undefined;
@@ -162,10 +181,26 @@ export class AccessUnitAssembler {
       default:
         break;
     }
+    if (this.currentCorrupt) {
+      // The picture is dropped at its marker bit anyway, so do not collect the rest of it
+      return;
+    }
     if (isKeyNalType(nalType)) {
       this.currentIsKey = true;
     }
+    if (this.currentNals.length >= MAX_ACCESS_UNIT_NALS || this.currentBytes + nal.length > MAX_ACCESS_UNIT_BYTES) {
+      this.discardPicture();
+      return;
+    }
     this.currentNals.push(nal);
+    this.currentBytes += nal.length;
+  }
+
+  /** Marks the picture corrupt, so it is dropped at its marker bit, and frees what it held. */
+  private discardPicture(): void {
+    this.currentCorrupt = true;
+    this.currentNals = [];
+    this.currentBytes = 0;
   }
 
   private cacheCodecString(sps: Buffer): void {
@@ -181,8 +216,10 @@ export class AccessUnitAssembler {
     const nals = this.currentNals;
     const isKeyFrame = this.currentIsKey;
     const corrupt = this.currentCorrupt;
+    const size = this.depacketizer.takePictureSize();
 
     this.currentNals = [];
+    this.currentBytes = 0;
     this.currentIsKey = false;
     this.currentCorrupt = false;
 
@@ -194,6 +231,6 @@ export class AccessUnitAssembler {
     }
 
     this.statsInternal.accessUnitsEmitted += 1;
-    return {nals, isKeyFrame, timestamp: this.currentTimestamp, receivedAt: performance.now()};
+    return {nals, isKeyFrame, timestamp: this.currentTimestamp, receivedAt: performance.now(), size};
   }
 }

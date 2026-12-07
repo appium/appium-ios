@@ -116,6 +116,14 @@ describe('RSD service catalog discovery', function () {
       );
     });
 
+    it('throws on a body length shorter than the body header rather than waiting for it', function () {
+      const collector = new ServiceCatalogCollector();
+      const header = Buffer.from(buildCatalogXpcPayload(1).subarray(0, 24));
+      header.writeBigUInt64LE(BigInt(4), 8);
+
+      assert.throws(() => collector.ingestDataPayload(header), /shorter than the 8-byte body header/);
+    });
+
     it('keeps throwing once desynced rather than resuming mid-message', function () {
       const collector = new ServiceCatalogCollector();
 

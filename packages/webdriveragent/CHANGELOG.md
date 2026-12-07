@@ -3,6 +3,302 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.2.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.2.0...appium-webdriveragent@17.2.1) (2026-12-02)
+
+### Bug Fixes
+
+* **wda:** retry stale status bar lookup in GET /wda/screen ([#262](https://github.com/appium/appium-ios/issues/262)) ([07b0bb1](https://github.com/appium/appium-ios/commit/07b0bb1f7c815803d23bcad52118134c6b95ba05))
+
+
+## [17.2.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.1.11...appium-webdriveragent@17.2.0) (2026-11-30)
+
+### Features
+
+* **webdriveragent:** support modifiers and special keys in W3C key actions ([#254](https://github.com/appium/appium-ios/issues/254)) ([225ff72](https://github.com/appium/appium-ios/commit/225ff72c8ccb57f65f510e885b492b50d75eb07a))
+
+
+## [17.1.11](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.1.10...appium-webdriveragent@17.1.11) (2026-11-28)
+
+### Bug Fixes
+
+* **webdriveragent:** preserve Control Center and correct Duo display attributes and taps ([#244](https://github.com/appium/appium-ios/issues/244)) ([a6bac3a](https://github.com/appium/appium-ios/commit/a6bac3aef06167757c8cc061940b5684c18f96b7))
+
+
+## [17.1.10](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.1.9...appium-webdriveragent@17.1.10) (2026-11-28)
+
+**Note:** Version bump only for package appium-webdriveragent
+
+
+
+
+
+## [17.1.9](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.1.8...appium-webdriveragent@17.1.9) (2026-11-27)
+
+### Miscellaneous Chores
+
+* bump @appium/types to v3 ([#257](https://github.com/appium/appium-ios/issues/257)) ([d17fb00](https://github.com/appium/appium-ios/commit/d17fb00fbc57cce2c4ca9ce10263298181845e4e))
+
+
+## [17.1.8](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.1.7...appium-webdriveragent@17.1.8) (2026-11-27)
+
+### Bug Fixes
+
+* **webdriveragent:** re-resolve stale AX-bound cached elements by uid ([#256](https://github.com/appium/appium-ios/issues/256)) ([a68102a](https://github.com/appium/appium-ios/commit/a68102a33b69d902e6ea7990711d56a78b5c0be8))
+
+
+## [17.1.7](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.1.6...appium-webdriveragent@17.1.7) (2026-11-26)
+
+### Bug Fixes
+
+* **webdriveragent:** reject an invalid bundleId before it reaches XCTest ([#146](https://github.com/appium/appium-ios/issues/146)) ([332cce1](https://github.com/appium/appium-ios/commit/332cce150008515768af7f1e5d0ac88460226b83))
+
+
+## [17.1.6](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.1.5...appium-webdriveragent@17.1.6) (2026-11-26)
+
+### Bug Fixes
+
+* **webdriveragent:** preserve XPath match order when resolving elements by query ([#250](https://github.com/appium/appium-ios/issues/250)) ([97ad200](https://github.com/appium/appium-ios/commit/97ad200e85dc175c5b7daf502f1941aad47a610e))
+
+### Performance Improvements
+
+* **webdriveragent:** skip re-resolving AX-bound matches when native caching is off ([#246](https://github.com/appium/appium-ios/issues/246)) ([620e233](https://github.com/appium/appium-ios/commit/620e23360aed8e043f6a4dea85f44daa45d59960))
+
+
+## [17.1.5](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.1.4...appium-webdriveragent@17.1.5) (2026-11-26)
+
+### Bug Fixes
+
+* **webdriveragent:** resolve compiler and plist warnings in the Xcode build ([#249](https://github.com/appium/appium-ios/issues/249)) ([910581e](https://github.com/appium/appium-ios/commit/910581e13abd641a83a5ca893417ef53c7ca74aa))
+
+### Code Refactoring
+
+* **webdriveragent:** remove unused helpers ([#247](https://github.com/appium/appium-ios/issues/247)) ([e4e1a09](https://github.com/appium/appium-ios/commit/e4e1a09956f892fad7b17fc21edf01b9bec38f5c))
+
+
+## [17.1.4](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.1.3...appium-webdriveragent@17.1.4) (2026-11-25)
+
+**Note:** Version bump only for package appium-webdriveragent
+
+
+
+
+
+## [17.1.3](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.1.2...appium-webdriveragent@17.1.3) (2026-11-24)
+
+### Bug Fixes
+
+* **webdriveragent:** resolve window and SpringBoard element geometry on the selected display ([#239](https://github.com/appium/appium-ios/issues/239)) ([d839210](https://github.com/appium/appium-ios/commit/d839210986b78214afccd4cd26a12358b6b68b16))
+
+
+## [17.1.2](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.1.1...appium-webdriveragent@17.1.2) (2026-11-23)
+
+**Note:** Version bump only for package appium-webdriveragent
+
+
+
+
+
+## [17.1.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.1.0...appium-webdriveragent@17.1.1) (2026-11-23)
+
+**Note:** Version bump only for package appium-webdriveragent
+
+
+
+
+
+## [17.1.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.0.14...appium-webdriveragent@17.1.0) (2026-11-23)
+
+### Features
+
+* **webdriveragent:** add axis steps to class chain queries ([#235](https://github.com/appium/appium-ios/issues/235)) ([abb6910](https://github.com/appium/appium-ios/commit/abb691075e278de7eeb49fec797d7c6c1ada2588))
+
+
+## [17.0.14](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.0.13...appium-webdriveragent@17.0.14) (2026-11-22)
+
+### Code Refactoring
+
+* **webdriveragent:** replace the class chain tokenizer with a recursive-descent parser ([#234](https://github.com/appium/appium-ios/issues/234)) ([23e77cb](https://github.com/appium/appium-ios/commit/23e77cbf250a5edc100a147fe3a7e3ac4a1adb29))
+
+
+## [17.0.13](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.0.12...appium-webdriveragent@17.0.13) (2026-11-21)
+
+**Note:** Version bump only for package appium-webdriveragent
+
+
+
+
+
+## [17.0.12](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.0.11...appium-webdriveragent@17.0.12) (2026-11-18)
+
+### Bug Fixes
+
+* **webdriveragent:** preserve Duo rotation mapping when the main panel changes ([#156](https://github.com/appium/appium-ios/issues/156)) ([e96e24b](https://github.com/appium/appium-ios/commit/e96e24bca38997b115acabcae30c32a69821be86))
+
+
+## [17.0.11](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.0.10...appium-webdriveragent@17.0.11) (2026-11-16)
+
+**Note:** Version bump only for package appium-webdriveragent
+
+
+
+
+
+## [17.0.10](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.0.9...appium-webdriveragent@17.0.10) (2026-11-16)
+
+**Note:** Version bump only for package appium-webdriveragent
+
+
+
+
+
+## [17.0.9](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.0.8...appium-webdriveragent@17.0.9) (2026-11-16)
+
+**Note:** Version bump only for package appium-webdriveragent
+
+
+
+
+
+## [17.0.8](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.0.7...appium-webdriveragent@17.0.8) (2026-11-16)
+
+### Bug Fixes
+
+* **webdriveragent:** clear screen recording state before attachment cleanup ([#115](https://github.com/appium/appium-ios/issues/115)) ([9caef7e](https://github.com/appium/appium-ios/commit/9caef7ee9a77541a785a5248576fd3266afae4a2))
+
+
+## [17.0.7](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.0.6...appium-webdriveragent@17.0.7) (2026-11-16)
+
+### Bug Fixes
+
+* **webdriveragent:** preserve gesture display affinity across Duo folding ([#155](https://github.com/appium/appium-ios/issues/155)) ([9481b8b](https://github.com/appium/appium-ios/commit/9481b8b793de734e2e0748c6780460a247c3f515))
+
+
+## [17.0.6](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.0.5...appium-webdriveragent@17.0.6) (2026-11-14)
+
+### Miscellaneous Chores
+
+* **xcode:** update dependency asyncbox to v7 ([#194](https://github.com/appium/appium-ios/issues/194)) ([8cee6af](https://github.com/appium/appium-ios/commit/8cee6afd5ea6e8998bbe7849e31ce326d613214b))
+
+
+## [17.0.5](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.0.4...appium-webdriveragent@17.0.5) (2026-11-13)
+
+### Miscellaneous Chores
+
+* **xcode:** update dependency teen_process to v5 ([#195](https://github.com/appium/appium-ios/issues/195)) ([35aa451](https://github.com/appium/appium-ios/commit/35aa45124a7ced8a0bf6e7cb8ba7358a816adc20))
+
+
+## [17.0.4](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.0.3...appium-webdriveragent@17.0.4) (2026-11-13)
+
+### Miscellaneous Chores
+
+* **webdriveragent:** fix lint warnings ([#198](https://github.com/appium/appium-ios/issues/198)) ([b483c69](https://github.com/appium/appium-ios/commit/b483c6986513754ca0683e9d7a2c00cdd254188e))
+
+
+## [17.0.3](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.0.2...appium-webdriveragent@17.0.3) (2026-11-13)
+
+### Miscellaneous Chores
+
+* **deps:** bump @appium/* packages to latest 4.0 betas ([#193](https://github.com/appium/appium-ios/issues/193)) ([de20629](https://github.com/appium/appium-ios/commit/de20629ed0e7b9ec22953f25ba30825541be3ca4))
+
+
+## [17.0.2](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.0.1...appium-webdriveragent@17.0.2) (2026-11-12)
+
+**Note:** Version bump only for package appium-webdriveragent
+
+
+
+
+
+## [17.0.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.0.0...appium-webdriveragent@17.0.1) (2026-11-12)
+
+### Bug Fixes
+
+* **webdriveragent:** preserve detected Safari alert snapshot ([#187](https://github.com/appium/appium-ios/issues/187)) ([a5d3dbb](https://github.com/appium/appium-ios/commit/a5d3dbb9b25fbc5ec5620127e876feae6abed806))
+
+
+## [17.0.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@16.18.5...appium-webdriveragent@17.0.0) (2026-11-11)
+
+### ⚠ BREAKING CHANGES
+
+* **webdriveragent:** the package requires the Appium 4 versions of the @appium/* dependencies and Node.js 22.22.2+, 24.15.0+ or 26+.
+
+### Features
+
+* **webdriveragent:** add Appium 4 support ([3d6a9e5](https://github.com/appium/appium-ios/commit/3d6a9e5e5a48e993658be16cdeeb8b157dbd5650))
+
+
+## [16.18.5](https://github.com/appium/appium-ios/compare/appium-webdriveragent@16.18.4...appium-webdriveragent@16.18.5) (2026-11-10)
+
+### Bug Fixes
+
+* **webdriveragent:** keep a late MJPEG frame instead of backing off ([#179](https://github.com/appium/appium-ios/issues/179)) ([e57ef10](https://github.com/appium/appium-ios/commit/e57ef1069c155fbf37a3c223bcc96af7788025b3))
+
+
+## [16.18.4](https://github.com/appium/appium-ios/compare/appium-webdriveragent@16.18.3...appium-webdriveragent@16.18.4) (2026-11-09)
+
+### Performance Improvements
+
+* **webdriveragent:** stop resolving every match again in findElements ([#177](https://github.com/appium/appium-ios/issues/177)) ([ea8354c](https://github.com/appium/appium-ios/commit/ea8354caf2a842a19a82114b8103d7c9446a4e09))
+
+
+## [16.18.3](https://github.com/appium/appium-ios/compare/appium-webdriveragent@16.18.2...appium-webdriveragent@16.18.3) (2026-11-08)
+
+### Bug Fixes
+
+* **webdriveragent:** cache the screen lookup in the MJPEG server ([#171](https://github.com/appium/appium-ios/issues/171)) ([e764254](https://github.com/appium/appium-ios/commit/e764254f068127669c1ba16d32394836c97307ac))
+
+
+## [16.18.2](https://github.com/appium/appium-ios/compare/appium-webdriveragent@16.18.1...appium-webdriveragent@16.18.2) (2026-11-07)
+
+### Code Refactoring
+
+* use ConditionUnmetError instead of message matching ([#169](https://github.com/appium/appium-ios/issues/169)) ([ccaac20](https://github.com/appium/appium-ios/commit/ccaac207cd2e449a821f75dd0881ffc3dfc595e2))
+
+
+## [16.18.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@16.18.0...appium-webdriveragent@16.18.1) (2026-11-07)
+
+**Note:** Version bump only for package appium-webdriveragent
+
+
+
+
+
+## [16.18.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@16.17.11...appium-webdriveragent@16.18.0) (2026-11-07)
+
+### Features
+
+* **webdriveragent:** add hasHinge ([#162](https://github.com/appium/appium-ios/issues/162)) ([6bd7f4c](https://github.com/appium/appium-ios/commit/6bd7f4c2a0f16cfa3e13a0c69ac3e16e512cee77))
+
+
+## [16.17.11](https://github.com/appium/appium-ios/compare/appium-webdriveragent@16.17.10...appium-webdriveragent@16.17.11) (2026-11-06)
+
+**Note:** Version bump only for package appium-webdriveragent
+
+
+
+
+
+## [16.17.10](https://github.com/appium/appium-ios/compare/appium-webdriveragent@16.17.9...appium-webdriveragent@16.17.10) (2026-11-05)
+
+### Bug Fixes
+
+* **webdriveragent:** correct hinge angle undershoot on iOS 27.2 simulator ([#152](https://github.com/appium/appium-ios/issues/152)) ([b3ce495](https://github.com/appium/appium-ios/commit/b3ce495b49566f0eebff5192c5698d010e6c0ab1)), closes [#151](https://github.com/appium/appium-ios/issues/151)
+
+
+## [16.17.9](https://github.com/appium/appium-ios/compare/appium-webdriveragent@16.17.8...appium-webdriveragent@16.17.9) (2026-11-04)
+
+### Bug Fixes
+
+* compare with lowercase for the direction in scroll ([#148](https://github.com/appium/appium-ios/issues/148)) ([4709a5c](https://github.com/appium/appium-ios/commit/4709a5c85e8d4b437a1641b22e3a1e69bef9d23a))
+
+
+## [16.17.8](https://github.com/appium/appium-ios/compare/appium-webdriveragent@16.17.7...appium-webdriveragent@16.17.8) (2026-11-02)
+
+### Bug Fixes
+
+* **webdriveragent:** return keyboard autocorrection and prediction settings as booleans ([#147](https://github.com/appium/appium-ios/issues/147)) ([efb6024](https://github.com/appium/appium-ios/commit/efb602438c37175e32b38b78e632922c21efbabf))
+
+
 ## [16.17.7](https://github.com/appium/appium-ios/compare/appium-webdriveragent@16.17.6...appium-webdriveragent@16.17.7) (2026-10-30)
 
 ### Miscellaneous Chores

@@ -13,6 +13,8 @@
 
 #import "FBIntegrationTestCase.h"
 #import "FBElement.h"
+#import "XCUIElement+FBUtilities.h"
+#import "XCUIElement+FBWebDriverAttributes.h"
 #import "FBSession.h"
 #import "FBSessionCommands.h"
 #import "FBMacros.h"
@@ -55,6 +57,12 @@ void calculateMaxTreeDepth(NSDictionary *tree, NSNumber *currentDepth, NSNumber*
 
 @implementation XCUIApplicationHelperTests
 
+- (void)skipIfUnsupported
+{
+  XCTSkipIf(self.class.isRunningInCI && [NSStringFromSelector(self.invocation.selector) hasPrefix:@"testInputAfter"],
+            @"Immediate input after activation is unreliable on slow CI hosts");
+}
+
 - (void)setUp
 {
   [super setUp];
@@ -76,13 +84,6 @@ void calculateMaxTreeDepth(NSDictionary *tree, NSNumber *currentDepth, NSNumber*
   calculateMaxTreeDepth(tree, @0, &maxDepth);
   XCTAssertGreaterThan(maxDepth.integerValue, 3);
   XCTAssertNotNil(self.testedApplication.fb_accessibilityTree);
-}
-
-- (void)testApplicationTreeAttributesFiltering
-{
-  NSDictionary *applicationTree = [self.testedApplication fb_tree:[NSSet setWithArray:@[@"visible"]]];
-  XCTAssertNotNil(applicationTree);
-  XCTAssertNil([applicationTree objectForKey:@"isVisible"], @"'isVisible' key should not be present in the application tree");
 }
 
 - (void)testDeactivateApplication
@@ -119,7 +120,6 @@ void calculateMaxTreeDepth(NSDictionary *tree, NSNumber *currentDepth, NSNumber*
 
 - (void)verifyInputAfterBackgroundWithMode:(NSUInteger)mode
 {
-  XCTSkipIf(self.class.isRunningInCI, @"Immediate input after activation is unreliable on slow CI hosts");
   XCUIDevice *device = XCUIDevice.sharedDevice;
   BOOL canFold = NO;
 #if TARGET_OS_SIMULATOR

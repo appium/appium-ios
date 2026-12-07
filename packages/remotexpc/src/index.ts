@@ -126,6 +126,7 @@ export type {
   ScreenStreamCaptureOptions,
 } from './services/ios/display/video/screen-stream-capture.js';
 export {AccessUnitAssembler} from './services/ios/display/video/access-unit-assembler.js';
+export type {PictureSize} from './services/ios/display/video/hevc.js';
 export type {
   HevcParameterSets,
   ScreenStreamStats,
@@ -279,7 +280,7 @@ export type {
   XCTestEvent,
   XCTestSummary,
 } from './services/ios/testmanagerd/xctest-common.js';
-export {createBinaryPlist} from './lib/plist/index.js';
+export {BinaryPlistError, createBinaryPlist} from './lib/plist/index.js';
 export {AppleTVPairingService, UserInputService} from './lib/apple-tv/pairing/index.js';
 export {AppleTVTunnelService} from './lib/apple-tv/tunnel/index.js';
 export type {AppleTVPairingDiscoveryOptions, AppleTVPairingOptions} from './lib/apple-tv/pairing/index.js';

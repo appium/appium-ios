@@ -3,6 +3,8 @@ import {type Server, type Socket, createConnection, createServer} from 'node:net
 import {release} from 'node:os';
 
 import {BaseSocketService} from '../../base-socket-service.js';
+import {runInBackground} from '../background.js';
+import {formatError, formatValue} from '../format-error.js';
 import {getLogger} from '../logger.js';
 import {type PairRecord, processPlistResponse} from '../pair-record/index.js';
 import {type RawPairRecordResponse} from '../pair-record/pair-record.js';
@@ -42,6 +44,9 @@ const log = getLogger('Usbmux');
 export const USBMUXD_PORT = 27015;
 export const DEFAULT_USBMUXD_SOCKET = '/var/run/usbmuxd';
 export const DEFAULT_USBMUXD_HOST = '127.0.0.1';
+
+/** Default wait for a usbmuxd request or connection, in milliseconds. */
+const DEFAULT_USBMUXD_TIMEOUT_MS = 5000;
 
 // Result codes from usbmuxd
 export const USBMUX_RESULT = {
@@ -121,7 +126,7 @@ export class Usbmux extends BaseSocketService {
    * @param timeout - Timeout in milliseconds
    * @returns Promise that resolves with the BUID
    */
-  async readBUID(timeout = 5000): Promise<string> {
+  async readBUID(timeout = DEFAULT_USBMUXD_TIMEOUT_MS): Promise<string> {
     const {tag, receivePromise} = this._receivePlistPromise<string>(timeout, (data) => {
       if (data.payload.BUID) {
         return data.payload.BUID as string;
@@ -147,7 +152,7 @@ export class Usbmux extends BaseSocketService {
    * @param timeout - Timeout in milliseconds
    * @returns Promise that resolves with the pair record or null if not found
    */
-  async readPairRecord(udid: string, timeout = 5000): Promise<PairRecord | null> {
+  async readPairRecord(udid: string, timeout = DEFAULT_USBMUXD_TIMEOUT_MS): Promise<PairRecord | null> {
     // Request from usbmuxd if not found in cache
     const {tag, receivePromise} = this._receivePlistPromise<PairRecord | null>(timeout, (data) => {
       if (!data.payload.PairRecordData) {
@@ -159,7 +164,7 @@ export class Usbmux extends BaseSocketService {
           parsePlist(data.payload.PairRecordData as Buffer) as unknown as RawPairRecordResponse,
         );
       } catch (e) {
-        throw new Error(`Failed to parse pair record data: ${e}`, {
+        throw new Error(`Failed to parse pair record data: ${formatError(e)}`, {
           cause: e,
         });
       }
@@ -183,7 +188,7 @@ export class Usbmux extends BaseSocketService {
    * @param timeout - Timeout in milliseconds
    * @returns Promise that resolves with the device list
    */
-  async listDevices(timeout = 5000): Promise<Device[]> {
+  async listDevices(timeout = DEFAULT_USBMUXD_TIMEOUT_MS): Promise<Device[]> {
     const {tag, receivePromise} = this._receivePlistPromise<Device[]>(timeout, (data) => {
       if (data.payload.DeviceList) {
         return data.payload.DeviceList as unknown as Device[];
@@ -210,7 +215,7 @@ export class Usbmux extends BaseSocketService {
    * @param timeout - Timeout in milliseconds
    * @returns Promise that resolves with the device or undefined if not found
    */
-  async findDevice(udid: string, timeout = 5000): Promise<Device | undefined> {
+  async findDevice(udid: string, timeout = DEFAULT_USBMUXD_TIMEOUT_MS): Promise<Device | undefined> {
     const devices = await this.listDevices(timeout);
     return devices.find((device) => device.Properties.SerialNumber.toLowerCase() === udid.toLowerCase());
   }
@@ -277,7 +282,7 @@ export class Usbmux extends BaseSocketService {
    * @param timeout - Timeout in milliseconds
    * @returns Promise that resolves with the connected socket
    */
-  async connect(deviceID: string | number, port: number, timeout = 5000): Promise<Socket> {
+  async connect(deviceID: string | number, port: number, timeout = DEFAULT_USBMUXD_TIMEOUT_MS): Promise<Socket> {
     const {tag, receivePromise} = this._receivePlistPromise<Socket>(timeout, (data) => {
       if (data.payload.MessageType !== 'Result') {
         throw new Error(`Unexpected data: ${JSON.stringify(data)}`);
@@ -300,7 +305,7 @@ export class Usbmux extends BaseSocketService {
       } else if (data.payload.Number === USBMUX_RESULT.CONNREFUSED) {
         throw new Error(`Connection was refused to port ${port}`);
       } else {
-        throw new Error(`Connection failed with code ${data.payload.Number}`);
+        throw new Error(`Connection failed with code ${formatValue(data.payload.Number)}`);
       }
     });
 
@@ -326,7 +331,7 @@ export class Usbmux extends BaseSocketService {
    *
    * @returns Promise that resolves when the socket is closed.
    */
-  close(): Promise<void> {
+  override close(): Promise<void> {
     // Memoized: a stopping listen() stream also closes the connection, and ending the socket
     // twice would fail the second caller
     this._closePromise ??= this._closeSocket();
@@ -389,8 +394,8 @@ export class Usbmux extends BaseSocketService {
    * @private
    */
   private _closeAfterListen(): void {
-    this.close().catch((err: Error) => {
-      log.warn(`Failed to close usbmux connection after listen() stopped: ${err.message}`);
+    runInBackground(this.close(), (e) => {
+      log.warn(`Failed to close usbmux connection after listen() stopped: ${formatError(e)}`);
     });
   }
 
@@ -401,7 +406,7 @@ export class Usbmux extends BaseSocketService {
    * @private
    */
   private _forEachEventStream(fn: (stream: UsbmuxDeviceEventStream) => void): void {
-    for (const stream of [...this._eventStreams]) {
+    for (const stream of Array.from(this._eventStreams)) {
       fn(stream);
     }
   }
@@ -423,7 +428,7 @@ export class Usbmux extends BaseSocketService {
    * @private
    */
   private _receivePlistPromise<T>(
-    timeout = 5000,
+    timeout = DEFAULT_USBMUXD_TIMEOUT_MS,
     responseCallback: (data: DecodedUsbmux) => T,
   ): {tag: number; receivePromise: Promise<T>} {
     const tag = this._tag++;
@@ -601,58 +606,86 @@ export async function getDefaultSocket(opts: Partial<SocketOptions> = {}): Promi
     socketPath: DEFAULT_USBMUXD_SOCKET,
     socketPort: USBMUXD_PORT,
     socketHost: DEFAULT_USBMUXD_HOST,
-    timeout: 5000,
+    timeout: DEFAULT_USBMUXD_TIMEOUT_MS,
   };
 
-  if (process.env.USBMUXD_SOCKET_ADDRESS && !opts.socketPath && !opts.socketPort && !opts.socketHost) {
-    log.debug(
-      `Using USBMUXD_SOCKET_ADDRESS environment variable as default socket: ${process.env.USBMUXD_SOCKET_ADDRESS}`,
-    );
-    // "unix:" or "UNIX:" prefix is optional for unix socket paths.
-    const usbmuxdSocketAddress = process.env.USBMUXD_SOCKET_ADDRESS.replace(/^(unix):/i, '');
-    const [ip, port] = usbmuxdSocketAddress.split(':');
-    if (ip && port) {
-      defaults.socketHost = ip;
-      defaults.socketPort = parseInt(port, 10);
-    } else {
-      defaults.socketPath = usbmuxdSocketAddress;
-    }
-  }
+  const hasSocketOpts = Boolean(opts.socketPath || opts.socketPort || opts.socketHost);
+  const envOpts = hasSocketOpts ? {} : getSocketOptionsFromEnv();
 
-  const {socketPath, socketPort, socketHost, timeout} = {
-    ...defaults,
-    ...opts,
-  };
+  const socketPath = opts.socketPath ?? envOpts.socketPath ?? defaults.socketPath;
+  const socketPort = opts.socketPort ?? envOpts.socketPort ?? defaults.socketPort;
+  const socketHost = opts.socketHost ?? envOpts.socketHost ?? defaults.socketHost;
+  const timeout = opts.timeout ?? defaults.timeout;
 
-  let socket: Socket;
-  if (await fileExists(socketPath ?? '')) {
-    socket = createConnection(socketPath ?? '');
-  } else if (process.platform === 'win32' || (process.platform === 'linux' && /microsoft/i.test(release()))) {
-    // Connect to usbmuxd when running on WSL1
-    socket = createConnection({
-      port: socketPort as number,
-      host: socketHost as string,
-    });
-  } else {
-    throw new Error(`The usbmuxd socket at '${socketPath}' does not exist or is not accessible`);
-  }
+  const hasExplicitPath = Boolean(opts.socketPath || envOpts.socketPath);
+  const hasExplicitHostPort = Boolean(opts.socketHost || opts.socketPort || envOpts.socketHost || envOpts.socketPort);
+  const isWinOrWsl = process.platform === 'win32' || (process.platform === 'linux' && /microsoft/i.test(release()));
+  const preferPath = hasExplicitPath || (!hasExplicitHostPort && (!isWinOrWsl || (await fileExists(socketPath))));
+
+  const socket = preferPath ? createConnection(socketPath) : createConnection({port: socketPort, host: socketHost});
 
   return await new Promise<Socket>((resolve, reject) => {
+    const cleanup = () => {
+      clearTimeout(timeoutId);
+      socket.off('error', onError);
+      socket.off('connect', onConnect);
+    };
+
+    const destroySocket = () => {
+      if (!socket.destroyed) {
+        socket.once('error', () => {});
+        socket.destroy();
+      }
+    };
+
     const timeoutId = setTimeout(() => {
-      socket.removeAllListeners();
+      cleanup();
+      destroySocket();
       reject(new Error(`Connection timed out after ${timeout}ms`));
-    }, timeout ?? 5000);
+    }, timeout);
 
-    socket.once('error', (err) => {
-      clearTimeout(timeoutId);
+    const onError = (err: NodeJS.ErrnoException) => {
+      cleanup();
+      destroySocket();
+      if (preferPath && (err.code === 'ENOENT' || err.code === 'EACCES')) {
+        reject(
+          new Error(`The usbmuxd socket at '${socketPath}' does not exist or is not accessible`, {
+            cause: err,
+          }),
+        );
+        return;
+      }
       reject(err);
-    });
+    };
 
-    socket.once('connect', () => {
-      clearTimeout(timeoutId);
+    const onConnect = () => {
+      cleanup();
       resolve(socket);
-    });
+    };
+
+    socket.once('error', onError);
+    socket.once('connect', onConnect);
   });
+}
+
+function getSocketOptionsFromEnv(): Partial<SocketOptions> {
+  const rawAddress = process.env.USBMUXD_SOCKET_ADDRESS;
+  if (!rawAddress) {
+    return {};
+  }
+  log.debug(`Using USBMUXD_SOCKET_ADDRESS environment variable as default socket: ${rawAddress}`);
+  // "unix:" or "UNIX:" prefix is optional for unix socket paths.
+  const usbmuxdSocketAddress = rawAddress.replace(/^(unix):/i, '');
+  const [ip, port] = usbmuxdSocketAddress.split(':');
+  if (ip && port) {
+    return {
+      socketHost: ip,
+      socketPort: parseInt(port, 10),
+    };
+  }
+  return {
+    socketPath: usbmuxdSocketAddress,
+  };
 }
 
 /**
@@ -689,7 +722,7 @@ export async function connectAndRelay(deviceID: string | number, port: number, r
       try {
         await relay.stop();
       } catch (err) {
-        log.error(`Error stopping relay: ${err}`);
+        log.error(`Error stopping relay: ${formatError(err)}`);
       }
     }
   }

@@ -17,6 +17,9 @@ NS_ASSUME_NONNULL_BEGIN
  */
 + (nullable NSArray<NSDictionary<NSString *, id> *> *)screensWithError:(NSError **)error;
 
+/** Whether multiple displays are available, or nil if enumeration fails. */
++ (nullable NSNumber *)hasMultipleScreensWithError:(NSError **)error;
+
 /**
  The display with the given identifier
 
@@ -45,5 +48,10 @@ NS_ASSUME_NONNULL_BEGIN
 + (double)scale;
 
 @end
+
+#if !TARGET_OS_TV && !TARGET_OS_WATCH
+/** First nonempty window on the display and its frame. Writes CGRectNull if no window matches. */
+XCUIElement *_Nullable FBWindowOnDisplay(XCUIElement *application, long long displayID, CGRect *frame);
+#endif
 
 NS_ASSUME_NONNULL_END

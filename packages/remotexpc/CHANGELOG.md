@@ -3,6 +3,273 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.1](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.0...appium-ios-remotexpc@6.2.1) (2026-12-06)
+
+### Bug Fixes
+
+* **remotexpc:** reject bad XPC lengths and encode negative bigints as int64 ([#278](https://github.com/appium/appium-ios/issues/278)) ([18f4f66](https://github.com/appium/appium-ios/commit/18f4f66bf7dc6a2d9713fd617813fcd5a79f5d1a))
+
+
+## [6.2.0](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.17...appium-ios-remotexpc@6.2.0) (2026-12-04)
+
+### Features
+
+* **remotexpc:** expose the per-picture size of the screen stream ([#269](https://github.com/appium/appium-ios/issues/269)) ([95d220d](https://github.com/appium/appium-ios/commit/95d220d02ed1572f9753225ac950bde8e926fefe))
+
+
+## [6.1.17](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.16...appium-ios-remotexpc@6.1.17) (2026-12-03)
+
+### Bug Fixes
+
+* **remotexpc:** write floats, dates and bigints correctly in XML plists ([#267](https://github.com/appium/appium-ios/issues/267)) ([63a3e3b](https://github.com/appium/appium-ios/commit/63a3e3b4c8c4c5270186d87c1b4811b8ec239c88))
+
+
+## [6.1.16](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.15...appium-ios-remotexpc@6.1.16) (2026-11-30)
+
+### Bug Fixes
+
+* **remotexpc:** keep DVT frames read during close out of the next connection ([#266](https://github.com/appium/appium-ios/issues/266)) ([8704c7f](https://github.com/appium/appium-ios/commit/8704c7fd51afb3ac830fde335846e58769a14f6a))
+
+
+## [6.1.15](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.14...appium-ios-remotexpc@6.1.15) (2026-11-30)
+
+### Bug Fixes
+
+* **remotexpc:** stop concurrent testmanagerd receives from corrupting the DTX stream ([#265](https://github.com/appium/appium-ios/issues/265)) ([09f242d](https://github.com/appium/appium-ios/commit/09f242de9616d2f2c0078368920c1f3d0c961ca2))
+
+
+## [6.1.14](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.13...appium-ios-remotexpc@6.1.14) (2026-11-29)
+
+### Bug Fixes
+
+* **remotexpc:** stop dropping DTX messages buffered after the handshake ([#261](https://github.com/appium/appium-ios/issues/261)) ([328f462](https://github.com/appium/appium-ios/commit/328f462c6ae8fff9e5c79fb5ebb50d0ba6c12dc1))
+
+
+## [6.1.13](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.12...appium-ios-remotexpc@6.1.13) (2026-11-27)
+
+### Bug Fixes
+
+* **remotexpc:** remove XCTest attachments via the file service ([#259](https://github.com/appium/appium-ios/issues/259)) ([ef17126](https://github.com/appium/appium-ios/commit/ef17126696a21bbbc6309df002eee1c1b403e6ff))
+
+
+## [6.1.12](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.11...appium-ios-remotexpc@6.1.12) (2026-11-27)
+
+**Note:** Version bump only for package appium-ios-remotexpc
+
+
+
+
+
+## [6.1.11](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.10...appium-ios-remotexpc@6.1.11) (2026-11-26)
+
+### Miscellaneous Chores
+
+* replace commander with util.parseArgs ([#252](https://github.com/appium/appium-ios/issues/252)) ([73ecec5](https://github.com/appium/appium-ios/commit/73ecec507d62547c5220686c920accd1cfdcbc36))
+
+
+## [6.1.10](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.9...appium-ios-remotexpc@6.1.10) (2026-11-25)
+
+### Bug Fixes
+
+* **remotexpc:** don&#x27;t run XML cleanup on binary plists ([#251](https://github.com/appium/appium-ios/issues/251)) ([ebe3b84](https://github.com/appium/appium-ios/commit/ebe3b841c375df3925dc469f08a282e4b140700d))
+
+
+## [6.1.9](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.8...appium-ios-remotexpc@6.1.9) (2026-11-25)
+
+### Bug Fixes
+
+* **remotexpc:** reject pending plist receives when the socket closes ([#248](https://github.com/appium/appium-ios/issues/248)) ([43f295e](https://github.com/appium/appium-ios/commit/43f295e8a4f40caf3adba6b1d1f0765135951617))
+
+
+## [6.1.8](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.7...appium-ios-remotexpc@6.1.8) (2026-11-24)
+
+### Code Refactoring
+
+* **remotexpc:** name repeated timeout defaults ([#240](https://github.com/appium/appium-ios/issues/240)) ([8906681](https://github.com/appium/appium-ios/commit/890668180b8e87ba801c56035997a98582a793dc))
+
+
+## [6.1.7](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.6...appium-ios-remotexpc@6.1.7) (2026-11-24)
+
+### Code Refactoring
+
+* **remotexpc:** replace internal any types in DVT and testmanagerd ([#241](https://github.com/appium/appium-ios/issues/241)) ([bfba251](https://github.com/appium/appium-ios/commit/bfba251edb51af1e89f34d8ac6982b9f57f52635))
+
+
+## [6.1.6](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.5...appium-ios-remotexpc@6.1.6) (2026-11-23)
+
+### Code Refactoring
+
+* **remotexpc:** reuse framePlist in AFC sendOnePlist ([#233](https://github.com/appium/appium-ios/issues/233)) ([86085d5](https://github.com/appium/appium-ios/commit/86085d5c8d5819a4332a118a7aa797c7c28153e1))
+
+
+## [6.1.5](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.4...appium-ios-remotexpc@6.1.5) (2026-11-23)
+
+### Bug Fixes
+
+* **remotexpc:** close the zipconduit socket and honour the install timeout ([#232](https://github.com/appium/appium-ios/issues/232)) ([7623793](https://github.com/appium/appium-ios/commit/7623793ba8919fdd7ee6412e6e21d3290d2885bf))
+
+
+## [6.1.4](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.3...appium-ios-remotexpc@6.1.4) (2026-11-20)
+
+### Bug Fixes
+
+* **remotexpc:** bound the media receiver and accept only the device&#x27;s packets ([#224](https://github.com/appium/appium-ios/issues/224)) ([c7a0ed8](https://github.com/appium/appium-ios/commit/c7a0ed815b3d91d691c96f48532ae18ced6fa40e))
+
+
+## [6.1.3](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.2...appium-ios-remotexpc@6.1.3) (2026-11-20)
+
+### Bug Fixes
+
+* **remotexpc:** follow each WebInspector command with a blank frame over usbmux ([#227](https://github.com/appium/appium-ios/issues/227)) ([c927e10](https://github.com/appium/appium-ios/commit/c927e1053b26ce6553dc42cf9e29e52eeeec8eee))
+
+
+## [6.1.2](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.1...appium-ios-remotexpc@6.1.2) (2026-11-18)
+
+### Bug Fixes
+
+* **remotexpc:** complete the RSD handshake in startLockdownService ([#220](https://github.com/appium/appium-ios/issues/220)) ([d01a5a8](https://github.com/appium/appium-ios/commit/d01a5a8b2f1110056d59a68c1a6ae9f4239d5ef8))
+
+
+## [6.1.1](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.1.0...appium-ios-remotexpc@6.1.1) (2026-11-17)
+
+### Miscellaneous Chores
+
+* **remotexpc:** update dependency path-to-regexp to v9 ([#221](https://github.com/appium/appium-ios/issues/221)) ([efe01a4](https://github.com/appium/appium-ios/commit/efe01a471ec4c614862652ad6c9011bee58d863d))
+* **tuntap:** update dependency commander to v15 ([#222](https://github.com/appium/appium-ios/issues/222)) ([c41089f](https://github.com/appium/appium-ios/commit/c41089f37e162e91ce8851ebb56be3af3b0475ab))
+
+
+## [6.1.0](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.0.12...appium-ios-remotexpc@6.1.0) (2026-11-16)
+
+### Features
+
+* **remotexpc:** request keyframes from the device in ScreenStreamCapture ([#213](https://github.com/appium/appium-ios/issues/213)) ([4a51652](https://github.com/appium/appium-ios/commit/4a516527fddf9f3e9b19ac736c452e177251fdc1))
+
+### Bug Fixes
+
+* **remotexpc:** don&#x27;t crash on a transport error nobody listens to ([#215](https://github.com/appium/appium-ios/issues/215)) ([1913083](https://github.com/appium/appium-ios/commit/1913083afa89e3730deca98b241a03fdbc25a8a1))
+
+
+## [6.0.12](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.0.11...appium-ios-remotexpc@6.0.12) (2026-11-16)
+
+**Note:** Version bump only for package appium-ios-remotexpc
+
+
+
+
+
+## [6.0.11](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.0.10...appium-ios-remotexpc@6.0.11) (2026-11-15)
+
+### Bug Fixes
+
+* **remotexpc:** honor TCP socket options on all platforms and destroy socket on timeout/error ([#116](https://github.com/appium/appium-ios/issues/116)) ([30121af](https://github.com/appium/appium-ios/commit/30121af4b7b7dd2ad465f801c0c48b27c1577d06))
+
+
+## [6.0.10](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.0.9...appium-ios-remotexpc@6.0.10) (2026-11-14)
+
+### Miscellaneous Chores
+
+* **remotexpc:** enable strictNullChecks and fix lint warnings ([#204](https://github.com/appium/appium-ios/issues/204)) ([cef8241](https://github.com/appium/appium-ios/commit/cef824181947941578bf81bd66758d4f36a1ef3f))
+
+
+## [6.0.9](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.0.8...appium-ios-remotexpc@6.0.9) (2026-11-14)
+
+### Miscellaneous Chores
+
+* **xcode:** update dependency asyncbox to v7 ([#194](https://github.com/appium/appium-ios/issues/194)) ([8cee6af](https://github.com/appium/appium-ios/commit/8cee6afd5ea6e8998bbe7849e31ce326d613214b))
+
+
+## [6.0.8](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.0.7...appium-ios-remotexpc@6.0.8) (2026-11-13)
+
+### Code Refactoring
+
+* **remotexpc:** use getFreePort from @appium/support for the registry port ([#205](https://github.com/appium/appium-ios/issues/205)) ([f739ffb](https://github.com/appium/appium-ios/commit/f739ffb51b4b1ea58944240d197d53a970e05eef))
+
+
+## [6.0.7](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.0.6...appium-ios-remotexpc@6.0.7) (2026-11-13)
+
+**Note:** Version bump only for package appium-ios-remotexpc
+
+
+
+
+
+## [6.0.6](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.0.5...appium-ios-remotexpc@6.0.6) (2026-11-13)
+
+**Note:** Version bump only for package appium-ios-remotexpc
+
+
+
+
+
+## [6.0.5](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.0.4...appium-ios-remotexpc@6.0.5) (2026-11-13)
+
+### Miscellaneous Chores
+
+* **deps:** bump @appium/* packages to latest 4.0 betas ([#193](https://github.com/appium/appium-ios/issues/193)) ([de20629](https://github.com/appium/appium-ios/commit/de20629ed0e7b9ec22953f25ba30825541be3ca4))
+
+
+## [6.0.4](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.0.3...appium-ios-remotexpc@6.0.4) (2026-11-12)
+
+### Miscellaneous Chores
+
+* drop rimraf dependency in favor of node:fs ([#192](https://github.com/appium/appium-ios/issues/192)) ([7416dbf](https://github.com/appium/appium-ios/commit/7416dbff1108df8bf8e1e8b5192d05302efa0db8))
+
+
+## [6.0.3](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.0.2...appium-ios-remotexpc@6.0.3) (2026-11-12)
+
+### Bug Fixes
+
+* **remotexpc:** pin device certificate in lockdown TLS and fail closed ([#182](https://github.com/appium/appium-ios/issues/182)) ([e85c1a7](https://github.com/appium/appium-ios/commit/e85c1a7e77ab3b144e641f5e9ee50ebacb0ca911))
+
+
+## [6.0.2](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.0.1...appium-ios-remotexpc@6.0.2) (2026-11-12)
+
+### Bug Fixes
+
+* **tuntap:** pin device certificate in the native lockdown tunnel ([#183](https://github.com/appium/appium-ios/issues/183)) ([b2a34fb](https://github.com/appium/appium-ios/commit/b2a34fb9501d2177bb25bf1ffc80276353e98393))
+
+
+## [6.0.1](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.0.0...appium-ios-remotexpc@6.0.1) (2026-11-12)
+
+**Note:** Version bump only for package appium-ios-remotexpc
+
+
+
+
+
+## [6.0.0](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@5.28.10...appium-ios-remotexpc@6.0.0) (2026-11-11)
+
+### ⚠ BREAKING CHANGES
+
+* **remotexpc:** the package requires the Appium 4 versions of the @appium/* dependencies and Node.js 22.22.2+, 24.15.0+ or 26+.
+
+### Features
+
+* **remotexpc:** add Appium 4 support ([7bb7cda](https://github.com/appium/appium-ios/commit/7bb7cdaf0f902b91e0b5181fe9b505fe479372e8))
+
+
+## [5.28.10](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@5.28.9...appium-ios-remotexpc@5.28.10) (2026-11-11)
+
+**Note:** Version bump only for package appium-ios-remotexpc
+
+
+
+
+
+## [5.28.9](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@5.28.8...appium-ios-remotexpc@5.28.9) (2026-11-07)
+
+### Code Refactoring
+
+* use ConditionUnmetError instead of message matching ([#169](https://github.com/appium/appium-ios/issues/169)) ([ccaac20](https://github.com/appium/appium-ios/commit/ccaac207cd2e449a821f75dd0881ffc3dfc595e2))
+
+
+## [5.28.8](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@5.28.7...appium-ios-remotexpc@5.28.8) (2026-11-02)
+
+### Bug Fixes
+
+* **remotexpc:** validate binary plist trailer and lengths against the buffer ([#141](https://github.com/appium/appium-ios/issues/141)) ([b0295c3](https://github.com/appium/appium-ios/commit/b0295c3d4081d120c45c87b3d341cc8955d56e00))
+
+
 ## [5.28.7](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@5.28.6...appium-ios-remotexpc@5.28.7) (2026-11-01)
 
 ### Miscellaneous Chores

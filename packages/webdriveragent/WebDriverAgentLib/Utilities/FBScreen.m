@@ -11,9 +11,15 @@
 #import "FBErrorBuilder.h"
 #import "XCUIElement+FBIsVisible.h"
 #import "FBXCodeCompatibility.h"
+#import "XCUIElement.h"
+#import "XCUIElement+FBUtilities.h"
 #import "XCUIDevice.h"
 #import "XCUIScreen.h"
 #import <objc/message.h>
+
+// objc_msgSend is declared as void(*)(void), so casting it to the real signature is intentional
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wcast-function-type-strict"
 
 static NSArray<XCUIScreen *> *FBScreensForDevice(id device, NSError **error)
 {
@@ -54,6 +60,25 @@ static NSArray<XCUIScreen *> *FBScreensForDevice(id device, NSError **error)
     }];
   }
   return result.copy;
+}
+
+// Kept separate from sharedDevice so enumeration failures can be tested.
++ (nullable NSNumber *)hasMultipleScreensForDevice:(id)device error:(NSError **)error
+{
+  NSError *enumerationError = nil;
+  NSArray<XCUIScreen *> *screens = FBScreensForDevice(device, &enumerationError);
+  if (nil == screens) {
+    if (NULL != error) {
+      *error = enumerationError ?: [[FBErrorBuilder.builder withDescription:@"Could not enumerate device displays"] build];
+    }
+    return nil;
+  }
+  return @(screens.count > 1);
+}
+
++ (nullable NSNumber *)hasMultipleScreensWithError:(NSError **)error
+{
+  return [self hasMultipleScreensForDevice:XCUIDevice.sharedDevice error:error];
 }
 
 // Kept separate from sharedDevice so legacy lookup behavior can be tested.
@@ -126,3 +151,29 @@ static NSArray<XCUIScreen *> *FBScreensForDevice(id device, NSError **error)
 }
 
 @end
+
+#pragma clang diagnostic pop
+
+#if !TARGET_OS_TV && !TARGET_OS_WATCH
+XCUIElement *FBWindowOnDisplay(XCUIElement *application, long long displayID, CGRect *frame)
+{
+  for (XCUIElement *window in [application childrenMatchingType:XCUIElementTypeWindow].allElementsBoundByIndex) {
+    // Resolve the window before reading its display affinity.
+    (void)window.frame;
+    if (window.screen.displayID != displayID) {
+      continue;
+    }
+    id<FBXCElementSnapshot> snapshot = FBConfiguration.sharedInstance.enforceCustomSnapshots
+      ? [window fb_customSnapshot] : [window fb_standardSnapshot];
+    CGRect bounds = CGRectIntegral(snapshot.frame);
+    if (!CGRectIsEmpty(bounds) && !CGRectIsInfinite(bounds)
+        && isfinite(bounds.origin.x) && isfinite(bounds.origin.y)
+        && isfinite(bounds.size.width) && isfinite(bounds.size.height)) {
+      *frame = bounds;
+      return window;
+    }
+  }
+  *frame = CGRectNull;
+  return nil;
+}
+#endif

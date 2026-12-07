@@ -3,7 +3,8 @@
 On devices such as iPhone Duo, `GET /wda/screens` lists the available displays.
 Set `currentDisplayId` through `POST /session/:sessionId/appium/settings` to select
 one of these IDs. Do not assume that the main display is the currently visible
-one after folding or unfolding the device.
+one after folding or unfolding the device. Main-display status can itself change
+across a hinge transition (observed on iOS 27.3); it is not a fixed cover/inner-panel identity.
 
 The setting selects the display for screenshots and MJPEG frames, and passes the
 selected display ID to newly started XCTest screen recordings (see the
@@ -34,14 +35,20 @@ origins can be mixed within one action sequence; element offsets remain relative
 to the element's center. Element origins require `currentDisplayId` to match the
 element's display; they do not override the selected display. Key-only and
 pause-only sequences do not require the selected display to be available.
-For an application-element origin on a secondary display, compute offsets from
-its returned element rect, just as for any other element. XCTest may report that
-rect with dimensions transposed relative to the application's window; WDA uses
-the returned rect's center plus the requested offset as a viewport point and
-applies the selected-display correction. Do not substitute the window's center
-when calculating an offset for an application-element origin. This is separate
-from the older-SDK compatibility issue below. Main-display application origins
-retain their existing behavior.
+For an application-element origin, compute offsets from its returned element
+rect, just as for any other element. XCTest may report that rect with dimensions
+transposed relative to the application's window. WDA uses the returned rect's
+center plus the requested offset as a viewport point on multi-display devices.
+On these devices, viewport and application origins are anchored to a window on the
+selected display, including when that display is currently main. This preserves
+XCTest's display affinity without assuming the application root uses the same
+screen geometry. W3C actions reuse each application element instance's window
+and resolved window frame within a command, including across pointer sources.
+Each new command resolves fresh anchors. Native coordinate drags likewise share
+the selected display and window anchor between their start and end points. Do not substitute the window's center when calculating an
+offset for an application-element origin. This is separate from the older-SDK
+compatibility issue below. Single-display devices retain their existing viewport
+and application-origin coordinate handling and the legacy event initializer.
 Element scrolling uses the visible area in the same
 coordinate space as the element frame, including on rotated main and secondary displays.
 WDA scrolling rejects an unavailable selected display instead of using an
@@ -50,11 +57,12 @@ in the same coordinate space across its drags. Keep the device orientation and
 fold state stable until the command completes; change the display setting between
 commands. Scroll-to-visible takes a fresh parent snapshot for each scroll step.
 
-Native application-root coordinates on a secondary display require a
+On devices with multiple displays, native application-root coordinates require a
 non-empty application window on that display as a coordinate anchor. Edge and
 outside coordinates are preserved, as on the main display; XCTest determines
 how the gesture is delivered. No hit testing or clamping is performed here.
-Requests fail if no such window exists on the selected display.
+If screen enumeration fails or no suitable window is available, WDA returns an
+error instead of falling back to potentially stale application-root geometry.
 
 This gesture support builds on [#1269](https://github.com/appium/WebDriverAgent/pull/1269).
 
@@ -73,10 +81,14 @@ it is a known limitation observed in the Apple compatibility-layout/XCTest path,
 although the failing internal component has not been identified. Physical devices
 and other SDK/runtime combinations remain unverified.
 
-Select the app's `currentDisplayId` explicitly, but be aware that selecting the
-correct display does not resolve this issue. WDA does not apply a compatibility
-coordinate correction. Rebuilding with SDK 27.2 avoided the failure in the tested
-app; for diagnosis, compare direct XCTest taps with app-recorded input.
+Select the app's `currentDisplayId` explicitly. For element clicks and mobile taps,
+WDA can correct the case where XCTest assigns the hosted app to the main display
+and reports no application window on the selected display. Before sending the
+corrected tap, WDA checks that the app owns the tap point on the selected display.
+A SpringBoard window alone is insufficient. If Core Animation reports the selected
+Duo cover is off, WDA rejects clicks and taps even when XCTest still assigns the
+app to the cover. Other coordinate gestures still require an application window
+on the selected display.
 
 ## XCTest recording on the Duo simulator
 
@@ -142,16 +154,12 @@ requests and responses, and observed results.
 
 ### Rotation on Duo devices
 
-On Duo Simulator 27.1, assigning `XCUIDevice.orientation` can update XCTest's
-reported orientation without rotating the application. On Duo simulators with
-an available hinge sensor, WDA directly dispatches the vendor-defined
-`orientation-picker-control` event used by Xcode 27.1's Duo controls, while also
-keeping XCTest's reported device orientation in sync.
-
-On physical devices with an available hinge sensor, WDA first uses XCTest and
-checks the application's interface orientation after waiting for stability.
-Only if that check fails does WDA log the transition to the vendor HID fallback
-and attempt it. Devices without a hinge retain the XCTest path.
+On Duo simulators, assigning `XCUIDevice.orientation` can update XCTest's
+reported orientation without rotating the application. WDA dispatches the
+vendor-defined `orientation-picker-control` event used by Xcode's Duo controls,
+after assigning XCTest's device orientation. Devices without a hinge retain
+the XCTest path. The hinge-specific path is also attempted on physical devices
+with an available hinge sensor; physical behavior is unverified.
 
 The vendor event has only been verified on the Duo simulator. Its
 `com.apple.Virtualization.VirtualMachines` receiver may not exist on physical
@@ -160,7 +168,16 @@ or successful event submission does not establish that rotation works.
 
 Select the active panel with `currentDisplayId` before rotating. The inner
 panel's native orientation is a quarter turn from the cover panel, so WDA
-translates the requested orientation for the selected display. Both orientation
+translates the requested orientation for the selected display. The selected ID
+is matched to Core Animation's physical panel name (`primary` / `primary-1`)
+before changing orientation. If the selected display is unavailable or its
+physical panel cannot be identified, rotation fails without changing XCTest's
+device orientation or dispatching the vendor event. XCTest's `isMainScreen`
+can change as the hinge moves, so it is not used to guess panel identity. No
+numeric display IDs are hardcoded. On the tested Duo simulators, iOS 27.1 and
+27.2 retain the requested device orientation in `GET /wda/deviceOrientation`;
+iOS 27.3 reports the quarter-turn-adjusted device orientation on the inner
+panel. `GET /orientation` describes the app's interface orientation. Both orientation
 and numeric rotation commands use the same path. WDA waits up to five seconds
 for the application's interface orientation to match, then waits for stability;
 event submission alone is not success. An app or panel that does not support

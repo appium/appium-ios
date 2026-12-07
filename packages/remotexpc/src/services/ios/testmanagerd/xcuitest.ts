@@ -162,7 +162,8 @@ export class XCUITestService extends EventEmitter<XCUITestServiceEvents> {
     this.listenerAbortController = new AbortController();
     const {signal} = this.listenerAbortController;
 
-    const listenerPromise: Promise<void> = (async () => {
+    let listenerPromise: Promise<void> | undefined;
+    listenerPromise = (async () => {
       try {
         while (!signal.aborted) {
           try {
@@ -193,7 +194,7 @@ export class XCUITestService extends EventEmitter<XCUITestServiceEvents> {
               this.finishedDeferred?.resolve(status);
               break;
             }
-          } catch (err: any) {
+          } catch (err) {
             if (signal.aborted) {
               break;
             }
@@ -393,7 +394,7 @@ export class XCUITestService extends EventEmitter<XCUITestServiceEvents> {
     return createBinaryPlist(archived);
   }
 
-  private handleCallback(selector: any, auxiliaries: any[]): void {
+  private handleCallback(selector: unknown, auxiliaries: unknown[]): void {
     if (typeof selector !== 'string') {
       return;
     }
@@ -562,7 +563,7 @@ export class XCTestRunner extends EventEmitter<XCTestRunnerEvents> {
         ...DEFAULT_LAUNCH_ENV,
         XCTestBundlePath: testBundlePath,
         XCTestSessionIdentifier: sessionId.toUpperCase(),
-        ...(this.options.launchEnvironment ?? {}),
+        ...this.options.launchEnvironment,
       };
 
       this.launchedPid = await services.processControl.launch({

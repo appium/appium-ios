@@ -1,0 +1,70 @@
+{
+  "_comment": "iPhone chunks must cover every test class exactly once (checked by check-integration-test-plan.mjs). The iPad job's tests are declared by the +iPadTests class methods in the test sources.",
+  "iphone": [
+    {
+      "IntegrationTests_2": [
+        "XCElementSnapshotHitPoint",
+        "XCUIElementFBFindTests_IdentifierSemantics",
+        "XCUIElementHelperIntegrationTests"
+      ],
+      "IntegrationTests_3": [
+        "FBDisplayGestureTests",
+        "FBForceTouchTests",
+        "FBScreenLookupTests",
+        "FBW3CMultiTouchActionsIntegrationTests",
+        "FBW3CTouchActionsIntegrationTestsPart1"
+      ]
+    },
+    {
+      "IntegrationTests_1": [
+        "FBElementVisibilityTests",
+        "FBFailureProofTestCaseTests",
+        "FBIntegrationAppTests",
+        "FBPickerWheelSelectTests",
+        "FBScrollingTests"
+      ],
+      "IntegrationTests_2": [
+        "FBConfigurationTests",
+        "XCUIDeviceDuoRotationTests",
+        "XCUIElementFBFindTests",
+        "XCUIElementFBFindTests_DeepHierarchyPage"
+      ],
+      "IntegrationTests_3": [
+        "FBElementOffsetTapTest",
+        "FBElementSwipingApplicationTests",
+        "FBPasteboardTests",
+        "FBPressAndDragTests",
+        "FBTypingTest",
+        "FBVideoRecordingTests"
+      ]
+    },
+    {
+      "IntegrationTests_1": [
+        "FBApplicationLaunchTests",
+        "FBElementAttributeTests",
+        "FBKeyboardTests",
+        "FBSafariAlertIntegrationTests",
+        "FBSessionIntegrationTests"
+      ],
+      "IntegrationTests_2": [
+        "FBXPathIntegrationTests",
+        "XCUIDeviceHelperTests",
+        "XCUIDeviceRotationTests",
+        "XCUIElementFBFindTests_AttributesPage",
+        "XCUIElementFBFindTests_ScrollPage"
+      ],
+      "IntegrationTests_3": ["FBScreenTests", "FBVoiceOverTests", "FBW3CTouchActionsIntegrationTestsPart2"]
+    },
+    {
+      "IntegrationTests_1": ["FBAlertTests"],
+      "IntegrationTests_2": [
+        "FBW3CTypeActionsTests",
+        "XCUIApplicationHelperTests",
+        "XCUIDeviceHealthCheckTests",
+        "XCUIElementFBFindTests_ClassChainAxes",
+        "XCUIElementFBFindTests_StaleAppSnapshot"
+      ],
+      "IntegrationTests_3": ["FBAutoAlertsHandlerTests", "FBElementSwipingTests", "FBTapTest"]
+    }
+  ]
+}

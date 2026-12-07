@@ -1,8 +1,10 @@
 import type net from 'node:net';
 
+import {runInBackground} from '../../../lib/background.js';
+import {formatValue} from '../../../lib/format-error.js';
 import {getLogger} from '../../../lib/logger.js';
 import {createBinaryPlist, parseBinaryPlist} from '../../../lib/plist/index.js';
-import type {PlistDictionary, SendMessageOptions} from '../../../lib/types.js';
+import type {PlistDictionary, PlistValue, SendMessageOptions} from '../../../lib/types.js';
 import {type ServiceConnection} from '../../../service-connection.js';
 import {BaseService, stripSSL} from '../base-service.js';
 import {ChannelFragmenter, type MessageFilter, isReplyTo} from './channel-fragmenter.js';
@@ -110,9 +112,9 @@ export class DVTSecureSocketProxyService extends BaseService {
     args.appendInt(channelCode);
     args.appendObj(identifier);
 
-    await this.sendMessage(0, '_requestChannelWithCode:identifier:', {args});
+    const messageId = await this.sendMessage(0, '_requestChannelWithCode:identifier:', {args});
 
-    const [ret] = await this.recvPlist();
+    const [ret] = await this.recvReplyPlist(0, messageId);
 
     // Check for NSError in response
     this.checkForNSError(ret, 'Failed to create channel');
@@ -218,10 +220,10 @@ export class DVTSecureSocketProxyService extends BaseService {
     channel: number,
     signal?: AbortSignal,
     filter?: MessageFilter,
-  ): Promise<[any, any[]]> {
+  ): Promise<[unknown, PlistValue[]]> {
     const [data, aux] = await this.recvMessage(channel, signal, filter);
 
-    let decodedData = null;
+    let decodedData: unknown = null;
     if (data?.length) {
       try {
         decodedData = parseBinaryPlist(data);
@@ -244,7 +246,7 @@ export class DVTSecureSocketProxyService extends BaseService {
     channel: number = DVTSecureSocketProxyService.BROADCAST_CHANNEL,
     signal?: AbortSignal,
     filter?: MessageFilter,
-  ): Promise<[Buffer | null, any[]]> {
+  ): Promise<[Buffer | null, PlistValue[]]> {
     const packetData = await this.recvPacketFragments(channel, signal, filter);
 
     const payloadHeader = DTXMessage.parsePayloadHeader(packetData);
@@ -260,7 +262,7 @@ export class DVTSecureSocketProxyService extends BaseService {
     let offset = 0;
 
     // Parse auxiliary data if present
-    let aux: any[] = [];
+    let aux: PlistValue[] = [];
     if (payloadHeader.auxiliaryLength > 0) {
       const auxBuffer = payload.subarray(0, payloadHeader.auxiliaryLength);
       aux = this.parseAuxiliaryData(auxBuffer);
@@ -427,27 +429,25 @@ export class DVTSecureSocketProxyService extends BaseService {
     this.isHandshakeComplete = true;
 
     log.debug(`DVT handshake complete. Found ${Object.keys(this.supportedIdentifiers).length} supported identifiers`);
-
-    // Consume any additional messages buffered after handshake
-    await this.drainBufferedMessages();
   }
 
-  private extractSelectorFromResponse(ret: any): string {
+  private extractSelectorFromResponse(ret: PlistValue): string {
     if (typeof ret === 'string') {
       return ret;
     }
     const objects = extractNSKeyedArchiverObjects(ret);
     if (objects) {
-      return objects[1];
+      // performHandshake rejects a selector that is not the expected string
+      return objects[1] as string;
     }
 
     throw new Error('Invalid handshake response');
   }
 
-  private extractCapabilitiesFromAuxData(capabilitiesData: any): PlistDictionary {
+  private extractCapabilitiesFromAuxData(capabilitiesData: PlistValue): PlistDictionary {
     const objects = extractNSKeyedArchiverObjects(capabilitiesData);
     if (!objects) {
-      return capabilitiesData || {};
+      return (capabilitiesData || {}) as PlistDictionary;
     }
 
     const dictObj = objects[1];
@@ -457,35 +457,6 @@ export class DVTSecureSocketProxyService extends BaseService {
     }
 
     return extractCapabilityStrings(objects);
-  }
-
-  /**
-   * Drain any buffered messages that arrived during handshake
-   */
-  private async drainBufferedMessages(): Promise<void> {
-    this.consolidateReadBuffer();
-    if (this.readBuffer.length === 0) {
-      return;
-    }
-
-    try {
-      while (this.readBuffer.length >= DTX_CONSTANTS.MESSAGE_HEADER_SIZE) {
-        const headerData = this.readBuffer.subarray(0, DTX_CONSTANTS.MESSAGE_HEADER_SIZE);
-        const header = DTXMessage.parseMessageHeader(headerData);
-
-        const totalSize = DTX_CONSTANTS.MESSAGE_HEADER_SIZE + header.length;
-        if (this.readBuffer.length >= totalSize) {
-          // Consume complete buffered message
-          this.readBuffer = this.readBuffer.subarray(DTX_CONSTANTS.MESSAGE_HEADER_SIZE);
-          this.readBuffer = this.readBuffer.subarray(header.length);
-        } else {
-          break;
-        }
-      }
-    } catch (error) {
-      log.debug('Error while draining buffer:', error);
-    }
-    this.bufferedLength = this.readBuffer.length;
   }
 
   /**
@@ -535,21 +506,32 @@ export class DVTSecureSocketProxyService extends BaseService {
       return;
     }
     this.isPumpRunning = true;
-    void this.runPump()
-      .catch((err: unknown) => {
-        this.rejectAllWaiters(err instanceof Error ? err : new Error(String(err)));
-      })
-      .finally(() => {
+    runInBackground(
+      this.runPump(),
+      (e) => {
+        this.rejectAllWaiters(e instanceof Error ? e : new Error(formatValue(e)));
+      },
+      () => {
         this.isPumpRunning = false;
         if (this.hasPendingWaiters()) {
           this.ensurePumpRunning();
         }
-      });
+      },
+    );
   }
 
+  /**
+   * Read frames off the socket while anyone waits for a message, queueing each for its channel.
+   * The pump stops once close() lets its socket go, so a frame read as close() runs never
+   * reaches the next connection.
+   */
   private async runPump(): Promise<void> {
+    const socket = this.socket;
     while (this.hasPendingWaiters()) {
       const headerData = await this.readExact(DTX_CONSTANTS.MESSAGE_HEADER_SIZE);
+      if (this.socket !== socket) {
+        return;
+      }
       const header = DTXMessage.parseMessageHeader(headerData);
 
       if (header.magic !== DTX_CONSTANTS.MESSAGE_HEADER_MAGIC) {
@@ -577,6 +559,9 @@ export class DVTSecureSocketProxyService extends BaseService {
       }
 
       const messageData = await this.readExact(header.length);
+      if (this.socket !== socket) {
+        return;
+      }
 
       const targetFragmenter = this.channelMessages.get(receivedChannel);
       if (!targetFragmenter) {
@@ -670,7 +655,7 @@ export class DVTSecureSocketProxyService extends BaseService {
   /**
    * Check if response contains an NSError and throw if present
    */
-  private checkForNSError(response: any, context: string): void {
+  private checkForNSError(response: unknown, context: string): void {
     if (!response || typeof response !== 'object') {
       return;
     }
@@ -683,7 +668,8 @@ export class DVTSecureSocketProxyService extends BaseService {
 
       if (hasNSError) {
         const errorMsg =
-          objects.find((o: any) => typeof o === 'string' && o.length > MIN_ERROR_DESCRIPTION_LENGTH) || 'Unknown error';
+          objects.find((o): o is string => typeof o === 'string' && o.length > MIN_ERROR_DESCRIPTION_LENGTH) ||
+          'Unknown error';
         throw new Error(`${context}: ${errorMsg}`);
       }
     }
@@ -697,7 +683,7 @@ export class DVTSecureSocketProxyService extends BaseService {
   /**
    * Archive a value using NSKeyedArchiver format for DTX protocol
    */
-  private archiveValue(value: any): Buffer {
+  private archiveValue(value: unknown): Buffer {
     const encoder = new NSKeyedArchiverEncoder();
     const archived = encoder.encode(value);
 
@@ -759,8 +745,10 @@ export class DVTSecureSocketProxyService extends BaseService {
           break;
         }
 
-        default:
-          throw new Error(`Unsupported auxiliary type: ${auxValue.type}`);
+        default: {
+          const unsupported: never = auxValue;
+          throw new Error(`Unsupported auxiliary type: ${(unsupported as {type: number}).type}`);
+        }
       }
     }
 
@@ -781,7 +769,7 @@ export class DVTSecureSocketProxyService extends BaseService {
    * 1. Standard format: [magic:8][size:8][items...]
    * 2. NSKeyedArchiver bplist format (for handshake responses)
    */
-  private parseAuxiliaryData(buffer: Buffer): any[] {
+  private parseAuxiliaryData(buffer: Buffer): PlistValue[] {
     if (buffer.length < 16) {
       return [];
     }
@@ -800,7 +788,7 @@ export class DVTSecureSocketProxyService extends BaseService {
   /**
    * Parse auxiliary data in NSKeyedArchiver bplist format
    */
-  private parseAuxiliaryAsBplist(buffer: Buffer): any[] {
+  private parseAuxiliaryAsBplist(buffer: Buffer): PlistValue[] {
     // Find bplist header in buffer
     const bplistMagic = 'bplist00';
     for (let i = 0; i < Math.min(100, buffer.length - 8); i++) {
@@ -821,8 +809,8 @@ export class DVTSecureSocketProxyService extends BaseService {
   /**
    * Parse auxiliary data in standard DTX format
    */
-  private parseAuxiliaryStandard(buffer: Buffer): any[] {
-    const values: any[] = [];
+  private parseAuxiliaryStandard(buffer: Buffer): PlistValue[] {
+    const values: PlistValue[] = [];
     let offset = 16; // Skip magic (8) + size (8)
 
     const totalSize = buffer.readBigUInt64LE(8);
@@ -858,7 +846,7 @@ export class DVTSecureSocketProxyService extends BaseService {
   /**
    * Parse a single auxiliary value
    */
-  private parseAuxiliaryValue(buffer: Buffer, type: number, offset: number): {data: any; newOffset: number} {
+  private parseAuxiliaryValue(buffer: Buffer, type: number, offset: number): {data: PlistValue; newOffset: number} {
     switch (type) {
       case DTX_CONSTANTS.AUX_TYPE_INT32:
         return {
@@ -876,7 +864,7 @@ export class DVTSecureSocketProxyService extends BaseService {
         const length = buffer.readUInt32LE(offset);
         const plistData = buffer.subarray(offset + 4, offset + 4 + length);
 
-        let parsed: any;
+        let parsed: PlistValue;
         try {
           parsed = parseBinaryPlist(plistData);
         } catch (error) {

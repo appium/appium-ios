@@ -16,9 +16,10 @@ import {
   startTunnelRegistryServer,
   watchTunnelRegistryOnDead,
 } from 'appium-ios-remotexpc';
-import {Command} from 'commander';
 
+import {parseCliArgs} from './lib/cli.mjs';
 import {DEFAULT_TUNNEL_REGISTRY_PORT, DEFAULT_WIRELESS_APPLETV_DISCOVERY_TIMEOUT_MS} from './lib/constants.mjs';
+import {formatError} from './lib/format-error.mjs';
 import {parseNonNegativeIntegerOption, parsePortOption, parsePositiveIntegerOption} from './lib/options.mjs';
 import {startTimeoutProgressLogger} from './lib/progress.mjs';
 import {resolveAvailableRegistryPort} from './lib/registry-port.mjs';
@@ -204,7 +205,7 @@ function setupCleanupHandlers() {
             await tunnelConnection.closer();
           }
         } catch (err) {
-          log.warn(`Error closing tunnel: ${err}`);
+          log.warn(`Error closing tunnel: ${formatError(err)}`);
         }
       }
       establishedTunnelsByUdid.clear();
@@ -290,11 +291,15 @@ async function establishOneTunnel(startResult) {
  */
 function buildAppleTvTunnelEntry(result, existing, now) {
   const udid = result.device.identifier;
+  const rsdPort = result.tunnel.RsdPort;
+  if (rsdPort === undefined) {
+    throw new Error(`The tunnel for ${udid} did not report an RSD port`);
+  }
   const entry = {
     udid,
     deviceId: 0,
     address: result.tunnel.Address,
-    rsdPort: result.tunnel.RsdPort,
+    rsdPort,
     services: {},
     connectionType: 'WiFi',
     productId: 0,
@@ -363,7 +368,7 @@ async function runAppleTvReconnectAttempts({
       }
       return;
     } catch (err) {
-      log.warn(`Reconnect attempt failed for ${udid}: ${err}`);
+      log.warn(`Reconnect attempt failed for ${udid}: ${formatError(err)}`);
     }
     await sleep(1000);
   }
@@ -404,35 +409,40 @@ function createAppleTvReconnectTunnelByUdid({reconnectRetries, tunnelService, di
   };
 }
 
+const USAGE = `Usage: start-appletv-tunnel [options] [deviceIdentifier]
+
+Open Wi-Fi Remote XPC tunnel(s) and serve the tunnel registry API.
+With [deviceIdentifier], only that Apple TV is used. Without it, one tunnel per discovered device.
+
+Arguments:
+  deviceIdentifier                 Apple TV device identifier from discovery. Omit to tunnel every discovered device.
+
+Options:
+  --tunnel-registry-port <port>    Port for tunnel registry API (default: ${DEFAULT_TUNNEL_REGISTRY_PORT})
+  --reconnect-retries <count>      Reconnect retries after unexpected tunnel drop (0 = unlimited)
+  --discovery-timeout <ms>         Apple TV discovery timeout in milliseconds
+  -h, --help                       Show this help`;
+
 async function main() {
   setupCleanupHandlers();
 
-  const program = new Command();
-  program
-    .name('start-appletv-tunnel')
-    .description(
-      'Open Wi-Fi Remote XPC tunnel(s) and serve the tunnel registry API. ' +
-        'With [deviceIdentifier], only that Apple TV is used. Without it, one tunnel per discovered device.',
-    )
-    .argument(
-      '[deviceIdentifier]',
-      'Apple TV device identifier from discovery. Omit to tunnel every discovered device.',
-    )
-    .option(
-      '--tunnel-registry-port <port>',
-      `Port for tunnel registry API (default: ${DEFAULT_TUNNEL_REGISTRY_PORT})`,
-      (value) => parsePortOption(value, 'tunnel registry port'),
-    )
-    .option('--reconnect-retries <count>', 'Reconnect retries after unexpected tunnel drop (0 = unlimited)', (value) =>
-      parseNonNegativeIntegerOption(value, 'retry count'),
-    )
-    .option('--discovery-timeout <ms>', 'Apple TV discovery timeout in milliseconds', (value) =>
-      parsePositiveIntegerOption(value, 'discovery timeout'),
-    );
-
-  program.parse(process.argv);
-  const options = program.opts();
-  const deviceIdentifier = program.args[0];
+  const {values: options, positionals} = parseCliArgs(
+    USAGE,
+    {
+      'tunnel-registry-port': {type: 'string'},
+      'reconnect-retries': {type: 'string'},
+      'discovery-timeout': {type: 'string'},
+    },
+    {
+      maxPositionals: 1,
+      converters: {
+        'tunnel-registry-port': (value) => parsePortOption(value, 'tunnel registry port'),
+        'reconnect-retries': (value) => parseNonNegativeIntegerOption(value, 'retry count'),
+        'discovery-timeout': (value) => parsePositiveIntegerOption(value, 'discovery timeout'),
+      },
+    },
+  );
+  const deviceIdentifier = positionals[0];
   const registryPort =
     options.tunnelRegistryPort ?? (await resolveAvailableRegistryPort(DEFAULT_TUNNEL_REGISTRY_PORT, log));
 
@@ -517,7 +527,7 @@ async function main() {
           });
           log.info(`Tunnel established for ${d.identifier}`);
         } catch (err) {
-          log.warn(`Skipping ${d.identifier}: ${err}`);
+          log.warn(`Skipping ${d.identifier}: ${formatError(err)}`);
         }
         if (i < devices.length - 1) {
           await sleep(1000);

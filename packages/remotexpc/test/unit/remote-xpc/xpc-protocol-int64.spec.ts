@@ -16,7 +16,7 @@ function roundTrip(body: XPCDictionary): XPCDictionary {
   return decoded.message.body;
 }
 
-/** Builds `{v: <int64>}` on the wire; the encoder only emits int64 for safe `number`s, so the 8 bytes are patched. */
+/** Builds `{v: <int64>}` on the wire; the encoder emits a non-negative bigint as uint64, so the 8 bytes are patched. */
 function encodeInt64Body(value: bigint): Buffer {
   const payload = encodeMessage({flags: 1, id: 1n, body: {v: 0}});
   const tag = Buffer.alloc(4);
@@ -70,6 +70,30 @@ describe('xpc-protocol 64-bit integers', function () {
       const reEncoded = encodeMessage({flags: 1, id: 1n, body: roundTrip({pid: 4242})});
 
       assert.deepStrictEqual(reEncoded, original);
+    });
+
+    it('re-encodes a decoded INT64_MIN as int64', function () {
+      const decoded = decodeInt64(INT64_MIN) as bigint;
+      const reEncoded = encodeMessage({flags: 1, id: 1n, body: {v: decoded}});
+
+      assert.deepStrictEqual(reEncoded, encodeInt64Body(INT64_MIN));
+    });
+  });
+
+  describe('negative bigint', function () {
+    it('encodes a negative bigint as int64', function () {
+      const fromBigInt = encodeMessage({flags: 1, id: 1n, body: {v: -5n}});
+      const fromNumber = encodeMessage({flags: 1, id: 1n, body: {v: -5}});
+
+      assert.deepStrictEqual(fromBigInt, fromNumber);
+    });
+
+    it('round-trips INT64_MIN given as a bigint', function () {
+      assert.strictEqual(roundTrip({v: INT64_MIN}).v, INT64_MIN);
+    });
+
+    it('rejects a bigint below INT64_MIN', function () {
+      assert.throws(() => encodeMessage({flags: 1, id: 1n, body: {v: INT64_MIN - 1n}}), RangeError);
     });
   });
 });

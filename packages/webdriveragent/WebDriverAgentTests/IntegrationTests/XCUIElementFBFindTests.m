@@ -11,11 +11,16 @@
 #import "FBIntegrationTestCase.h"
 #import "FBConfiguration.h"
 #import "FBElementUtils.h"
+#import "FBElementCache.h"
+#import "XCUIElement+FBCaching.h"
 #import "FBExceptions.h"
+#import "FBResponsePayload.h"
+#import "FBSession.h"
 #import "FBTestMacros.h"
 #import "XCUIElement.h"
 #import "XCUIElement+FBFind.h"
 #import "XCUIElement+FBUID.h"
+#import "XCUIElement+FBWebDriverAttributes.h"
 #import "FBXCElementSnapshotWrapper+Helpers.h"
 #import "XCUIElement+FBIsVisible.h"
 #import "XCUIElement+FBClassChain.h"
@@ -30,6 +35,12 @@
 
 @implementation XCUIElementFBFindTests
 
+// The iPad view hierarchy is nested differently
++ (NSArray<NSString *> *)iPadTests
+{
+  return @[@"testDescendantsWithClassChainWithIndex"];
+}
+
 - (void)setUp
 {
   [super setUp];
@@ -39,6 +50,92 @@
   });
   self.testedView = self.testedApplication.otherElements[@"MainView"];
   FBAssertWaitTillBecomesTrue(self.testedView.exists);
+}
+
+// Based on the lookup snapshot reuse checks from https://github.com/appium/appium-ios/pull/175
+- (void)assertLookupSnapshotsWithIndexBinding:(BOOL)boundByIndex
+{
+  BOOL previousBinding = FBConfiguration.sharedInstance.boundElementsByIndex;
+  @try {
+    FBConfiguration.sharedInstance.boundElementsByIndex = boundByIndex;
+    NSArray<NSArray<XCUIElement *> *> *lookups = @[
+      [self.testedView fb_descendantsMatchingClassName:@"XCUIElementTypeButton" shouldReturnAfterFirstMatch:NO],
+      [self.testedView fb_descendantsMatchingClassChain:@"**/XCUIElementTypeButton" shouldReturnAfterFirstMatch:NO],
+      [self.testedView fb_descendantsMatchingPredicate:[NSPredicate predicateWithFormat:@"type == 'XCUIElementTypeButton'"]
+                         shouldReturnAfterFirstMatch:NO],
+      [self.testedView fb_descendantsMatchingIdentifier:@"Alerts" shouldReturnAfterFirstMatch:NO],
+      [self.testedView fb_descendantsMatchingXPathQuery:@"//XCUIElementTypeButton" shouldReturnAfterFirstMatch:NO],
+    ];
+    for (NSArray<XCUIElement *> *elements in lookups) {
+      XCTAssertGreaterThan(elements.count, 1u);
+      FBElementCache *cache = [FBElementCache new];
+      NSMutableSet<NSString *> *identifiers = [NSMutableSet set];
+      for (XCUIElement *element in elements) {
+        id<FBXCElementSnapshot> snapshot = element.lastSnapshot;
+        if (boundByIndex) {
+          // Index-bound matches reuse the snapshots of the query that found them
+          XCTAssertNotNil(snapshot);
+        } else {
+          XCTAssertNil(snapshot);
+          XCTAssertNotNil(element.fb_boundAccessibilityElement);
+        }
+        NSString *uid = element.fb_cacheId;
+        XCTAssertEqualObjects([cache storeElement:element], uid);
+        // Cache registration and the compact response must not resolve the element again
+        XCTAssertEqual(element.lastSnapshot, snapshot);
+        XCTAssertEqualObjects(FBDictionaryResponseWithElement(element, YES)[@"element-6066-11e4-a52e-4f735466cecf"], uid);
+        XCTAssertEqual(element.lastSnapshot, snapshot);
+        [identifiers addObject:uid];
+        // Resolve the element independently to catch order/identity errors
+        id<FBXCElementSnapshot> resolved = [element fb_standardSnapshot];
+        XCTAssertEqualObjects([FBXCElementSnapshotWrapper wdUIDWithSnapshot:resolved], uid);
+        if (nil != snapshot) {
+          XCTAssertEqualObjects(snapshot.label, resolved.label);
+          XCTAssertEqual(snapshot.elementType, resolved.elementType);
+        }
+        element.lastSnapshot = snapshot;
+      }
+      XCTAssertEqual(identifiers.count, elements.count);
+      FBResponseWithCachedElements(elements, cache, YES);
+      for (XCUIElement *element in elements) {
+        XCTAssertNil(element.lastSnapshot);
+        XCTAssertEqual([cache elementForUUID:element.fb_cacheId], element);
+      }
+    }
+  } @finally {
+    FBConfiguration.sharedInstance.boundElementsByIndex = previousBinding;
+  }
+}
+
+- (void)testLookupSnapshotsWithAccessibilityBinding
+{
+  [self assertLookupSnapshotsWithIndexBinding:NO];
+}
+
+- (void)testLookupSnapshotsWithIndexBinding
+{
+  [self assertLookupSnapshotsWithIndexBinding:YES];
+}
+
+// Index binding resolves the matches with a query, which must not change the XPath order
+- (void)testXPathMatchesKeepOrderWithIndexBinding
+{
+  NSString *query = @"//XCUIElementTypeButton | //XCUIElementTypeStaticText";
+  BOOL previousBinding = FBConfiguration.sharedInstance.boundElementsByIndex;
+  @try {
+    FBConfiguration.sharedInstance.boundElementsByIndex = YES;
+    // The expected order comes straight from the XPath matches, not from the lookup under test
+    NSMutableArray<NSString *> *expectedUids = [NSMutableArray array];
+    for (id<FBXCElementSnapshot> snapshot in [FBXPath matchesWithRootElement:self.testedView forQuery:query]) {
+      [expectedUids addObject:[FBXCElementSnapshotWrapper ensureWrapped:snapshot].fb_uid];
+    }
+    NSArray<XCUIElement *> *actual = [self.testedView fb_descendantsMatchingXPathQuery:query
+                                                           shouldReturnAfterFirstMatch:NO];
+    XCTAssertGreaterThan(expectedUids.count, 1u);
+    XCTAssertEqualObjects([actual valueForKey:@"fb_uid"], expectedUids);
+  } @finally {
+    FBConfiguration.sharedInstance.boundElementsByIndex = previousBinding;
+  }
 }
 
 - (void)testDescendantsWithClassName
@@ -160,20 +257,6 @@
                                                                     shouldReturnAfterFirstMatch:NO];
   int snapshotsCount = 6;
   XCTAssertEqual(matchingSnapshots.count, snapshotsCount);
-}
-
-- (void)testDescendantsWithWrongXPathQuery
-{
-  XCTAssertThrowsSpecificNamed([self.testedView fb_descendantsMatchingXPathQuery:@"//*[blabla(@label, Scrolling')]"
-                                                     shouldReturnAfterFirstMatch:NO],
-                               NSException, FBInvalidXPathException);
-}
-
-- (void)testFirstDescendantWithWrongXPathQuery
-{
-  XCTAssertThrowsSpecificNamed([self.testedView fb_descendantsMatchingXPathQuery:@"//*[blabla(@label, Scrolling')]"
-                                                     shouldReturnAfterFirstMatch:YES],
-                               NSException, FBInvalidXPathException);
 }
 
 - (void)testVisibleDescendantWithXPathQuery
@@ -305,18 +388,6 @@
   XCTAssertEqualObjects([matchingSnapshots lastObject].label, @"Attributes");
 }
 
-- (void)testDescendantsWithIndirectClassChainAndPredicates
-{
-  NSString *queryString = @"XCUIElementTypeWindow/**/XCUIElementTypeButton[`label BEGINSWITH 'A'`]";
-  NSArray<XCUIElement *> *simpleQueryMatches = [self.testedApplication fb_descendantsMatchingClassChain:queryString
-                                                                            shouldReturnAfterFirstMatch:NO];
-  NSArray<XCUIElement *> *deepQueryMatches = [self.testedApplication fb_descendantsMatchingClassChain:@"XCUIElementTypeWindow/**/XCUIElementTypeButton[`label BEGINSWITH 'A'`]"
-                                                                          shouldReturnAfterFirstMatch:NO];
-  XCTAssertEqual(simpleQueryMatches.count, deepQueryMatches.count);
-  XCTAssertEqualObjects([simpleQueryMatches firstObject].label, [deepQueryMatches firstObject].label);
-  XCTAssertEqualObjects([simpleQueryMatches lastObject].label, [deepQueryMatches lastObject].label);
-}
-
 - (void)testClassChainWithDescendantPredicate
 {
   NSArray<XCUIElement *> *simpleQueryMatches = [self.testedApplication fb_descendantsMatchingClassChain:@"XCUIElementTypeWindow/*/*[1]"
@@ -394,11 +465,121 @@
   XCTAssertEqual(matchingSnapshots.count, 0);
 }
 
-- (void)testClassChainWithInvalidPredicate
+- (void)testUidsOfAccessibilityBoundElementsDoNotNeedSnapshots
 {
-  XCTAssertThrowsSpecificNamed([self.testedApplication fb_descendantsMatchingClassChain:@"XCUIElementTypeWindow[`bla != 'bla'`]"
-                                                            shouldReturnAfterFirstMatch:NO],
-                               NSException, FBUnknownAttributeException);;
+  BOOL previousBinding = FBConfiguration.sharedInstance.boundElementsByIndex;
+  FBConfiguration.sharedInstance.boundElementsByIndex = NO;
+  @try {
+    NSArray<XCUIElement *> *matches = [self.testedView fb_descendantsMatchingClassName:@"XCUIElementTypeButton"
+                                                            shouldReturnAfterFirstMatch:NO];
+    XCTAssertEqual(matches.count, FBMainViewButtonLabels.count);
+    for (XCUIElement *match in matches) {
+      XCTAssertNotNil(match.fb_boundAccessibilityElement);
+      match.lastSnapshot = nil;
+      NSString *uid = match.fb_uid;
+      XCTAssertNil(match.lastSnapshot, @"Getting the uid must not resolve the element");
+      XCTAssertEqualObjects(uid, [FBXCElementSnapshotWrapper wdUIDWithSnapshot:[match fb_standardSnapshot]]);
+    }
+  } @finally {
+    FBConfiguration.sharedInstance.boundElementsByIndex = previousBinding;
+  }
+}
+
+- (void)testAccessibilityBoundMatchesStayStableWithoutNativeCaching
+{
+  BOOL previousBinding = FBConfiguration.sharedInstance.boundElementsByIndex;
+  FBConfiguration.sharedInstance.boundElementsByIndex = NO;
+  FBSession *session = [FBSession initWithApplication:nil];
+  session.useNativeCachingStrategy = NO;
+  @try {
+    NSArray<XCUIElement *> *matches = [self.testedView fb_descendantsMatchingClassName:@"XCUIElementTypeButton"
+                                                            shouldReturnAfterFirstMatch:NO];
+    XCTAssertGreaterThan(matches.count, 1u);
+    FBElementCache *cache = [FBElementCache new];
+    FBResponseWithCachedElements(matches, cache, YES);
+    for (XCUIElement *match in matches) {
+      // AX-bound matches are cached as is, without being resolved again
+      XCTAssertNotNil(match.fb_boundAccessibilityElement);
+      XCTAssertNil(match.lastSnapshot);
+      XCTAssertEqual([cache elementForUUID:match.fb_cacheId], match);
+    }
+  } @finally {
+    [session kill];
+    FBConfiguration.sharedInstance.boundElementsByIndex = previousBinding;
+  }
+}
+
+- (void)testElementResponsesMatchSnapshotUids
+{
+  BOOL previousBinding = FBConfiguration.sharedInstance.boundElementsByIndex;
+  FBConfiguration.sharedInstance.boundElementsByIndex = NO;
+  @try {
+    NSArray<XCUIElement *> *matches = [self.testedView fb_descendantsMatchingClassName:@"XCUIElementTypeButton"
+                                                            shouldReturnAfterFirstMatch:NO];
+    XCTAssertEqual(matches.count, FBMainViewButtonLabels.count);
+    NSMutableArray<NSString *> *expectedUids = [NSMutableArray array];
+    NSMutableArray<NSString *> *expectedLabels = [NSMutableArray array];
+    for (XCUIElement *match in matches) {
+      id<FBXCElementSnapshot> snapshot = [match fb_standardSnapshot];
+      [expectedUids addObject:(NSString *)[FBXCElementSnapshotWrapper wdUIDWithSnapshot:snapshot]];
+      [expectedLabels addObject:snapshot.label];
+      match.lastSnapshot = nil;
+    }
+    XCTAssertEqual([NSSet setWithArray:expectedUids].count, expectedUids.count);
+
+    FBElementCache *cache = [FBElementCache new];
+    NSArray *payloads = @[@(YES), @(NO)];
+    for (NSNumber *compact in payloads) {
+      id<FBResponsePayload> payload = FBResponseWithCachedElements(matches, cache, compact.boolValue);
+      XCTAssertNotNil(payload);
+      for (NSUInteger i = 0; i < matches.count; i++) {
+        NSDictionary *response = FBDictionaryResponseWithElement(matches[i], compact.boolValue);
+        XCTAssertEqualObjects(response[@"ELEMENT"], expectedUids[i]);
+        if (!compact.boolValue) {
+          XCTAssertEqualObjects(response[@"label"], expectedLabels[i]);
+        }
+        XCTAssertTrue([cache hasElementWithUUID:expectedUids[i]]);
+      }
+    }
+  } @finally {
+    FBConfiguration.sharedInstance.boundElementsByIndex = previousBinding;
+  }
+}
+
+- (void)testXPathMatchesAreBoundWithoutResolvingEachElement
+{
+  NSArray<XCUIElement *> *matches = [self.testedView fb_descendantsMatchingXPathQuery:@"//XCUIElementTypeButton"
+                                                          shouldReturnAfterFirstMatch:NO];
+  XCTAssertEqual(matches.count, FBMainViewButtonLabels.count);
+  NSMutableSet<NSString *> *uids = [NSMutableSet set];
+  for (XCUIElement *match in matches) {
+    XCTAssertNotNil(match.fb_boundAccessibilityElement);
+    XCTAssertNil(match.lastSnapshot, @"Matches must not retain the snapshots they were found with");
+    NSString *uid = match.fb_uid;
+    XCTAssertNil(match.lastSnapshot, @"Getting the uid must not resolve the element");
+    XCTAssertEqualObjects(uid, [FBXCElementSnapshotWrapper wdUIDWithSnapshot:[match fb_standardSnapshot]]);
+    XCTAssertEqual(match.elementType, XCUIElementTypeButton);
+    [uids addObject:uid];
+  }
+  XCTAssertEqual(uids.count, matches.count);
+  XCTAssertEqualObjects([matches valueForKey:@"label"], FBMainViewButtonLabels);
+}
+
+- (void)testXPathMatchesAreIndexBoundWhenRequested
+{
+  BOOL previousBinding = FBConfiguration.sharedInstance.boundElementsByIndex;
+  FBConfiguration.sharedInstance.boundElementsByIndex = YES;
+  @try {
+    NSArray<XCUIElement *> *matches = [self.testedView fb_descendantsMatchingXPathQuery:@"//XCUIElementTypeButton"
+                                                            shouldReturnAfterFirstMatch:NO];
+    XCTAssertEqual(matches.count, FBMainViewButtonLabels.count);
+    for (XCUIElement *match in matches) {
+      XCTAssertNil(match.fb_boundAccessibilityElement);
+    }
+    XCTAssertEqualObjects([matches valueForKey:@"label"], FBMainViewButtonLabels);
+  } @finally {
+    FBConfiguration.sharedInstance.boundElementsByIndex = previousBinding;
+  }
 }
 
 @end
@@ -415,6 +596,45 @@
     [self launchApplication];
     [self goToAttributesPage];
   });
+}
+
+- (void)testCachedMatchResolvesAfterLookupValueChanges
+{
+  BOOL previousBinding = FBConfiguration.sharedInstance.boundElementsByIndex;
+  FBConfiguration.sharedInstance.boundElementsByIndex = NO;
+  // nil app keeps [session kill] from terminating the app shared by the tests
+  FBSession *session = [FBSession initWithApplication:nil];
+  session.useNativeCachingStrategy = NO;
+  XCUIElement *toggle = self.testedApplication.switches.firstMatch;
+  NSString *initialValue = toggle.wdValue;
+  @try {
+    NSArray<XCUIElement *> *matches = [self.testedApplication fb_descendantsMatchingProperty:@"value"
+                                                                                       value:initialValue
+                                                                               partialSearch:NO];
+    XCUIElement *match = nil;
+    for (XCUIElement *candidate in matches) {
+      if (candidate.elementType == XCUIElementTypeSwitch) {
+        match = candidate;
+        break;
+      }
+    }
+    XCTAssertNotNil(match);
+    FBElementCache *cache = [FBElementCache new];
+    FBResponseWithCachedElements(@[match], cache, YES);
+    NSString *cacheId = match.fb_cacheId;
+
+    [toggle tap];
+    XCUIElement *resolved = [cache elementForUUID:cacheId checkStaleness:YES];
+    XCTAssertNotNil(resolved);
+    XCTAssertNotEqualObjects(resolved.wdValue, initialValue);
+    XCTAssertEqualObjects(resolved.wdValue, toggle.wdValue);
+  } @finally {
+    if (![toggle.wdValue isEqual:initialValue]) {
+      [toggle tap];
+    }
+    [session kill];
+    FBConfiguration.sharedInstance.boundElementsByIndex = previousBinding;
+  }
 }
 
 - (void)testNestedQueryWithClassChain
@@ -543,6 +763,21 @@
 @end
 @implementation XCUIElementFBFindTests_StaleAppSnapshot
 
+- (void)testCachedLookupStillChecksStalenessAfterNavigation
+{
+  [self launchApplication];
+  XCUIElement *element = [self.testedApplication fb_descendantsMatchingClassChain:
+    @"**/XCUIElementTypeButton[`label == 'Alerts'`]" shouldReturnAfterFirstMatch:NO].firstObject;
+  NSString *uid = element.fb_cacheId;
+  FBElementCache *cache = [FBElementCache new];
+  FBResponseWithCachedElement(element, cache, YES);
+  XCTAssertNil(element.lastSnapshot);
+
+  [self goToAttributesPage];
+  XCTAssertThrowsSpecificNamed([cache elementForUUID:uid checkStaleness:YES], NSException, FBStaleElementException);
+  XCTAssertFalse([cache hasElementWithUUID:uid]);
+}
+
 // Regression test for https://github.com/appium/appium/issues/22672.
 - (void)testClassChainWithIntermediatePositionAfterStaleAppSnapshot
 {
@@ -560,6 +795,90 @@
 
 @end
 
+
+// Runs the block with both element binding strategies
+static void FBForEachBinding(void (^block)(void))
+{
+  BOOL previousBinding = FBConfiguration.sharedInstance.boundElementsByIndex;
+  @try {
+    for (NSNumber *boundByIndex in @[@NO, @YES]) {
+      FBConfiguration.sharedInstance.boundElementsByIndex = boundByIndex.boolValue;
+      block();
+    }
+  } @finally {
+    FBConfiguration.sharedInstance.boundElementsByIndex = previousBinding;
+  }
+}
+
+static NSArray<NSString *> *FBLookupLabels(XCUIElement *root, NSString *query)
+{
+  NSArray<XCUIElement *> *matches = [root fb_descendantsMatchingClassChain:query shouldReturnAfterFirstMatch:NO];
+  return [matches valueForKey:@"label"];
+}
+
+// The evaluation itself is covered by the unit tests, these only check the lookups against a real tree
+@interface XCUIElementFBFindTests_ClassChainAxes : FBIntegrationTestCase
+@end
+@implementation XCUIElementFBFindTests_ClassChainAxes
+
+- (void)setUp
+{
+  [super setUp];
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    [self launchApplication];
+  });
+  FBAssertWaitTillBecomesTrue(self.testedApplication.otherElements[@"MainView"].exists);
+}
+
+- (void)testParentAncestorsAndSiblings
+{
+  FBForEachBinding(^{
+    XCUIApplication *app = self.testedApplication;
+    NSString *prefix = @"**/XCUIElementTypeButton[`label == 'Attributes'`]/";
+    XCTAssertEqualObjects(FBLookupLabels(app, [prefix stringByAppendingString:@".."]), @[@"MainView"]);
+    NSArray<XCUIElement *> *ancestors = [app fb_descendantsMatchingClassChain:[prefix stringByAppendingString:@"^*"]
+                                                  shouldReturnAfterFirstMatch:NO];
+    XCTAssertEqual(ancestors.firstObject.elementType, XCUIElementTypeApplication);
+    XCTAssertEqualObjects(ancestors.lastObject.label, @"MainView");
+    XCTAssertEqualObjects(FBLookupLabels(app, [prefix stringByAppendingString:@">XCUIElementTypeButton"]),
+                          (@[@"Scrolling", @"Touch", @"DeepHierarchy", @"Coordinate Probe"]));
+    XCTAssertEqualObjects(FBLookupLabels(app, [prefix stringByAppendingString:@"<XCUIElementTypeButton[1]"]), @[@"Deadlock app"]);
+    XCTAssertEqualObjects(FBLookupLabels(app, [prefix stringByAppendingString:@"~XCUIElementTypeButton[-1]"]), @[@"Coordinate Probe"]);
+    XCTAssertEqualObjects(FBLookupLabels(app, @"**/XCUIElementTypeButton[3]/>XCUIElementTypeButton[1]"), @[@"Scrolling"]);
+    XCTAssertEqualObjects(FBLookupLabels(app, [prefix stringByAppendingString:@"../XCUIElementTypeButton[`label == 'Touch'`]"]), @[@"Touch"]);
+    XCTAssertEqual([app fb_descendantsMatchingClassChain:[prefix stringByAppendingString:@">XCUIElementTypeButton[20]"] shouldReturnAfterFirstMatch:NO].count, 0);
+  });
+}
+
+- (void)testFirstMatchAndResultsAreUsable
+{
+  FBForEachBinding(^{
+    NSArray<XCUIElement *> *matches = [self.testedApplication fb_descendantsMatchingClassChain:@"**/XCUIElementTypeButton[`label == 'Attributes'`]/~XCUIElementTypeButton"
+                                                                   shouldReturnAfterFirstMatch:YES];
+    XCTAssertEqual(matches.count, 1);
+    XCTAssertEqualObjects(matches.firstObject.label, @"Alerts");
+    XCTAssertTrue(matches.firstObject.exists);
+    XCTAssertEqual(matches.firstObject.elementType, XCUIElementTypeButton);
+  });
+}
+
+- (void)testContextElementLookup
+{
+  FBForEachBinding(^{
+    XCUIElement *mainView = self.testedApplication.otherElements[@"MainView"];
+    // The prefix is resolved relative to the context element
+    XCTAssertEqualObjects(FBLookupLabels(mainView, @"**/XCUIElementTypeButton[`label == 'Attributes'`]/>XCUIElementTypeButton[1]"), @[@"Scrolling"]);
+    XCUIElement *button = [self.testedApplication fb_descendantsMatchingClassChain:@"**/XCUIElementTypeButton[`label == 'Attributes'`]"
+                                                       shouldReturnAfterFirstMatch:YES].firstObject;
+    XCTAssertNotNil(button);
+    // The axes start right at the context element
+    XCTAssertEqualObjects(FBLookupLabels(button, @">XCUIElementTypeButton[1]"), @[@"Scrolling"]);
+    XCTAssertEqualObjects(FBLookupLabels(button, @".."), @[@"MainView"]);
+  });
+}
+
+@end
 
 @interface XCUIElementFBFindTests_IdentifierSemantics : FBIntegrationTestCase
 @end

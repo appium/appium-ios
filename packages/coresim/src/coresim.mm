@@ -35,6 +35,7 @@
 #include "native/sim_duo.h"
 #include "native/sim_hid.h"
 #include "native/sim_jpeg_stream.h"
+#include "native/sim_location.h"
 #include "native/sim_orientation.h"
 #include "native/sim_pasteboard.h"
 #include "native/sim_process.h"
@@ -76,6 +77,27 @@ double HIDNumberArg(const Napi::CallbackInfo& info, size_t index, const char* na
   double value = info[index].As<Napi::Number>().DoubleValue();
   if (!std::isfinite(value) || value < min || value > max || (integer && std::trunc(value) != value)) {
     throw Napi::TypeError::New(info.Env(), std::string(name) + " is outside the supported range");
+  }
+  return value;
+}
+
+// A NaN or infinite coordinate is not rejected by CoreSimulator: it becomes the device's simulated
+// position, which apps then receive as an invalid location.
+double FiniteNumberArg(const Napi::CallbackInfo& info, size_t index, const char* name) {
+  if (index >= info.Length() || !info[index].IsNumber() ||
+      !std::isfinite(info[index].As<Napi::Number>().DoubleValue())) {
+    throw Napi::TypeError::New(info.Env(), std::string(name) + " must be a finite number");
+  }
+  return info[index].As<Napi::Number>().DoubleValue();
+}
+
+// An out-of-range coordinate is not rejected by CoreSimulator either, but locationd then silently
+// drops it, so apps keep receiving the previous location.
+double CoordinateArg(const Napi::CallbackInfo& info, size_t index, const char* name, int limit) {
+  double value = FiniteNumberArg(info, index, name);
+  if (value < -limit || value > limit) {
+    throw Napi::TypeError::New(
+        info.Env(), std::string(name) + " must be between -" + std::to_string(limit) + " and " + std::to_string(limit));
   }
   return value;
 }
@@ -606,6 +628,17 @@ class NativeDevice : public Napi::ObjectWrap<NativeDevice> {
       return Napi::Number::New(info.Env(), static_cast<double>(DeviceState(device_)));
     });
   }
+  // The observed boot timestamp is local metadata, like state. Missing/unsupported metadata
+  // disables the optional JS cache; callers must not treat it as a unique session UUID.
+  Napi::Value LastBootedAt(const Napi::CallbackInfo& info) {
+    return CatchToJs(info.Env(), [&]() -> Napi::Value {
+      NSDate* date = DeviceLastBootedAt(device_);
+      if (date == nil) {
+        return info.Env().Null();
+      }
+      return Napi::Number::New(info.Env(), date.timeIntervalSince1970 * 1000.0);
+    });
+  }
   // deviceType/runtime are legitimately nil for a device whose runtime profile is no longer
   // installed (shows as "unavailable" in `simctl list devices`) — not an error, just unknown.
   Napi::Value DeviceTypeIdentifier(const Napi::CallbackInfo& info) {
@@ -814,11 +847,17 @@ class NativeDevice : public Napi::ObjectWrap<NativeDevice> {
 
   Napi::Value SetLocation(const Napi::CallbackInfo& info) {
     id device = device_;
-    double latitude = info[0].As<Napi::Number>().DoubleValue();
-    double longitude = info[1].As<Napi::Number>().DoubleValue();
-    return RunAsyncVoid(info.Env(), [device, latitude, longitude]() {
+    double latitude = CoordinateArg(info, 0, "latitude", 90);
+    double longitude = CoordinateArg(info, 1, "longitude", 180);
+    // The altitude is optional: without it the plain latitude/longitude API is used, which reports
+    // an altitude of 0 with an invalid vertical accuracy.
+    bool hasAltitude = info.Length() > 2 && !info[2].IsUndefined() && !info[2].IsNull();
+    double altitude = hasAltitude ? FiniteNumberArg(info, 2, "altitude") : 0;
+    return RunAsyncVoid(info.Env(), [device, latitude, longitude, hasAltitude, altitude]() {
       NSError* error = nil;
-      ThrowIfFailed(coresim::SetLocation(device, latitude, longitude, &error), error);
+      BOOL ok = hasAltitude ? coresim::SetLocationWithAltitude(device, latitude, longitude, altitude, &error)
+                            : coresim::SetLocation(device, latitude, longitude, &error);
+      ThrowIfFailed(ok, error);
     });
   }
 
@@ -1773,6 +1812,7 @@ void NativeDevice::Init(Napi::Env env) {
                       InstanceMethod<&NativeDevice::Udid>("udid"),
                       InstanceMethod<&NativeDevice::Name>("name"),
                       InstanceMethod<&NativeDevice::State>("state"),
+                      InstanceMethod<&NativeDevice::LastBootedAt>("lastBootedAt"),
                       InstanceMethod<&NativeDevice::DeviceTypeIdentifier>("deviceTypeIdentifier"),
                       InstanceMethod<&NativeDevice::RuntimeIdentifier>("runtimeIdentifier"),
                       InstanceMethod<&NativeDevice::RuntimeRootPath>("runtimeRootPath"),
@@ -2096,6 +2136,68 @@ Napi::Value FlushActiveSessionsBinding(const Napi::CallbackInfo& info) {
   return info.Env().Undefined();
 }
 
+// For test/unit/polled-display-surface.spec.ts only (hence the underscore, and no entry in
+// NativeCoreSimModule): builds a PolledDisplaySurface on a JS lookup and a JS clock, so its caching
+// rules run in the unit tests, which have no simulator. `lookup()` returns {status: 'surface',
+// token: number}, {status: 'noSurface'} or {status: 'unavailable', message: string}; the returned
+// object's `current()` reports what PolledDisplaySurface::Current() found in the same shape.
+// Everything runs synchronously on the calling JS thread.
+Napi::Value CreatePolledDisplaySurfaceForTestingBinding(const Napi::CallbackInfo& info) {
+  using Status = coresim::DisplaySurfaceLookup::Status;
+  struct State {
+    Napi::FunctionReference lookup;
+    Napi::FunctionReference clock;
+    std::unique_ptr<coresim::PolledDisplaySurface> polled;
+  };
+  Napi::Env env = info.Env();
+  auto state = std::make_shared<State>();
+  state->lookup = Napi::Persistent(info[0].As<Napi::Function>());
+  state->clock = Napi::Persistent(info[1].As<Napi::Function>());
+  // A raw pointer, not `state` itself: `polled` is owned by State, so a shared_ptr here would be a cycle.
+  State* raw = state.get();
+  state->polled = std::make_unique<coresim::PolledDisplaySurface>(
+      [raw]() {
+        Napi::Object found = raw->lookup.Call({}).As<Napi::Object>();
+        std::string status = found.Get("status").As<Napi::String>().Utf8Value();
+        coresim::DisplaySurfaceLookup lookup;
+        if (status == "surface") {
+          lookup.status = Status::kSurface;
+          lookup.surface = @(found.Get("token").As<Napi::Number>().DoubleValue());
+        } else if (status == "unavailable") {
+          lookup.status = Status::kUnavailable;
+          NSString* message = @(found.Get("message").As<Napi::String>().Utf8Value().c_str());
+          lookup.error = [NSError errorWithDomain:@"io.appium.coresim.Testing"
+                                             code:1
+                                         userInfo:@{NSLocalizedDescriptionKey : message}];
+        }
+        return lookup;
+      },
+      [raw]() { return raw->clock.Call({}).As<Napi::Number>().DoubleValue(); });
+
+  Napi::Object handle = Napi::Object::New(env);
+  handle.Set("refreshIntervalSeconds", Napi::Number::New(env, coresim::PolledDisplaySurface::kRefreshIntervalSeconds));
+  handle.Set("current", Napi::Function::New(env, [state](const Napi::CallbackInfo& info) -> Napi::Value {
+               coresim::DisplaySurfaceLookup found = state->polled->Current();
+               Napi::Object result = Napi::Object::New(info.Env());
+               switch (found.status) {
+                 case Status::kSurface:
+                   result.Set("status", "surface");
+                   result.Set("token", [(NSNumber*)found.surface doubleValue]);
+                   break;
+                 case Status::kNoSurface:
+                   result.Set("status", "noSurface");
+                   break;
+                 case Status::kUnavailable:
+                   result.Set("status", "unavailable");
+                   result.Set("message", found.error.localizedDescription.UTF8String);
+                   break;
+               }
+               return result;
+             }));
+  handle.Set("reset", Napi::Function::New(env, [state](const Napi::CallbackInfo&) { state->polled->Reset(); }));
+  return handle;
+}
+
 Napi::Object Init(Napi::Env env, Napi::Object exports) {
   // Runs once per Environment (see AddonInstanceData above) — never shared across a
   // worker_threads instance also `require()`-ing this addon.
@@ -2113,6 +2215,8 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
   exports.Set("sharedServiceContext", Napi::Function::New(env, SharedServiceContextBinding));
   exports.Set("frameworkVersion", Napi::Function::New(env, FrameworkVersionBinding));
   exports.Set("flushActiveSessions", Napi::Function::New(env, FlushActiveSessionsBinding));
+  exports.Set("_createPolledDisplaySurfaceForTesting",
+              Napi::Function::New(env, CreatePolledDisplaySurfaceForTestingBinding));
   return exports;
 }
 

@@ -1,5 +1,7 @@
+import {releaseQuietly} from './background.js';
 import {MediaProxyOptionError, wrapNativeError} from './errors.js';
 import {loadNative} from './native.js';
+import {pictureSizeOf} from './picture-size.js';
 import {MAX_BUFFERED_UNITS, UnitQueue} from './queue.js';
 import type {
   AudioAccessUnit,
@@ -11,6 +13,7 @@ import type {
   NativeModule,
   NativeTranscoderHandle,
   NativeUnit,
+  Rotation,
   TranscoderOptions,
   VideoAccessUnit,
 } from './types.js';
@@ -23,8 +26,12 @@ export const DEFAULT_SCALE = 100;
 const AUDIO_BITRATE_PER_CHANNEL = 64_000;
 /** AAC-ELD, 48 kHz stereo, 480-sample frames: the device's stream as it really is (remotexpc `aac-eld.ts`). */
 export const DEFAULT_AUDIO_SPECIFIC_CONFIG = Buffer.from([0xf8, 0xe6, 0x50, 0x00]);
-/** RTP video clock; remotexpc doesn't define it, so this is an assumption to confirm on a device. */
-const CLOCK_RATE = 90_000;
+/**
+ * RTP video clock of the device's screen stream. Measured on an iPad (iPadOS 27.0.1): 400 ticks per frame at
+ * 60 fps, not the 90 kHz RFC 7798 suggests, so a wrong value slows the media timeline and starves the fps limiter.
+ * `videoClockRate` overrides it for a source that is known to differ.
+ */
+const DEFAULT_VIDEO_CLOCK_RATE = 24_000;
 const AUDIO_CLOCK_RATE = 48_000;
 
 const MAX_BITRATE = 2 ** 31 - 1;
@@ -69,6 +76,19 @@ export function resolveOptions(opts: TranscoderOptions): NativeConfig {
       throw new RangeError(`scale must be a number greater than 0 and no greater than 100, got ${scale}`);
     }
   }
+  const {crop} = opts;
+  if (crop !== undefined) {
+    for (const [side, value] of [
+      ['width', crop.width],
+      ['height', crop.height],
+    ] as const) {
+      if (!Number.isInteger(value) || value <= 0 || value % 2 !== 0) {
+        throw new RangeError(`crop.${side} must be a positive even integer, got ${value}`);
+      }
+    }
+  }
+  const rotation = opts.rotation ?? 0;
+  assertRotation(rotation);
   return {
     outputCodec: opts.codec,
     fps,
@@ -78,7 +98,16 @@ export function resolveOptions(opts: TranscoderOptions): NativeConfig {
     audio,
     audioSpecificConfig,
     audioBitratePerChannel: AUDIO_BITRATE_PER_CHANNEL,
+    cropWidth: crop?.width ?? 0,
+    cropHeight: crop?.height ?? 0,
+    rotation,
   };
+}
+
+function assertRotation(degrees: unknown): asserts degrees is Rotation {
+  if (degrees !== 0 && degrees !== 90 && degrees !== 180 && degrees !== 270) {
+    throw new RangeError(`rotation must be 0, 90, 180 or 270, got ${String(degrees)}`);
+  }
 }
 
 /** Converts 32-bit RTP timestamps to microseconds since the first unit, unwrapping the counter. */
@@ -87,7 +116,11 @@ export class TimestampConverter {
   private last = 0;
   private ticks = 0;
 
-  constructor(private readonly clockRate: number = CLOCK_RATE) {}
+  constructor(private readonly clockRate: number = DEFAULT_VIDEO_CLOCK_RATE) {
+    if (!Number.isFinite(clockRate) || clockRate <= 0) {
+      throw new RangeError(`videoClockRate must be a positive finite number, got ${clockRate}`);
+    }
+  }
 
   toMicros(timestamp: number): number {
     if (this.base === undefined) {
@@ -107,7 +140,7 @@ type OutputUnit = VideoAccessUnit | JpegFrame;
 export class Transcoder<U extends OutputUnit = OutputUnit> {
   private readonly handle: NativeTranscoderHandle;
   private readonly queue: UnitQueue<U>;
-  private readonly clock = new TimestampConverter();
+  private readonly clock: TimestampConverter;
   private readonly audioClock = new TimestampConverter(AUDIO_CLOCK_RATE);
   private readonly isVideo: boolean;
   private readonly hasAudio: boolean;
@@ -125,6 +158,7 @@ export class Transcoder<U extends OutputUnit = OutputUnit> {
   constructor(opts: TranscoderOptions, backend?: NativeModule) {
     // Validate before touching the addon, so bad options are reported even where it's unavailable.
     const config = resolveOptions(opts);
+    this.clock = new TimestampConverter(opts.videoClockRate ?? DEFAULT_VIDEO_CLOCK_RATE);
     const native = backend ?? loadNative();
     this.isVideo = config.outputCodec === 'h264';
     this.hasAudio = config.audio;
@@ -144,6 +178,7 @@ export class Transcoder<U extends OutputUnit = OutputUnit> {
       this.handle = native.createTranscoder(
         config,
         (unit) => this.onUnit(unit),
+        // oxlint-disable-next-line promise/prefer-await-to-callbacks -- native error callback, not a promise API
         (err) => this.queue.fail(wrapNativeError(err)),
       );
     } catch (err) {
@@ -159,7 +194,8 @@ export class Transcoder<U extends OutputUnit = OutputUnit> {
     try {
       const micros = this.clock.toMicros(au.timestamp);
       this.videoOffset ??= this.offsetFrom(au.receivedAt);
-      this.handle.push(au.nals, micros + this.videoOffset, au.isKeyFrame);
+      const picture = pictureSizeOf(au);
+      this.handle.push(au.nals, micros + this.videoOffset, au.isKeyFrame, picture?.width ?? 0, picture?.height ?? 0);
     } catch (err) {
       throw wrapNativeError(err);
     }
@@ -177,6 +213,42 @@ export class Transcoder<U extends OutputUnit = OutputUnit> {
       const micros = this.audioClock.toMicros(au.timestamp);
       this.audioOffset ??= this.offsetFrom(au.receivedAt);
       this.handle.pushAudio(au.data, micros + this.audioOffset);
+    } catch (err) {
+      throw wrapNativeError(err);
+    }
+  }
+
+  /**
+   * Makes the next H.264 output a keyframe, e.g. for a consumer that joined a running stream. Takes
+   * effect with the next input unit, so it needs the source to keep sending. Requests made before that unit
+   * are one request (the native side only sets a flag), but each later one forces another keyframe, so
+   * callers that serve several consumers should coalesce them. A no-op for MJPEG (every frame is standalone)
+   * and after {@link end}/{@link close}.
+   */
+  requestKeyFrame(): void {
+    if (!this.isVideo || this.closePromise) {
+      return;
+    }
+    try {
+      this.handle.requestKeyFrame();
+    } catch (err) {
+      throw wrapNativeError(err);
+    }
+  }
+
+  /**
+   * Changes the clockwise rotation that makes the picture upright, while streaming. The next frame is turned
+   * and, since the output changes shape, starts with a keyframe: a quarter turn swaps the output's width and
+   * height, so a new SPS (H.264) or a differently sized JPEG tells the consumer. A no-op after
+   * {@link end}/{@link close}.
+   */
+  setRotation(degrees: Rotation): void {
+    assertRotation(degrees);
+    if (this.closePromise) {
+      return;
+    }
+    try {
+      this.handle.setRotation(degrees);
     } catch (err) {
       throw wrapNativeError(err);
     }
@@ -313,14 +385,14 @@ export async function* pipeThrough(
   const releaseSource = () => {
     if (!exhausted && !returned) {
       returned = true;
-      iterator.return?.()?.catch(() => {});
+      releaseQuietly(iterator);
     }
   };
   let audioDone = false;
   const releaseAudio = () => {
     if (audioIterator && !audioDone) {
       audioDone = true;
-      audioIterator.return?.()?.catch(() => {});
+      releaseQuietly(audioIterator);
     }
   };
   const fail = (err: unknown) => {

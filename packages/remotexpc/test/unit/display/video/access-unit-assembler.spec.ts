@@ -2,8 +2,12 @@ import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
 import type {RtpPacket} from '../../../../src/services/ios/display/transport/rtp.js';
-import {AccessUnitAssembler} from '../../../../src/services/ios/display/video/access-unit-assembler.js';
-import {HevcNalType} from '../../../../src/services/ios/display/video/hevc.js';
+import {
+  AccessUnitAssembler,
+  MAX_ACCESS_UNIT_BYTES,
+  MAX_ACCESS_UNIT_NALS,
+} from '../../../../src/services/ios/display/video/access-unit-assembler.js';
+import {HevcNalType, MAX_NAL_BYTES} from '../../../../src/services/ios/display/video/hevc.js';
 
 function nalHeader(nalType: number): Buffer {
   return Buffer.from([(nalType << 1) & 0x7e, 0x01]);
@@ -114,6 +118,57 @@ describe('AccessUnitAssembler', function () {
     assert.strictEqual(assembler.stats.accessUnitsEmitted, 0);
   });
 
+  it('drops a picture that never ends instead of collecting it without limit', function () {
+    const assembler = new AccessUnitAssembler();
+
+    for (let i = 0; i <= MAX_ACCESS_UNIT_NALS; i++) {
+      assert.strictEqual(assembler.push(packet(DELTA, {sequence: i})), undefined);
+    }
+    const unit = assembler.push(packet(DELTA, {sequence: MAX_ACCESS_UNIT_NALS + 1, marker: true}));
+
+    assert.strictEqual(unit, undefined);
+    assert.strictEqual(assembler.stats.accessUnitsDropped, 1);
+    // The next picture is intact
+    const next = assembler.push(packet(IDR, {sequence: MAX_ACCESS_UNIT_NALS + 2, marker: true}));
+    assert.notStrictEqual(next, undefined);
+  });
+
+  it('drops a picture that exceeds the byte limit', function () {
+    const assembler = new AccessUnitAssembler();
+    const chunk = Buffer.alloc(MAX_NAL_BYTES / 8);
+
+    // Five NALs just under the per-NAL limit, sent as fragments as they arrive over UDP
+    let sequence = 0;
+    for (let i = 0; i < 5; i++) {
+      assembler.push(packet(fu(1, chunk, true, false), {sequence: sequence++}));
+      for (let j = 0; j < 6; j++) {
+        assembler.push(packet(fu(1, chunk, false, false), {sequence: sequence++}));
+      }
+      assembler.push(packet(fu(1, chunk, false, true), {sequence: sequence++}));
+    }
+    assert.ok(5 * 8 * chunk.length > MAX_ACCESS_UNIT_BYTES);
+
+    assert.strictEqual(assembler.push(packet(DELTA, {sequence, marker: true})), undefined);
+    assert.strictEqual(assembler.stats.accessUnitsDropped, 1);
+  });
+
+  it('drops the whole picture when one of its NALs is oversized', function () {
+    const assembler = new AccessUnitAssembler();
+    const chunk = Buffer.alloc(1024 * 1024);
+
+    let sequence = 0;
+    assembler.push(packet(VPS, {sequence: sequence++}));
+    assembler.push(packet(fu(HevcNalType.IDR_W_RADL, chunk, true, false), {sequence: sequence++}));
+    for (let i = 0; i <= MAX_NAL_BYTES / chunk.length; i++) {
+      assembler.push(packet(fu(HevcNalType.IDR_W_RADL, chunk, false, false), {sequence: sequence++}));
+    }
+    const unit = assembler.push(packet(fu(HevcNalType.IDR_W_RADL, chunk, false, true), {sequence, marker: true}));
+
+    assert.strictEqual(unit, undefined);
+    assert.strictEqual(assembler.stats.accessUnitsEmitted, 0);
+    assert.strictEqual(assembler.stats.accessUnitsDropped, 1);
+  });
+
   it('recovers on the next intact access unit after a loss', function () {
     const assembler = new AccessUnitAssembler();
 
@@ -164,5 +219,49 @@ describe('AccessUnitAssembler', function () {
     assembler.push(packet(IDR, {sequence: 2, marker: true}));
 
     assert.strictEqual(assembler.stats.packetsReceived, 2);
+  });
+
+  describe('picture size', function () {
+    function sized(nalType: number, codedWidth: number, codedHeight: number): Buffer {
+      const trailer = Buffer.alloc(14);
+      trailer.writeUInt16BE(codedWidth, 0);
+      trailer.writeUInt16BE(codedHeight, 2);
+      trailer.set([0, 0, 3, 0, 0], 4);
+      trailer.writeUInt16BE(1640, 9);
+      trailer.writeUInt16BE(2360, 11);
+      trailer[13] = 3;
+      return makeNal(nalType, Buffer.concat([Buffer.from('slice'), trailer]));
+    }
+
+    it('attaches the picture size and strips the trailer', function () {
+      const assembler = new AccessUnitAssembler();
+
+      const unit = assembler.push(packet(sized(HevcNalType.IDR_W_RADL, 1632, 2176), {sequence: 1, marker: true}));
+
+      assert.deepStrictEqual(unit?.size, {
+        codedWidth: 1632,
+        codedHeight: 2176,
+        displayWidth: 1640,
+        displayHeight: 2360,
+      });
+      assert.deepStrictEqual(unit?.nals[0].subarray(2), Buffer.from('slice'));
+    });
+
+    it('delivers pictures coded at another size than their keyframe, each with its own size', function () {
+      const assembler = new AccessUnitAssembler();
+
+      const key = assembler.push(packet(sized(HevcNalType.IDR_W_RADL, 1632, 2176), {sequence: 1, marker: true}));
+      const delta = assembler.push(packet(sized(1, 1648, 2384), {sequence: 2, marker: true}));
+
+      assert.strictEqual(key?.size?.codedHeight, 2176);
+      assert.strictEqual(delta?.size?.codedHeight, 2384);
+      assert.strictEqual(assembler.stats.accessUnitsDropped, 0);
+    });
+
+    it('leaves the size unset when the stream carries no trailer', function () {
+      const assembler = new AccessUnitAssembler();
+
+      assert.strictEqual(assembler.push(packet(IDR, {sequence: 1, marker: true}))?.size, undefined);
+    });
   });
 });

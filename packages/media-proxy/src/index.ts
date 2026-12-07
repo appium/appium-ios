@@ -1,3 +1,4 @@
+export {listH264Encoders} from './capabilities.js';
 export {
   MediaProxyEncoderUnavailableError,
   MediaProxyError,
@@ -30,10 +31,13 @@ export type {MjpegServer, MjpegServerOptions} from './framing/mjpeg-http.js';
 export type {
   AudioAccessUnit,
   H264Options,
+  InputOptions,
   JpegFrame,
   JpegStreamOptions,
   MjpegOptions,
   NalAccessUnit,
+  PictureSizeInfo,
+  Rotation,
   TranscoderOptions,
   VideoAccessUnit,
   VideoStreamOptions,

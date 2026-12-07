@@ -215,6 +215,44 @@ describe('RemoteXpcFramedTransport', function () {
     }
   });
 
+  it('does not throw when the peer resets a connected socket nobody listens to', async function () {
+    let onAccepted: (socket: net.Socket) => void = () => undefined;
+    const acceptedPromise = new Promise<net.Socket>((resolve) => {
+      onAccepted = resolve;
+    });
+    const server = net.createServer((socket): void => {
+      onAccepted(socket);
+    });
+    const port = await listenOnLoopback(server);
+
+    const transport = new RemoteXpcFramedTransport(['::1', port]);
+    let acceptedSocket: net.Socket | undefined;
+    try {
+      await transport.connect({timeoutMs: 2000});
+      acceptedSocket = await acceptedPromise;
+      assert.strictEqual(transport.listenerCount('error'), 0);
+
+      const closed = new Promise<void>((resolve) => transport.once('close', resolve));
+      acceptedSocket.resetAndDestroy();
+      await closed;
+      assert.strictEqual(transport.isConnected, false);
+    } finally {
+      await transport.close();
+      acceptedSocket?.destroy();
+      await closeServer(server);
+    }
+  });
+
+  it('does not throw on a desync when nothing listens for errors', function () {
+    const bare = new RemoteXpcFramedTransport(['::1', 1]);
+    const ingest = (bare as unknown as {ingestXpcData: (streamId: number, chunk: Buffer) => void}).ingestXpcData.bind(
+      bare,
+      Http2Constants.ROOT_CHANNEL,
+    );
+
+    assert.doesNotThrow(() => ingest(Buffer.alloc(32, 0xab)));
+  });
+
   describe('XPC message reassembly', function () {
     it('buffers a message split across chunks and emits it once complete', function () {
       const harness = createIngestHarness();
@@ -459,6 +497,32 @@ describe('RemoteXpcFramedTransport', function () {
       assert.strictEqual(harness.errors.length, 1);
       assert.match(harness.errors[0].message, /exceeds/);
       assert.strictEqual(harness.pendingLength(), 0, 'a corrupt length must not be buffered forever');
+    });
+
+    it('rejects a non-empty body declared shorter than its 8-byte header', function () {
+      for (const bodyLength of [BigInt(1), BigInt(7)]) {
+        const probe = probeXpcFraming(buildWrapperHeader(bodyLength));
+
+        assert.strictEqual(probe.status, 'desynced', `body length ${bodyLength}`);
+      }
+    });
+
+    it('accepts an empty body and waits for one declared at the header size', function () {
+      assert.deepStrictEqual(probeXpcFraming(buildWrapperHeader(BigInt(0))), {status: 'ok', byteLength: 24});
+      assert.deepStrictEqual(probeXpcFraming(buildWrapperHeader(BigInt(8))), {
+        status: 'incomplete',
+        byteLength: 32,
+      });
+    });
+
+    it('treats a body length shorter than the body header as a desync instead of buffering it', function () {
+      const harness = createIngestHarness();
+
+      harness.ingest(buildWrapperHeader(BigInt(4)));
+
+      assert.strictEqual(harness.errors.length, 1);
+      assert.match(harness.errors[0].message, /shorter than the 8-byte body header/);
+      assert.strictEqual(harness.pendingLength(), 0, 'a corrupt length must not be buffered');
     });
   });
 

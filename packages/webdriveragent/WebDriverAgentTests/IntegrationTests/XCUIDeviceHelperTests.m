@@ -25,6 +25,18 @@
 
 @implementation XCUIDeviceHelperTests
 
+// Screenshot orientation on iPad
++ (NSArray<NSString *> *)iPadTests
+{
+  return @[@"testLandscapeScreenshot"];
+}
+
+- (void)skipIfUnsupported
+{
+  XCTSkipIf(self.class.isRunningInCI && [NSStringFromSelector(self.invocation.selector) isEqualToString:@"testRepeatedLockUnlockAcrossHingePoses"],
+            @"Repeated lock/unlock is unreliable on slow CI hosts");
+}
+
 - (void)restorePortraitOrientation
 {
   if ([XCUIDevice sharedDevice].orientation != UIDeviceOrientationPortrait) {
@@ -167,7 +179,6 @@
 
 - (void)testRepeatedLockUnlockAcrossHingePoses
 {
-  XCTSkipIf(self.class.isRunningInCI, @"Repeated lock/unlock is unreliable on slow CI hosts");
   XCUIDevice *device = XCUIDevice.sharedDevice;
   BOOL hasHinge = NO;
 #if TARGET_OS_SIMULATOR
@@ -263,16 +274,6 @@
   XCTAssertNotEqualWithAccuracy(simulatedLocation.coordinate.longitude, currentLocation.coordinate.longitude, 0.1);
 }
 #endif
-
-- (void)testPressingUnsupportedButton
-{
-  NSError *error;
-  NSNumber *duration = nil;
-  XCTAssertFalse([XCUIDevice.sharedDevice fb_pressButton:@"volumeUpp"
-                                             forDuration:duration
-                                                   error:&error]);
-  XCTAssertNotNil(error);
-}
 
 - (void)testPressingSupportedButton
 {

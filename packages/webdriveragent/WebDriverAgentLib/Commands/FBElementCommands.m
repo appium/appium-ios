@@ -11,6 +11,8 @@
 #import "FBConfiguration.h"
 #import "FBGestureQueue.h"
 #import "FBScreen.h"
+#import "FBDuoElementTap.h"
+#import "FBGestureCoordinateContext.h"
 #import "FBRoute.h"
 #import "FBRouteRequest.h"
 #import "FBRunLoopSpinner.h"
@@ -42,6 +44,13 @@
 #import "XCUIElement.h"
 #import "XCUIElementQuery.h"
 #import "FBXCodeCompatibility.h"
+
+#if !TARGET_OS_TV
+typedef XCUICoordinate * _Nullable (^FBGestureCoordinateResolver)(CGVector offset, NSError **error);
+#endif
+
+@interface FBElementCommands ()
+@end
 
 @implementation FBElementCommands
 
@@ -240,15 +249,15 @@
 {
   FBElementCache *elementCache = request.session.elementCache;
   XCUIElement *element = [elementCache elementForUUID:(NSString *)request.parameters[@"uuid"] checkStaleness:YES];
-#if TARGET_OS_IOS || TARGET_OS_WATCH
-  [element tap];
-#elif TARGET_OS_TV
+#if !TARGET_OS_TV
+  return [self tapElement:element offset:nil request:nil];
+#else
   NSError *error = nil;
   if (![element fb_selectWithError:&error]) {
     return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:error.description traceback:nil]);
   }
-#endif
   return FBResponseWithOK();
+#endif
 }
 
 + (id<FBResponsePayload>)handleClear:(FBRouteRequest *)request
@@ -356,20 +365,15 @@
   NSError *error;
   CGVector startOffset = CGVectorMake((CGFloat)[request.arguments[@"fromX"] doubleValue],
                                      (CGFloat)[request.arguments[@"fromY"] doubleValue]);
-  XCUICoordinate *startCoordinate = [self.class gestureCoordinateWithOffset:startOffset
-                                                                    element:application
-                                                                      error:&error];
-  if (nil == startCoordinate) {
+  CGVector endOffset = CGVectorMake([request.arguments[@"toX"] doubleValue],
+                                    [request.arguments[@"toY"] doubleValue]);
+  NSArray<XCUICoordinate *> *coordinates = [self.class gestureCoordinatesWithOffsets:
+    @[[NSValue valueWithCGVector:startOffset], [NSValue valueWithCGVector:endOffset]] element:application error:&error];
+  if (nil == coordinates) {
     return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:error.description traceback:nil]);
   }
-  CGVector endOffset = CGVectorMake((CGFloat)[request.arguments[@"toX"] doubleValue],
-                                    (CGFloat)[request.arguments[@"toY"] doubleValue]);
-  XCUICoordinate *endCoordinate = [self.class gestureCoordinateWithOffset:endOffset
-                                                                  element:application
-                                                                    error:&error];
-  if (nil == endCoordinate) {
-    return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:error.description traceback:nil]);
-  }
+  XCUICoordinate *startCoordinate = coordinates[0];
+  XCUICoordinate *endCoordinate = coordinates[1];
   if (![application fb_pressAtCoordinate:startCoordinate
                              forDuration:[request.arguments[@"pressDuration"] doubleValue]
                     thenDragToCoordinate:endCoordinate
@@ -401,13 +405,14 @@
   if (direction) {
     NSString *const distanceString = request.arguments[@"distance"] ?: @"1.0";
     CGFloat distance = (CGFloat)distanceString.doubleValue;
-    if ([direction isEqualToString:@"up"]) {
+    NSString *const directionLower = direction.lowercaseString;
+    if ([directionLower isEqualToString:@"up"]) {
       [element fb_scrollUpByNormalizedDistance:distance];
-    } else if ([direction isEqualToString:@"down"]) {
+    } else if ([directionLower isEqualToString:@"down"]) {
       [element fb_scrollDownByNormalizedDistance:distance];
-    } else if ([direction isEqualToString:@"left"]) {
+    } else if ([directionLower isEqualToString:@"left"]) {
       [element fb_scrollLeftByNormalizedDistance:distance];
-    } else if ([direction isEqualToString:@"right"]) {
+    } else if ([directionLower isEqualToString:@"right"]) {
       [element fb_scrollRightByNormalizedDistance:distance];
     }
     return FBResponseWithOK();
@@ -449,16 +454,15 @@
   NSError *error;
   CGVector startOffset = CGVectorMake([request.arguments[@"fromX"] doubleValue],
                                       [request.arguments[@"fromY"] doubleValue]);
-  XCUICoordinate *startCoordinate = [self.class gestureCoordinateWithOffset:startOffset element:target error:&error];
-  if (nil == startCoordinate) {
-    return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:error.description traceback:nil]);
-  }
   CGVector endOffset = CGVectorMake([request.arguments[@"toX"] doubleValue],
                                     [request.arguments[@"toY"] doubleValue]);
-  XCUICoordinate *endCoordinate = [self.class gestureCoordinateWithOffset:endOffset element:target error:&error];
-  if (nil == endCoordinate) {
+  NSArray<XCUICoordinate *> *coordinates = [self.class gestureCoordinatesWithOffsets:
+    @[[NSValue valueWithCGVector:startOffset], [NSValue valueWithCGVector:endOffset]] element:target error:&error];
+  if (nil == coordinates) {
     return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:error.description traceback:nil]);
   }
+  XCUICoordinate *startCoordinate = coordinates[0];
+  XCUICoordinate *endCoordinate = coordinates[1];
   NSTimeInterval duration = [request.arguments[@"duration"] doubleValue];
 #if TARGET_OS_WATCH
   XCUIApplication *application = [target isKindOfClass:XCUIApplication.class]
@@ -534,13 +538,36 @@
 
 + (id<FBResponsePayload>)handleTap:(FBRouteRequest *)request
 {
-  NSError *error;
-  id target = [self targetWithXyCoordinatesFromRequest:request error:&error];
+  NSError *error = nil;
+  NSValue *offset;
+  if (![self getOffset:&offset fromRequest:request error:&error]) {
+    return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:error.localizedDescription traceback:nil]);
+  }
+  return [self tapElement:[self targetFromRequest:request] offset:offset request:request];
+}
+
++ (id<FBResponsePayload>)tapElement:(XCUIElement *)element
+                            offset:(nullable NSValue *)offset
+                           request:(nullable FBRouteRequest *)request
+{
+  NSError *error = nil;
+#if !TARGET_OS_WATCH
+  switch ([FBDuoElementTap tapHostedElement:element offset:offset error:&error]) {
+    case FBHostedTapDelivered:
+      return FBResponseWithOK();
+    case FBHostedTapFailed:
+    default:
+      return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:error.localizedDescription traceback:nil]);
+    case FBHostedTapUseNative:
+      break;
+  }
+#endif
+  id target = [self gestureTargetForElement:element offset:offset error:&error];
   if (nil == target) {
     return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:error.localizedDescription
                                                                        traceback:nil]);
   }
-  if (![request.arguments[@"fast"] boolValue]) {
+  if (nil == request || ![request.arguments[@"fast"] boolValue]) {
     // Wait for queued fast gestures without running this one on the queue's thread.
     [FBGestureQueue waitUntilIdleWithTimeout:[FBGestureQueue defaultWaitTimeout]];
     [target tap];
@@ -710,37 +737,39 @@
 
 + (id<FBResponsePayload>)handleGetWindowSize:(FBRouteRequest *)request
 {
-  XCUIApplication *app = request.session.activeApplication ?: XCUIApplication.fb_activeApplication;
-
-  CGRect frame = app.wdFrame;
-#if TARGET_OS_TV || TARGET_OS_WATCH
-  CGSize screenSize = frame.size;
-#else
-  CGSize screenSize = FBAdjustDimensionsForApplication(frame.size, app.interfaceOrientation);
-#endif
-  return FBResponseWithObject(@{
-    @"width": @(screenSize.width),
-    @"height": @(screenSize.height),
-  });
+  return [self windowGeometryForRequest:request includeOrigin:NO];
 }
-
 
 + (id<FBResponsePayload>)handleGetWindowRect:(FBRouteRequest *)request
 {
-  XCUIApplication *app = request.session.activeApplication ?: XCUIApplication.fb_activeApplication;
+  return [self windowGeometryForRequest:request includeOrigin:YES];
+}
 
-  CGRect frame = app.wdFrame;
++ (id<FBResponsePayload>)windowGeometryForRequest:(FBRouteRequest *)request includeOrigin:(BOOL)includeOrigin
+{
+  XCUIApplication *app = request.session.activeApplication ?: XCUIApplication.fb_activeApplication;
 #if TARGET_OS_TV || TARGET_OS_WATCH
-  CGSize screenSize = frame.size;
+  CGRect frame = app.wdFrame;
 #else
-  CGSize screenSize = FBAdjustDimensionsForApplication(frame.size, app.interfaceOrientation);
+  NSError *error = nil;
+  FBGestureCoordinateContext *context = [FBGestureCoordinateContext contextWithDisplayRequired:YES error:&error];
+  if (nil == context && FBConfiguration.sharedInstance.currentDisplayId != nil) {
+    return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:error.localizedDescription
+                                                                       traceback:nil]);
+  }
+  // Older runtimes may not support display enumeration. Preserve default-session geometry.
+  CGRect frame = context == nil ? app.wdFrame : [context windowFrameForApplication:app error:&error];
+  if (CGRectIsNull(frame)) {
+    return FBResponseWithUnknownError(error);
+  }
+  frame.size = FBAdjustDimensionsForApplication(frame.size, app.interfaceOrientation);
 #endif
-  return FBResponseWithObject(@{
-    @"x": @(frame.origin.x),
-    @"y": @(frame.origin.y),
-    @"width": @(screenSize.width),
-    @"height": @(screenSize.height),
-  });
+  NSMutableDictionary *geometry = [@{@"width": @(frame.size.width), @"height": @(frame.size.height)} mutableCopy];
+  if (includeOrigin) {
+    geometry[@"x"] = @(frame.origin.x);
+    geometry[@"y"] = @(frame.origin.y);
+  }
+  return FBResponseWithObject(geometry);
 }
 
 + (id<FBResponsePayload>)handleElementScreenshot:(FBRouteRequest *)request
@@ -845,34 +874,51 @@ static const NSInteger DEFAULT_MAX_PICKER_ATTEMPTS = 25;
                                                   element:(XCUIElement *)element
                                                     error:(NSError **)error
 {
-  if (element.elementType != XCUIElementTypeApplication) {
-    return FBCoordinateWithAnchorOffset(element, CGVectorMake(0, 0), offset, error);
-  }
-  XCUIScreen *screen = [FBScreen currentScreenWithError:error];
-  if (nil == screen) {
+  return [self gestureCoordinatesWithOffsets:@[[NSValue valueWithCGVector:offset]] element:element error:error].firstObject;
+}
+
++ (nullable FBGestureCoordinateResolver)gestureCoordinateResolverForElement:(XCUIElement *)element
+                                                                    error:(NSError **)error
+{
+  BOOL isApplication = element.elementType == XCUIElementTypeApplication;
+#if TARGET_OS_WATCH
+  // Preserve watchOS application-root coordinates and selected-display validation.
+  if (isApplication && nil == [FBScreen currentScreenWithError:error]) {
     return nil;
   }
-  if (screen.displayID == XCUIScreen.mainScreen.displayID) {
-    return FBCoordinateWithAnchorOffset(element, CGVectorMake(0, 0), offset, error);
-  }
-  // Application-root coordinates are rotated using the main display on Duo.
-  // A window coordinate keeps XCTest's display affinity and rotation intact.
-  // It is only a coordinate anchor, not a hit-test boundary. Preserve edge and
-  // outside offsets just as on the main display; XCTest handles their delivery.
-  CGPoint point = CGPointMake(offset.dx, offset.dy);
-  for (XCUIElement *window in [element childrenMatchingType:XCUIElementTypeWindow].allElementsBoundByIndex) {
-    // Resolve the window before reading its display affinity: an unresolved
-    // element may report displayID == 0.
-    (void)window.frame;
-    CGRect frame = window.wdFrame;
-    if (window.screen.displayID == screen.displayID && !CGRectIsEmpty(frame)) {
-      return FBCoordinateWithAnchorOffset(window, CGVectorMake(0, 0),
-        CGVectorMake(point.x - frame.origin.x, point.y - frame.origin.y), error);
+#else
+  if (isApplication) {
+    FBGestureCoordinateContext *context = [FBGestureCoordinateContext contextWithDisplayRequired:YES error:error];
+    if (nil == context) {
+      return nil;
     }
+    return ^XCUICoordinate *(CGVector offset, NSError **coordinateError) {
+      return [context coordinateWithApplication:element offset:offset error:coordinateError];
+    };
   }
-  [[[FBErrorBuilder builder] withDescriptionFormat:@"No non-empty application window on display %lld is available as a coordinate anchor", screen.displayID]
-    buildError:error];
-  return nil;
+#endif
+  return ^XCUICoordinate *(CGVector offset, NSError **coordinateError) {
+    return FBCoordinateWithAnchorOffset(element, CGVectorMake(0, 0), offset, coordinateError);
+  };
+}
+
++ (nullable NSArray<XCUICoordinate *> *)gestureCoordinatesWithOffsets:(NSArray<NSValue *> *)offsets
+                                                            element:(XCUIElement *)element
+                                                              error:(NSError **)error
+{
+  FBGestureCoordinateResolver resolveCoordinate = [self gestureCoordinateResolverForElement:element error:error];
+  if (nil == resolveCoordinate) {
+    return nil;
+  }
+  NSMutableArray<XCUICoordinate *> *coordinates = [NSMutableArray arrayWithCapacity:offsets.count];
+  for (NSValue *value in offsets) {
+    XCUICoordinate *coordinate = resolveCoordinate(value.CGVectorValue, error);
+    if (nil == coordinate) {
+      return nil;
+    }
+    [coordinates addObject:coordinate];
+  }
+  return coordinates.copy;
 }
 
 /**
@@ -884,20 +930,32 @@ static const NSInteger DEFAULT_MAX_PICKER_ATTEMPTS = 25;
  */
 + (nullable id)targetWithXyCoordinatesFromRequest:(FBRouteRequest *)request error:(NSError **)error
 {
-  NSNumber *x = request.arguments[@"x"];
-  NSNumber *y = request.arguments[@"y"];
-  if (nil == x && nil == y) {
-    return [self targetFromRequest:request];
-  }
-  if ((nil == x && nil != y) || (nil != x && nil == y)) {
-    [[[FBErrorBuilder alloc]
-      withDescription:@"Both x and y coordinates must be provided"]
-     buildError:error];
+  NSValue *offset;
+  if (![self getOffset:&offset fromRequest:request error:error]) {
     return nil;
   }
-  return [self gestureCoordinateWithOffset:CGVectorMake(x.doubleValue, y.doubleValue)
-                                   element:[self targetFromRequest:request]
-                                     error:error];
+  return [self gestureTargetForElement:[self targetFromRequest:request] offset:offset error:error];
+}
+
++ (BOOL)getOffset:(NSValue **)offset fromRequest:(FBRouteRequest *)request error:(NSError **)error
+{
+  NSNumber *x = request.arguments[@"x"];
+  NSNumber *y = request.arguments[@"y"];
+  if ((x == nil) != (y == nil)) {
+    [[[FBErrorBuilder builder] withDescription:@"Both x and y coordinates must be provided"] buildError:error];
+    return NO;
+  }
+  *offset = x == nil ? nil : [NSValue valueWithCGPoint:CGPointMake(x.doubleValue, y.doubleValue)];
+  return YES;
+}
+
++ (nullable id)gestureTargetForElement:(XCUIElement *)element offset:(nullable NSValue *)offset error:(NSError **)error
+{
+  if (offset == nil) {
+    return element;
+  }
+  CGPoint point = offset.CGPointValue;
+  return [self gestureCoordinateWithOffset:CGVectorMake(point.x, point.y) element:element error:error];
 }
 
 /**

@@ -2,12 +2,12 @@ import type net from 'node:net';
 
 import {getLogger} from '../../../lib/logger.js';
 import {createBinaryPlist, parseBinaryPlist} from '../../../lib/plist/index.js';
-import type {PlistDictionary, SendMessageOptions} from '../../../lib/types.js';
+import type {PlistDictionary, PlistValue, SendMessageOptions} from '../../../lib/types.js';
 import {type ServiceConnection} from '../../../service-connection.js';
 import {BaseService, stripSSL} from '../base-service.js';
 import {ChannelFragmenter, type MessageFilter, isReplyTo} from '../dvt/channel-fragmenter.js';
 import {Channel} from '../dvt/channel.js';
-import {DTXMessage, DTX_CONSTANTS, MessageAux} from '../dvt/dtx-message.js';
+import {type DTXMessageHeader, DTXMessage, DTX_CONSTANTS, MessageAux} from '../dvt/dtx-message.js';
 import {decodeNSKeyedArchiver} from '../dvt/nskeyedarchiver-decoder.js';
 import {
   extractCapabilityStrings,
@@ -57,6 +57,9 @@ export class DvtTestmanagedProxyService extends BaseService {
   private readonly channelMessages: Map<number, ChannelFragmenter> = new Map();
   private isHandshakeComplete: boolean = false;
   private readBuffer: Buffer = Buffer.alloc(0);
+  private isReadingFrame: boolean = false;
+  private readonly frameReadWaiters: Array<() => void> = [];
+  private readonly pendingReceivers: Map<number, Array<{filter: MessageFilter | undefined}>> = new Map();
 
   /** Captures socket death between reads so readExact() can fail immediately. */
   private _socketError: Error | null = null;
@@ -67,7 +70,9 @@ export class DvtTestmanagedProxyService extends BaseService {
   }
 
   /**
-   * Connect to the testmanagerd service and perform DTX handshake
+   * Connect to the testmanagerd service and perform DTX handshake.
+   * The socket's error and close handlers ignore it once close() lets it go,
+   * so a late event from an old socket cannot fail a later connection.
    */
   async connect(): Promise<void> {
     if (this.connection) {
@@ -76,18 +81,19 @@ export class DvtTestmanagedProxyService extends BaseService {
 
     // testmanagerd uses DTX binary protocol, connect without plist-based RSDCheckin
     this.connection = await this.startLockdownWithoutCheckin(DvtTestmanagedProxyService.RSD_SERVICE_NAME);
-    this.socket = this.connection.detachSocket();
-    stripSSL(this.socket);
+    const socket = this.connection.detachSocket();
+    this.socket = socket;
+    stripSSL(socket);
 
     // Persistent handlers capture socket death between readExact() calls.
-    this.socket.on('error', (err: Error) => {
-      if (!this._socketError) {
+    socket.on('error', (err: Error) => {
+      if (this.socket === socket && !this._socketError) {
         log.debug(`Socket error (persistent handler): ${err.message}`);
         this._socketError = err;
       }
     });
-    this.socket.on('close', () => {
-      if (!this._socketError) {
+    socket.on('close', () => {
+      if (this.socket === socket && !this._socketError) {
         log.debug('Socket closed (persistent handler)');
         this._socketError = new Error('Socket closed unexpectedly');
       }
@@ -125,9 +131,9 @@ export class DvtTestmanagedProxyService extends BaseService {
     args.appendInt(channelCode);
     args.appendObj(identifier);
 
-    await this.sendMessage(0, '_requestChannelWithCode:identifier:', {args});
+    const messageId = await this.sendMessage(0, '_requestChannelWithCode:identifier:', {args});
 
-    const [ret] = await this.recvPlist();
+    const [ret] = await this.recvReplyPlist(0, messageId);
 
     // Check for NSError in response
     this.checkForNSError(ret, 'Failed to create channel');
@@ -294,10 +300,10 @@ export class DvtTestmanagedProxyService extends BaseService {
     channel: number,
     signal?: AbortSignal,
     filter?: MessageFilter,
-  ): Promise<[any, any[]]> {
+  ): Promise<[unknown, PlistValue[]]> {
     const [data, aux] = await this.recvMessage(channel, signal, filter);
 
-    let decodedData = null;
+    let decodedData: unknown = null;
     if (data?.length) {
       try {
         decodedData = parseBinaryPlist(data);
@@ -325,7 +331,7 @@ export class DvtTestmanagedProxyService extends BaseService {
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       return await this.recvPlist(channel, controller.signal);
-    } catch (err: any) {
+    } catch (err) {
       if (controller.signal.aborted) {
         return null;
       }
@@ -345,7 +351,7 @@ export class DvtTestmanagedProxyService extends BaseService {
     channel: number = DvtTestmanagedProxyService.BROADCAST_CHANNEL,
     signal?: AbortSignal,
     filter?: MessageFilter,
-  ): Promise<[Buffer | null, any[]]> {
+  ): Promise<[Buffer | null, PlistValue[]]> {
     const packetData = await this.recvPacketFragments(channel, signal, filter);
 
     const payloadHeader = DTXMessage.parsePayloadHeader(packetData);
@@ -360,7 +366,7 @@ export class DvtTestmanagedProxyService extends BaseService {
 
     let offset = DTX_CONSTANTS.PAYLOAD_HEADER_SIZE;
 
-    let aux: any[] = [];
+    let aux: PlistValue[] = [];
     if (payloadHeader.auxiliaryLength > 0) {
       const auxBuffer = packetData.subarray(offset, offset + payloadHeader.auxiliaryLength);
       aux = this.parseAuxiliaryData(auxBuffer);
@@ -374,7 +380,9 @@ export class DvtTestmanagedProxyService extends BaseService {
   }
 
   /**
-   * Close the testmanagerd service connection
+   * Close the testmanagerd service connection.
+   * Destroys the socket, so receives still waiting on it fail now instead of whenever
+   * the device closes its side, and resets the read state so a later connect() starts clean.
    */
   async close(): Promise<void> {
     if (!this.connection) {
@@ -407,15 +415,20 @@ export class DvtTestmanagedProxyService extends BaseService {
       }
     }
 
+    const socketToDestroy = this.socket;
     this.connection.close();
     this.connection = null;
     this.socket = null;
+    this._socketError = null;
+    this.readBuffer = Buffer.alloc(0);
     this.isHandshakeComplete = false;
     this.channelCache.clear();
     this.channelMessages.clear();
     this.lastReceivedMessageIdByChannel.clear();
     this.lastReceivedExpectsReplyByChannel.clear();
+    this.pendingReceivers.clear();
     this.channelMessages.set(DvtTestmanagedProxyService.BROADCAST_CHANNEL, new ChannelFragmenter());
+    socketToDestroy?.destroy();
   }
 
   private async performHandshake(): Promise<void> {
@@ -447,26 +460,25 @@ export class DvtTestmanagedProxyService extends BaseService {
     log.debug(
       `Testmanagerd handshake complete. Found ${Object.keys(this.supportedIdentifiers).length} supported identifiers`,
     );
-
-    this.drainBufferedMessages();
   }
 
-  private extractSelectorFromResponse(ret: any): string {
+  private extractSelectorFromResponse(ret: PlistValue): string {
     if (typeof ret === 'string') {
       return ret;
     }
     const objects = extractNSKeyedArchiverObjects(ret);
     if (objects) {
-      return objects[1];
+      // performHandshake rejects a selector that is not the expected string
+      return objects[1] as string;
     }
 
     throw new Error('Invalid handshake response');
   }
 
-  private extractCapabilitiesFromAuxData(capabilitiesData: any): PlistDictionary {
+  private extractCapabilitiesFromAuxData(capabilitiesData: PlistValue): PlistDictionary {
     const objects = extractNSKeyedArchiverObjects(capabilitiesData);
     if (!objects) {
-      return capabilitiesData || {};
+      return (capabilitiesData || {}) as PlistDictionary;
     }
 
     const dictObj = objects[1];
@@ -478,85 +490,155 @@ export class DvtTestmanagedProxyService extends BaseService {
     return extractCapabilityStrings(objects);
   }
 
-  private drainBufferedMessages(): void {
-    if (this.readBuffer.length === 0) {
-      return;
-    }
-
+  /**
+   * Receive the next complete message for `channel`, reading frames off the socket as needed.
+   * One receiver reads at a time, a whole frame per turn, so concurrent receivers never split
+   * a frame or read the same bytes; the others check their queue again each time a frame read ends.
+   * An unfiltered receiver skips messages that a filtered receiver on the same channel waits for.
+   * A receive belongs to the connection it started on and fails once close() ends that connection.
+   */
+  private async recvPacketFragments(channel: number, signal?: AbortSignal, filter?: MessageFilter): Promise<Buffer> {
+    const socket = this.socket;
+    const receiver = {filter};
+    const receivers = this.pendingReceivers.get(channel) ?? [];
+    this.pendingReceivers.set(channel, receivers);
+    receivers.push(receiver);
     try {
-      while (this.readBuffer.length >= DTX_CONSTANTS.MESSAGE_HEADER_SIZE) {
-        const headerData = this.readBuffer.subarray(0, DTX_CONSTANTS.MESSAGE_HEADER_SIZE);
-        const header = DTXMessage.parseMessageHeader(headerData);
+      while (true) {
+        this.assertSameConnection(socket);
 
-        const totalSize = DTX_CONSTANTS.MESSAGE_HEADER_SIZE + header.length;
-        if (this.readBuffer.length >= totalSize) {
-          this.readBuffer = this.readBuffer.subarray(totalSize);
-        } else {
-          break;
+        const fragmenter = this.channelMessages.get(channel);
+        if (!fragmenter) {
+          throw new Error(`No fragmenter for channel ${channel}`);
+        }
+
+        const message = fragmenter.get(filter ?? ((header) => !this.isClaimed(channel, header)));
+        if (message) {
+          return message;
+        }
+
+        if (this.isReadingFrame) {
+          await this.waitForFrameRead(signal);
+          continue;
+        }
+        this.isReadingFrame = true;
+        try {
+          await this.readFrame(socket, channel, signal);
+        } finally {
+          this.endFrameRead();
         }
       }
-    } catch (error) {
-      log.debug('Error while draining buffer:', error);
+    } finally {
+      const index = receivers.indexOf(receiver);
+      if (index >= 0) {
+        receivers.splice(index, 1);
+      }
     }
   }
 
-  private async recvPacketFragments(channel: number, signal?: AbortSignal, filter?: MessageFilter): Promise<Buffer> {
-    while (true) {
-      const fragmenter = this.channelMessages.get(channel);
-      if (!fragmenter) {
-        throw new Error(`No fragmenter for channel ${channel}`);
+  /**
+   * Read one frame off `socket` and queue it for its channel, on behalf of a receiver on `channel`.
+   * A message on another channel that expects a reply is auto-replied only when no receiver
+   * waiting on that channel will take it, and then no longer reports that it expects a reply.
+   * Fails if close() ends the connection while the frame is being read.
+   */
+  private async readFrame(socket: net.Socket | null, channel: number, signal?: AbortSignal): Promise<void> {
+    const headerData = await this.readExact(socket, DTX_CONSTANTS.MESSAGE_HEADER_SIZE, signal);
+    this.assertSameConnection(socket);
+    const header = DTXMessage.parseMessageHeader(headerData);
+
+    const receivedChannel = Math.abs(header.channelCode);
+
+    if (!this.channelMessages.has(receivedChannel)) {
+      this.channelMessages.set(receivedChannel, new ChannelFragmenter());
+    }
+
+    if (!header.conversationIndex && header.identifier > this.curMessageId) {
+      this.curMessageId = header.identifier;
+    }
+    this.lastReceivedMessageId = header.identifier;
+    this.lastReceivedMessageIdByChannel.set(receivedChannel, header.identifier);
+
+    // Only fragmentId 0 carries the expectsReply flag reliably.
+    if (header.fragmentId === 0) {
+      this.lastReceivedExpectsReplyByChannel.set(receivedChannel, header.expectsReply !== 0);
+    }
+
+    if (header.fragmentCount > 1 && header.fragmentId === 0) {
+      return;
+    }
+
+    // No abort signal — payload must be read atomically to keep DTX framing aligned.
+    const messageData = await this.readExact(socket, header.length);
+    this.assertSameConnection(socket);
+
+    const targetFragmenter = this.channelMessages.get(receivedChannel);
+    if (!targetFragmenter) {
+      return;
+    }
+    targetFragmenter.addFragment(header, messageData);
+
+    // Auto-reply to non-target channel messages to prevent testmanagerd timeouts.
+    if (
+      receivedChannel !== channel &&
+      !header.conversationIndex &&
+      this.lastReceivedExpectsReplyByChannel.get(receivedChannel) &&
+      !this.hasReceiverFor(receivedChannel, header)
+    ) {
+      try {
+        await this.sendReply(receivedChannel);
+        this.lastReceivedExpectsReplyByChannel.set(receivedChannel, false);
+      } catch (err) {
+        log.debug(`Auto-reply failed on channel ${receivedChannel}: ${(err as Error).message}`);
       }
+    }
+  }
 
-      const message = fragmenter.get(filter);
-      if (message) {
-        return message;
-      }
+  /** Throws once close() has ended the connection that `socket` belongs to. */
+  private assertSameConnection(socket: net.Socket | null): void {
+    if (this.socket !== socket) {
+      throw new Error('Service closed');
+    }
+  }
 
-      const headerData = await this.readExact(DTX_CONSTANTS.MESSAGE_HEADER_SIZE, signal);
-      const header = DTXMessage.parseMessageHeader(headerData);
+  /** Whether a receiver waiting with a filter on `channel` is waiting for the message with `header`. */
+  private isClaimed(channel: number, header: DTXMessageHeader): boolean {
+    return this.pendingReceivers.get(channel)?.some((receiver) => receiver.filter?.(header) === true) ?? false;
+  }
 
-      const receivedChannel = Math.abs(header.channelCode);
+  /** Whether a receiver waiting on `channel` will take the message with `header`, so its caller can reply. */
+  private hasReceiverFor(channel: number, header: DTXMessageHeader): boolean {
+    return this.pendingReceivers.get(channel)?.some((receiver) => !receiver.filter || receiver.filter(header)) ?? false;
+  }
 
-      if (!this.channelMessages.has(receivedChannel)) {
-        this.channelMessages.set(receivedChannel, new ChannelFragmenter());
-      }
-
-      if (!header.conversationIndex && header.identifier > this.curMessageId) {
-        this.curMessageId = header.identifier;
-      }
-      this.lastReceivedMessageId = header.identifier;
-      this.lastReceivedMessageIdByChannel.set(receivedChannel, header.identifier);
-
-      // Only fragmentId 0 carries the expectsReply flag reliably.
-      if (header.fragmentId === 0) {
-        this.lastReceivedExpectsReplyByChannel.set(receivedChannel, header.expectsReply !== 0);
-      }
-
-      if (header.fragmentCount > 1 && header.fragmentId === 0) {
-        continue;
-      }
-
-      // No abort signal — payload must be read atomically to keep DTX framing aligned.
-      const messageData = await this.readExact(header.length);
-
-      const targetFragmenter = this.channelMessages.get(receivedChannel);
-      if (!targetFragmenter) {
-        continue;
-      }
-      targetFragmenter.addFragment(header, messageData);
-
-      // Auto-reply to non-target channel messages to prevent testmanagerd timeouts.
-      if (
-        receivedChannel !== channel &&
-        !header.conversationIndex &&
-        this.lastReceivedExpectsReplyByChannel.get(receivedChannel)
-      ) {
-        try {
-          await this.sendReply(receivedChannel);
-        } catch (err: any) {
-          log.debug(`Auto-reply failed on channel ${receivedChannel}: ${err.message}`);
+  /** Resolves when the frame read in progress ends, or rejects if `signal` aborts first. */
+  private async waitForFrameRead(signal?: AbortSignal): Promise<void> {
+    signal?.throwIfAborted();
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        const index = this.frameReadWaiters.indexOf(wake);
+        if (index >= 0) {
+          this.frameReadWaiters.splice(index, 1);
         }
-      }
+        reject(signal?.reason ?? new DOMException('Read aborted', 'AbortError'));
+      };
+      const wake = () => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      };
+      this.frameReadWaiters.push(wake);
+      signal?.addEventListener('abort', onAbort, {once: true});
+    });
+  }
+
+  /**
+   * Ends the frame read and wakes every waiting receiver to check its queue again.
+   * Whichever receiver next finds nothing queued reads the next frame, often the one that just read.
+   */
+  private endFrameRead(): void {
+    this.isReadingFrame = false;
+    for (const wake of this.frameReadWaiters.splice(0)) {
+      wake();
     }
   }
 
@@ -564,9 +646,10 @@ export class DvtTestmanagedProxyService extends BaseService {
    * Read exact number of bytes from the socket.
    * The socket flows only while a read waits for data and is paused otherwise,
    * so data arriving between reads stays buffered instead of being dropped.
+   * Fails once close() has let `socket` go, so a stale read cannot touch a later connection.
    */
-  private async readExact(length: number, signal?: AbortSignal): Promise<Buffer> {
-    if (!this.socket) {
+  private async readExact(socket: net.Socket | null, length: number, signal?: AbortSignal): Promise<Buffer> {
+    if (!socket) {
       throw new Error(`${this.constructor.name} is not initialized. Call connect() before sending messages.`);
     }
 
@@ -574,18 +657,13 @@ export class DvtTestmanagedProxyService extends BaseService {
       if (this._socketError) {
         throw this._socketError;
       }
-      if (this.socket.destroyed) {
+      if (this.socket !== socket || socket.destroyed) {
         throw new Error('Socket is destroyed');
       }
 
       signal?.throwIfAborted();
 
       const chunk = await new Promise<Buffer>((resolve, reject) => {
-        const socket = this.socket;
-        if (!socket) {
-          reject(new Error('Socket is not available'));
-          return;
-        }
         const cleanup = () => {
           socket.off('data', onData);
           socket.off('error', onError);
@@ -622,6 +700,9 @@ export class DvtTestmanagedProxyService extends BaseService {
         socket.resume();
       });
 
+      if (this.socket !== socket) {
+        throw new Error('Socket is destroyed');
+      }
       this.readBuffer = Buffer.concat([this.readBuffer, chunk]);
     }
 
@@ -631,7 +712,7 @@ export class DvtTestmanagedProxyService extends BaseService {
     return result;
   }
 
-  private checkForNSError(response: any, context: string): void {
+  private checkForNSError(response: unknown, context: string): void {
     if (!response || typeof response !== 'object') {
       return;
     }
@@ -642,7 +723,8 @@ export class DvtTestmanagedProxyService extends BaseService {
 
       if (hasNSError) {
         const errorMsg =
-          objects.find((o: any) => typeof o === 'string' && o.length > MIN_ERROR_DESCRIPTION_LENGTH) || 'Unknown error';
+          objects.find((o): o is string => typeof o === 'string' && o.length > MIN_ERROR_DESCRIPTION_LENGTH) ||
+          'Unknown error';
         throw new Error(`${context}: ${errorMsg}`);
       }
     }
@@ -656,7 +738,7 @@ export class DvtTestmanagedProxyService extends BaseService {
     return isExpectedCloseError(error);
   }
 
-  private archiveValue(value: any): Buffer {
+  private archiveValue(value: unknown): Buffer {
     const encoder = new TestmanagerdEncoder();
     const archived = encoder.encode(value);
     return createBinaryPlist(archived);
@@ -708,8 +790,10 @@ export class DvtTestmanagedProxyService extends BaseService {
           break;
         }
 
-        default:
-          throw new Error(`Unsupported auxiliary type: ${auxValue.type}`);
+        default: {
+          const unsupported: never = auxValue;
+          throw new Error(`Unsupported auxiliary type: ${(unsupported as {type: number}).type}`);
+        }
       }
     }
 
@@ -722,7 +806,7 @@ export class DvtTestmanagedProxyService extends BaseService {
     return Buffer.concat([header, itemsData]);
   }
 
-  private parseAuxiliaryData(buffer: Buffer): any[] {
+  private parseAuxiliaryData(buffer: Buffer): PlistValue[] {
     if (buffer.length < 16) {
       return [];
     }
@@ -749,8 +833,8 @@ export class DvtTestmanagedProxyService extends BaseService {
    * Each entry is: [type:4][value...] where type determines the value format.
    * Keys are always null (type 0x0A), values follow immediately after.
    */
-  private parseAuxiliaryPrimitiveDictionary(buffer: Buffer): any[] {
-    const values: any[] = [];
+  private parseAuxiliaryPrimitiveDictionary(buffer: Buffer): PlistValue[] {
+    const values: PlistValue[] = [];
     let offset = 0;
 
     while (offset + 4 <= buffer.length) {
@@ -782,12 +866,12 @@ export class DvtTestmanagedProxyService extends BaseService {
     return values;
   }
 
-  private readPrimitiveDictEntry(buffer: Buffer, offset: number): {data: any; newOffset: number} {
+  private readPrimitiveDictEntry(buffer: Buffer, offset: number): {data: PlistValue; newOffset: number} {
     return readPrimitiveDictEntry(buffer, offset);
   }
 
-  private parseAuxiliaryStandard(buffer: Buffer): any[] {
-    const values: any[] = [];
+  private parseAuxiliaryStandard(buffer: Buffer): PlistValue[] {
+    const values: PlistValue[] = [];
     let offset = 16;
 
     const totalSize = buffer.readBigUInt64LE(8);
@@ -817,7 +901,7 @@ export class DvtTestmanagedProxyService extends BaseService {
     return values;
   }
 
-  private parseAuxiliaryValue(buffer: Buffer, type: number, offset: number): {data: any; newOffset: number} {
+  private parseAuxiliaryValue(buffer: Buffer, type: number, offset: number): {data: PlistValue; newOffset: number} {
     switch (type) {
       case DTX_CONSTANTS.AUX_TYPE_INT32:
         return {
@@ -835,7 +919,7 @@ export class DvtTestmanagedProxyService extends BaseService {
         const length = buffer.readUInt32LE(offset);
         const plistData = buffer.subarray(offset + 4, offset + 4 + length);
 
-        let parsed: any;
+        let parsed: PlistValue;
         try {
           parsed = parseBinaryPlist(plistData);
         } catch (error) {
@@ -874,7 +958,7 @@ export function isExpectedCloseError(error: unknown): boolean {
 /**
  * Read a single PrimitiveDictionary entry from a buffer.
  */
-export function readPrimitiveDictEntry(buffer: Buffer, offset: number): {data: any; newOffset: number} {
+export function readPrimitiveDictEntry(buffer: Buffer, offset: number): {data: PlistValue; newOffset: number} {
   const type = buffer.readUInt32LE(offset);
   offset += 4;
 
@@ -905,7 +989,7 @@ export function readPrimitiveDictEntry(buffer: Buffer, offset: number): {data: a
       }
 
       // For bytearrays, try to decode as NSKeyedArchiver plist
-      let parsed: any = data;
+      let parsed: PlistValue = data;
       try {
         const plistData = parseBinaryPlist(data);
         parsed = decodeNSKeyedArchiver(plistData);

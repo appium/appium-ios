@@ -15,7 +15,7 @@ The primary input is the HEVC stream of `appium-ios-remotexpc`'s `ScreenStreamCa
 > **Status:** HEVC → MJPEG works on every platform (bundled LGPL FFmpeg, software decode). H.264 output works on
 > macOS (VideoToolbox) and Windows (Media Foundation); everywhere else (and when those fail to open) it falls back to
 > Cisco's OpenH264 once [installed by the client](#software-h264-openh264), and throws `MediaProxyEncoderUnavailableError` if it
-> is not installed. Hardware encoders for Linux are still to come. The package is not released.
+> is not installed. Hardware encoders for Linux are still to come.
 
 The input is treated as a **live stream**: the native side buffers at most 8 access units and, when
 it falls behind, drops to the next keyframe instead of adding latency. Feeding a file faster than
@@ -45,6 +45,15 @@ Lower level: `createTranscoder(opts)` returns a `Transcoder` with `push()`, `uni
 (flush, then finish) and `close()` (stop consuming and discard output now; the promise resolves once the
 native side has drained its few queued units and freed the codecs). Always call one of them.
 
+`setRotation(degrees)` turns the picture while streaming (see `rotation` below). It takes effect with the next frame; a
+quarter turn swaps the output's width and height, so the encoder starts a new stream with a keyframe (a new SPS for
+H.264, a differently sized JPEG for MJPEG) and the consumer sees the new size.
+
+`requestKeyFrame()` makes the next H.264 output a keyframe, for a consumer that joins a running stream. It takes
+effect with the next pushed unit, so the source must keep sending, and each call forces another keyframe once
+that unit is in, so coalesce requests when several consumers share one transcoder. It does nothing for MJPEG
+(every frame is standalone) or after `end()`/`close()`.
+
 ## Building from source
 
 The addon links a minimal LGPL FFmpeg (HEVC and AAC decoders, MJPEG and AAC encoders, swscale) pinned in
@@ -69,6 +78,33 @@ libs it needs (and `ffmpeg-build-info.txt`, the exact `configure` line).
 | `scale` (mjpeg)      | 100       | Percent of the source resolution, > 0 and <= 100      |
 | `audio` (h264)       | false     | Also transcode the device audio, see [Audio](#audio)  |
 | `audioSpecificConfig` (h264) | 480-sample ELD | `AudioSpecificConfig` of the pushed audio  |
+| `videoClockRate`     | 24,000    | Hz of the RTP timestamps you push, finite and > 0, see below |
+| `crop`               | none      | `{width, height}`, positive even integers: the visible top-left part of the picture |
+| `rotation`           | 0         | Clockwise degrees (0, 90, 180, 270) that make the picture upright; see `setRotation()` |
+
+`videoClockRate` is not a coresim option, since coresim has no RTP input. The device's screen stream advances its
+RTP timestamps by 400 ticks per frame at 60 fps, which is a 24 kHz clock (measured on an iPad, iPadOS 27.0.1;
+other devices are not verified), not the 90 kHz of RFC 7798. A wrong value scales the whole timeline: too high
+makes it run slow, so the `fps` limit drops most frames and every `timestampMicros` is wrong. If you feed HEVC
+from any other source, for example a file you stamped at 90 kHz, set it explicitly.
+
+`crop` and `rotation` are not coresim options either. The device pads its stream to a multiple of 16 with black
+(1632x2176 for a 1620x2160 display) and always streams the display's native portrait buffer, so a landscape UI
+arrives turned by 90 degrees. Take the visible size and the orientation from CoreDevice's `getDisplayInfo()`
+(`displays[].currentMode.size` and `displays[].currentOrientation`: `rot0`, `rot90`, `rot180` or `rot270`, which
+are also the clockwise degrees to pass as `rotation`). The crop is applied first, from the top-left corner and
+without a copy, then the picture is scaled and turned, so `scale` and the output size refer to the cropped,
+turned picture. A crop larger than the picture keeps the whole picture.
+
+Some devices scale the screen into a smaller top-left part of the frame for a while (an iPad (A16) on iPadOS 27.0
+codes 1632x2176 of its 1648x2384 frames after most keyframes) and switch back without a keyframe; their own decoder
+then predicts from reference pictures scaled to the new size. Each picture reports its size: remotexpc passes it as
+`VideoAccessUnit.size` when the version in use provides it (pass the unit to `push()` as it is), otherwise it is read from the trailer after the
+picture's slice data. The pipeline follows it: it scales the reference pictures before decoding a picture of another size
+and scales the picture back up, so the output keeps the full frame size and `crop` stays in full-frame pixels. This
+covers 8-bit 4:2:0 streams, which is what the devices send; in any other pixel format the sizes are ignored and the
+picture is decoded as it is.
+Without this, the picture smears until the next keyframe.
 
 Options, defaults and validation (`RangeError`) match coresim's `VideoStreamOptions` and
 `JpegStreamOptions`. Android-only options (`resolution`, `localPort`, ...) are not supported.
@@ -83,7 +119,7 @@ for await (const unit of transcode(capture.accessUnits(), {codec: 'h264', audio:
 ```
 
 With `createTranscoder` call `pushAudio({data, timestamp, receivedAt})` next to `push()`. `sequence` counts per track;
-`timestampMicros` is on one clock. Each track is rebased with its own RTP clock (90 kHz video, 48 kHz audio) and the tracks
+`timestampMicros` is on one clock. Each track is rebased with its own RTP clock (24 kHz video as the device sends it, 48 kHz audio) and the tracks
 are offset by when their first unit arrived (`receivedAt`, the `performance.now()` remotexpc stamps; the push time
 otherwise), since remotexpc exposes no RTCP sender report to map the two clocks. The audio source ends with the video and a
 failing audio source fails the stream. Audio is never dropped by a video resync.
@@ -104,7 +140,8 @@ one AAC frame (1024 samples, ~21 ms) plus the ELD unit being waited for (≤ 10 
 
 Without a hardware encoder (Linux, some VMs), H.264 uses Cisco's OpenH264. This package never bundles or
 downloads it: **the client package (e.g. the driver) installs it and points `MEDIA_PROXY_OPENH264_PATH` at it**.
-Without it, `createTranscoder({codec: 'h264'})` throws `MediaProxyEncoderUnavailableError`.
+Without it, `createTranscoder({codec: 'h264'})` throws `MediaProxyEncoderUnavailableError`;
+`listH264Encoders()` tells beforehand (it returns the encoders that can open here, empty if none).
 
 Each end user must fetch Cisco's signed binary from Cisco under
 [Cisco's binary license](https://www.openh264.org/BINARY_LICENSE.txt) (that is what the patent grant covers), so do it on the

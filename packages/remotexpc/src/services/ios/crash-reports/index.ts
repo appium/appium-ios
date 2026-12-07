@@ -6,6 +6,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 
 import {util} from '@appium/support';
 
+import {formatError} from '../../../lib/format-error.js';
 import {createLockdownServiceForTunnel} from '../../../lib/lockdown/index.js';
 import {getLogger} from '../../../lib/logger.js';
 import {DEFAULT_TUNNEL_SERVICE_WAIT_MS, resolveTunnelService} from '../../../lib/tunnel/tunnel-service-resolver.js';
@@ -190,7 +191,7 @@ export class CrashReportsService {
       waitMs: DEFAULT_TUNNEL_SERVICE_WAIT_MS,
     });
 
-    const socket = await createRawServiceSocket(host, port);
+    const socket = await createRawServiceSocket(host, port, CrashReportsService.RSD_CRASH_MOVER_NAME);
     try {
       const ack = await readExact(socket, 5, 10000);
       const expectedAck = Buffer.from('ping\0', 'utf8');
@@ -402,12 +403,10 @@ export class CrashReportsService {
         try {
           notification = await notificationProxy.expectNotification(remainingMs);
         } catch (error) {
-          throw new Error(
-            `Timed out after ${timeoutMs}ms waiting for sysdiagnose completion: ${(error as Error).message}`,
-            {
-              cause: error,
-            },
-          );
+          // Not every failure is a timeout: a closed connection rejects the receive at once
+          throw new Error(`Failed to wait for sysdiagnose completion: ${(error as Error).message}`, {
+            cause: error,
+          });
         }
 
         if (notification.Name === SYSDIAGNOSE_STOPPED_NOTIFICATION) {
@@ -448,7 +447,7 @@ export class CrashReportsService {
         lockdown.close();
       }
     } catch (error) {
-      log.warn(`Could not read the device clock, assuming it matches the local clock: ${error}`);
+      log.warn(`Could not read the device clock, assuming it matches the local clock: ${formatError(error)}`);
       return 0;
     }
   }

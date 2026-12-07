@@ -1,6 +1,8 @@
 import {EventEmitter} from 'node:events';
 import net from 'node:net';
 
+import {runInBackground} from '../background.js';
+import {formatError} from '../format-error.js';
 import {getLogger} from '../logger.js';
 import {Http2Constants} from './constants.js';
 import {DataFrame} from './handshake-frames.js';
@@ -249,7 +251,7 @@ export class RemoteXpcFramedTransport extends EventEmitter {
         return;
       }
       log.error(`RemoteXPC transport error: ${error.message}`);
-      this.emit('error', error);
+      this.emitError(error);
     });
     socket.on('close', () => {
       if (superseded()) {
@@ -269,7 +271,7 @@ export class RemoteXpcFramedTransport extends EventEmitter {
     try {
       frames = this.frameParser.append(chunk);
     } catch (error) {
-      this.emit('error', error instanceof Error ? error : new Error(String(error)));
+      this.emitError(error instanceof Error ? error : new Error(String(error)));
       return;
     }
 
@@ -405,10 +407,19 @@ export class RemoteXpcFramedTransport extends EventEmitter {
   private failConnection(reason: string): void {
     this.desynced = true;
     this.connected = false;
-    this.close().catch((error: unknown) => {
-      log.debug(`Failed to close a failed RemoteXPC transport: ${error}`);
+    runInBackground(this.close(), (e) => {
+      log.debug(`Failed to close a failed RemoteXPC transport: ${formatError(e)}`);
     });
-    this.emit('error', new Error(reason));
+    this.emitError(new Error(reason));
+  }
+
+  /** Node throws an `'error'` nobody listens to, which would crash the process on a peer reset. */
+  private emitError(error: Error): void {
+    if (this.listenerCount('error') === 0) {
+      log.warn(`Dropping an unhandled RemoteXPC transport error: ${error.message}`);
+      return;
+    }
+    this.emit('error', error);
   }
 
   /**

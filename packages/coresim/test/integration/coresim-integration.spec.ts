@@ -307,14 +307,20 @@ interface RuntimeFixture {
  * One (runtime, compatible device type) pair per distinct simulator runtime actually installed —
  * borrowed from an existing device rather than guessed out of supportedDeviceTypes() (which
  * includes watchOS/tvOS/visionOS types that aren't compatible with an iOS runtime), so
- * createDevice is guaranteed to succeed against every entry this returns.
+ * createDevice is guaranteed to succeed against every entry this returns. Duo types are skipped:
+ * their several main displays make the display-less capture APIs ambiguous by design.
  */
 async function availableRuntimeFixtures(sim: NativeSimctl): Promise<RuntimeFixture[]> {
   const [runtimes, devices] = await Promise.all([sim.getSupportedRuntimes(), sim.getDevices()]);
   const runtimeById = new Map(runtimes.map((r) => [r.identifier, r]));
   const deviceTypeByRuntime = new Map<string, string>();
   for (const device of devices) {
-    if (device.runtimeIdentifier && device.deviceTypeIdentifier && !deviceTypeByRuntime.has(device.runtimeIdentifier)) {
+    if (
+      device.runtimeIdentifier &&
+      device.deviceTypeIdentifier &&
+      !/duo/i.test(device.deviceTypeIdentifier) &&
+      !deviceTypeByRuntime.has(device.runtimeIdentifier)
+    ) {
       deviceTypeByRuntime.set(device.runtimeIdentifier, device.deviceTypeIdentifier);
     }
   }
@@ -482,6 +488,19 @@ describe('NativeSimctl integration', () => {
 
       it('configures the booted device (location, Darwin notification)', async () => {
         await sim.setLocation(device!.udid, 37.7749, -122.4194);
+        await sim.setLocation(device!.udid, 46.5584, 8.561, 2106.5);
+        await sim.setLocation(device!.udid, 31.5, 35.5, -415.25);
+        await assert.rejects(sim.setLocation(device!.udid, 31.5, 35.5, Number.NaN), /altitude must be a finite number/);
+        await assert.rejects(sim.setLocation(device!.udid, Number.NaN, 35.5), /latitude must be a finite number/);
+        await assert.rejects(
+          sim.setLocation(device!.udid, 31.5, Number.POSITIVE_INFINITY, 100),
+          /longitude must be a finite number/,
+        );
+        await assert.rejects(sim.setLocation(device!.udid, 90.5, 35.5), /latitude must be between -90 and 90/);
+        await assert.rejects(
+          sim.setLocation(device!.udid, 31.5, -180.5, 100),
+          /longitude must be between -180 and 180/,
+        );
         await sim.clearLocation(device!.udid);
         await sim.postDarwinNotification(device!.udid, 'io.appium.coresim.test');
       });
@@ -1118,6 +1137,38 @@ describe('NativeSimctl integration', () => {
         }
       });
 
+      it('produces a keyframe on request even when the screen is static', async (t) => {
+        let stream: Awaited<ReturnType<typeof sim.startVideoStream>>;
+        try {
+          stream = await sim.startVideoStream(device!.udid, {fps: 10});
+        } catch (err) {
+          if (err instanceof NativeSimUnavailableError) {
+            return t.skip(`video streaming unavailable on this CoreSimulator: ${err.message}`);
+          }
+          throw err;
+        }
+
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        const units: Array<{isKeyFrame: boolean; sequence: number}> = [];
+        try {
+          for await (const unit of stream.accessUnits(controller.signal)) {
+            units.push(unit);
+            if (units.length === 2) {
+              break;
+            }
+            // Nothing repaints the screen from here on, so only the request can yield another unit
+            stream.requestKeyFrame();
+          }
+        } finally {
+          clearTimeout(timeout);
+          await stream.stop();
+        }
+
+        assert.strictEqual(units.length, 2, 'expected a second unit after requesting a keyframe');
+        assert.strictEqual(units[1].isKeyFrame, true, 'the unit after the request must be a keyframe');
+      });
+
       it('keeps streaming past an orientation poll tick without crashing', async (t) => {
         // Rotation content correctness was verified manually — this suite's shared device can't
         // reliably rotate (see "accepts setOrientation" above). Crash-safety only: run past the
@@ -1493,6 +1544,20 @@ describe('NativeSimctl integration', () => {
           await sim.removeApp(device!.udid, UICATALOG_BUNDLE_ID);
           assert.strictEqual(await sim.isAppInstalled(device!.udid, UICATALOG_BUNDLE_ID), false);
         });
+
+        it('says why an app install failed', async () => {
+          const tmpDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'coresim-bad-app-'));
+          const bundlePath = path.join(tmpDir, 'NoInfoPlist.app');
+          try {
+            await fs.promises.mkdir(bundlePath);
+            await assert.rejects(
+              sim.installApp(device!.udid, bundlePath),
+              (err: unknown) => err instanceof NativeSimOperationError && /bundle ID/i.test(err.message),
+            );
+          } finally {
+            await fs.promises.rm(tmpDir, {recursive: true, force: true});
+          }
+        });
       }
 
       it('spawns a process with live stdout and reports a clean exit', async () => {
@@ -1604,11 +1669,63 @@ describe('NativeSimctl integration', () => {
         }
       });
 
+      // Second to last, since it leaves the device Shutdown like the erase test below. A stream keeps
+      // its display's surface between polls and only looks it up again once a second (see
+      // CLAUDE.md), so it must still notice the device going away instead of polling a dead surface
+      // forever.
+      it('ends running video and JPEG streams with an error once the device shuts down', async (t) => {
+        let video: Awaited<ReturnType<typeof sim.startVideoStream>> | undefined;
+        let jpeg: Awaited<ReturnType<typeof sim.startJpegStream>> | undefined;
+        try {
+          video = await sim.startVideoStream(device!.udid, {fps: 10});
+          jpeg = await sim.startJpegStream(device!.udid, {fps: 10});
+        } catch (err) {
+          await video?.stop();
+          if (err instanceof NativeSimUnavailableError) {
+            return t.skip(`streaming unavailable on this CoreSimulator: ${err.message}`);
+          }
+          throw err;
+        }
+        const controller = new AbortController();
+        // An aborted consumer returns instead of throwing, which fails assert.rejects below.
+        const timeout = setTimeout(() => controller.abort(), 30000);
+        const drain = async (units: AsyncIterable<unknown>): Promise<void> => {
+          for await (const unit of units) {
+            void unit;
+          }
+        };
+        // The stream must end because its display lookup says the display is gone, which is an
+        // error in the lookup's own domain. An encoder failure or the JPEG stall timeout would be
+        // a different way to end, and is not what this test is about.
+        const displayIsGone = (err: unknown): boolean =>
+          err instanceof NativeSimOperationError && err.domain === 'io.appium.coresim.Screenshot';
+        const ended = Promise.all([
+          assert.rejects(drain(video.accessUnits(controller.signal)), displayIsGone),
+          assert.rejects(drain(jpeg.frames(controller.signal)), displayIsGone),
+        ]);
+        // Awaited below on every path, but a failing shutdownDevice() gets there first. Without
+        // this, the rejection it leaves behind would surface as unhandled in some later test.
+        ended.catch(() => {});
+        try {
+          await sim.shutdownDevice(device!.udid);
+          await ended;
+        } finally {
+          clearTimeout(timeout);
+          await video.stop();
+          await jpeg.stop();
+        }
+      });
+
       // Last: eraseDevice requires Shutdown (see CLAUDE.md), and leaves the device that way — no
       // later test here can assume Booted again. The outer after() hook tolerates this without
       // rebooting the device just to shut it down a second time.
       it('erases the device once shut down', async () => {
-        await sim.shutdownDevice(device!.udid);
+        // Normally Shutdown already (the stream test above); shutdownDevice() rejects on such a
+        // device rather than being a no-op, so only call it if that test was skipped or filtered out.
+        const current = (await sim.getDevices()).find((d) => d.udid === device!.udid);
+        if (current?.state === SimDeviceState.Booted) {
+          await sim.shutdownDevice(device!.udid);
+        }
         await sim.eraseDevice(device!.udid);
         assert.strictEqual(
           (await sim.getDevices()).find((d) => d.udid === device!.udid)?.state,

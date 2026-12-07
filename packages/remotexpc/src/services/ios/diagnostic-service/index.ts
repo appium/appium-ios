@@ -1,5 +1,6 @@
 import {util} from '@appium/support';
 
+import {formatError, formatValue} from '../../../lib/format-error.js';
 import {getLogger} from '../../../lib/logger.js';
 import {PlistServiceDecoder} from '../../../lib/plist/plist-decoder.js';
 import type {DiagnosticsService as DiagnosticsServiceInterface, PlistDictionary} from '../../../lib/types.js';
@@ -29,7 +30,7 @@ class DiagnosticsService extends BaseService implements DiagnosticsServiceInterf
 
       return await this.sendRequest(request);
     } catch (error) {
-      log.error(`Error restarting device: ${error}`);
+      log.error(`Error restarting device: ${formatError(error)}`);
       throw error;
     }
   }
@@ -46,7 +47,7 @@ class DiagnosticsService extends BaseService implements DiagnosticsServiceInterf
 
       return await this.sendRequest(request);
     } catch (error) {
-      log.error(`Error shutting down device: ${error}`);
+      log.error(`Error shutting down device: ${formatError(error)}`);
       throw error;
     }
   }
@@ -63,7 +64,7 @@ class DiagnosticsService extends BaseService implements DiagnosticsServiceInterf
 
       return await this.sendRequest(request);
     } catch (error) {
-      log.error(`Error putting device to sleep: ${error}`);
+      log.error(`Error putting device to sleep: ${formatError(error)}`);
       throw error;
     }
   }
@@ -116,18 +117,13 @@ class DiagnosticsService extends BaseService implements DiagnosticsServiceInterf
         conn.close();
       }
     } catch (error) {
-      log.error(`Error querying IORegistry: ${error}`);
+      log.error(`Error querying IORegistry: ${formatError(error)}`);
       throw error;
     }
   }
 
   private async connectToDiagnosticService(): Promise<ServiceConnection> {
-    const connection = await this.startLockdownService(DiagnosticsService.RSD_SERVICE_NAME);
-    const startServiceResponse = await connection.receive();
-    if (startServiceResponse?.Request !== 'StartService') {
-      throw new Error(`Expected StartService response, got: ${JSON.stringify(startServiceResponse)}`);
-    }
-    return connection;
+    return await this.startLockdownService(DiagnosticsService.RSD_SERVICE_NAME);
   }
 
   private async sendRequest(request: PlistDictionary, timeout?: number): Promise<PlistDictionary> {
@@ -135,7 +131,7 @@ class DiagnosticsService extends BaseService implements DiagnosticsServiceInterf
     try {
       const response = await conn.sendPlistRequest(request, timeout);
 
-      log.debug(`${request.Request} response received`);
+      log.debug(`${formatValue(request.Request)} response received`);
 
       if (!response) {
         return {};
@@ -186,8 +182,6 @@ class DiagnosticsService extends BaseService implements DiagnosticsServiceInterf
 
   /**
    * Sends an IORegistry request and returns the diagnostics response.
-   * The shim's StartService greeting is drained in connectToDiagnosticService,
-   * so this is a plain single send/recv.
    */
   private async queryIORegistry(
     conn: ServiceConnection,

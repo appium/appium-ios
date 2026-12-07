@@ -11,7 +11,8 @@ an LGPL-only FFmpeg build; TS wrapper under `src/`.
 - `npm run build:prebuilds [-- --arch x64]` — prebuildify + bundles the FFmpeg libs into `prebuilds/<platform>-<arch>` (CI)
 - `node scripts/bench.mjs clip.h265` — real-time fps/latency/RSS-growth report (use a UI-like clip: OpenH264's screen-content mode is tuned for it and is slower on synthetic test patterns)
 - `npm run test:unit` — pure TS, fake native backend, no addon needed
-- `npm run test:integration` — needs the addon (`build:addon` first)
+- `npm run test:integration` — needs the addon (`build:addon` first); the checks that decode the output need the `ffmpeg` CLI and skip
+  without it (`SKIP_WITHOUT_FFMPEG`, `test/helpers/ffmpeg.ts`), unless `MEDIA_PROXY_TEST_REQUIRE_FFMPEG=1` (CI sets it on Ubuntu)
 - `npm run format:cpp:check` / `lint:cpp` — clang-format / clang-tidy over `src/native`
 
 ## Layout
@@ -19,6 +20,8 @@ an LGPL-only FFmpeg build; TS wrapper under `src/`.
 - `src/transcoder.ts` — option validation/defaults, `TimestampConverter` (RTP 32-bit unwrap → µs),
   `Transcoder` (takes an injectable `NativeModule`, which is how unit tests run), `transcode()`.
 - `src/native.ts` — lazy memoized loader; throws `MediaProxyUnavailableError` (never at import).
+- `src/picture-size.ts` — reads the per-picture size trailer the device appends to its slices; `push()` passes it to
+  the native side, which scales the decoder's reference pictures in place when the size changes (`reference_scaler.{h,cc}`).
 - `src/queue.ts` — bounded queue; on overflow drops until the next keyframe (H.264) like coresim's.
 - `src/framing/` — APST (mirrors the Android settings app's streaming-protocol) and MJPEG multipart/HTTP.
 - `src/native/` — C++. `audio_pipeline.{h,cc}` is its own worker (AAC-ELD decode → FIFO → native AAC-LC encode → ADTS
@@ -53,11 +56,11 @@ an LGPL-only FFmpeg build; TS wrapper under `src/`.
 - Input is a live stream: never add unbounded buffering or blocking pushes; tests pace their input.
 - No dependency on remotexpc or coresim; inputs are structural types.
 
-## Not released yet
+## Releasing
 
-The package is `"private": true` and listed in `lerna.json` `ignoreChanges`, so lerna (and the
-`detect-release-packages.mjs` gate built on it) never treats it as changed: merging changes here
-triggers no release run, version bump, tag, or prebuild. To start releasing it: drop `"private"`,
-remove the `ignoreChanges` entry, add it to `PREBUILT` in `scripts/detect-release-packages.mjs`,
-and add a gated `prebuild-media-proxy` job plus artifact merge to `release.yml` (as for tuntap). Also host
-the FFmpeg source tarball (see `THIRD_PARTY_NOTICES.md`) next to the release, per FFmpeg's legal checklist.
+Released through the repo's lerna flow like `tuntap`/`coresim`: `release.yml` runs `media-proxy-prebuild.yml` when the
+package is being published (`PREBUILT` in `scripts/detect-release-packages.mjs`) and merges the artifacts into `prebuilds/`.
+Bumping FFmpeg needs the pins in `build-ffmpeg.sh` and `THIRD_PARTY_NOTICES.md` (the source pointer for the LGPL).
+`reference_scaler.h` relies on libavcodec internals (when `get_buffer2` runs and that decoder-held reference pictures
+can be written in place) and `static_assert`s libavcodec 62.28: any other version fails the build until it is re-checked
+with the `picture-size` integration tests.

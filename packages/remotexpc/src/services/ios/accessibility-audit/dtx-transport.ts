@@ -1,5 +1,7 @@
 import net from 'node:net';
 
+import {runInBackground} from '../../../lib/background.js';
+import {formatError} from '../../../lib/format-error.js';
 import {getLogger} from '../../../lib/logger.js';
 import {createBinaryPlist} from '../../../lib/plist/binary-plist-creator.js';
 import {parseBinaryPlist} from '../../../lib/plist/binary-plist-parser.js';
@@ -25,6 +27,9 @@ const CONNECT_TIMEOUT_MS = 30000;
 /** How long the checkin handshake may take before the socket is torn down. */
 const HANDSHAKE_TIMEOUT_MS = 30000;
 
+/** Default wait for a reply to an invoked selector, in milliseconds. */
+const DEFAULT_REPLY_TIMEOUT_MS = 15000;
+
 /** Safety valve for the checkin loop; iOS 27 sends two plists. */
 const MAX_CHECKIN_PLISTS = 8;
 
@@ -42,7 +47,7 @@ const AUX_INT64_SIZE = 8;
 
 /** Options for {@link AxAuditDtxTransport.invoke}. */
 export interface InvokeOptions {
-  /** How long to wait for the reply, in milliseconds. Defaults to 15000. */
+  /** How long to wait for the reply, in milliseconds. Defaults to 15000 (`DEFAULT_REPLY_TIMEOUT_MS`). */
   timeoutMs?: number;
 }
 
@@ -345,7 +350,7 @@ export class AxAuditDtxTransport extends BaseService {
     // the read flows this transport supports.
     const selector = typeof object === 'string' ? object : '';
     const listeners = selector ? this.inboundListeners.get(selector) : undefined;
-    for (const listener of [...(listeners ?? [])]) {
+    for (const listener of Array.from(listeners ?? [])) {
       // A throwing listener is the caller's bug, not a transport failure.
       try {
         listener(args);
@@ -481,7 +486,7 @@ export class AxAuditDtxTransport extends BaseService {
       return Promise.reject(this.closeError ?? new Error('Connection closed'));
     }
     const identifier = this.nextMessageId++;
-    const {timeoutMs = 15000} = options;
+    const {timeoutMs = DEFAULT_REPLY_TIMEOUT_MS} = options;
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pendingReplies.delete(identifier);
@@ -579,15 +584,15 @@ function parseAuxiliary(buffer: Buffer): unknown[] {
 async function withDeadline<T>(promise: Promise<T>, timeoutMs: number, what: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   let deadlineExpired = false;
-  promise.catch((error) => {
+  runInBackground(promise, (e) => {
     if (deadlineExpired) {
-      log.debug(`${what} failed after its deadline: ${error instanceof Error ? error.message : String(error)}`);
+      log.debug(`${what} failed after its deadline: ${formatError(e)}`);
     }
   });
   try {
     return await Promise.race([
       promise,
-      new Promise<never>((_, reject) => {
+      new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => {
           deadlineExpired = true;
           reject(new Error(`Timed out after ${timeoutMs}ms during ${what}`));
