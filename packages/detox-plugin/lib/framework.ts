@@ -4,25 +4,37 @@ import {fileURLToPath} from 'node:url';
 
 import {strongbox} from '@appium/strongbox';
 import {errors} from 'appium/driver.js';
-import {fs, zip} from 'appium/support.js';
+import {fs, node, util, zip} from 'appium/support.js';
 
-const VENDOR_DIR = fileURLToPath(new URL('../../vendor/', import.meta.url));
+const MODULE_NAME = '@appium/detox-xcuitest-plugin';
 const FRAMEWORK_ZIP = 'Detox-ios-framework.zip';
 const FRAMEWORK_META = 'detox-framework.json';
 const CACHE_NAME = 'appium-detox-xcuitest';
+
+function resolveModuleRoot(): string {
+  const root = node.getModuleRootSync(MODULE_NAME, fileURLToPath(import.meta.url));
+  if (!root) {
+    throw new Error(`Cannot find the root folder of the ${MODULE_NAME} Node.js module`);
+  }
+  return root;
+}
+
+/** The package root, memoized. */
+const getModuleRoot = util.memoize(resolveModuleRoot);
 
 /**
  * Returns the bundled `Detox.framework/Detox`, extracted once into `cacheRoot` (the strongbox container by default).
  * There is no custom path: a client-chosen one would load arbitrary code into the app.
  */
 export async function resolveFramework(cacheRoot: string = strongbox(CACHE_NAME).container): Promise<string> {
-  const archive = path.join(VENDOR_DIR, FRAMEWORK_ZIP);
+  const vendorDir = path.join(getModuleRoot(), 'vendor');
+  const archive = path.join(vendorDir, FRAMEWORK_ZIP);
   if (!(await isFile(archive))) {
     throw new errors.UnknownError(
       `The bundled ${FRAMEWORK_ZIP} is missing (a source checkout?). Run 'npm run fetch-framework' in the package`,
     );
   }
-  const {version} = JSON.parse(await fs.readFile(path.join(VENDOR_DIR, FRAMEWORK_META), 'utf8')) as {version: string};
+  const {version} = JSON.parse(await fs.readFile(path.join(vendorDir, FRAMEWORK_META), 'utf8')) as {version: string};
   const root = path.join(cacheRoot, 'framework', version);
   const binary = path.join(root, 'Detox.framework', 'Detox');
   if (await isFile(binary)) {
