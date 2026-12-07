@@ -21,6 +21,9 @@
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
 
 @interface FBElementCommands (FastTapTestable)
++ (BOOL)getGestureIdByRequest:(FBRouteRequest *)request
+                     gestureId:(NSString **)gestureId
+                         error:(NSError **)error;
 + (id<FBResponsePayload>)tapElement:(XCUIElement *)element
                             offset:(nullable NSValue *)offset
                            request:(nullable FBRouteRequest *)request;
@@ -105,6 +108,17 @@
   XCTAssertEqual(overflow, FBGestureEnqueueResultQueueFull);
   [self releaseSynthesisGate:16];
   XCTAssertTrue([FBGestureQueue waitUntilIdleWithTimeout:2.0]);
+}
+
+- (void)testRejectsANonStringGestureId
+{
+  FBRouteRequest *request = [FBRouteRequest routeRequestWithURL:[NSURL URLWithString:@"http://localhost:8100/wda/tap"]
+                                                       parameters:@{}
+                                                        arguments:@{@"gestureId": @123}];
+  NSString *gestureId = nil;
+  NSError *error = nil;
+  XCTAssertFalse([FBElementCommands getGestureIdByRequest:request gestureId:&gestureId error:&error]);
+  XCTAssertEqualObjects(error.localizedDescription, @"gestureId must be a string");
 }
 
 - (void)testRecoversAStuckGesture
