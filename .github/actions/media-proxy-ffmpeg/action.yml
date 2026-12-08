@@ -38,7 +38,7 @@ runs:
       with:
         path: ${{ steps.target.outputs.dir }}
         key: >-
-          media-proxy-ffmpeg-${{ runner.os }}-${{ steps.target.outputs.arch }}-vaapi${{ inputs.vaapi }}-${{ hashFiles('packages/media-proxy/scripts/ci/build-ffmpeg.sh') }}
+          media-proxy-ffmpeg-${{ runner.os }}-${{ steps.target.outputs.arch }}-vaapi${{ inputs.vaapi }}-${{ hashFiles('packages/media-proxy/scripts/ci/build-ffmpeg.sh', 'packages/media-proxy/scripts/ci/check-vaapi-deps.sh') }}
 
     - name: Install nasm (macOS)
       if: ${{ steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS' && steps.target.outputs.arch == 'x64' }}

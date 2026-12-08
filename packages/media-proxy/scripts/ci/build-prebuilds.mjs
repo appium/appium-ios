@@ -19,9 +19,11 @@ function targetArch(args) {
 
 async function main() {
   const args = process.argv.slice(2);
+  const options = {env: {...process.env, TARGET_ARCH: targetArch(args)}};
+  await run(process.execPath, [BUNDLE_SCRIPT, '--check'], options);
   const prebuildify = createRequire(import.meta.url).resolve('prebuildify/bin.js');
   await run(process.execPath, [prebuildify, '--napi', '--strip', ...args]);
-  await run(process.execPath, [BUNDLE_SCRIPT], {env: {...process.env, TARGET_ARCH: targetArch(args)}});
+  await run(process.execPath, [BUNDLE_SCRIPT], options);
 }
 
 try {

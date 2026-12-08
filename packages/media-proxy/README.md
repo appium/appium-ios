@@ -169,7 +169,11 @@ intend to use.
   transcoder and reports an error. To restart in software, clear `MEDIA_PROXY_VAAPI_DECODE` before
   creating a new transcoder.
 - Crop, scale, rotation and MJPEG encoding run on the CPU. Hardware-decoded frames are downloaded
-  for those operations, and H.264 input frames are uploaded to the encoder.
+  and converted on the CPU even when the output size is unchanged and no transforms are requested.
+  H.264 input frames then go back to the GPU. At high resolutions or frame rates (for example,
+  4K at 60 fps), the transfers and conversion can make hardware decoding slower than software
+  decoding and cause dropped frames under load. Compare both settings at your target resolution
+  and frame rate before enabling `MEDIA_PROXY_VAAPI_DECODE` in production.
 
 Run the hardware integration cases on a Linux host with a working VA-API render device:
 

@@ -1,19 +1,10 @@
 #include "hevc_decoder.h"
 
 #include <algorithm>
-#include <cstdlib>
-#include <string_view>
-
-#ifdef __linux__
-extern "C" {
-#include <libavutil/hwcontext.h>
-}
-#include "vaapi.h"
-#endif
 
 namespace media_proxy {
 
-void HevcDecoder::Start(const AVCodec& codec, int threads) {
+void HevcDecoder::Start(const AVCodec& codec, int threads, bool tryHardware) {
   codec_ = &codec;
   threads_ = threads;
   packet_.reset(av_packet_alloc());
@@ -21,14 +12,11 @@ void HevcDecoder::Start(const AVCodec& codec, int threads) {
   if (!packet_ || !decoded_) {
     throw Fatal("Could not allocate HEVC decoder buffers", AVERROR(ENOMEM));
   }
-#ifdef __linux__
-  const char* enabled = std::getenv("MEDIA_PROXY_VAAPI_DECODE");
-  if (enabled != nullptr && std::string_view(enabled) == "1") {
+  if (tryHardware) {
     // The first access unit tells us whether this stream already needs the software reference scaler.
     mode_ = Mode::TryHardware;
     return;
   }
-#endif
   decoder_ = Open(false);
 }
 
@@ -40,11 +28,9 @@ CodecContext HevcDecoder::Open(bool hardware, const HevcHeaders* headers) {
   ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
   ctx->thread_type = FF_THREAD_SLICE;
   ctx->thread_count = threads_;
-#ifdef __linux__
-  if (hardware && !ConfigureVaapiDecoder(*ctx)) {
+  if (hardware && !device_.ConfigureDecoder(*ctx)) {
     return {};
   }
-#endif
   if (headers != nullptr) {
     headers->Apply(*ctx);
   }
@@ -139,54 +125,6 @@ AVFrame* HevcDecoder::Receive() {
     throw Fatal("HEVC decode failed", ret);
   }
   return decoded_.get();
-}
-
-AVFrame* HevcDecoder::SoftwareFrame(AVFrame* frame) {
-#ifdef __linux__
-  if (frame->format == AV_PIX_FMT_VAAPI) {
-    if (!downloaded_) {
-      downloaded_.reset(av_frame_alloc());
-      downloadBuffer_.reset(av_frame_alloc());
-      if (!downloaded_ || !downloadBuffer_) {
-        throw Fatal("Could not allocate a software HEVC frame", AVERROR(ENOMEM));
-      }
-    }
-    av_frame_unref(downloaded_.get());
-    if (frame->hw_frames_ctx == nullptr) {
-      throw Fatal("Missing VA-API HEVC frame context", AVERROR(EINVAL));
-    }
-    const auto& pool = *reinterpret_cast<const AVHWFramesContext*>(frame->hw_frames_ctx->data);
-    if (pool.width != downloadBuffer_->width || pool.height != downloadBuffer_->height ||
-        pool.sw_format != downloadSourceFormat_) {
-      av_frame_unref(downloadBuffer_.get());
-    }
-    if (const int ret = av_hwframe_transfer_data(downloadBuffer_.get(), frame, 0); ret < 0) {
-      throw Fatal("Could not download a VA-API HEVC frame", ret);
-    }
-    // FFmpeg sets the visible dimensions when it allocates the transfer buffer. Restore the full
-    // surface dimensions for reuse and apply each picture's dimensions and crop to a separate view.
-    downloadBuffer_->width = pool.width;
-    downloadBuffer_->height = pool.height;
-    downloadSourceFormat_ = pool.sw_format;
-    if (const int ret = av_frame_ref(downloaded_.get(), downloadBuffer_.get()); ret < 0) {
-      throw Fatal("Could not reference the software HEVC frame", ret);
-    }
-    downloaded_->width = frame->width;
-    downloaded_->height = frame->height;
-    if (const int ret = av_frame_copy_props(downloaded_.get(), frame); ret < 0) {
-      throw Fatal("Could not copy VA-API HEVC frame properties", ret);
-    }
-    if (const int ret = av_frame_apply_cropping(downloaded_.get(), AV_FRAME_CROP_UNALIGNED); ret < 0) {
-      throw Fatal("Could not apply the VA-API HEVC conformance window", ret);
-    }
-    return downloaded_.get();
-  }
-  if (downloaded_) {
-    av_frame_unref(downloaded_.get());
-    av_frame_unref(downloadBuffer_.get());
-  }
-#endif
-  return frame;
 }
 
 std::pair<int, int> HevcDecoder::ContentSize(const AVFrame& frame) const { return referenceScaler_.ContentSize(frame); }

@@ -22,6 +22,10 @@ on:
         description: Human-readable test name
         required: true
         type: string
+      vaapi:
+        description: Build FFmpeg with Linux VA-API support
+        default: false
+        type: boolean
       run-cpp-format-check:
         description: Run C++ format check (clang-format) before tests
         required: false
@@ -67,7 +71,7 @@ jobs:
         if: ${{ inputs.run-cpp-lint || inputs.test-command == 'test:integration' }}
         uses: ./.github/actions/media-proxy-ffmpeg
         with:
-          vaapi: ${{ runner.os == 'Linux' && '1' || '0' }}
+          vaapi: ${{ inputs.vaapi && '1' || '0' }}
 
       - name: Install clang-format
         if: ${{ contains(inputs.image, 'ubuntu') && inputs.run-cpp-format-check }}
@@ -134,4 +138,6 @@ jobs:
         run: bash packages/media-proxy/scripts/ci/test-hevc-headers.sh
 
       - name: Run ${{ inputs.test-name }}
+        env:
+          MEDIA_PROXY_TEST_EXPECT_VAAPI: ${{ inputs.vaapi && '1' || '0' }}
         run: npm run ${{ inputs.test-command }} --workspace packages/media-proxy

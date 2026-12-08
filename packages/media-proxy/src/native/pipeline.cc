@@ -143,14 +143,16 @@ class Pipeline::Impl {
         appliedRotation_(config.rotation),
         onUnit_(std::move(onUnit)),
         intervalMicros_(std::max<int64_t>(1, std::llround(1e6 / std::max(config.fps, 1.0)))),
-        toleranceMicros_(intervalMicros_ / kToleranceDivisor) {
+        toleranceMicros_(intervalMicros_ / kToleranceDivisor),
+        vaapiDevice_(config.vaapiDevice),
+        decoder_(vaapiDevice_) {
     if (!isH264_ && config.outputCodec != "mjpeg") {
       throw PipelineError{"MediaProxyOptionError", "outputCodec must be 'h264' or 'mjpeg'"};
     }
     const AVCodec* decoder = avcodec_find_decoder(AV_CODEC_ID_HEVC);
     ConfigureLogging();
     if (isH264_) {
-      RequireH264Encoder();
+      RequireH264Encoder(config_.h264Encoder, vaapiDevice_);
     } else {
       mjpeg_ = avcodec_find_encoder(AV_CODEC_ID_MJPEG);
     }
@@ -158,7 +160,7 @@ class Pipeline::Impl {
       throw PipelineError{kEncoderUnavailableError,
                           "The HEVC decoder or the output encoder is missing from this build"};
     }
-    decoder_.Start(*decoder, CodecThreads());
+    decoder_.Start(*decoder, CodecThreads(), config_.vaapiDecode);
     packet_.reset(av_packet_alloc());
     converted_.reset(av_frame_alloc());
     rotated_.reset(av_frame_alloc());
@@ -309,10 +311,13 @@ class Pipeline::Impl {
         params.fps = config_.fps;
         params.bitrate = static_cast<int64_t>(config_.bitrate);
         params.gopFrames = static_cast<int>(std::lround(std::clamp(config_.fps * kGopSeconds, 1.0, kMaxGopFrames)));
-        h264_ = CreateH264Encoder(params, [this](EncodedUnit&& unit) {
-          sawKeyFrame_ = sawKeyFrame_ || unit.isKeyFrame;
-          onUnit_(std::move(unit));
-        });
+        h264_ = CreateH264Encoder(
+            params,
+            [this](EncodedUnit&& unit) {
+              sawKeyFrame_ = sawKeyFrame_ || unit.isKeyFrame;
+              onUnit_(std::move(unit));
+            },
+            config_.h264Encoder, vaapiDevice_);
         openWidth_ = width;
         openHeight_ = height;
       }
@@ -399,6 +404,7 @@ class Pipeline::Impl {
   int64_t toleranceMicros_;
   int64_t nextSlotMicros_ = -1;
   const AVCodec* mjpeg_ = nullptr;
+  VaapiDevice vaapiDevice_;
   std::unique_ptr<H264Encoder> h264_;
   bool sawKeyFrame_ = false;
   int openWidth_ = 0;
@@ -411,7 +417,7 @@ class Pipeline::Impl {
   Sws sws_;
 };
 
-Capabilities Pipeline::Probe() {
+Capabilities Pipeline::Probe(const std::string& vaapiDevice, const std::optional<std::string>& h264Encoder) {
   ConfigureLogging();
   Capabilities caps;
   if (const AVCodec* decoder = avcodec_find_decoder(AV_CODEC_ID_HEVC); decoder != nullptr) {
@@ -426,7 +432,8 @@ Capabilities Pipeline::Probe() {
   if (const AVCodec* encoder = avcodec_find_encoder(AV_CODEC_ID_AAC); encoder != nullptr) {
     caps.encoders.emplace_back(encoder->name);
   }
-  for (std::string& name : H264EncoderNames()) {
+  VaapiDevice device(vaapiDevice);
+  for (std::string& name : H264EncoderNames(h264Encoder, device)) {
     caps.encoders.push_back(std::move(name));
   }
   return caps;

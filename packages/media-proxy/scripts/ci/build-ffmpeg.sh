@@ -36,7 +36,16 @@ else
   RECIPE_HASH="$(shasum -a 256 "${BASH_SOURCE[0]}" | cut -c1-12)"
 fi
 MARKER="$PREFIX/.built-$FFMPEG_VERSION-$RECIPE_HASH-vaapi$VAAPI"
+check_vaapi_deps() {
+  if [ "$PLATFORM" = linux ]; then
+    local mode=absent
+    if [ "$VAAPI" = 1 ]; then mode=required; fi
+    bash "$PKG_DIR/scripts/ci/check-vaapi-deps.sh" "$mode" \
+      "$PREFIX"/lib/libavcodec-appium.so "$PREFIX"/lib/libavutil-appium.so "$PREFIX"/lib/libswscale-appium.so
+  fi
+}
 if [ -f "$MARKER" ] && [ -z "${FORCE:-}" ]; then
+  check_vaapi_deps
   echo "FFmpeg $FFMPEG_VERSION already built in $PREFIX (FORCE=1 to rebuild)"
   exit 0
 fi
@@ -113,6 +122,7 @@ rm -rf "$PREFIX/include" "$PREFIX/lib" "$PREFIX/bin" "$PREFIX/share"
 ./configure "${ARGS[@]}"
 make -j"$JOBS"
 make install
+check_vaapi_deps
 cp COPYING.LGPLv2.1 "$PREFIX/"
 if [ "$PLATFORM" = linux ]; then
   readelf -d "$PREFIX/lib/libavcodec-appium.so" | grep -E 'RUNPATH|RPATH' | grep -q 'ORIGIN' \

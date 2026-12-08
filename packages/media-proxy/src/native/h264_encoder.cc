@@ -2,7 +2,6 @@
 
 #include <array>
 #include <atomic>
-#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -19,8 +18,14 @@ namespace media_proxy {
 
 namespace {
 
-using Factory = std::unique_ptr<H264Encoder> (*)(const H264Params&, const H264Encoder::Sink&);
-using Probe = void (*)(const H264Params&);
+using Factory = std::unique_ptr<H264Encoder> (*)(const H264Params&, const H264Encoder::Sink&, VaapiDevice&);
+using Probe = void (*)(const H264Params&, VaapiDevice&);
+
+template <auto Create>
+std::unique_ptr<H264Encoder> CreateWithoutVaapi(const H264Params& params, const H264Encoder::Sink& sink,
+                                                VaapiDevice& /*device*/) {
+  return Create(params, sink);
+}
 
 struct Backend {
   const char* name;
@@ -32,21 +37,21 @@ struct Backend {
 // Best first: platform hardware, then OpenH264 (only once its library has been installed).
 std::array<Backend, 2> g_backends{{
 #ifdef __APPLE__
-    {"h264_videotoolbox", CreateVideoToolboxEncoder, false},
+    {"h264_videotoolbox", CreateWithoutVaapi<CreateVideoToolboxEncoder>, false},
 #elif defined(_WIN32)
-    {"h264_mf", CreateMediaFoundationEncoder, false},
+    {"h264_mf", CreateWithoutVaapi<CreateMediaFoundationEncoder>, false},
 #elif defined(__linux__)
     {"h264_vaapi", CreateVaapiEncoder, false, ProbeVaapiEncoder},
 #else
     {"", nullptr, false},
 #endif
-    {"libopenh264", CreateOpenH264Encoder, false},
+    {"libopenh264", CreateWithoutVaapi<CreateOpenH264Encoder>, false},
 }};
 
 // Opening a throwaway session is the only reliable test (VMs and some machines have no usable encoder). Only a
 // success is cached for backends with a fixed device. A custom probe manages its own cache policy.
 // Failures can be transient, so the next call tries again.
-bool Usable(Backend& backend, std::string* reason = nullptr) {
+bool Usable(Backend& backend, VaapiDevice& device, std::string* reason = nullptr) {
   if (backend.create == nullptr) {
     return false;
   }
@@ -56,10 +61,10 @@ bool Usable(Backend& backend, std::string* reason = nullptr) {
   constexpr H264Params kProbe{320, 240, 30, 1'000'000, 60};
   try {
     if (backend.probe != nullptr) {
-      backend.probe(kProbe);
+      backend.probe(kProbe, device);
       return true;
     }
-    const bool usable = backend.create(kProbe, [](EncodedUnit&&) {}) != nullptr;
+    const bool usable = backend.create(kProbe, [](EncodedUnit&&) {}, device) != nullptr;
     backend.usable.store(usable);
     return usable;
   } catch (const PipelineError& err) {
@@ -73,22 +78,20 @@ bool Usable(Backend& backend, std::string* reason = nullptr) {
 constexpr const char* kOverrideVariable = "MEDIA_PROXY_H264_ENCODER";
 
 // The override restricts every lookup to one backend (diagnostics).
-bool Selected(const Backend& backend) {
-  const char* forced = std::getenv(kOverrideVariable);
-  return backend.create != nullptr && (forced == nullptr || std::string(forced) == backend.name);
+bool Selected(const Backend& backend, const std::optional<std::string>& forced) {
+  return backend.create != nullptr && (!forced || *forced == backend.name);
 }
 
 constexpr const char* kDocsUrl =
     "https://github.com/appium/appium-ios/tree/main/packages/media-proxy#software-h264-openh264";
 
-PipelineError Unavailable(std::vector<std::string> reasons) {
-  const char* forced = std::getenv(kOverrideVariable);
-  if (forced != nullptr) {
+PipelineError Unavailable(std::vector<std::string> reasons, const std::optional<std::string>& forced) {
+  if (forced) {
     std::string known;
     for (const Backend& backend : g_backends) {
       known += backend.create == nullptr ? "" : (known.empty() ? "" : ", ") + std::string(backend.name);
     }
-    reasons.insert(reasons.begin(), std::string(kOverrideVariable) + "='" + forced +
+    reasons.insert(reasons.begin(), std::string(kOverrideVariable) + "='" + *forced +
                                         "' restricts the choice to that encoder (known: " + known + ")");
   }
   std::string message = "No H.264 encoder is available";
@@ -102,44 +105,45 @@ PipelineError Unavailable(std::vector<std::string> reasons) {
 
 }  // namespace
 
-std::vector<std::string> H264EncoderNames() {
+std::vector<std::string> H264EncoderNames(const std::optional<std::string>& forced, VaapiDevice& device) {
   std::vector<std::string> names;
   for (Backend& backend : g_backends) {
-    if (Selected(backend) && Usable(backend)) {
+    if (Selected(backend, forced) && Usable(backend, device)) {
       names.emplace_back(backend.name);
     }
   }
   return names;
 }
 
-void RequireH264Encoder() {
+void RequireH264Encoder(const std::optional<std::string>& forced, VaapiDevice& device) {
   std::vector<std::string> reasons;
   for (Backend& backend : g_backends) {
     std::string reason;
-    if (!Selected(backend)) {
+    if (!Selected(backend, forced)) {
       continue;
     }
-    if (Usable(backend, &reason)) {
+    if (Usable(backend, device, &reason)) {
       return;
     }
     reasons.push_back(std::move(reason));
   }
-  throw Unavailable(std::move(reasons));
+  throw Unavailable(std::move(reasons), forced);
 }
 
-std::unique_ptr<H264Encoder> CreateH264Encoder(const H264Params& params, const H264Encoder::Sink& sink) {
+std::unique_ptr<H264Encoder> CreateH264Encoder(const H264Params& params, const H264Encoder::Sink& sink,
+                                               const std::optional<std::string>& forced, VaapiDevice& device) {
   std::vector<std::string> reasons;
   for (Backend& backend : g_backends) {
-    if (!Selected(backend)) {
+    if (!Selected(backend, forced)) {
       continue;
     }
     try {
-      return backend.create(params, sink);
+      return backend.create(params, sink, device);
     } catch (const PipelineError& err) {
       reasons.push_back(std::string(backend.name) + ": " + err.message);
     }
   }
-  throw Unavailable(reasons);
+  throw Unavailable(std::move(reasons), forced);
 }
 
 }  // namespace media_proxy

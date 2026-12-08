@@ -6,19 +6,22 @@
 #include "ffmpeg_util.h"
 #include "hevc_headers.h"
 #include "reference_scaler.h"
+#include "vaapi.h"
 
 namespace media_proxy {
 
 class HevcDecoder {
  public:
-  void Start(const AVCodec& codec, int threads);
+  explicit HevcDecoder(VaapiDevice& device) : device_(device) {}
+
+  void Start(const AVCodec& codec, int threads, bool tryHardware);
   bool Push(const std::vector<uint8_t>& data, int64_t pts, bool keyFrame, int pictureWidth, int pictureHeight);
   bool Finish();
 
   // Returns the next decoded picture, or nullptr when the decoder needs more input.
   AVFrame* Receive();
   // Downloads an accepted hardware picture when needed. The returned frame is valid until the next call.
-  AVFrame* SoftwareFrame(AVFrame* frame);
+  AVFrame* SoftwareFrame(AVFrame* frame) { return downloader_.SoftwareFrame(frame); }
   [[nodiscard]] std::pair<int, int> ContentSize(const AVFrame& frame) const;
 
  private:
@@ -27,6 +30,7 @@ class HevcDecoder {
   CodecContext Open(bool hardware, const HevcHeaders* headers = nullptr);
   bool PrepareFor(const std::vector<uint8_t>& data, bool keyFrame, bool tagged);
 
+  VaapiDevice& device_;
   const AVCodec* codec_ = nullptr;
   int threads_ = 0;
   Mode mode_ = Mode::Software;
@@ -37,11 +41,7 @@ class HevcDecoder {
   CodecContext decoder_;
   Packet packet_;
   Frame decoded_;
-#ifdef __linux__
-  Frame downloadBuffer_;
-  AVPixelFormat downloadSourceFormat_ = AV_PIX_FMT_NONE;
-  Frame downloaded_;
-#endif
+  VaapiFrameDownloader downloader_;
 };
 
 }  // namespace media_proxy

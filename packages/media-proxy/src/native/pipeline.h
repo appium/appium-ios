@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -31,6 +32,10 @@ struct PipelineConfig {
   int cropHeight = 0;
   // Clockwise degrees (0, 90, 180 or 270) that make the decoded picture upright; changeable with SetRotation().
   int rotation = 0;
+  // Environment selections captured before the pipeline starts its worker.
+  bool vaapiDecode = false;
+  std::string vaapiDevice;
+  std::optional<std::string> h264Encoder;
 };
 
 struct EncodedUnit {
@@ -54,7 +59,7 @@ struct Capabilities {
 // HEVC access units in, encoded units out, on a dedicated worker thread. Pure C++/FFmpeg: no N-API.
 class Pipeline {
  public:
-  static Capabilities Probe();
+  static Capabilities Probe(const std::string& vaapiDevice, const std::optional<std::string>& h264Encoder);
 
   using UnitCallback = std::function<void(EncodedUnit&&)>;
   using ErrorCallback = std::function<void(PipelineError&&)>;

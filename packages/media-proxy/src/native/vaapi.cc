@@ -1,6 +1,5 @@
 #include "vaapi.h"
 
-#include <cstdlib>
 #include <mutex>
 #include <set>
 #include <utility>
@@ -16,23 +15,6 @@ namespace media_proxy {
 
 namespace {
 
-std::string DeviceSelection() {
-  const char* device = std::getenv("MEDIA_PROXY_VAAPI_DEVICE");
-  return device == nullptr ? "" : device;
-}
-
-AVBufferRef* OpenDevice(const std::string& device) {
-  AVBufferRef* ref = nullptr;
-  const int ret =
-      av_hwdevice_ctx_create(&ref, AV_HWDEVICE_TYPE_VAAPI, device.empty() ? nullptr : device.c_str(), nullptr, 0);
-  if (ret < 0) {
-    throw Fatal(device.empty() ? "Could not auto-detect a VA-API render device"
-                               : "Could not open VA-API render device " + device,
-                ret);
-  }
-  return ref;
-}
-
 AVPixelFormat SelectDecodeFormat(AVCodecContext* ctx, const AVPixelFormat* formats) {
   for (const AVPixelFormat* format = formats; *format != AV_PIX_FMT_NONE; ++format) {
     if (*format == AV_PIX_FMT_VAAPI) {
@@ -44,7 +26,7 @@ AVPixelFormat SelectDecodeFormat(AVCodecContext* ctx, const AVPixelFormat* forma
 
 class VaapiEncoder final : public H264Encoder {
  public:
-  VaapiEncoder(const AVCodec& codec, const H264Params& params, Sink sink, const std::string& device)
+  VaapiEncoder(const AVCodec& codec, const H264Params& params, Sink sink, VaapiDevice& device)
       : sink_(std::move(sink)),
         ctx_(avcodec_alloc_context3(&codec)),
         frame_(av_frame_alloc()),
@@ -52,7 +34,7 @@ class VaapiEncoder final : public H264Encoder {
     if (!ctx_ || !frame_ || !packet_) {
       throw Fatal("Could not allocate the VA-API H.264 encoder", AVERROR(ENOMEM));
     }
-    ctx_->hw_device_ctx = OpenDevice(device);
+    ctx_->hw_device_ctx = device.NewRef();
     ctx_->hw_frames_ctx = av_hwframe_ctx_alloc(ctx_->hw_device_ctx);
     if (ctx_->hw_frames_ctx == nullptr) {
       throw Fatal("Could not allocate the VA-API frame pool", AVERROR(ENOMEM));
@@ -163,8 +145,7 @@ class VaapiEncoder final : public H264Encoder {
   std::vector<uint8_t> pps_;
 };
 
-std::unique_ptr<H264Encoder> OpenEncoder(const H264Params& params, const H264Encoder::Sink& sink,
-                                         const std::string& device) {
+std::unique_ptr<H264Encoder> OpenEncoder(const H264Params& params, const H264Encoder::Sink& sink, VaapiDevice& device) {
   const AVCodec* codec = avcodec_find_encoder_by_name("h264_vaapi");
   if (codec == nullptr) {
     throw PipelineError{kEncoderUnavailableError, "This FFmpeg build does not include h264_vaapi"};
@@ -174,7 +155,26 @@ std::unique_ptr<H264Encoder> OpenEncoder(const H264Params& params, const H264Enc
 
 }  // namespace
 
-bool ConfigureVaapiDecoder(AVCodecContext& decoder) {
+AVBufferRef* VaapiDevice::NewRef() {
+  if (!device_) {
+    AVBufferRef* ref = nullptr;
+    const int ret = av_hwdevice_ctx_create(&ref, AV_HWDEVICE_TYPE_VAAPI,
+                                           selection_.empty() ? nullptr : selection_.c_str(), nullptr, 0);
+    if (ret < 0) {
+      throw Fatal(selection_.empty() ? "Could not auto-detect a VA-API render device"
+                                     : "Could not open VA-API render device " + selection_,
+                  ret);
+    }
+    device_.reset(ref);
+  }
+  AVBufferRef* ref = av_buffer_ref(device_.get());
+  if (ref == nullptr) {
+    throw Fatal("Could not reference the VA-API render device", AVERROR(ENOMEM));
+  }
+  return ref;
+}
+
+bool VaapiDevice::ConfigureDecoder(AVCodecContext& decoder) {
   for (int i = 0;; ++i) {
     const AVCodecHWConfig* config = avcodec_get_hw_config(decoder.codec, i);
     if (config == nullptr) {
@@ -183,7 +183,7 @@ bool ConfigureVaapiDecoder(AVCodecContext& decoder) {
     if (config->device_type == AV_HWDEVICE_TYPE_VAAPI &&
         (config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) != 0) {
       try {
-        decoder.hw_device_ctx = OpenDevice(DeviceSelection());
+        decoder.hw_device_ctx = NewRef();
         decoder.get_format = SelectDecodeFormat;
         return true;
       } catch (const PipelineError& error) {
@@ -194,19 +194,65 @@ bool ConfigureVaapiDecoder(AVCodecContext& decoder) {
   }
 }
 
-void ProbeVaapiEncoder(const H264Params& params) {
+void ProbeVaapiEncoder(const H264Params& params, VaapiDevice& device) {
   static std::mutex mutex;
   static std::set<std::string> successfulDevices;
-  const std::string device = DeviceSelection();
   const std::scoped_lock lock(mutex);
-  if (successfulDevices.find(device) == successfulDevices.end()) {
+  if (successfulDevices.find(device.Selection()) == successfulDevices.end()) {
     OpenEncoder(params, [](EncodedUnit&&) {}, device);
-    successfulDevices.insert(device);
+    successfulDevices.insert(device.Selection());
   }
 }
 
-std::unique_ptr<H264Encoder> CreateVaapiEncoder(const H264Params& params, const H264Encoder::Sink& sink) {
-  return OpenEncoder(params, sink, DeviceSelection());
+std::unique_ptr<H264Encoder> CreateVaapiEncoder(const H264Params& params, const H264Encoder::Sink& sink,
+                                                VaapiDevice& device) {
+  return OpenEncoder(params, sink, device);
+}
+
+AVFrame* VaapiFrameDownloader::SoftwareFrame(AVFrame* frame) {
+  if (frame->format == AV_PIX_FMT_VAAPI) {
+    if (!downloaded_) {
+      downloaded_.reset(av_frame_alloc());
+      downloadBuffer_.reset(av_frame_alloc());
+      if (!downloaded_ || !downloadBuffer_) {
+        throw Fatal("Could not allocate a software HEVC frame", AVERROR(ENOMEM));
+      }
+    }
+    av_frame_unref(downloaded_.get());
+    if (frame->hw_frames_ctx == nullptr) {
+      throw Fatal("Missing VA-API HEVC frame context", AVERROR(EINVAL));
+    }
+    const auto& pool = *reinterpret_cast<const AVHWFramesContext*>(frame->hw_frames_ctx->data);
+    if (pool.width != downloadBuffer_->width || pool.height != downloadBuffer_->height ||
+        pool.sw_format != downloadSourceFormat_) {
+      av_frame_unref(downloadBuffer_.get());
+    }
+    if (const int ret = av_hwframe_transfer_data(downloadBuffer_.get(), frame, 0); ret < 0) {
+      throw Fatal("Could not download a VA-API HEVC frame", ret);
+    }
+    // FFmpeg sets the visible dimensions when it allocates the transfer buffer. Restore the full
+    // surface dimensions for reuse and apply each picture's dimensions and crop to a separate view.
+    downloadBuffer_->width = pool.width;
+    downloadBuffer_->height = pool.height;
+    downloadSourceFormat_ = pool.sw_format;
+    if (const int ret = av_frame_ref(downloaded_.get(), downloadBuffer_.get()); ret < 0) {
+      throw Fatal("Could not reference the software HEVC frame", ret);
+    }
+    downloaded_->width = frame->width;
+    downloaded_->height = frame->height;
+    if (const int ret = av_frame_copy_props(downloaded_.get(), frame); ret < 0) {
+      throw Fatal("Could not copy VA-API HEVC frame properties", ret);
+    }
+    if (const int ret = av_frame_apply_cropping(downloaded_.get(), AV_FRAME_CROP_UNALIGNED); ret < 0) {
+      throw Fatal("Could not apply the VA-API HEVC conformance window", ret);
+    }
+    return downloaded_.get();
+  }
+  if (downloaded_) {
+    av_frame_unref(downloaded_.get());
+    av_frame_unref(downloadBuffer_.get());
+  }
+  return frame;
 }
 
 }  // namespace media_proxy

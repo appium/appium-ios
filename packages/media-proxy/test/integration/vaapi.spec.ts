@@ -39,11 +39,18 @@ describe('Linux VA-API with an unusable render device', {skip: process.platform 
 
   it('excludes VA-API from capabilities and explains why forcing it fails', () => {
     process.env.MEDIA_PROXY_H264_ENCODER = 'h264_vaapi';
+    const expected = process.env.MEDIA_PROXY_TEST_EXPECT_VAAPI;
+    const message =
+      expected === '1'
+        ? /render device \/dev\/null/
+        : expected === '0'
+          ? /does not include h264_vaapi/
+          : /render device \/dev\/null|does not include h264_vaapi/;
     try {
       assert.deepEqual(listH264Encoders(), []);
       assert.throws(() => createTranscoder({codec: 'h264'}), {
         name: 'MediaProxyEncoderUnavailableError',
-        message: /render device \/dev\/null|does not include h264_vaapi/,
+        message,
       });
     } finally {
       delete process.env.MEDIA_PROXY_H264_ENCODER;
@@ -77,6 +84,7 @@ describe(
       ['transition', 10],
       ['fps-limit', 10],
       ['download-resize', 30],
+      ['shared-device', 80],
     ] as const;
     for (const [mode, expectedPictures] of cases) {
       it(mode, () => {
@@ -87,7 +95,7 @@ describe(
               ...process.env,
               LIBVA_TRACE: join(dir, 'trace'),
               MEDIA_PROXY_VAAPI_DECODE: mode === 'encode' ? '0' : '1',
-              MEDIA_PROXY_H264_ENCODER: mode === 'encode' ? 'h264_vaapi' : '',
+              MEDIA_PROXY_H264_ENCODER: mode === 'encode' || mode === 'shared-device' ? 'h264_vaapi' : '',
             },
             encoding: 'utf8',
             timeout: 30_000,
@@ -99,6 +107,11 @@ describe(
           assert.equal([...trace.matchAll(/==========va(?:_Trace)?BeginPicture/g)].length, expectedPictures);
           if (mode === 'fps-limit') {
             assert.equal([...trace.matchAll(/==========va(?:_Trace)?SyncSurface\b/g)].length, 5);
+          }
+          if (mode === 'shared-device') {
+            // The fixture helper probes capabilities on import. The pipeline then opens one device
+            // for the decoder and both encoder sizes.
+            assert.equal([...trace.matchAll(/==========va(?:_Trace)?Initialize\b/g)].length, 2);
           }
         } finally {
           rmSync(dir, {recursive: true, force: true});

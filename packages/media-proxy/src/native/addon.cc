@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -337,9 +338,17 @@ Napi::Array ToArray(const Napi::Env& env, const std::vector<std::string>& names)
   return out;
 }
 
+std::optional<std::string> ReadEnvironment(const char* name) {
+  if (const char* value = std::getenv(name); value != nullptr) {
+    return std::string(value);
+  }
+  return std::nullopt;
+}
+
 Napi::Value Capabilities(const Napi::CallbackInfo& info) {
   const Napi::Env env = info.Env();
-  const media_proxy::Capabilities probed = Pipeline::Probe();
+  const media_proxy::Capabilities probed = Pipeline::Probe(ReadEnvironment("MEDIA_PROXY_VAAPI_DEVICE").value_or(""),
+                                                           ReadEnvironment("MEDIA_PROXY_H264_ENCODER"));
   Napi::Object caps = Napi::Object::New(env);
   caps.Set("decoders", ToArray(env, probed.decoders));
   caps.Set("encoders", ToArray(env, probed.encoders));
@@ -361,6 +370,11 @@ Napi::Value CreateTranscoder(const Napi::CallbackInfo& info) {
   pipelineConfig.cropWidth = static_cast<int>(ReadOptionalNumber(config, "cropWidth", 0));
   pipelineConfig.cropHeight = static_cast<int>(ReadOptionalNumber(config, "cropHeight", 0));
   pipelineConfig.rotation = static_cast<int>(ReadOptionalNumber(config, "rotation", 0));
+#ifdef __linux__
+  pipelineConfig.vaapiDecode = ReadEnvironment("MEDIA_PROXY_VAAPI_DECODE") == "1";
+  pipelineConfig.vaapiDevice = ReadEnvironment("MEDIA_PROXY_VAAPI_DEVICE").value_or("");
+#endif
+  pipelineConfig.h264Encoder = ReadEnvironment("MEDIA_PROXY_H264_ENCODER");
 
   std::optional<AudioConfig> audioConfig;
   if (config.Get("audio").ToBoolean().Value()) {

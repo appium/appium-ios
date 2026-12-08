@@ -9,11 +9,17 @@ import {h264NalTypes, jpegSize, readHevcFixture, RTP_TICKS_PER_FRAME} from './an
 
 const short = fileURLToPath(new URL('../../../test/fixtures/hevc-128x128-bt709-10f.h265', import.meta.url));
 const wide = fileURLToPath(new URL('../../../test/fixtures/hevc-400x48-10f.h265', import.meta.url));
+const tall = fileURLToPath(new URL('../../../test/fixtures/hevc-360x640-30f.h265', import.meta.url));
 const switchable = fileURLToPath(new URL('../../../test/fixtures/hevc-1056x1056-squeezed-10f.h265', import.meta.url));
 const isParameterSet = (nal: Buffer) => [32, 33, 34].includes((nal[0] >> 1) & 0x3f);
 
-async function frames(input: NalAccessUnit[], options: TranscoderOptions): Promise<(VideoAccessUnit | JpegFrame)[]> {
+async function frames(
+  input: NalAccessUnit[],
+  options: TranscoderOptions,
+  onStart?: () => void,
+): Promise<(VideoAccessUnit | JpegFrame)[]> {
   const transcoder = createTranscoder(options);
+  onStart?.();
   const output: (VideoAccessUnit | JpegFrame)[] = [];
   const drain = (async () => {
     for await (const frame of transcoder.units()) {
@@ -98,6 +104,17 @@ if (mode === 'encode') {
   for (const [i, frame] of output.entries()) {
     assert.deepEqual(jpegSize(frame.data), i >= 10 && i < 20 ? {width: 400, height: 48} : {width: 128, height: 128});
   }
+} else if (mode === 'shared-device') {
+  const input = [...readHevcFixture(short), ...readHevcFixture(tall)].map((au, i) => ({
+    ...au,
+    timestamp: i * RTP_TICKS_PER_FRAME,
+  }));
+  const output = (await frames(input, {codec: 'h264'}, () => {
+    process.env.MEDIA_PROXY_VAAPI_DEVICE = '/dev/null';
+  })) as VideoAccessUnit[];
+  assert.equal(output.length, 40);
+  assert.ok(output[10].isKeyFrame, 'reopen the encoder with a keyframe at the new size');
+  assert.deepEqual(h264NalTypes(output[10].data).slice(0, 2), [7, 8]);
 } else {
   assert.fail(`unknown case ${mode}`);
 }
