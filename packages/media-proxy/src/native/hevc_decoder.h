@@ -37,7 +37,11 @@ class HevcDecoder {
   CodecContext decoder_;
   Packet packet_;
   Frame decoded_;
+#ifdef __linux__
+  Frame downloadBuffer_;
+  AVPixelFormat downloadSourceFormat_ = AV_PIX_FMT_NONE;
   Frame downloaded_;
+#endif
 };
 
 }  // namespace media_proxy

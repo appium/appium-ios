@@ -76,6 +76,7 @@ describe(
       ['headers-first', 0],
       ['transition', 10],
       ['fps-limit', 10],
+      ['download-resize', 30],
     ] as const;
     for (const [mode, expectedPictures] of cases) {
       it(mode, () => {

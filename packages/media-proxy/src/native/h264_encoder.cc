@@ -20,11 +20,13 @@ namespace media_proxy {
 namespace {
 
 using Factory = std::unique_ptr<H264Encoder> (*)(const H264Params&, const H264Encoder::Sink&);
+using Probe = void (*)(const H264Params&);
 
 struct Backend {
   const char* name;
   Factory create;
   std::atomic<bool> usable;
+  Probe probe = nullptr;
 };
 
 // Best first: platform hardware, then OpenH264 (only once its library has been installed).
@@ -34,7 +36,7 @@ std::array<Backend, 2> g_backends{{
 #elif defined(_WIN32)
     {"h264_mf", CreateMediaFoundationEncoder, false},
 #elif defined(__linux__)
-    {"h264_vaapi", CreateVaapiEncoder, false},
+    {"h264_vaapi", CreateVaapiEncoder, false, ProbeVaapiEncoder},
 #else
     {"", nullptr, false},
 #endif
@@ -42,22 +44,21 @@ std::array<Backend, 2> g_backends{{
 }};
 
 // Opening a throwaway session is the only reliable test (VMs and some machines have no usable encoder). Only a
-// success is cached for backends with a fixed device. Failures can be transient, so the next call tries again.
+// success is cached for backends with a fixed device. A custom probe manages its own cache policy.
+// Failures can be transient, so the next call tries again.
 bool Usable(Backend& backend, std::string* reason = nullptr) {
   if (backend.create == nullptr) {
     return false;
   }
-  if (backend.usable.load()) {
+  if (backend.probe == nullptr && backend.usable.load()) {
     return true;
   }
   constexpr H264Params kProbe{320, 240, 30, 1'000'000, 60};
   try {
-#ifdef __linux__
-    if (backend.create == CreateVaapiEncoder) {
-      ProbeVaapiEncoder(kProbe);
+    if (backend.probe != nullptr) {
+      backend.probe(kProbe);
       return true;
     }
-#endif
     const bool usable = backend.create(kProbe, [](EncodedUnit&&) {}) != nullptr;
     backend.usable.store(usable);
     return usable;

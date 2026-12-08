@@ -146,14 +146,33 @@ AVFrame* HevcDecoder::SoftwareFrame(AVFrame* frame) {
   if (frame->format == AV_PIX_FMT_VAAPI) {
     if (!downloaded_) {
       downloaded_.reset(av_frame_alloc());
-      if (!downloaded_) {
+      downloadBuffer_.reset(av_frame_alloc());
+      if (!downloaded_ || !downloadBuffer_) {
         throw Fatal("Could not allocate a software HEVC frame", AVERROR(ENOMEM));
       }
     }
     av_frame_unref(downloaded_.get());
-    if (const int ret = av_hwframe_transfer_data(downloaded_.get(), frame, 0); ret < 0) {
+    if (frame->hw_frames_ctx == nullptr) {
+      throw Fatal("Missing VA-API HEVC frame context", AVERROR(EINVAL));
+    }
+    const auto& pool = *reinterpret_cast<const AVHWFramesContext*>(frame->hw_frames_ctx->data);
+    if (pool.width != downloadBuffer_->width || pool.height != downloadBuffer_->height ||
+        pool.sw_format != downloadSourceFormat_) {
+      av_frame_unref(downloadBuffer_.get());
+    }
+    if (const int ret = av_hwframe_transfer_data(downloadBuffer_.get(), frame, 0); ret < 0) {
       throw Fatal("Could not download a VA-API HEVC frame", ret);
     }
+    // FFmpeg sets the visible dimensions when it allocates the transfer buffer. Restore the full
+    // surface dimensions for reuse and apply each picture's dimensions and crop to a separate view.
+    downloadBuffer_->width = pool.width;
+    downloadBuffer_->height = pool.height;
+    downloadSourceFormat_ = pool.sw_format;
+    if (const int ret = av_frame_ref(downloaded_.get(), downloadBuffer_.get()); ret < 0) {
+      throw Fatal("Could not reference the software HEVC frame", ret);
+    }
+    downloaded_->width = frame->width;
+    downloaded_->height = frame->height;
     if (const int ret = av_frame_copy_props(downloaded_.get(), frame); ret < 0) {
       throw Fatal("Could not copy VA-API HEVC frame properties", ret);
     }
@@ -161,6 +180,10 @@ AVFrame* HevcDecoder::SoftwareFrame(AVFrame* frame) {
       throw Fatal("Could not apply the VA-API HEVC conformance window", ret);
     }
     return downloaded_.get();
+  }
+  if (downloaded_) {
+    av_frame_unref(downloaded_.get());
+    av_frame_unref(downloadBuffer_.get());
   }
 #endif
   return frame;

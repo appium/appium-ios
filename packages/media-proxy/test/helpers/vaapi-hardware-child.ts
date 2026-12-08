@@ -8,6 +8,7 @@ import type {JpegFrame, TranscoderOptions, NalAccessUnit, VideoAccessUnit} from 
 import {h264NalTypes, jpegSize, readHevcFixture, RTP_TICKS_PER_FRAME} from './annexb.js';
 
 const short = fileURLToPath(new URL('../../../test/fixtures/hevc-128x128-bt709-10f.h265', import.meta.url));
+const wide = fileURLToPath(new URL('../../../test/fixtures/hevc-400x48-10f.h265', import.meta.url));
 const switchable = fileURLToPath(new URL('../../../test/fixtures/hevc-1056x1056-squeezed-10f.h265', import.meta.url));
 const isParameterSet = (nal: Buffer) => [32, 33, 34].includes((nal[0] >> 1) & 0x3f);
 
@@ -86,6 +87,17 @@ if (mode === 'encode') {
     output.map((unit) => Math.round((unit.timestampMicros * 60) / 1e6)),
     [0, 2, 4, 6, 8],
   );
+} else if (mode === 'download-resize') {
+  const small = readHevcFixture(short);
+  const input = [...small, ...readHevcFixture(wide), ...small].map((au, i) => ({
+    ...au,
+    timestamp: i * RTP_TICKS_PER_FRAME,
+  }));
+  const output = (await frames(input, {codec: 'mjpeg'})) as JpegFrame[];
+  assert.equal(output.length, 30);
+  for (const [i, frame] of output.entries()) {
+    assert.deepEqual(jpegSize(frame.data), i >= 10 && i < 20 ? {width: 400, height: 48} : {width: 128, height: 128});
+  }
 } else {
   assert.fail(`unknown case ${mode}`);
 }

@@ -149,7 +149,10 @@ npm run build:addon -w packages/media-proxy
 This build links the system VA-API runtime (`libva` and `libva-drm`). The regular npm prebuild keeps
 the software FFmpeg build so it can still load on Linux systems without these libraries. For hardware
 use, install a VA-API driver for the GPU and give the Appium process access to its render node.
-FFmpeg searches the available DRM render nodes by default. Set `MEDIA_PROXY_VAAPI_DEVICE` to select a specific node.
+By default, the bundled FFmpeg looks for the first existing node from `/dev/dri/renderD128` through
+`/dev/dri/renderD135`. If opening or initializing that node fails, it stops there. On hosts with
+multiple render nodes, set `MEDIA_PROXY_VAAPI_DEVICE` to the node of the VA-API-capable GPU you
+intend to use.
 
 - H.264 tries `h264_vaapi` before OpenH264 and falls back if the VA-API encoder cannot open for the
   requested output size. `listH264Encoders()` reports backends that can open at the probe size and
@@ -162,6 +165,9 @@ FFmpeg searches the available DRM render nodes by default. Set `MEDIA_PROXY_VAAP
   use the software decoder because the reference scaler needs writable decoder buffers.
   If metadata first appears after hardware decoding starts, decoding resumes in software at the
   next input keyframe, reusing the parameter sets seen in the stream. H.264 encoding can still use VA-API.
+  A fatal hardware decode or download error after startup, such as after a GPU reset, ends the
+  transcoder and reports an error. To restart in software, clear `MEDIA_PROXY_VAAPI_DECODE` before
+  creating a new transcoder.
 - Crop, scale, rotation and MJPEG encoding run on the CPU. Hardware-decoded frames are downloaded
   for those operations, and H.264 input frames are uploaded to the encoder.
 
@@ -200,8 +206,10 @@ user's machine, on request, not at publish time:
 | win32-x64     | `openh264-2.6.0-win64.dll`            | `openh264.dll`      | `dab5f2a872777f9a58b69bfa9fbcf20d9f82f2d6ec91383fd70bff49bd34ac9f` |
 
 On Windows keep the `.dll` extension (the loader appends one otherwise). `scripts/ci/fetch-openh264.py` is the CI's
-version of these steps. Set `MEDIA_PROXY_H264_ENCODER=libopenh264` (or `h264_videotoolbox`, `h264_mf`) to force one
-encoder for diagnostics. OpenH264 output is multi-slice (one slice per core, up to 4; a frame too short for that falls back to one slice), tagged BT.709 limited range like the other encoders, and needs frames of at least 16×16.
+version of these steps. Set `MEDIA_PROXY_H264_ENCODER` to `libopenh264`, `h264_videotoolbox`, `h264_mf`,
+or `h264_vaapi` to force one encoder for diagnostics. OpenH264 output is multi-slice (one slice per core,
+up to 4; a frame too short for that falls back to one slice), tagged BT.709 limited range like the other
+encoders, and needs frames of at least 16×16.
 
 ## Performance
 
