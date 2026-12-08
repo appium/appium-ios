@@ -11,15 +11,17 @@ const DEVICES_TEXT = `== Devices ==
 -- iOS 17.5 --
     iPhone 15 (75E34140-18E8-4D1A-9F45-AAC735DF75DF) (Booted)
     iPad Air (5th generation) (1B4E5E3A-5C1A-4F3B-9C1E-0D7A2B6C8E11) (Shutting Down)
-    iPhone 8 (3CA6E7DD-220E-45E5-B716-1E992B3A429C) (Shutdown) (unavailable, runtime profile not found)
+    iPhone 8 (3CA6E7DD-220E-45E5-B716-1E992B3A429C) (Shutdown) (unavailable, device type profile not found)
 -- tvOS 17.4 --
     Apple TV 4K (3rd generation) (A99FFFC3-8E19-4DCF-B585-7D9D46B4C16E) (Shutdown)
+-- Unavailable: com.apple.CoreSimulator.SimRuntime.iOS-16-0 --
+    iPhone 14 (8D2C7E1A-3B4F-4C5D-9E6F-7A8B9C0D1E2F) (Shutdown) (unavailable, runtime profile not found)
 `;
 
 const RUNTIMES_TEXT = `== Runtimes ==
 iOS 17.0 (17.0.1 - 21A342) - com.apple.CoreSimulator.SimRuntime.iOS-17-0
 iOS 17.5 (17.5 - 21F79) - com.apple.CoreSimulator.SimRuntime.iOS-17-5
-tvOS 17.0 (17.0 - 21J354) - com.apple.CoreSimulator.SimRuntime.tvOS-17-0
+tvOS 17.0 (17.0.2 - 21J354) - com.apple.CoreSimulator.SimRuntime.tvOS-17-0
 `;
 
 describe('list', function () {
@@ -169,6 +171,7 @@ describe('list', function () {
       await assert.rejects(simctl.getDevices('18.0'), (err: Error) => {
         assert.match(err.message, /does not exist/);
         assert.match(err.message, /17\.5/);
+        assert.doesNotMatch(err.message, /SimRuntime/);
         return true;
       });
     });
@@ -219,6 +222,10 @@ describe('list', function () {
           },
         ],
       });
+    });
+    it('should not create keys for the Unavailable runtime sections when a platform is given', async function () {
+      execStub.resolves({stdout: DEVICES_TEXT, stderr: ''});
+      assert.deepStrictEqual(Object.keys(await simctl.getDevicesByParsing('iOS')), ['17.5']);
     });
     it('should only return the sections of the given platform', async function () {
       execStub.resolves({stdout: DEVICES_TEXT, stderr: ''});
@@ -300,7 +307,7 @@ describe('list', function () {
     });
     it('should respect the platform', async function () {
       execStub.resolves({stdout: RUNTIMES_TEXT, stderr: ''});
-      assert.strictEqual(await simctl.getRuntimeForPlatformVersion('17.0', 'tvOS'), '17.0');
+      assert.strictEqual(await simctl.getRuntimeForPlatformVersion('17.0', 'tvOS'), '17.0.2');
     });
     it('should return the given version if no runtime matches', async function () {
       execStub.resolves({stdout: RUNTIMES_TEXT, stderr: ''});
