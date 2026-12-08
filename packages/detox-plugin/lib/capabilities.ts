@@ -128,35 +128,72 @@ export function extractDetoxCaps(w3c: W3CCaps): DetoxCapsExtraction {
   return {options, udids, caps: caps as W3CCaps, source};
 }
 
-/** Merges extra launch arguments/env into `appium:processArguments` of the entry that carried the capability. */
+/**
+ * Merges extra launch arguments/env into `appium:processArguments`.
+ * Goes to the entry that carried the capability, or to every `firstMatch` candidate when
+ * `alwaysMatch` requested Detox but a candidate has its own `appium:processArguments`
+ * (Appium rejects the same key in both).
+ */
 export function mergeProcessArguments(
   caps: W3CCaps,
   source: NonNullable<DetoxCapsExtraction['source']>,
   extra: ProcessArguments,
 ): W3CCaps {
   const result = structuredClone(caps) as LooseW3CCaps;
-  const target = source === 'alwaysMatch' ? result.alwaysMatch : result.firstMatch?.[source];
-  if (!util.isPlainObject(target)) {
-    throw new errors.InvalidArgumentError(`Cannot find the capability set that requested '${DETOX_CAP}'`);
+  const plainCandidates = (result.firstMatch ?? []).filter((e) => util.isPlainObject(e));
+  let targets: CapsRecord[];
+  if (source === 'alwaysMatch') {
+    if (!util.isPlainObject(result.alwaysMatch)) {
+      throw new errors.InvalidArgumentError(`Cannot find the capability set that requested '${DETOX_CAP}'`);
+    }
+    targets = plainCandidates.some((e) => PROCESS_ARGUMENTS_CAP in e) ? plainCandidates : [result.alwaysMatch];
+  } else {
+    const target = result.firstMatch?.[source];
+    if (!util.isPlainObject(target)) {
+      throw new errors.InvalidArgumentError(`Cannot find the capability set that requested '${DETOX_CAP}'`);
+    }
+    if (util.isPlainObject(result.alwaysMatch) && PROCESS_ARGUMENTS_CAP in result.alwaysMatch) {
+      throw new errors.InvalidArgumentError(
+        `'${PROCESS_ARGUMENTS_CAP}' is in alwaysMatch, so '${DETOX_CAP}' must be in alwaysMatch too`,
+      );
+    }
+    targets = [target];
   }
-  if (
-    source !== 'alwaysMatch' &&
-    util.isPlainObject(result.alwaysMatch) &&
-    PROCESS_ARGUMENTS_CAP in result.alwaysMatch
-  ) {
-    throw new errors.InvalidArgumentError(
-      `'${PROCESS_ARGUMENTS_CAP}' is in alwaysMatch, so '${DETOX_CAP}' must be in alwaysMatch too`,
-    );
+  for (const target of targets) {
+    const current = parseProcessArguments(target[PROCESS_ARGUMENTS_CAP]);
+    target[PROCESS_ARGUMENTS_CAP] = {
+      ...current,
+      args: [...(current.args ?? []), ...(extra.args ?? [])],
+      env: {...current.env, ...extra.env},
+    };
   }
-  const current: ProcessArguments = util.isPlainObject(target[PROCESS_ARGUMENTS_CAP])
-    ? target[PROCESS_ARGUMENTS_CAP]
-    : {};
-  target[PROCESS_ARGUMENTS_CAP] = {
-    ...current,
-    args: [...(current.args ?? []), ...(extra.args ?? [])],
-    env: {...current.env, ...extra.env},
-  };
   return result as W3CCaps;
+}
+
+/** Validates `appium:processArguments`, which XCUITest accepts as an object or a JSON-encoded string. */
+export function parseProcessArguments(raw: unknown): ProcessArguments {
+  if (raw === undefined) {
+    return {};
+  }
+  let value = raw;
+  if (typeof raw === 'string') {
+    try {
+      value = JSON.parse(raw);
+    } catch (err) {
+      throw new errors.InvalidArgumentError(`'${PROCESS_ARGUMENTS_CAP}' is not valid JSON: ${(err as Error).message}`);
+    }
+  }
+  if (!util.isPlainObject(value)) {
+    throw new errors.InvalidArgumentError(`'${PROCESS_ARGUMENTS_CAP}' must be an object or a JSON object string`);
+  }
+  const {args, env} = value;
+  if (args !== undefined && !(Array.isArray(args) && args.every((a) => typeof a === 'string'))) {
+    throw new errors.InvalidArgumentError(`'${PROCESS_ARGUMENTS_CAP}.args' must be an array of strings`);
+  }
+  if (env !== undefined && !util.isPlainObject(env)) {
+    throw new errors.InvalidArgumentError(`'${PROCESS_ARGUMENTS_CAP}.env' must be an object`);
+  }
+  return value as ProcessArguments;
 }
 
 function parseSyncSettings(raw: unknown): SyncSettings {

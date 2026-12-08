@@ -19,9 +19,11 @@ class TestPlugin extends DetoxXcuitestPlugin {
 describe('DetoxXcuitestPlugin', () => {
   let plugin: TestPlugin;
   let created: any[];
-  const driver: any = {
-    createSession: async (caps: any) => (created.push(caps), {protocol: 'W3C', value: ['sid', {}, 'W3C']}),
-  };
+  const driver: any = {};
+  const ok = () => ({protocol: 'W3C', value: ['sid', {}, 'W3C']});
+  // Mimics Appium: next() runs the driver's createSession with the same (possibly patched in place) caps object
+  const create = (c: any, result: () => unknown = ok) =>
+    plugin.createSession(async () => (created.push(structuredClone(c)), result()), driver, c);
   const noNext = async () => {
     throw new Error('next() must not be called');
   };
@@ -49,7 +51,7 @@ describe('DetoxXcuitestPlugin', () => {
   });
 
   it('patches the capabilities passed to the driver', async () => {
-    await plugin.createSession(noNext, driver, caps());
+    await create(caps());
     const forwarded = created[0].alwaysMatch;
     assert.equal('appium:detox' in forwarded, false);
     const {args, env} = forwarded['appium:processArguments'];
@@ -59,35 +61,67 @@ describe('DetoxXcuitestPlugin', () => {
     assert.equal(env.GULGeneratedClassDisposeDisabled, 'YES');
   });
 
+  it('lets later plugins in the chain handle createSession (patched caps reach next)', async () => {
+    const order: string[] = [];
+    const second = new TestPlugin('second');
+    (second as any).createSession = async (next: () => Promise<unknown>, _d: unknown, c: any) => {
+      order.push(`second saw ${c.alwaysMatch['appium:processArguments'].args[0]}`);
+      return await next();
+    };
+    const c: any = caps();
+    const chain = async () => (created.push(structuredClone(c)), ok());
+    const res: any = await plugin.createSession(() => (second as any).createSession(chain, driver, c), driver, c);
+    assert.deepEqual(res.value, ['sid', {}, 'W3C']);
+    assert.deepEqual(order, ['second saw -detoxServer']);
+    assert.equal('appium:detox' in c.alwaysMatch, false);
+  });
+
+  it('keeps launch arguments given as a JSON string', async () => {
+    await create(caps(true, {'appium:processArguments': JSON.stringify({args: ['-a'], env: {A: '1'}})}));
+    const {args, env} = created[0].alwaysMatch['appium:processArguments'];
+    assert.equal(args[0], '-a');
+    assert.equal(args[1], '-detoxServer');
+    assert.equal(env.A, '1');
+    assert.equal(env.DYLD_INSERT_LIBRARIES, FRAMEWORK);
+  });
+
+  it('merges into each firstMatch candidate when alwaysMatch requests Detox', async () => {
+    await create({
+      alwaysMatch: {platformName: 'iOS', 'appium:detox': true},
+      firstMatch: [{'appium:processArguments': {args: ['-x']}}, {}],
+    });
+    const {alwaysMatch, firstMatch} = created[0];
+    assert.equal('appium:processArguments' in alwaysMatch, false);
+    assert.equal(firstMatch[0]['appium:processArguments'].args[0], '-x');
+    assert.equal(firstMatch[0]['appium:processArguments'].args[1], '-detoxServer');
+    assert.equal(firstMatch[1]['appium:processArguments'].args[0], '-detoxServer');
+  });
+
   it('refuses real devices before creating anything', async () => {
     plugin.simulator = false;
-    await assert.rejects(
-      plugin.createSession(noNext, driver, caps(true, {'appium:udid': '00008030-000A49391460202E'})),
-      /real devices/,
-    );
+    await assert.rejects(create(caps(true, {'appium:udid': '00008030-000A49391460202E'})), /real devices/);
     assert.deepEqual(created, []);
   });
 
   it('stops the ws server when the driver returns an error envelope', async () => {
-    const failing: any = {
-      createSession: async (caps: any) => (created.push(caps), {protocol: 'W3C', error: new Error('xcuitest failed')}),
-    };
-    const res: any = await plugin.createSession(noNext, failing, caps());
+    const res: any = await create(caps(), () => ({protocol: 'W3C', error: new Error('xcuitest failed')}));
     assert.equal(res.error.message, 'xcuitest failed');
     assert.deepEqual(await plugin.getContexts(async () => ['NATIVE_APP']), ['NATIVE_APP']);
     await assert.rejects(FakeApp.fromArgs(launchArgs()).connect(), 'the port is closed');
   });
 
   it('stops the ws server when the driver throws', async () => {
-    const failing: any = {createSession: async (caps: any) => (created.push(caps), Promise.reject(new Error('boom')))};
-    await assert.rejects(plugin.createSession(noNext, failing, caps()), /boom/);
+    await assert.rejects(
+      create(caps(), () => Promise.reject(new Error('boom'))),
+      /boom/,
+    );
     await assert.rejects(FakeApp.fromArgs(launchArgs()).connect());
   });
 
   it('refuses the session when any candidate udid is a real device', async () => {
     plugin.simulator = (udid: string) => udid === 'SIM';
     await assert.rejects(
-      plugin.createSession(noNext, driver, {
+      create({
         alwaysMatch: {'appium:detox': true},
         firstMatch: [{'appium:udid': 'SIM'}, {'appium:udid': 'REAL'}],
       }),
@@ -97,7 +131,7 @@ describe('DetoxXcuitestPlugin', () => {
   });
 
   it('lists DETOX and switches to it once the app is ready', async () => {
-    await plugin.createSession(noNext, driver, caps());
+    await create(caps());
     assert.deepEqual(await plugin.getContexts(async () => ['NATIVE_APP']), ['NATIVE_APP', 'DETOX']);
     assert.equal(await plugin.getCurrentContext(async () => 'NATIVE_APP'), 'NATIVE_APP');
 
@@ -114,7 +148,7 @@ describe('DetoxXcuitestPlugin', () => {
   });
 
   it('fails the context switch (not the session) when the app does not connect', async () => {
-    await plugin.createSession(noNext, driver, caps());
+    await create(caps());
     await assert.rejects(plugin.setContext(noNext, driver, 'DETOX'), /did not connect/);
     // the session stays usable and the switch can be retried
     const app = FakeApp.fromArgs(launchArgs());
@@ -124,11 +158,7 @@ describe('DetoxXcuitestPlugin', () => {
   });
 
   it('applies the initial sync settings on first connect', async () => {
-    await plugin.createSession(
-      noNext,
-      driver,
-      caps({connectTimeout: 300, syncSettings: {maxTimerWait: 1500, disabled: false}}),
-    );
+    await create(caps({connectTimeout: 300, syncSettings: {maxTimerWait: 1500, disabled: false}}));
     const app = FakeApp.fromArgs(launchArgs());
     await app.connect();
     await plugin.setContext(noNext, driver, 'DETOX');
@@ -137,7 +167,7 @@ describe('DetoxXcuitestPlugin', () => {
   });
 
   it('forwards the reactNativeReload message', async () => {
-    await plugin.createSession(noNext, driver, caps());
+    await create(caps());
     const app = FakeApp.fromArgs(launchArgs());
     await app.connect();
     await plugin.setContext(noNext, driver, 'DETOX');
@@ -145,7 +175,7 @@ describe('DetoxXcuitestPlugin', () => {
     assert.ok(app.received.some((m) => m.type === 'reactNativeReload' && m.messageId === -1000));
   });
   it('stays in DETOX when the driver rejects a switch to an unknown context', async () => {
-    await plugin.createSession(noNext, driver, caps());
+    await create(caps());
     await FakeApp.fromArgs(launchArgs()).connect();
     await plugin.setContext(noNext, driver, 'DETOX');
     await assert.rejects(
@@ -156,7 +186,7 @@ describe('DetoxXcuitestPlugin', () => {
   });
 
   it('waits for a relaunched app and applies the sync settings again', async () => {
-    await plugin.createSession(noNext, driver, caps({connectTimeout: 1000, syncSettings: {disabled: true}}));
+    await create(caps({connectTimeout: 1000, syncSettings: {disabled: true}}));
     const first = FakeApp.fromArgs(launchArgs());
     await first.connect();
     await plugin.setContext(noNext, driver, 'DETOX');
@@ -173,7 +203,7 @@ describe('DetoxXcuitestPlugin', () => {
     assert.deepEqual(second.received.find((m) => m.type === 'setSyncSettings')?.params, {disabled: true});
   });
   it('routes mobile: extension commands to the mixed-in commands', async () => {
-    await plugin.createSession(noNext, driver, caps());
+    await create(caps());
     await FakeApp.fromArgs(launchArgs()).connect();
     await plugin.setContext(noNext, driver, 'DETOX');
     assert.deepEqual(await plugin.execute(noNext, driver, 'mobile: detoxStatus', [{}]), {app_status: 'idle'});

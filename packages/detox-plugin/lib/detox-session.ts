@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import type {AddressInfo} from 'node:net';
 
+import {util} from 'appium/support.js';
 import {WebSocket, WebSocketServer, type RawData} from 'ws';
 
 import {
@@ -187,12 +188,17 @@ export class DetoxSession {
   }
 
   private onMessage(socket: WebSocket, raw: string): void {
-    let msg: DetoxMessage;
+    let parsed: unknown;
     try {
-      msg = JSON.parse(raw) as DetoxMessage;
+      parsed = JSON.parse(raw);
     } catch {
       return;
     }
+    // Valid JSON need not be an object (`null`, `1`, ...); this runs before login, so ignore it
+    if (!util.isPlainObject(parsed)) {
+      return;
+    }
+    const msg = parsed as unknown as DetoxMessage;
     if (msg.type === 'login') {
       this.onLogin(socket, msg);
       return;

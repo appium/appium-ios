@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {afterEach, describe, it} from 'node:test';
 
+import {WebSocket} from 'ws';
+
 import {DetoxSession} from '../../lib/detox-session.js';
 import {
   DetoxAppDisconnectedError,
@@ -58,6 +60,18 @@ describe('DetoxSession', () => {
     await new FakeApp(`ws://127.0.0.1:${session.port}`, 'sid').connect('tester');
     await assert.rejects(session.waitForApp(200), DetoxConnectTimeoutError);
     assert.equal(session.isAppConnected, false);
+  });
+
+  it('ignores valid JSON that is not an object', async () => {
+    session = await DetoxSession.start({sessionId: 'sid'});
+    const ws = new WebSocket(`ws://127.0.0.1:${session.port}`);
+    await new Promise((resolve, reject) => ws.once('open', resolve).once('error', reject));
+    for (const raw of ['null', '1', '"x"', '[]', 'true']) {
+      ws.send(raw);
+    }
+    await new FakeApp(`ws://127.0.0.1:${session.port}`, 'sid').connect();
+    await session.waitForApp(2000);
+    ws.close();
   });
 
   it('correlates concurrent responses by messageId', async () => {

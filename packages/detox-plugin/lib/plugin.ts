@@ -11,8 +11,6 @@ import {resolveFramework} from './framework.js';
 import {isSimulatorUdid} from './simulator.js';
 import type {Next} from './types.js';
 
-type CreateSessionDriver = ExternalDriver & {createSession: (caps: W3CCaps) => Promise<unknown>};
-
 /** Adds a `DETOX` context to XCUITest simulator sessions; commands there go to Detox's in-app client. */
 export class DetoxXcuitestPlugin extends BasePlugin {
   /** `mobile:` extension commands handled by the plugin. */
@@ -29,7 +27,7 @@ export class DetoxXcuitestPlugin extends BasePlugin {
   private readyLogin?: number;
 
   /** Injects Detox into the launched app when `appium:detox` is set; otherwise passes through. */
-  async createSession(next: Next, driver: CreateSessionDriver, caps: W3CCaps): Promise<unknown> {
+  async createSession(next: Next, _driver: ExternalDriver, caps: W3CCaps): Promise<unknown> {
     const {options, udids, caps: strippedCaps, source} = extractDetoxCaps(caps);
     if (!options || source === undefined) {
       return await next();
@@ -51,8 +49,10 @@ export class DetoxXcuitestPlugin extends BasePlugin {
         args: detox.launchArguments,
         env: {DYLD_INSERT_LIBRARIES: framework, GULGeneratedClassDisposeDisabled: 'YES'},
       });
-      // Not next(): it cannot take the patched caps (RelaxedCapsPlugin does the same). A failure comes back as {error}.
-      const result = (await driver.createSession(patched)) as {value?: unknown; error?: Error};
+      // next() reuses this very caps object, so patch it in place to keep the rest of the plugin chain running.
+      // A driver failure comes back as {error}.
+      Object.assign(caps, patched);
+      const result = (await next()) as {value?: unknown; error?: Error};
       if (result.error || !Array.isArray(result.value)) {
         await detox.stop().catch(() => {});
         return result;

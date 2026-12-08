@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
-import {extractDetoxCaps, mergeProcessArguments, parseDetoxOptions} from '../../lib/capabilities.js';
+import {
+  extractDetoxCaps,
+  mergeProcessArguments,
+  parseDetoxOptions,
+  parseProcessArguments,
+} from '../../lib/capabilities.js';
 
 describe('parseDetoxOptions', () => {
   it('applies defaults for true', () => {
@@ -123,5 +128,39 @@ describe('mergeProcessArguments', () => {
       () => mergeProcessArguments({alwaysMatch: {'appium:processArguments': {}}, firstMatch: [{}]}, 0, extra),
       /alwaysMatch/,
     );
+  });
+
+  it('parses a JSON-string processArguments', () => {
+    const base = {alwaysMatch: {'appium:processArguments': '{"args":["-a"],"env":{"A":"1"}}'}};
+    const res = mergeProcessArguments(base, 'alwaysMatch', extra);
+    assert.deepEqual(res.alwaysMatch?.['appium:processArguments'], {
+      args: ['-a', '-detoxServer', 'ws://x'],
+      env: {A: '1', DYLD_INSERT_LIBRARIES: '/fw'},
+    });
+  });
+
+  it('merges into every firstMatch candidate when alwaysMatch requests Detox and a candidate has its own arguments', () => {
+    const base = {alwaysMatch: {}, firstMatch: [{'appium:processArguments': {args: ['-a']}}, {}]};
+    const res = mergeProcessArguments(base, 'alwaysMatch', extra);
+    assert.equal('appium:processArguments' in (res.alwaysMatch ?? {}), false);
+    const [first, second] = res.firstMatch ?? [];
+    assert.deepEqual((first['appium:processArguments'] as any).args, ['-a', '-detoxServer', 'ws://x']);
+    assert.deepEqual(second['appium:processArguments'], extra);
+  });
+});
+
+describe('parseProcessArguments', () => {
+  it('accepts undefined, objects and JSON object strings', () => {
+    assert.deepEqual(parseProcessArguments(undefined), {});
+    assert.deepEqual(parseProcessArguments({args: ['-a']}), {args: ['-a']});
+    assert.deepEqual(parseProcessArguments('{"env":{"A":"1"}}'), {env: {A: '1'}});
+  });
+
+  it('rejects malformed values', () => {
+    assert.throws(() => parseProcessArguments('{nope'), /not valid JSON/);
+    assert.throws(() => parseProcessArguments('[]'), /must be an object/);
+    assert.throws(() => parseProcessArguments(5), /must be an object/);
+    assert.throws(() => parseProcessArguments({args: 'x'}), /array of strings/);
+    assert.throws(() => parseProcessArguments({env: []}), /env/);
   });
 });
