@@ -168,7 +168,7 @@ class Pipeline::Impl {
     decoder_ = OpenDecoder(*decoder, false);
 #ifdef __linux__
     const char* enabled = std::getenv("MEDIA_PROXY_VAAPI_DECODE");
-    tryHardwareDecode_ = enabled && std::string_view(enabled) == "1";
+    tryHardwareDecode_ = enabled != nullptr && std::string_view(enabled) == "1";
 #endif
     packet_.reset(av_packet_alloc());
     decoded_.reset(av_frame_alloc());
@@ -189,10 +189,10 @@ class Pipeline::Impl {
     }
     // The iOS reference scaler needs writable software reference buffers. When tags first arrive
     // during an accelerated stream, resume on the next random-access unit rather than misdecode.
-    if (decoder_->hw_device_ctx || resumeSoftwareDecode_) {
+    if (decoder_->hw_device_ctx != nullptr || resumeSoftwareDecode_) {
       vaapiHeaders_.Track(input.data);
     }
-    if (tagged && decoder_->hw_device_ctx) {
+    if (tagged && decoder_->hw_device_ctx != nullptr) {
       if (decoder_->pix_fmt == AV_PIX_FMT_VAAPI) {
         resumeSoftwareDecode_ = true;
       } else {
