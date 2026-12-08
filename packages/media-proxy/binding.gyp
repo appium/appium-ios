@@ -70,6 +70,7 @@
           ]
         }],
         ["OS=='linux'", {
+          "sources": ["src/native/vaapi.cc"],
           "libraries": [
             "-L<(ffmpeg_dir)/lib", "-lavcodec-appium", "-lavutil-appium", "-lswscale-appium", "-ldl",
             "-Wl,-rpath,'$$ORIGIN'"

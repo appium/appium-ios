@@ -15,7 +15,7 @@ The primary input is the HEVC stream of `appium-ios-remotexpc`'s `ScreenStreamCa
 > **Status:** HEVC → MJPEG works on every platform (bundled LGPL FFmpeg, software decode). H.264 output works on
 > macOS (VideoToolbox) and Windows (Media Foundation); everywhere else (and when those fail to open) it falls back to
 > Cisco's OpenH264 once [installed by the client](#software-h264-openh264), and throws `MediaProxyEncoderUnavailableError` if it
-> is not installed. Hardware encoders for Linux are still to come.
+> is not installed. Linux source builds can also enable [VA-API](#linux-va-api).
 
 The input is treated as a **live stream**: the native side buffers at most 8 access units and, when
 it falls behind, drops to the next keyframe instead of adding latency. Feeding a file faster than
@@ -136,9 +136,36 @@ one AAC frame (1024 samples, ~21 ms) plus the ELD unit being waited for (≤ 10 
 - `formatMjpegPart` / `serveMjpeg`: MJPEG over HTTP; each client keeps only its newest unsent frame.
   `server.done` rejects if the frame source fails; clients connecting after the source ended get `410`.
 
+## Linux VA-API
+
+To build the optional backend, install the development headers (e.g. `libva-dev` and `pkg-config`
+on Debian/Ubuntu) and build from this repository:
+
+```sh
+MEDIA_PROXY_BUILD_VAAPI=1 npm run build:ffmpeg -w packages/media-proxy
+npm run build:addon -w packages/media-proxy
+```
+
+This build links the system VA-API runtime (`libva` and `libva-drm`). The regular npm prebuild keeps
+the software FFmpeg build so it can still load on Linux systems without these libraries. For hardware
+use, install a VA-API driver for the GPU and give the Appium process access to its render node.
+The default is `/dev/dri/renderD128`; set `MEDIA_PROXY_VAAPI_DEVICE` to select a different node.
+
+- H.264 tries `h264_vaapi` before OpenH264 and falls back if the VA-API encoder cannot open for the
+  requested output size. `listH264Encoders()` reports backends that can open at the probe size.
+  Set `MEDIA_PROXY_H264_ENCODER=h264_vaapi` to require VA-API for diagnostics.
+- To try hardware HEVC decoding on an ordinary Annex-B stream, set `MEDIA_PROXY_VAAPI_DECODE=1`
+  before creating the transcoder. If the device cannot open or FFmpeg cannot negotiate a usable
+  hardware format, decoding uses software. iOS screen streams with per-picture size metadata
+  use the software decoder because the reference scaler needs writable decoder buffers.
+  If metadata first appears after hardware decoding starts, decoding resumes in software at the
+  next input keyframe, reusing the parameter sets seen in the stream. H.264 encoding can still use VA-API.
+- Crop, scale, rotation and MJPEG encoding run on the CPU. Hardware-decoded frames are downloaded
+  for those operations, and H.264 input frames are uploaded to the encoder.
+
 ## Software H.264 (OpenH264)
 
-Without a hardware encoder (Linux, some VMs), H.264 uses Cisco's OpenH264. This package never bundles or
+Without a usable hardware encoder, H.264 uses Cisco's OpenH264. This package never bundles or
 downloads it: **the client package (e.g. the driver) installs it and points `MEDIA_PROXY_OPENH264_PATH` at it**.
 Without it, `createTranscoder({codec: 'h264'})` throws `MediaProxyEncoderUnavailableError`;
 `listH264Encoders()` tells beforehand (it returns the encoders that can open here, empty if none).

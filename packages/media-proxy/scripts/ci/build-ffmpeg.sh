@@ -4,6 +4,7 @@
 set -euo pipefail
 
 FFMPEG_VERSION="${FFMPEG_VERSION:-8.1.3}"
+VAAPI="${MEDIA_PROXY_BUILD_VAAPI:-0}"
 FFMPEG_SHA256="${FFMPEG_SHA256:-7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3}"
 
 PKG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -34,7 +35,7 @@ if command -v sha256sum >/dev/null; then
 else
   RECIPE_HASH="$(shasum -a 256 "${BASH_SOURCE[0]}" | cut -c1-12)"
 fi
-MARKER="$PREFIX/.built-$FFMPEG_VERSION-$RECIPE_HASH"
+MARKER="$PREFIX/.built-$FFMPEG_VERSION-$RECIPE_HASH-vaapi$VAAPI"
 if [ -f "$MARKER" ] && [ -z "${FORCE:-}" ]; then
   echo "FFmpeg $FFMPEG_VERSION already built in $PREFIX (FORCE=1 to rebuild)"
   exit 0
@@ -86,6 +87,11 @@ case "$PLATFORM" in
   linux)
     # '$$ORIGIN': make turns $$ into $, and the quotes keep the shell from expanding it.
     ARGS+=(--extra-ldflags="-Wl,-rpath,'\$\$ORIGIN'")
+    if [ "$VAAPI" = 1 ]; then
+      pkg-config --exists libva libva-drm || { echo "VA-API builds require libva and libva-drm development headers" >&2; exit 1; }
+      ARGS+=(--enable-vaapi
+        --enable-hwaccel=hevc_vaapi --enable-encoder=h264_vaapi)
+    fi
     ;;
   win32)
     # MSVC toolchain (cl/link on PATH, e.g. from vcvars) driven from MSYS2.

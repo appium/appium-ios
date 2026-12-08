@@ -8,6 +8,10 @@ inputs:
     description: Target architecture (x64 or arm64). Defaults to the runner's.
     required: false
     default: ''
+  vaapi:
+    description: Build with Linux VA-API support (requires system libva at runtime).
+    required: false
+    default: '0'
 
 runs:
   using: composite
@@ -33,7 +37,8 @@ runs:
       uses: actions/cache@v6
       with:
         path: ${{ steps.target.outputs.dir }}
-        key: media-proxy-ffmpeg-${{ runner.os }}-${{ steps.target.outputs.arch }}-${{ hashFiles('packages/media-proxy/scripts/ci/build-ffmpeg.sh') }}
+        key: >-
+          media-proxy-ffmpeg-${{ runner.os }}-${{ steps.target.outputs.arch }}-vaapi${{ inputs.vaapi }}-${{ hashFiles('packages/media-proxy/scripts/ci/build-ffmpeg.sh') }}
 
     - name: Install nasm (macOS)
       if: ${{ steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS' && steps.target.outputs.arch == 'x64' }}
@@ -45,11 +50,17 @@ runs:
       shell: bash
       run: sudo apt-get install -y nasm
 
+    - name: Install VA-API libraries (Linux)
+      if: ${{ runner.os == 'Linux' && inputs.vaapi == '1' }}
+      shell: bash
+      run: sudo apt-get install -y libva-dev
+
     - name: Build FFmpeg (macOS, Linux)
       if: ${{ steps.cache.outputs.cache-hit != 'true' && runner.os != 'Windows' }}
       shell: bash
       env:
         TARGET_ARCH: ${{ steps.target.outputs.arch }}
+        MEDIA_PROXY_BUILD_VAAPI: ${{ inputs.vaapi }}
       run: bash packages/media-proxy/scripts/ci/build-ffmpeg.sh
 
     # Windows: FFmpeg's configure runs under MSYS2 and drives the MSVC toolchain (cl/link from vcvars).

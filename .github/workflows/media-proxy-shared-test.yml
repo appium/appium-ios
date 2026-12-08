@@ -66,6 +66,8 @@ jobs:
       - name: Build FFmpeg
         if: ${{ inputs.run-cpp-lint || inputs.test-command == 'test:integration' }}
         uses: ./.github/actions/media-proxy-ffmpeg
+        with:
+          vaapi: ${{ runner.os == 'Linux' && '1' || '0' }}
 
       - name: Install clang-format
         if: ${{ contains(inputs.image, 'ubuntu') && inputs.run-cpp-format-check }}
