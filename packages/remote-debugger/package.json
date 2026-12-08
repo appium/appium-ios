@@ -1,6 +1,6 @@
 {
   "name": "appium-remote-debugger",
-  "version": "19.1.40",
+  "version": "19.1.41",
   "description": "Appium proxy for Remote Debugger protocol",
   "keywords": [
     "appium"
