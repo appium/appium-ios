@@ -149,10 +149,12 @@ npm run build:addon -w packages/media-proxy
 This build links the system VA-API runtime (`libva` and `libva-drm`). The regular npm prebuild keeps
 the software FFmpeg build so it can still load on Linux systems without these libraries. For hardware
 use, install a VA-API driver for the GPU and give the Appium process access to its render node.
-The default is `/dev/dri/renderD128`; set `MEDIA_PROXY_VAAPI_DEVICE` to select a different node.
+FFmpeg searches the available DRM render nodes by default. Set `MEDIA_PROXY_VAAPI_DEVICE` to select a specific node.
 
 - H.264 tries `h264_vaapi` before OpenH264 and falls back if the VA-API encoder cannot open for the
-  requested output size. `listH264Encoders()` reports backends that can open at the probe size.
+  requested output size. `listH264Encoders()` reports backends that can open at the probe size and
+  successful VA-API probes are cached per device selection. The actual size comes from the stream,
+  so failure to open any encoder at that size is reported when the first frame is processed.
   Set `MEDIA_PROXY_H264_ENCODER=h264_vaapi` to require VA-API for diagnostics.
 - To try hardware HEVC decoding on an ordinary Annex-B stream, set `MEDIA_PROXY_VAAPI_DECODE=1`
   before creating the transcoder. If the device cannot open or FFmpeg cannot negotiate a usable
@@ -162,6 +164,12 @@ The default is `/dev/dri/renderD128`; set `MEDIA_PROXY_VAAPI_DEVICE` to select a
   next input keyframe, reusing the parameter sets seen in the stream. H.264 encoding can still use VA-API.
 - Crop, scale, rotation and MJPEG encoding run on the CPU. Hardware-decoded frames are downloaded
   for those operations, and H.264 input frames are uploaded to the encoder.
+
+Run the hardware integration cases on a Linux host with a working VA-API render device:
+
+```sh
+MEDIA_PROXY_TEST_VAAPI=1 npm run test:integration -w packages/media-proxy
+```
 
 ## Software H.264 (OpenH264)
 

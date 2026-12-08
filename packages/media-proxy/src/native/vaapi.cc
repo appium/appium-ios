@@ -1,26 +1,34 @@
 #include "vaapi.h"
 
-#include <algorithm>
 #include <cstdlib>
+#include <mutex>
+#include <set>
 #include <utility>
 
 extern "C" {
 #include <libavutil/hwcontext.h>
-#include <libavutil/mem.h>
 #include <libavutil/opt.h>
 }
+
+#include "annexb.h"
 
 namespace media_proxy {
 
 namespace {
 
-AVBufferRef* OpenDevice() {
+std::string DeviceSelection() {
   const char* device = std::getenv("MEDIA_PROXY_VAAPI_DEVICE");
-  const char* path = device != nullptr && *device != '\0' ? device : "/dev/dri/renderD128";
+  return device == nullptr ? "" : device;
+}
+
+AVBufferRef* OpenDevice(const std::string& device) {
   AVBufferRef* ref = nullptr;
-  const int ret = av_hwdevice_ctx_create(&ref, AV_HWDEVICE_TYPE_VAAPI, path, nullptr, 0);
+  const int ret =
+      av_hwdevice_ctx_create(&ref, AV_HWDEVICE_TYPE_VAAPI, device.empty() ? nullptr : device.c_str(), nullptr, 0);
   if (ret < 0) {
-    throw Fatal(std::string("Could not open VA-API render device ") + path, ret);
+    throw Fatal(device.empty() ? "Could not auto-detect a VA-API render device"
+                               : "Could not open VA-API render device " + device,
+                ret);
   }
   return ref;
 }
@@ -34,18 +42,9 @@ AVPixelFormat SelectDecodeFormat(AVCodecContext* ctx, const AVPixelFormat* forma
   return avcodec_default_get_format(ctx, formats);
 }
 
-const uint8_t* FindStartCode(const uint8_t* data, const uint8_t* end) {
-  for (; end - data >= 3; ++data) {
-    if (data[0] == 0 && data[1] == 0 && data[2] == 1) {
-      return data;
-    }
-  }
-  return end;
-}
-
 class VaapiEncoder final : public H264Encoder {
  public:
-  VaapiEncoder(const AVCodec& codec, const H264Params& params, Sink sink)
+  VaapiEncoder(const AVCodec& codec, const H264Params& params, Sink sink, const std::string& device)
       : sink_(std::move(sink)),
         ctx_(avcodec_alloc_context3(&codec)),
         frame_(av_frame_alloc()),
@@ -53,7 +52,7 @@ class VaapiEncoder final : public H264Encoder {
     if (!ctx_ || !frame_ || !packet_) {
       throw Fatal("Could not allocate the VA-API H.264 encoder", AVERROR(ENOMEM));
     }
-    ctx_->hw_device_ctx = OpenDevice();
+    ctx_->hw_device_ctx = OpenDevice(device);
     ctx_->hw_frames_ctx = av_hwframe_ctx_alloc(ctx_->hw_device_ctx);
     if (ctx_->hw_frames_ctx == nullptr) {
       throw Fatal("Could not allocate the VA-API frame pool", AVERROR(ENOMEM));
@@ -71,6 +70,7 @@ class VaapiEncoder final : public H264Encoder {
     ctx_->time_base = {1, 1000000};
     ctx_->framerate = av_d2q(params.fps, 1000000);
     ctx_->bit_rate = params.bitrate;
+    ctx_->rc_max_rate = params.bitrate;
     ctx_->gop_size = params.gopFrames;
     ctx_->max_b_frames = 0;
     ctx_->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
@@ -83,9 +83,6 @@ class VaapiEncoder final : public H264Encoder {
     Check(avcodec_open2(ctx_.get(), &codec, nullptr), "Could not open the VA-API H.264 encoder");
     if (ctx_->extradata_size > 0) {
       ReadAnnexB(ctx_->extradata, ctx_->extradata_size, nullptr);
-    }
-    if (sps_.empty() || pps_.empty()) {
-      throw PipelineError{kEncoderUnavailableError, "The VA-API driver does not supply H.264 sequence headers"};
     }
   }
 
@@ -116,17 +113,7 @@ class VaapiEncoder final : public H264Encoder {
 
   // The VA-API encoder emits Annex-B. Store parameter sets separately so all keyframes are independently decodable.
   void ReadAnnexB(const uint8_t* data, int size, EncodedUnit* unit) {
-    const auto* end = data + size;
-    for (const auto* start = FindStartCode(data, end); start != end;) {
-      const auto* payload = start + 3;
-      start = FindStartCode(payload, end);
-      const auto* limit = start;
-      while (limit > payload && limit[-1] == 0) {
-        --limit;
-      }
-      if (limit == payload) {
-        continue;
-      }
+    ForEachAnnexBNal(data, static_cast<size_t>(size), [&](const uint8_t* payload, const uint8_t* limit) {
       const int type = *payload & 0x1f;
       if (type == 7 || type == 8) {
         auto& set = type == 7 ? sps_ : pps_;
@@ -136,7 +123,7 @@ class VaapiEncoder final : public H264Encoder {
         unit->data.insert(unit->data.end(), kAnnexBStartCode.begin(), kAnnexBStartCode.end());
         unit->data.insert(unit->data.end(), payload, limit);
       }
-    }
+    });
   }
 
   void Drain() {
@@ -157,6 +144,10 @@ class VaapiEncoder final : public H264Encoder {
         throw PipelineError{"MediaProxyError", "The VA-API H.264 encoder returned an empty Annex-B packet"};
       }
       if (unit.isKeyFrame) {
+        // Drivers without packed sequence headers can provide SPS and PPS in the IDR packet itself.
+        if (sps_.empty() || pps_.empty()) {
+          throw PipelineError{kEncoderUnavailableError, "The VA-API H.264 keyframe did not supply SPS and PPS"};
+        }
         unit.data.insert(unit.data.begin(), pps_.begin(), pps_.end());
         unit.data.insert(unit.data.begin(), sps_.begin(), sps_.end());
       }
@@ -172,60 +163,16 @@ class VaapiEncoder final : public H264Encoder {
   std::vector<uint8_t> pps_;
 };
 
+std::unique_ptr<H264Encoder> OpenEncoder(const H264Params& params, const H264Encoder::Sink& sink,
+                                         const std::string& device) {
+  const AVCodec* codec = avcodec_find_encoder_by_name("h264_vaapi");
+  if (codec == nullptr) {
+    throw PipelineError{kEncoderUnavailableError, "This FFmpeg build does not include h264_vaapi"};
+  }
+  return std::make_unique<VaapiEncoder>(*codec, params, sink, device);
+}
+
 }  // namespace
-
-void VaapiHevcHeaders::Track(const std::vector<uint8_t>& accessUnit) {
-  if (accessUnit.empty()) {
-    return;
-  }
-  constexpr size_t kMaxParameterBytes = 256U * size_t{1024};
-  const auto* end = accessUnit.data() + accessUnit.size();
-  for (const auto* start = FindStartCode(accessUnit.data(), end); start != end;) {
-    const auto* payload = start + 3;
-    start = FindStartCode(payload, end);
-    const auto* limit = start;
-    while (limit > payload && limit[-1] == 0) {
-      --limit;
-    }
-    const auto length = static_cast<size_t>(limit - payload);
-    if (length < 2 || length + kAnnexBStartCode.size() > kMaxParameterBytes) {
-      continue;
-    }
-    const int type = (*payload >> 1) & 0x3f;
-    if (type < 32 || type > 34) {
-      continue;
-    }
-    std::vector<uint8_t> set(kAnnexBStartCode.begin(), kAnnexBStartCode.end());
-    set.insert(set.end(), payload, limit);
-    // Keep the latest order if a set is reissued. Changed sets with the same ID must be applied last.
-    const auto existing = std::find(sets_.begin(), sets_.end(), set);
-    if (existing != sets_.end()) {
-      size_ -= existing->size();
-      sets_.erase(existing);
-    }
-    size_ += set.size();
-    sets_.push_back(std::move(set));
-    while (size_ > kMaxParameterBytes) {
-      size_ -= sets_.front().size();
-      sets_.pop_front();
-    }
-  }
-}
-
-void VaapiHevcHeaders::Apply(AVCodecContext& decoder) const {
-  if (size_ == 0) {
-    return;
-  }
-  decoder.extradata = static_cast<uint8_t*>(av_mallocz(size_ + AV_INPUT_BUFFER_PADDING_SIZE));
-  if (decoder.extradata == nullptr) {
-    throw Fatal("Could not allocate HEVC parameter data", AVERROR(ENOMEM));
-  }
-  decoder.extradata_size = static_cast<int>(size_);
-  auto* output = decoder.extradata;
-  for (const auto& set : sets_) {
-    output = std::copy(set.begin(), set.end(), output);
-  }
-}
 
 bool ConfigureVaapiDecoder(AVCodecContext& decoder) {
   for (int i = 0;; ++i) {
@@ -236,7 +183,7 @@ bool ConfigureVaapiDecoder(AVCodecContext& decoder) {
     if (config->device_type == AV_HWDEVICE_TYPE_VAAPI &&
         (config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX) != 0) {
       try {
-        decoder.hw_device_ctx = OpenDevice();
+        decoder.hw_device_ctx = OpenDevice(DeviceSelection());
         decoder.get_format = SelectDecodeFormat;
         return true;
       } catch (const PipelineError& error) {
@@ -247,12 +194,19 @@ bool ConfigureVaapiDecoder(AVCodecContext& decoder) {
   }
 }
 
-std::unique_ptr<H264Encoder> CreateVaapiEncoder(const H264Params& params, const H264Encoder::Sink& sink) {
-  const AVCodec* codec = avcodec_find_encoder_by_name("h264_vaapi");
-  if (codec == nullptr) {
-    throw PipelineError{kEncoderUnavailableError, "This FFmpeg build does not include h264_vaapi"};
+void ProbeVaapiEncoder(const H264Params& params) {
+  static std::mutex mutex;
+  static std::set<std::string> successfulDevices;
+  const std::string device = DeviceSelection();
+  const std::scoped_lock lock(mutex);
+  if (successfulDevices.find(device) == successfulDevices.end()) {
+    OpenEncoder(params, [](EncodedUnit&&) {}, device);
+    successfulDevices.insert(device);
   }
-  return std::make_unique<VaapiEncoder>(*codec, params, sink);
+}
+
+std::unique_ptr<H264Encoder> CreateVaapiEncoder(const H264Params& params, const H264Encoder::Sink& sink) {
+  return OpenEncoder(params, sink, DeviceSelection());
 }
 
 }  // namespace media_proxy

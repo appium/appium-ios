@@ -25,7 +25,6 @@ struct Backend {
   const char* name;
   Factory create;
   std::atomic<bool> usable;
-  bool cacheSuccess = true;
 };
 
 // Best first: platform hardware, then OpenH264 (only once its library has been installed).
@@ -35,7 +34,7 @@ std::array<Backend, 2> g_backends{{
 #elif defined(_WIN32)
     {"h264_mf", CreateMediaFoundationEncoder, false},
 #elif defined(__linux__)
-    {"h264_vaapi", CreateVaapiEncoder, false, false},
+    {"h264_vaapi", CreateVaapiEncoder, false},
 #else
     {"", nullptr, false},
 #endif
@@ -48,15 +47,19 @@ bool Usable(Backend& backend, std::string* reason = nullptr) {
   if (backend.create == nullptr) {
     return false;
   }
-  if (backend.cacheSuccess && backend.usable.load()) {
+  if (backend.usable.load()) {
     return true;
   }
   constexpr H264Params kProbe{320, 240, 30, 1'000'000, 60};
   try {
-    const bool usable = backend.create(kProbe, [](EncodedUnit&&) {}) != nullptr;
-    if (backend.cacheSuccess) {
-      backend.usable.store(usable);
+#ifdef __linux__
+    if (backend.create == CreateVaapiEncoder) {
+      ProbeVaapiEncoder(kProbe);
+      return true;
     }
+#endif
+    const bool usable = backend.create(kProbe, [](EncodedUnit&&) {}) != nullptr;
+    backend.usable.store(usable);
     return usable;
   } catch (const PipelineError& err) {
     if (reason != nullptr) {

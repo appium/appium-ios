@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync, readdirSync, readFileSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {after, before, describe, it} from 'node:test';
 import {fileURLToPath} from 'node:url';
 
@@ -61,3 +65,44 @@ describe('Linux VA-API with an unusable render device', {skip: process.platform 
     assert.ok(units[0].isKeyFrame);
   });
 });
+
+describe(
+  'Linux VA-API with a real render device',
+  {skip: process.platform !== 'linux' || process.env.MEDIA_PROXY_TEST_VAAPI !== '1'},
+  () => {
+    const child = fileURLToPath(new URL('../helpers/vaapi-hardware-child.js', import.meta.url));
+    const cases = [
+      ['encode', 10],
+      ['headers-first', 0],
+      ['transition', 10],
+      ['fps-limit', 10],
+    ] as const;
+    for (const [mode, expectedPictures] of cases) {
+      it(mode, () => {
+        const dir = mkdtempSync(join(tmpdir(), 'media-proxy-vaapi-'));
+        try {
+          const result = spawnSync(process.execPath, [child, mode], {
+            env: {
+              ...process.env,
+              LIBVA_TRACE: join(dir, 'trace'),
+              MEDIA_PROXY_VAAPI_DECODE: mode === 'encode' ? '0' : '1',
+              MEDIA_PROXY_H264_ENCODER: mode === 'encode' ? 'h264_vaapi' : '',
+            },
+            encoding: 'utf8',
+            timeout: 30_000,
+          });
+          assert.equal(result.status, 0, result.error?.message ?? result.stderr);
+          const traces = readdirSync(dir).filter((file) => file.startsWith('trace'));
+          assert.ok(traces.length > 0, 'the VA-API device was opened and traced');
+          const trace = traces.map((file) => readFileSync(join(dir, file), 'utf8')).join('\n');
+          assert.equal([...trace.matchAll(/==========va(?:_Trace)?BeginPicture/g)].length, expectedPictures);
+          if (mode === 'fps-limit') {
+            assert.equal([...trace.matchAll(/==========va(?:_Trace)?SyncSurface\b/g)].length, 5);
+          }
+        } finally {
+          rmSync(dir, {recursive: true, force: true});
+        }
+      });
+    }
+  },
+);

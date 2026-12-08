@@ -7,7 +7,6 @@
 #include <cstdlib>
 #include <exception>
 #include <mutex>
-#include <string_view>
 #include <utility>
 
 extern "C" {
@@ -21,13 +20,7 @@ extern "C" {
 
 #include "ffmpeg_util.h"
 #include "h264_encoder.h"
-#include "reference_scaler.h"
-#ifdef __linux__
-#include "vaapi.h"
-extern "C" {
-#include <libavutil/hwcontext.h>
-}
-#endif
+#include "hevc_decoder.h"
 
 namespace media_proxy {
 
@@ -165,13 +158,8 @@ class Pipeline::Impl {
       throw PipelineError{kEncoderUnavailableError,
                           "The HEVC decoder or the output encoder is missing from this build"};
     }
-    decoder_ = OpenDecoder(*decoder, false);
-#ifdef __linux__
-    const char* enabled = std::getenv("MEDIA_PROXY_VAAPI_DECODE");
-    tryHardwareDecode_ = enabled != nullptr && std::string_view(enabled) == "1";
-#endif
+    decoder_.Start(*decoder, CodecThreads());
     packet_.reset(av_packet_alloc());
-    decoded_.reset(av_frame_alloc());
     converted_.reset(av_frame_alloc());
     rotated_.reset(av_frame_alloc());
     sws_.reset(sws_alloc_context());
@@ -180,98 +168,21 @@ class Pipeline::Impl {
   }
 
   void Decode(const Input& input) {
-#ifdef __linux__
-    const bool tagged = input.pictureWidth > 0 && input.pictureHeight > 0;
-    if (std::exchange(tryHardwareDecode_, false) && !tagged) {
-      if (auto hardware = OpenDecoder(*decoder_->codec, true)) {
-        decoder_ = std::move(hardware);
-      }
+    if (decoder_.Push(input.data, input.timestampMicros, input.isKeyFrame, input.pictureWidth, input.pictureHeight)) {
+      DrainDecoder();
     }
-    // The iOS reference scaler needs writable software reference buffers. When tags first arrive
-    // during an accelerated stream, resume on the next random-access unit rather than misdecode.
-    if (decoder_->hw_device_ctx != nullptr || resumeSoftwareDecode_) {
-      vaapiHeaders_.Track(input.data);
-    }
-    if (tagged && decoder_->hw_device_ctx != nullptr) {
-      if (decoder_->pix_fmt == AV_PIX_FMT_VAAPI) {
-        resumeSoftwareDecode_ = true;
-      } else {
-        // A header-only packet or an unsupported profile can precede the first tag.
-        decoder_->get_format = avcodec_default_get_format;
-        av_buffer_unref(&decoder_->hw_device_ctx);
-      }
-    }
-    if (resumeSoftwareDecode_) {
-      if (!input.isKeyFrame) {
-        return;
-      }
-      decoder_ = OpenDecoder(*decoder_->codec, false);
-      resumeSoftwareDecode_ = false;
-    }
-#endif
-    // A key frame predicts from nothing, and an IDR drops every held picture anyway: scaling them would be wasted work.
-    // Pictures after a CRA that still predict from earlier ones (RASL) are not key frames, so Fit runs before them.
-    if (!input.isKeyFrame) {
-      referenceScaler_.Fit(input.pictureWidth, input.pictureHeight);
-    }
-    if (const int ret = av_new_packet(packet_.get(), static_cast<int>(input.data.size())); ret < 0) {
-      throw Fatal("Could not allocate a packet", ret);
-    }
-    packet_->opaque = ReferenceScaler::SizeTag(input.pictureWidth, input.pictureHeight);
-    std::copy(input.data.begin(), input.data.end(), packet_->data);
-    packet_->pts = input.timestampMicros;
-    packet_->dts = input.timestampMicros;
-    const int ret = avcodec_send_packet(decoder_.get(), packet_.get());
-    av_packet_unref(packet_.get());
-    // Corrupt or undecodable units (e.g. before the first IRAP) are skipped, not fatal.
-    if (ret < 0 && ret != AVERROR_INVALIDDATA && ret != AVERROR(EAGAIN)) {
-      throw Fatal("HEVC decode failed", ret);
-    }
-    DrainDecoder();
-    referenceScaler_.Prune();
   }
 
   [[nodiscard]] bool EncoderOpen() const { return h264_ || mjpegCtx_; }
 
   void Flush() {
-#ifdef __linux__
-    if (!resumeSoftwareDecode_)
-#endif
-    {
-      avcodec_send_packet(decoder_.get(), nullptr);
+    if (decoder_.Finish()) {
       DrainDecoder();
     }
     FlushEncoder();
   }
 
  private:
-  CodecContext OpenDecoder(const AVCodec& codec, bool hardware) {
-    CodecContext ctx(avcodec_alloc_context3(&codec));
-    if (!ctx) {
-      throw Fatal("Could not allocate the HEVC decoder", AVERROR(ENOMEM));
-    }
-    ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
-    ctx->thread_type = FF_THREAD_SLICE;
-    ctx->thread_count = CodecThreads();
-#ifdef __linux__
-    if (hardware && !ConfigureVaapiDecoder(*ctx)) {
-      return {};
-    }
-    if (resumeSoftwareDecode_) {
-      vaapiHeaders_.Apply(*ctx);
-    }
-#endif
-    referenceScaler_.Attach(ctx.get());
-    if (const int ret = avcodec_open2(ctx.get(), &codec, nullptr); ret < 0) {
-      if (hardware) {
-        av_log(ctx.get(), AV_LOG_VERBOSE, "Could not open the VA-API HEVC decoder: %d\n", ret);
-        return {};
-      }
-      throw Fatal("Could not open the HEVC decoder", ret);
-    }
-    return ctx;
-  }
-
   // fps is an upper bound: output frames fill slots of a 1/fps grid and each frame consumes one, so the
   // long-run rate never exceeds fps while the tolerance absorbs timestamp jitter.
   bool AcceptFrame(int64_t pts) {
@@ -289,48 +200,17 @@ class Pipeline::Impl {
   }
 
   void DrainDecoder() {
-    for (;;) {
-      const int ret = avcodec_receive_frame(decoder_.get(), decoded_.get());
-      if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) {
-        return;
+    for (AVFrame* frame = decoder_.Receive(); frame != nullptr; frame = decoder_.Receive()) {
+      if (AcceptFrame(frame->pts)) {
+        AVFrame* software = decoder_.SoftwareFrame(frame);
+        Encode(software, decoder_.ContentSize(*software));
       }
-      if (ret == AVERROR_INVALIDDATA) {
-        continue;
-      }
-      if (ret < 0) {
-        throw Fatal("HEVC decode failed", ret);
-      }
-#ifdef __linux__
-      if (decoded_->format == AV_PIX_FMT_VAAPI) {
-        Frame downloaded(av_frame_alloc());
-        if (!downloaded) {
-          throw Fatal("Could not allocate a software HEVC frame", AVERROR(ENOMEM));
-        }
-        if (const int transfer = av_hwframe_transfer_data(downloaded.get(), decoded_.get(), 0); transfer < 0) {
-          throw Fatal("Could not download a VA-API HEVC frame", transfer);
-        }
-        if (const int copy = av_frame_copy_props(downloaded.get(), decoded_.get()); copy < 0) {
-          throw Fatal("Could not copy VA-API HEVC frame properties", copy);
-        }
-        if (const int crop = av_frame_apply_cropping(downloaded.get(), AV_FRAME_CROP_UNALIGNED); crop < 0) {
-          throw Fatal("Could not apply the VA-API HEVC conformance window", crop);
-        }
-        Encode(downloaded.get(), {downloaded->width, downloaded->height});
-      } else
-#endif
-      {
-        Encode(decoded_.get(), referenceScaler_.ContentSize(*decoded_));
-      }
-      av_frame_unref(decoded_.get());
     }
   }
 
   // `content` is the part of the frame that holds the screen (see ReferenceScaler).
   void Encode(AVFrame* decoded, std::pair<int, int> content) {
     const int64_t pts = decoded->pts;
-    if (!AcceptFrame(pts)) {
-      return;
-    }
     const auto [visibleWidth, visibleHeight] = ApplyCrop(decoded, content);
     const int rotation = rotation_.load();
     if (rotation != appliedRotation_) {
@@ -523,17 +403,9 @@ class Pipeline::Impl {
   bool sawKeyFrame_ = false;
   int openWidth_ = 0;
   int openHeight_ = 0;
-  // Declared before the decoder, which calls into it, so it is destroyed after the decoder.
-  ReferenceScaler referenceScaler_;
-#ifdef __linux__
-  bool tryHardwareDecode_ = false;
-  bool resumeSoftwareDecode_ = false;
-  VaapiHevcHeaders vaapiHeaders_;
-#endif
-  CodecContext decoder_;
+  HevcDecoder decoder_;
   CodecContext mjpegCtx_;
   Packet packet_;
-  Frame decoded_;
   Frame converted_;
   Frame rotated_;
   Sws sws_;
