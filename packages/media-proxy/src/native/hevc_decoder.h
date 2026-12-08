@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <utility>
 
 #include "ffmpeg_util.h"
@@ -21,7 +22,7 @@ class HevcDecoder {
   [[nodiscard]] std::pair<int, int> ContentSize(const AVFrame& frame) const;
 
  private:
-  enum class Mode { Software, TryHardware, Hardware, AwaitingKeyFrame };
+  enum class Mode : std::uint8_t { Software, TryHardware, Hardware, AwaitingKeyFrame };
 
   CodecContext Open(bool hardware, const HevcHeaders* headers = nullptr);
   bool PrepareFor(const std::vector<uint8_t>& data, bool keyFrame, bool tagged);
