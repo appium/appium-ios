@@ -1,0 +1,72 @@
+// Component boundaries of packages/simulator, checked by `archward` (see /AGENTS.md).
+// Each component owns the files in `metadata.paths`; each `a -> b` ALLOWS a to import b.
+model {
+  appium-ios-simulator = container 'appium-ios-simulator' {
+    extensions = component 'extensions' {
+      description 'Simulator command groups (apps, biometrics, geolocation, screenshots, ...) mixed into the simulator classes.'
+      metadata { paths 'lib/extensions/**' }
+    }
+    native = component 'native' {
+      description 'Bridge to the native CoreSimulator addon and simctl: device info, spawn, system root, UI mappings.'
+      metadata { paths 'lib/native/**' }
+    }
+    utils = component 'utils' {
+      description 'Simulator discovery, creation, lifecycle and Xcode helpers.'
+      metadata { paths 'lib/utils/**' }
+    }
+    base-simulator = component 'base-simulator.ts' {
+      description 'Abstract base simulator holding shared state and behaviour.'
+      metadata { paths 'lib/base-simulator.ts' }
+    }
+    index = component 'index.ts' {
+      description 'Public entry point; re-exports only.'
+      metadata { paths 'lib/index.ts' }
+    }
+    logger = component 'logger.ts' {
+      description 'Package logger.'
+      metadata { paths 'lib/logger.ts' }
+    }
+    simulator-xcode-15 = component 'simulator-xcode-15.ts' {
+      description 'Simulator implementation for Xcode 15 and newer.'
+      metadata { paths 'lib/simulator-xcode-15.ts' }
+    }
+    simulator-xcode-27 = component 'simulator-xcode-27.ts' {
+      description 'Simulator implementation for Xcode 27 and newer; extends the Xcode 15 one.'
+      metadata { paths 'lib/simulator-xcode-27.ts' }
+    }
+    simulator = component 'simulator.ts' {
+      description 'Factory that picks the simulator implementation matching the installed Xcode.'
+      metadata { paths 'lib/simulator.ts' }
+    }
+    types = component 'types.ts' {
+      description 'Shared types. Depends on nothing.'
+      metadata { paths 'lib/types.ts' }
+    }
+  }
+
+  appium-ios-simulator.extensions -> appium-ios-simulator.native
+  appium-ios-simulator.extensions -> appium-ios-simulator.types
+  appium-ios-simulator.extensions -> appium-ios-simulator.utils
+  appium-ios-simulator.index -> appium-ios-simulator.base-simulator
+  appium-ios-simulator.index -> appium-ios-simulator.simulator
+  appium-ios-simulator.index -> appium-ios-simulator.types
+  appium-ios-simulator.index -> appium-ios-simulator.utils
+  appium-ios-simulator.native -> appium-ios-simulator.types
+  appium-ios-simulator.simulator -> appium-ios-simulator.logger
+  appium-ios-simulator.simulator -> appium-ios-simulator.simulator-xcode-15
+  appium-ios-simulator.simulator -> appium-ios-simulator.simulator-xcode-27
+  appium-ios-simulator.simulator -> appium-ios-simulator.types
+  appium-ios-simulator.simulator -> appium-ios-simulator.utils
+  appium-ios-simulator.simulator-xcode-15 -> appium-ios-simulator.base-simulator
+  appium-ios-simulator.simulator-xcode-15 -> appium-ios-simulator.extensions
+  appium-ios-simulator.simulator-xcode-15 -> appium-ios-simulator.logger
+  appium-ios-simulator.simulator-xcode-15 -> appium-ios-simulator.native
+  appium-ios-simulator.simulator-xcode-15 -> appium-ios-simulator.types
+  appium-ios-simulator.simulator-xcode-15 -> appium-ios-simulator.utils
+  appium-ios-simulator.simulator-xcode-27 -> appium-ios-simulator.extensions
+  appium-ios-simulator.simulator-xcode-27 -> appium-ios-simulator.simulator-xcode-15
+  appium-ios-simulator.simulator-xcode-27 -> appium-ios-simulator.utils
+  appium-ios-simulator.utils -> appium-ios-simulator.logger
+  appium-ios-simulator.utils -> appium-ios-simulator.native
+  appium-ios-simulator.utils -> appium-ios-simulator.types
+}

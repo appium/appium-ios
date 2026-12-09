@@ -1,11 +1,19 @@
 import type {Socket} from 'node:net';
 
+import {tunDebug} from '../debug-log.js';
 import {log} from '../logger.js';
 import {TunTap} from '../TunTap.js';
 import {getRequestedTunnelMtu} from './constants.js';
-import {tunDebug} from './debug-log.js';
 import {TunnelForwarder, type TunnelLockdownTlsCredentials, type TunnelPskTlsCredentials} from './forwarder.js';
-import type {TunnelConnection, TunnelInfo} from './types.js';
+import type {TunnelInfo} from './types.js';
+
+export interface TunnelConnection {
+  Address: string;
+  RsdPort?: number;
+  tunnelManager: TunnelManager;
+  /** Tear down the tunnel, close the TUN device, and end the socket when appropriate. */
+  closer: () => Promise<void>;
+}
 
 /**
  * Manages a {@link TunTap} interface and native OpenSSL tunnel forwarding.

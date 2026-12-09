@@ -6,7 +6,7 @@ import type {StringRecord} from '@appium/types';
 import {AsyncLock, sleep, withTimeout, TimeoutError} from 'asyncbox';
 
 import {log} from '../logger.js';
-import {toPageOverrides, type PageOverride, type WebInspectorPageSettings} from '../page-overrides.js';
+import {toPageOverrides, type PageOverride} from '../page-overrides.js';
 import type {
   AppIdKey,
   PageIdKey,
@@ -18,6 +18,7 @@ import type {
   RawRemoteCommand,
   RpcClientOptions,
   RemoteCommandId,
+  WebInspectorPageSettings,
 } from '../types.js';
 import {convertJavascriptEvaluationResult, defaults} from '../utils/index.js';
 import {RemoteMessages} from './remote-messages.js';

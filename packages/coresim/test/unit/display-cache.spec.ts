@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {describe, it, mock} from 'node:test';
 
+import {beginDisplaySelection} from '../../src/commands/support/display-cache.js';
 import type {NativeSimctl} from '../../src/native-simctl.js';
-import {beginDisplaySelection} from '../../src/utils/display-cache.js';
 
 function fixture() {
   const getDisplays = mock.fn(async () => [{id: 'port-a', screenId: 1, displayClass: 0, isMain: true}]);

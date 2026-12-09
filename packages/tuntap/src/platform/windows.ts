@@ -1,9 +1,9 @@
 import type {ExecException} from 'node:child_process';
 import {performance} from 'node:perf_hooks';
 
+import {tunDebug} from '../debug-log.js';
 import {TunTapError} from '../errors.js';
 import {log} from '../logger.js';
-import {tunDebug} from '../tunnel/debug-log.js';
 import {execFileAsync} from './exec.js';
 import {assertAdminOnWindows} from './require-admin.js';
 import type {TunTapPlatform} from './types.js';

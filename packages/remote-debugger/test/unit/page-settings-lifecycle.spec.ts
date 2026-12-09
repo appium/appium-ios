@@ -3,8 +3,9 @@ import {describe, it} from 'node:test';
 
 import sinon from 'sinon';
 
-import {toPageOverrides, type WebInspectorPageSettings} from '../../lib/page-overrides.js';
+import {toPageOverrides} from '../../lib/page-overrides.js';
 import {RpcClient} from '../../lib/rpc/rpc-client.js';
+import type {WebInspectorPageSettings} from '../../lib/types.js';
 import {stubPageClient, addPage, deferred, reply, assertNoResponseListeners} from './helpers/page-settings.js';
 import {commandFrom, dataMessage, targetMessage} from './helpers/rpc-messages.js';
 

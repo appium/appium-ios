@@ -1,0 +1,42 @@
+// Component boundaries of packages/simctl, checked by `archward` (see /AGENTS.md).
+// Each component owns the files in `metadata.paths`; each `a -> b` ALLOWS a to import b.
+// Type-only cycles through the mixin host (Simctl) are baselined with a reason; new ones fail.
+model {
+  node-simctl = container 'node-simctl' {
+    subcommands = component 'subcommands' {
+      description 'One module per simctl subcommand, mixed into the Simctl class.'
+      metadata { paths 'lib/subcommands/**' }
+    }
+    helpers = component 'helpers.ts' {
+      description 'Shared constants and version/runtime helpers.'
+      metadata { paths 'lib/helpers.ts' }
+    }
+    index = component 'index.ts' {
+      description 'Public entry point; re-exports only.'
+      metadata { paths 'lib/index.ts' }
+    }
+    logger = component 'logger.ts' {
+      description 'Package logger.'
+      metadata { paths 'lib/logger.ts' }
+    }
+    simctl = component 'simctl.ts' {
+      description 'Simctl class: runs xcrun simctl and hosts the subcommands.'
+      metadata { paths 'lib/simctl.ts' }
+    }
+    types = component 'types.ts' {
+      description 'Shared types. Depends on nothing.'
+      metadata { paths 'lib/types.ts' }
+    }
+  }
+
+  node-simctl.index -> node-simctl.simctl
+  node-simctl.index -> node-simctl.types
+  node-simctl.simctl -> node-simctl.helpers
+  node-simctl.simctl -> node-simctl.logger
+  node-simctl.simctl -> node-simctl.subcommands
+  node-simctl.simctl -> node-simctl.types
+  node-simctl.subcommands -> node-simctl.helpers
+  node-simctl.subcommands -> node-simctl.logger
+  node-simctl.subcommands -> node-simctl.simctl
+  node-simctl.subcommands -> node-simctl.types
+}

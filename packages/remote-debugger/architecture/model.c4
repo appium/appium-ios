@@ -1,0 +1,83 @@
+// Component boundaries of packages/remote-debugger, checked by `archward` (see /AGENTS.md).
+// Each component owns the files in `metadata.paths`; each `a -> b` ALLOWS a to import b.
+// Type-only cycles through the mixin host (RemoteDebugger / the automation session) are baselined with a reason; new ones fail.
+model {
+  appium-remote-debugger = container 'appium-remote-debugger' {
+    mixins = component 'mixins' {
+      description 'RemoteDebugger command groups (connect, navigate, cookies, ...) mixed into the class.'
+      metadata { paths 'lib/mixins/**' }
+    }
+    protocol = component 'protocol' {
+      description 'Web Inspector protocol definitions.'
+      metadata { paths 'lib/protocol/**' }
+    }
+    rpc = component 'rpc' {
+      description 'Web Inspector RPC clients (real device, simulator) and message framing/handling.'
+      metadata { paths 'lib/rpc/**' }
+    }
+    utils = component 'utils' {
+      description 'Small helpers (errors, JavaScript snippets, inspector, object).'
+      metadata { paths 'lib/utils/**' }
+    }
+    atoms = component 'atoms.ts' {
+      description 'Loader for the bundled Selenium-style atoms.'
+      metadata { paths 'lib/atoms.ts' }
+    }
+    index = component 'index.ts' {
+      description 'Public entry point; re-exports only.'
+      metadata { paths 'lib/index.ts' }
+    }
+    logger = component 'logger.ts' {
+      description 'Package logger.'
+      metadata { paths 'lib/logger.ts' }
+    }
+    page-overrides = component 'page-overrides.ts' {
+      description 'Web Inspector page override method names shared by policy setup and runtime updates.'
+      metadata { paths 'lib/page-overrides.ts' }
+    }
+    remote-debugger-real-device = component 'remote-debugger-real-device.ts' {
+      description 'RemoteDebugger variant for real devices.'
+      metadata { paths 'lib/remote-debugger-real-device.ts' }
+    }
+    remote-debugger = component 'remote-debugger.ts' {
+      description 'Main RemoteDebugger class.'
+      metadata { paths 'lib/remote-debugger.ts' }
+    }
+    types = component 'types.ts' {
+      description 'Shared types.'
+      metadata { paths 'lib/types.ts' }
+    }
+  }
+
+  appium-remote-debugger.atoms -> appium-remote-debugger.logger
+  appium-remote-debugger.atoms -> appium-remote-debugger.utils
+  appium-remote-debugger.index -> appium-remote-debugger.atoms
+  appium-remote-debugger.index -> appium-remote-debugger.page-overrides
+  appium-remote-debugger.index -> appium-remote-debugger.remote-debugger
+  appium-remote-debugger.index -> appium-remote-debugger.remote-debugger-real-device
+  appium-remote-debugger.index -> appium-remote-debugger.rpc
+  appium-remote-debugger.index -> appium-remote-debugger.types
+  appium-remote-debugger.mixins -> appium-remote-debugger.atoms
+  appium-remote-debugger.mixins -> appium-remote-debugger.page-overrides
+  appium-remote-debugger.mixins -> appium-remote-debugger.remote-debugger
+  appium-remote-debugger.mixins -> appium-remote-debugger.rpc
+  appium-remote-debugger.mixins -> appium-remote-debugger.types
+  appium-remote-debugger.mixins -> appium-remote-debugger.utils
+  appium-remote-debugger.page-overrides -> appium-remote-debugger.types
+  appium-remote-debugger.protocol -> appium-remote-debugger.types
+  appium-remote-debugger.remote-debugger -> appium-remote-debugger.logger
+  appium-remote-debugger.remote-debugger -> appium-remote-debugger.mixins
+  appium-remote-debugger.remote-debugger -> appium-remote-debugger.page-overrides
+  appium-remote-debugger.remote-debugger -> appium-remote-debugger.rpc
+  appium-remote-debugger.remote-debugger -> appium-remote-debugger.types
+  appium-remote-debugger.remote-debugger -> appium-remote-debugger.utils
+  appium-remote-debugger.remote-debugger-real-device -> appium-remote-debugger.remote-debugger
+  appium-remote-debugger.remote-debugger-real-device -> appium-remote-debugger.rpc
+  appium-remote-debugger.remote-debugger-real-device -> appium-remote-debugger.types
+  appium-remote-debugger.rpc -> appium-remote-debugger.logger
+  appium-remote-debugger.rpc -> appium-remote-debugger.page-overrides
+  appium-remote-debugger.rpc -> appium-remote-debugger.protocol
+  appium-remote-debugger.rpc -> appium-remote-debugger.types
+  appium-remote-debugger.rpc -> appium-remote-debugger.utils
+  appium-remote-debugger.utils -> appium-remote-debugger.types
+}
