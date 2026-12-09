@@ -3,8 +3,8 @@ import {after, before, describe, it} from 'node:test';
 
 import {logger} from '@appium/support';
 
-import type {MobileConfigService} from '../../src/lib/types.js';
 import * as Services from '../../src/services.js';
+import type {MobileConfigService} from '../../src/services/types.js';
 import {requireDeviceUdid} from './helpers/device.js';
 
 const log = logger.getLogger('MobileConfigService.test');

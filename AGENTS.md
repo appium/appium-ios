@@ -18,4 +18,4 @@ package that has an `architecture/` folder. CI runs `npm run arch:check`
   `simctl` and `remote-debugger` (command modules type `this` as their host class); each carries a `reason`.
   Do not set `typeOnlyCycles: "ignore"`.
 - Preview a package's diagrams with `npx likec4 start packages/<name>/architecture`.
-- Packages without a model (`xcode`, `devicectl`, `uicatalog`, and `remotexpc` for now) are not checked.
+- Packages without a model (`xcode`, `devicectl`, `uicatalog`) are not checked.

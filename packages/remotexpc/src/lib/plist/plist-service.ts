@@ -6,16 +6,13 @@ import type {PlistDictionary} from '../types.js';
 import {LengthBasedSplitter} from './length-based-splitter.js';
 import {PlistServiceDecoder} from './plist-decoder.js';
 import {PlistServiceEncoder} from './plist-encoder.js';
+import {isVerboseErrorLoggingEnabled, setVerboseErrorLogging} from './verbose-logging.js';
 
 const log = getLogger('Plist');
 const errorLog = getLogger('PlistError');
 
 /** Default wait for a plist response, in milliseconds. */
 const DEFAULT_RECEIVE_TIMEOUT_MS = 5000;
-
-const config = {
-  verboseErrorLogging: false,
-};
 
 /**
  * Options for PlistService
@@ -45,7 +42,7 @@ export class PlistService {
    * Enable verbose error logging
    */
   static enableVerboseErrorLogging(): void {
-    config.verboseErrorLogging = true;
+    setVerboseErrorLogging(true);
     errorLog.debug('Verbose plist error logging enabled');
   }
 
@@ -53,7 +50,7 @@ export class PlistService {
    * Disable verbose error logging
    */
   static disableVerboseErrorLogging(): void {
-    config.verboseErrorLogging = false;
+    setVerboseErrorLogging(false);
   }
 
   /**
@@ -61,7 +58,7 @@ export class PlistService {
    * @returns True if verbose error logging is enabled
    */
   static isVerboseErrorLoggingEnabled(): boolean {
-    return config.verboseErrorLogging;
+    return isVerboseErrorLoggingEnabled();
   }
 
   /**
@@ -295,7 +292,7 @@ export class PlistService {
    */
   private handleError(error: Error): void {
     // Only log detailed errors if verbose logging is enabled
-    if (!config.verboseErrorLogging) {
+    if (!isVerboseErrorLoggingEnabled()) {
       return;
     }
 

@@ -4,7 +4,7 @@ import type net from 'node:net';
 import {formatError} from '../../../lib/format-error.js';
 import {getLogger} from '../../../lib/logger.js';
 import {framePlist} from '../../../lib/plist/index.js';
-import type {SyslogOptions, SyslogService as SyslogServiceInterface} from '../../../lib/types.js';
+import type {SyslogOptions, SyslogService as SyslogServiceInterface} from '../../types.js';
 import {BaseService, type BaseServiceOptions, type Service} from '../base-service.js';
 import {
   type ActivityReply,

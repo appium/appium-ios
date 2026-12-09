@@ -1,29 +1,12 @@
 import {formatValue} from '../../../lib/format-error.js';
 import {getLogger} from '../../../lib/logger.js';
-import type {PlistDictionary, PowerAssertionService as PowerAssertionServiceInterface} from '../../../lib/types.js';
+import type {PlistDictionary} from '../../../lib/types.js';
 import {type ServiceConnection} from '../../../service-connection.js';
+import type {PowerAssertionService as PowerAssertionServiceInterface} from '../../types.js';
 import {BaseService} from '../base-service.js';
+import type {PowerAssertionOptions, PowerAssertionType} from './types.js';
 
 const log = getLogger('PowerAssertionService');
-
-/**
- * Power assertion types that can be used to prevent system sleep
- */
-export enum PowerAssertionType {
-  WIRELESS_SYNC = 'AMDPowerAssertionTypeWirelessSync',
-  PREVENT_USER_IDLE_SYSTEM_SLEEP = 'PreventUserIdleSystemSleep',
-  PREVENT_SYSTEM_SLEEP = 'PreventSystemSleep',
-}
-
-/**
- * Options for power assertion creation
- */
-export interface PowerAssertionOptions {
-  type: PowerAssertionType;
-  name: string;
-  timeout: number; // timeout in seconds
-  details?: string;
-}
 
 /**
  * PowerAssertionService provides an API to create power assertions.
