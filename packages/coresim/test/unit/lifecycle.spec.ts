@@ -33,6 +33,40 @@ function createFakeDevice(overrides: Record<string, any> = {}) {
   };
 }
 
+async function advanceUntilSettled<T>(
+  promise: Promise<T>,
+  advanceStep: () => void,
+  maxIterations = 200,
+): Promise<{status: 'fulfilled'; value: T} | {status: 'rejected'; reason: unknown}> {
+  let outcome: {status: 'fulfilled'; value: T} | {status: 'rejected'; reason: unknown} | undefined;
+  const tracked = promise.then(
+    (value) => {
+      outcome = {status: 'fulfilled', value};
+    },
+    (reason) => {
+      outcome = {status: 'rejected', reason};
+    },
+  );
+  for (let i = 0; i < maxIterations && !outcome; i++) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    if (outcome) {
+      break;
+    }
+    advanceStep();
+  }
+  await Promise.race([
+    tracked,
+    new Promise<never>((_, reject) =>
+      setImmediate(() => {
+        if (!outcome) {
+          reject(new Error(`Promise did not settle within ${maxIterations} virtual timer ticks`));
+        }
+      }),
+    ),
+  ]);
+  return outcome!;
+}
+
 describe('coresim lifecycle commands', () => {
   it('maps devices, device types, runtimes, and delegates create/delete/boot/status/shutdown/erase/rename', async () => {
     const device = createFakeDevice({
@@ -167,11 +201,11 @@ describe('coresim lifecycle commands', () => {
       });
       const sim = {_findDevice: async () => device} as any;
 
-      const waitPromise = waitForBoot.call(sim, 'UDID-1', {timeoutMs: 5000});
-      await new Promise((resolve) => setImmediate(resolve));
-      virtualNow += 500;
-      t.mock.timers.tick(500);
-      await waitPromise;
+      const outcome = await advanceUntilSettled(waitForBoot.call(sim, 'UDID-1', {timeoutMs: 5000}), () => {
+        virtualNow += 500;
+        t.mock.timers.tick(500);
+      });
+      assert.equal(outcome.status, 'fulfilled');
 
       assert.equal(pollCount, 2);
     });
@@ -211,16 +245,13 @@ describe('coresim lifecycle commands', () => {
       });
       const sim = {_findDevice: async () => device} as any;
 
-      const waitPromise = waitForBoot.call(sim, 'UDID-1', {timeoutMs: 1000});
-      const handled = waitPromise.catch((err) => err);
-      for (let i = 0; i < 3; i++) {
-        await new Promise((resolve) => setImmediate(resolve));
+      const outcome = await advanceUntilSettled(waitForBoot.call(sim, 'UDID-1', {timeoutMs: 1000}), () => {
         virtualNow += 500;
         t.mock.timers.tick(500);
-      }
-      const err = await handled;
-      assert.ok(err instanceof Error);
-      assert.match(err.message, /did not finish booting within 1000ms/);
+      });
+      assert.equal(outcome.status, 'rejected');
+      assert.ok(outcome.reason instanceof Error);
+      assert.match(outcome.reason.message, /did not finish booting within 1000ms/);
     });
   });
 });

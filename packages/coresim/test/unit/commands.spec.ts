@@ -162,15 +162,15 @@ describe('coresim process & spawn commands', () => {
     assert.equal(unknownSigProc.running, false);
   });
 
-  it('propagates errors from spawnProcess via runCatchingAsync', async () => {
+  it('rethrows errors from device.spawn', async () => {
     const sim = {
       _findDevice: async () => ({
         spawn: async () => {
-          throw new Error('path escapes runtime root');
+          throw new Error('spawn failed');
         },
       }),
     } as any;
-    await assert.rejects(spawnProcess.call(sim, udid, '../etc/passwd'), /path escapes runtime root/);
+    await assert.rejects(spawnProcess.call(sim, udid, '/usr/bin/true'), /spawn failed/);
   });
 });
 

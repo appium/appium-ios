@@ -19,6 +19,57 @@ function createFakeProc() {
   return proc;
 }
 
+async function readNotificationSettings(
+  storePath: string,
+  bundleId: string,
+): Promise<{allowsNotifications: boolean; criticalAlertSetting: number} | undefined> {
+  const content = (await plist.parsePlistFile(storePath)) as {sectionInfo: Record<string, Buffer>};
+  const raw = content.sectionInfo[bundleId];
+  if (!raw) {
+    return undefined;
+  }
+  const archive = (await plist.parsePlist(raw)) as {$objects: Array<Record<string, unknown>>};
+  const settings = archive.$objects[3];
+  return {
+    allowsNotifications: Boolean(settings.allowsNotifications),
+    criticalAlertSetting: Number(settings.criticalAlertSetting),
+  };
+}
+
+async function advanceUntilSettled<T>(
+  promise: Promise<T>,
+  advanceStep: () => void,
+  maxIterations = 200,
+): Promise<{status: 'fulfilled'; value: T} | {status: 'rejected'; reason: unknown}> {
+  let outcome: {status: 'fulfilled'; value: T} | {status: 'rejected'; reason: unknown} | undefined;
+  const tracked = promise.then(
+    (value) => {
+      outcome = {status: 'fulfilled', value};
+    },
+    (reason) => {
+      outcome = {status: 'rejected', reason};
+    },
+  );
+  for (let i = 0; i < maxIterations && !outcome; i++) {
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    if (outcome) {
+      break;
+    }
+    advanceStep();
+  }
+  await Promise.race([
+    tracked,
+    new Promise<never>((_, reject) =>
+      setImmediate(() => {
+        if (!outcome) {
+          reject(new Error(`Promise did not settle within ${maxIterations} virtual timer ticks`));
+        }
+      }),
+    ),
+  ]);
+  return outcome!;
+}
+
 describe('coresim permissions commands', () => {
   const udid = '11111111-2222-3333-4444-555555555555';
   let dataPath: string;
@@ -119,17 +170,26 @@ describe('coresim permissions commands', () => {
 
     const storePath = path.join(dataPath, 'Library', 'BulletinBoard', 'VersionedSectionInfo.plist');
 
+    await grantPermission.call(sim, udid, 'notifications', 'com.example.app');
+    assert.deepEqual(await readNotificationSettings(storePath, 'com.example.app'), {
+      allowsNotifications: true,
+      criticalAlertSetting: 0,
+    });
+
     await grantPermission.call(sim, udid, 'notifications', 'com.example.app', 'critical');
-    let content = (await plist.parsePlistFile(storePath)) as {sectionInfo: Record<string, unknown>};
-    assert.ok('com.example.app' in content.sectionInfo);
+    assert.deepEqual(await readNotificationSettings(storePath, 'com.example.app'), {
+      allowsNotifications: true,
+      criticalAlertSetting: 2,
+    });
 
     await revokePermission.call(sim, udid, 'notifications', 'com.example.app');
-    content = (await plist.parsePlistFile(storePath)) as {sectionInfo: Record<string, unknown>};
-    assert.ok('com.example.app' in content.sectionInfo);
+    assert.deepEqual(await readNotificationSettings(storePath, 'com.example.app'), {
+      allowsNotifications: false,
+      criticalAlertSetting: 0,
+    });
 
     await resetPermission.call(sim, udid, 'notifications', 'com.example.app');
-    content = (await plist.parsePlistFile(storePath)) as {sectionInfo: Record<string, unknown>};
-    assert.equal('com.example.app' in content.sectionInfo, false);
+    assert.equal(await readNotificationSettings(storePath, 'com.example.app'), undefined);
 
     assert.equal(listProcesses.mock.calls.length, 0);
     assert.equal(spawnProcess.mock.calls.length, 0);
@@ -176,6 +236,10 @@ describe('coresim permissions commands', () => {
     ]);
     const storePath = path.join(dataPath, 'Library', 'BulletinBoard', 'VersionedSectionInfo.plist');
     assert.equal(await fs.exists(storePath), true);
+    assert.deepEqual(await readNotificationSettings(storePath, 'com.example.app'), {
+      allowsNotifications: true,
+      criticalAlertSetting: 0,
+    });
   });
 
   it('resumes SpringBoard without restarting when resetPermission has nothing to write', async (t) => {
@@ -234,11 +298,11 @@ describe('SpringBoard utility', () => {
     } as any;
 
     const sb = new SpringBoard(sim, udid);
-    const pausePromise = sb.pause();
-    await new Promise((resolve) => setImmediate(resolve));
-    virtualNow += 300;
-    t.mock.timers.tick(300);
-    await pausePromise;
+    const pauseOutcome = await advanceUntilSettled(sb.pause(), () => {
+      virtualNow += 300;
+      t.mock.timers.tick(300);
+    });
+    assert.equal(pauseOutcome.status, 'fulfilled');
 
     sb.resume();
     assert.deepEqual(signals, [
@@ -248,7 +312,7 @@ describe('SpringBoard utility', () => {
     ]);
   });
 
-  it('rejects pause when SpringBoard never appears or process.kill throws non-ESRCH', async (t) => {
+  it('reports generic not-running error when SpringBoard never appears or process.kill throws non-ESRCH', async (t) => {
     t.mock.timers.enable({apis: ['setTimeout']});
     let virtualNow = 1000;
     t.mock.method(performance, 'now', () => virtualNow);
@@ -258,24 +322,27 @@ describe('SpringBoard utility', () => {
       spawnProcess: mock.fn(),
     } as any;
     const sbMissing = new SpringBoard(simMissing, udid);
-    const pausePromise = sbMissing.pause();
-    const pauseHandled = pausePromise.catch((err) => err);
-    await new Promise((resolve) => setImmediate(resolve));
-    virtualNow += 30_000;
-    t.mock.timers.tick(300);
-    const missingErr = await pauseHandled;
-    assert.ok(missingErr instanceof Error);
-    assert.match(missingErr.message, /com\.apple\.SpringBoard is not running/);
+    const missingOutcome = await advanceUntilSettled(sbMissing.pause(), () => {
+      virtualNow += 5_000;
+      t.mock.timers.tick(300);
+    });
+    assert.equal(missingOutcome.status, 'rejected');
+    assert.ok(missingOutcome.reason instanceof Error);
+    assert.match(missingOutcome.reason.message, /com\.apple\.SpringBoard is not running/);
 
+    // SpringBoard.pause() catches all waitForCondition failures and deliberately falls back to the
+    // generic "not running" message, while a non-ESRCH error aborts retries immediately.
     t.mock.method(process, 'kill', () => {
       throw Object.assign(new Error('operation not permitted'), {code: 'EPERM'});
     });
+    const listProcessesPerm = mock.fn(async () => [{pid: 401, group: null, name: 'com.apple.SpringBoard'}]);
     const simPerm = {
-      listProcesses: mock.fn(async () => [{pid: 401, group: null, name: 'com.apple.SpringBoard'}]),
+      listProcesses: listProcessesPerm,
       spawnProcess: mock.fn(),
     } as any;
     const sbPerm = new SpringBoard(simPerm, udid);
     await assert.rejects(sbPerm.pause(), /com\.apple\.SpringBoard is not running/);
+    assert.equal(listProcessesPerm.mock.calls.length, 1);
   });
 
   it('rejects restart when a new SpringBoard pid does not appear within timeout', async (t) => {
@@ -298,15 +365,13 @@ describe('SpringBoard utility', () => {
 
     const sb = new SpringBoard(sim, udid);
     await sb.pause();
-    const restartPromise = sb.restart();
-    const restartHandled = restartPromise.catch((err) => err);
-    await new Promise((resolve) => setImmediate(resolve));
-    await new Promise((resolve) => setImmediate(resolve));
-    virtualNow += 30_000;
-    t.mock.timers.tick(300);
-    const err = await restartHandled;
-    assert.ok(err instanceof Error);
-    assert.match(err.message, /com\.apple\.SpringBoard did not restart within 30000ms/);
+    const restartOutcome = await advanceUntilSettled(sb.restart(), () => {
+      virtualNow += 5_000;
+      t.mock.timers.tick(300);
+    });
+    assert.equal(restartOutcome.status, 'rejected');
+    assert.ok(restartOutcome.reason instanceof Error);
+    assert.match(restartOutcome.reason.message, /com\.apple\.SpringBoard did not restart within 30000ms/);
   });
 
   it('always resumes SpringBoard if launchctl stop fails and formats exit code, signal, and stderr', async (t) => {
