@@ -240,6 +240,25 @@ describe('Plist Module', function () {
       const parsed = parseBinaryPlist(createBinaryPlist({uid: new PlistUID(2), int: 2}));
       assert.deepStrictEqual(parsed, {uid: new PlistUID(2), int: 2});
     });
+
+    for (const [value, byteCount] of [
+      [0, 1],
+      [255, 1],
+      [256, 2],
+      [65535, 2],
+      [65536, 4],
+      [0xffffffff, 4],
+    ]) {
+      it(`should write UID ${value} on ${byteCount} byte(s), with byte count - 1 in its marker`, function () {
+        const plist = createBinaryPlist({uid: new PlistUID(value)}) as Buffer;
+        const marker = 0x80 | (byteCount - 1);
+        const encoded = Buffer.alloc(1 + byteCount);
+        encoded.writeUInt8(marker, 0);
+        encoded.writeUIntBE(value, 1, byteCount);
+        assert.ok(plist.includes(encoded), `expected ${encoded.toString('hex')} in ${plist.toString('hex')}`);
+        assert.deepStrictEqual(parseBinaryPlist(plist), {uid: new PlistUID(value)});
+      });
+    }
   });
 
   describe('Unified Plist Functions', function () {

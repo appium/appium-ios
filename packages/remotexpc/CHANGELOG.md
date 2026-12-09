@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.2](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.1...appium-ios-remotexpc@6.2.2) (2026-12-09)
+
+### Bug Fixes
+
+* **remotexpc:** write 4-byte binary plist UIDs with the right length marker ([#291](https://github.com/appium/appium-ios/issues/291)) ([c23a9c7](https://github.com/appium/appium-ios/commit/c23a9c7e096d755656266180e7e719f2927a66dd))
+
+
 ## [6.2.1](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.0...appium-ios-remotexpc@6.2.1) (2026-12-06)
 
 ### Bug Fixes
