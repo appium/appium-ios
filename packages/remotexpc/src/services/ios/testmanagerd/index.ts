@@ -6,8 +6,7 @@ import type {PlistDictionary, PlistValue} from '../../../lib/types.js';
 import {type ServiceConnection} from '../../../service-connection.js';
 import {BaseService, stripSSL} from '../base-service.js';
 import {ChannelFragmenter, type MessageFilter, isReplyTo} from '../dvt/channel-fragmenter.js';
-import type {SendMessageOptions} from '../dvt/channel.js';
-import {Channel} from '../dvt/channel.js';
+import {Channel, type SendMessageOptions} from '../dvt/channel.js';
 import {type DTXMessageHeader, DTXMessage, DTX_CONSTANTS, MessageAux} from '../dvt/dtx-message.js';
 import {decodeNSKeyedArchiver} from '../dvt/nskeyedarchiver-decoder.js';
 import {
