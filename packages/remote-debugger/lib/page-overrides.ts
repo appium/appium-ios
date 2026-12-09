@@ -1,5 +1,7 @@
 import {util} from '@appium/support';
 
+import type {PageSettingName, UserPreferenceName, UserPreferenceValues, WebInspectorPageSettings} from './types.js';
+
 /** Web Inspector methods shared by initial policy construction and runtime updates. */
 export const PAGE_OVERRIDE_METHODS = {
   setting: 'Page.overrideSetting',
@@ -19,29 +21,19 @@ export const PAGE_SETTING_NAMES = [
   'WebSecurityEnabled',
   'MediaCaptureRequiresSecureConnection',
   'ICECandidateFilteringEnabled',
-] as const;
+] as const satisfies readonly PageSettingName[];
 
-export type PageSettingName = (typeof PAGE_SETTING_NAMES)[number];
-export type PageSettings = Partial<Record<PageSettingName, boolean>>;
+// Compile-time guard: fails if a PageSettingName is missing from the list above.
+export const ALL_PAGE_SETTINGS_LISTED: [PageSettingName] extends [(typeof PAGE_SETTING_NAMES)[number]] ? true : never =
+  true;
 
 export const USER_PREFERENCE_VALUES = {
   PrefersReducedMotion: ['Reduce', 'NoPreference'],
   PrefersContrast: ['More', 'NoPreference'],
   PrefersColorScheme: ['Light', 'Dark'],
-} as const;
-
-export type UserPreferenceName = keyof typeof USER_PREFERENCE_VALUES;
-export type PageUserPreferences = {
-  [Name in UserPreferenceName]?: (typeof USER_PREFERENCE_VALUES)[Name][number];
-};
+} as const satisfies {[Name in UserPreferenceName]: readonly UserPreferenceValues[Name][]};
 
 export const WEB_INSPECTOR_SETTING_KEYS = ['pageSettings', 'userPreferences', 'userAgent'] as const;
-
-export interface WebInspectorPageSettings {
-  pageSettings?: PageSettings;
-  userPreferences?: PageUserPreferences;
-  userAgent?: string;
-}
 
 export interface PageOverride {
   method: (typeof PAGE_OVERRIDE_METHODS)[keyof typeof PAGE_OVERRIDE_METHODS];

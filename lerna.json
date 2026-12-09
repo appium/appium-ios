@@ -49,7 +49,7 @@
       "allowBranch": ["main"]
     }
   },
-  "ignoreChanges": ["**/test/**", "**/*.md"],
+  "ignoreChanges": ["**/test/**", "**/*.md", "**/architecture/**"],
   "useNx": false,
   "version": "independent"
 }

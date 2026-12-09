@@ -1,9 +1,9 @@
 import type {Socket} from 'node:net';
 
+import {tunDebug} from '../debug-log.js';
 import {log} from '../logger.js';
 import {TunTap} from '../TunTap.js';
 import {getRequestedTunnelMtu} from './constants.js';
-import {tunDebug} from './debug-log.js';
 import {TunnelForwarder, type TunnelLockdownTlsCredentials, type TunnelPskTlsCredentials} from './forwarder.js';
 import type {TunnelConnection, TunnelInfo} from './types.js';
 

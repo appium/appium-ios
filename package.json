@@ -27,6 +27,8 @@
     "access": "public"
   },
   "scripts": {
+    "arch:baseline": "archward --workspaces . --update-baseline",
+    "arch:check": "archward --workspaces .",
     "build": "tsc -b",
     "ci": "npm ci",
     "clean": "run-s clean:distfiles clean:workspaces",
@@ -50,6 +52,7 @@
     "version": "run-s sync-pkgs stage-synced-pkgs"
   },
   "devDependencies": {
+    "@appium/archward": "^1.2.0",
     "@appium/oxc-config": "^2.0.0-beta.3",
     "@tsconfig/node22": "^22.0.6",
     "conventional-changelog-conventionalcommits": "^9.3.1",
