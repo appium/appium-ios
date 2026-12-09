@@ -23,15 +23,22 @@ export const PAGE_SETTING_NAMES = [
   'ICECandidateFilteringEnabled',
 ] as const satisfies readonly PageSettingName[];
 
-// Compile-time guard: fails if a PageSettingName is missing from the list above.
-export const ALL_PAGE_SETTINGS_LISTED: [PageSettingName] extends [(typeof PAGE_SETTING_NAMES)[number]] ? true : never =
-  true;
-
 export const USER_PREFERENCE_VALUES = {
   PrefersReducedMotion: ['Reduce', 'NoPreference'],
   PrefersContrast: ['More', 'NoPreference'],
   PrefersColorScheme: ['Light', 'Dark'],
 } as const satisfies {[Name in UserPreferenceName]: readonly UserPreferenceValues[Name][]};
+
+// Compile-time guards: the lists above must cover every name and value declared in types.ts.
+type AssertTrue<T extends true> = T;
+type _AllSettingsListed = AssertTrue<[PageSettingName] extends [(typeof PAGE_SETTING_NAMES)[number]] ? true : false>;
+type _AllPreferenceValuesListed = AssertTrue<
+  {
+    [Name in UserPreferenceName]: [UserPreferenceValues[Name]] extends [(typeof USER_PREFERENCE_VALUES)[Name][number]]
+      ? true
+      : false;
+  }[UserPreferenceName]
+>;
 
 export const WEB_INSPECTOR_SETTING_KEYS = ['pageSettings', 'userPreferences', 'userAgent'] as const;
 

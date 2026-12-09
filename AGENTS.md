@@ -15,4 +15,4 @@ package that has an `architecture/` folder. CI runs `npm run arch:check`
   (`npm run arch:baseline` rewrites the baselines).
 - Keep component descriptions and the paths they own in sync with the code.
 - Preview a package's diagrams with `npx likec4 start packages/<name>/architecture`.
-- Packages without a model (`xcode`, `devicectl`, `uicatalog`) are not checked.
+- Packages without a model (`xcode`, `devicectl`, `uicatalog`, and `remotexpc` for now) are not checked.
