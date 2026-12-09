@@ -26,6 +26,10 @@ model {
       description 'Loads the native addon and checks platform support.'
       metadata { paths 'src/native.ts' }
     }
+    picture-size = component 'picture-size.ts' {
+      description 'Reads the coded picture size from the trailer of each access unit.'
+      metadata { paths 'src/picture-size.ts' }
+    }
     pkg-root = component 'pkg-root.ts' {
       description 'Locates the package root for loading the native addon.'
       metadata { paths 'src/pkg-root.ts' }
@@ -57,9 +61,11 @@ model {
   appium-media-proxy.native -> appium-media-proxy.errors
   appium-media-proxy.native -> appium-media-proxy.pkg-root
   appium-media-proxy.native -> appium-media-proxy.types
+  appium-media-proxy.picture-size -> appium-media-proxy.types
   appium-media-proxy.transcoder -> appium-media-proxy.background
   appium-media-proxy.transcoder -> appium-media-proxy.errors
   appium-media-proxy.transcoder -> appium-media-proxy.native
+  appium-media-proxy.transcoder -> appium-media-proxy.picture-size
   appium-media-proxy.transcoder -> appium-media-proxy.queue
   appium-media-proxy.transcoder -> appium-media-proxy.types
 }
