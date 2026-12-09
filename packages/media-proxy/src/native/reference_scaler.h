@@ -35,7 +35,8 @@ static_assert(LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(62, 28, 100) &&
 // are followed; others are decoded as they are.
 class ReferenceScaler {
  public:
-  // Installs the get_buffer2 hook; call before avcodec_open2. The scaler must outlive the decoder.
+  // Install before avcodec_open2, including when FFmpeg may negotiate VA-API or software. The hook
+  // tracks only writable software pictures, and the scaler must outlive the decoder.
   void Attach(AVCodecContext* decoder);
 
   // Tag for AVPacket::opaque (copied to the picture's frame by AV_CODEC_FLAG_COPY_OPAQUE) giving the content size of

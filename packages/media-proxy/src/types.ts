@@ -176,6 +176,6 @@ export interface NativeModule {
     onUnit: (unit: NativeUnit) => void,
     onError: (err: Error) => void,
   ): NativeTranscoderHandle;
-  /** Encoders/decoders compiled into this build, e.g. `['h264_videotoolbox', 'mjpeg']`. */
+  /** Encoder/decoder names, e.g. `['h264_videotoolbox', 'mjpeg']` or `['h264_vaapi', 'mjpeg']`. */
   capabilities(): {decoders: string[]; encoders: string[]};
 }
