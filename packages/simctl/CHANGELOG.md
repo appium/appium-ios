@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [10.0.10](https://github.com/appium/appium-ios/compare/node-simctl@10.0.9...node-simctl@10.0.10) (2026-12-09)
+
+**Note:** Version bump only for package node-simctl
+
+
+
+
+
 ## [10.0.9](https://github.com/appium/appium-ios/compare/node-simctl@10.0.8...node-simctl@10.0.9) (2026-12-09)
 
 ### Bug Fixes
