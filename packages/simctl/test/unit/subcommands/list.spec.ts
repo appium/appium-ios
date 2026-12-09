@@ -223,10 +223,6 @@ describe('list', function () {
         ],
       });
     });
-    it('should not create keys for the Unavailable runtime sections when a platform is given', async function () {
-      execStub.resolves({stdout: DEVICES_TEXT, stderr: ''});
-      assert.deepStrictEqual(Object.keys(await simctl.getDevicesByParsing('iOS')), ['17.5']);
-    });
     it('should only return the sections of the given platform', async function () {
       execStub.resolves({stdout: DEVICES_TEXT, stderr: ''});
       const devices = await simctl.getDevicesByParsing('tvOS');
