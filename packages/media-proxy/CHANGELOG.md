@@ -3,6 +3,20 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.3.0](https://github.com/appium/appium-ios/compare/@appium/media-proxy@1.2.0...@appium/media-proxy@1.3.0) (2026-12-09)
+
+### Features
+
+* **media-proxy:** add optional Linux VA-API support ([#294](https://github.com/appium/appium-ios/issues/294)) ([15b33cd](https://github.com/appium/appium-ios/commit/15b33cd3870eab814cecca6cbd8375f51927b230))
+
+
+## [1.2.0](https://github.com/appium/appium-ios/compare/@appium/media-proxy@1.1.0...@appium/media-proxy@1.2.0) (2026-12-04)
+
+### Features
+
+* **media-proxy:** follow pictures the device scaled down instead of smearing ([#275](https://github.com/appium/appium-ios/issues/275)) ([f61bb00](https://github.com/appium/appium-ios/commit/f61bb00879a7baa517b04a509def96641abb89f2))
+
+
 ## 1.1.0 (2026-11-17)
 
 ### Features

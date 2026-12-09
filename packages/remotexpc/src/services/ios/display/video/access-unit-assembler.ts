@@ -4,6 +4,7 @@ import {type RtpPacket, isNextSequence} from '../transport/rtp.js';
 import {
   HevcDepacketizer,
   HevcNalType,
+  type PictureSize,
   buildHevcDecoderConfigurationRecord,
   hevcCodecStringFromSps,
   isKeyNalType,
@@ -29,6 +30,12 @@ export interface VideoAccessUnit {
   timestamp: number;
   /** Monotonic host time when the unit completed, from `performance.now()`. */
   receivedAt: number;
+  /**
+   * Coded and display size the device reported for this picture; absent if the stream carries no size trailer.
+   * The device can re-code the pictures of a GOP at another size than its keyframe, which a decoder has to follow
+   * by scaling its reference pictures.
+   */
+  size?: PictureSize;
 }
 
 /** The HEVC parameter sets cached from the stream. */
@@ -209,6 +216,7 @@ export class AccessUnitAssembler {
     const nals = this.currentNals;
     const isKeyFrame = this.currentIsKey;
     const corrupt = this.currentCorrupt;
+    const size = this.depacketizer.takePictureSize();
 
     this.currentNals = [];
     this.currentBytes = 0;
@@ -223,6 +231,6 @@ export class AccessUnitAssembler {
     }
 
     this.statsInternal.accessUnitsEmitted += 1;
-    return {nals, isKeyFrame, timestamp: this.currentTimestamp, receivedAt: performance.now()};
+    return {nals, isKeyFrame, timestamp: this.currentTimestamp, receivedAt: performance.now(), size};
   }
 }

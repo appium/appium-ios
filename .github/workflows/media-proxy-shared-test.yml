@@ -22,6 +22,10 @@ on:
         description: Human-readable test name
         required: true
         type: string
+      vaapi:
+        description: Build FFmpeg with Linux VA-API support
+        default: false
+        type: boolean
       run-cpp-format-check:
         description: Run C++ format check (clang-format) before tests
         required: false
@@ -66,6 +70,8 @@ jobs:
       - name: Build FFmpeg
         if: ${{ inputs.run-cpp-lint || inputs.test-command == 'test:integration' }}
         uses: ./.github/actions/media-proxy-ffmpeg
+        with:
+          vaapi: ${{ inputs.vaapi && '1' || '0' }}
 
       - name: Install clang-format
         if: ${{ contains(inputs.image, 'ubuntu') && inputs.run-cpp-format-check }}
@@ -118,5 +124,20 @@ jobs:
           "$(command -v python3 || command -v python)" packages/media-proxy/scripts/ci/fetch-openh264.py
           echo "MEDIA_PROXY_OPENH264_PATH=${MEDIA_PROXY_OPENH264_PATH}" >> "$GITHUB_ENV"
 
+      # The pixel checks decode the output with the ffmpeg CLI and skip without it; on Ubuntu they must run, since
+      # they are what proves the reference scaling (picture-size.spec.ts).
+      - name: Install the ffmpeg CLI
+        if: ${{ contains(inputs.image, 'ubuntu') && inputs.test-command == 'test:integration' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          echo "MEDIA_PROXY_TEST_REQUIRE_FFMPEG=1" >> "$GITHUB_ENV"
+
+      - name: Test the HEVC header cache
+        if: ${{ runner.os == 'Linux' && inputs.test-command == 'test:integration' }}
+        run: bash packages/media-proxy/scripts/ci/test-hevc-headers.sh
+
       - name: Run ${{ inputs.test-name }}
+        env:
+          MEDIA_PROXY_TEST_EXPECT_VAAPI: ${{ inputs.vaapi && '1' || '0' }}
         run: npm run ${{ inputs.test-command }} --workspace packages/media-proxy

@@ -498,6 +498,32 @@ describe('RemoteXpcFramedTransport', function () {
       assert.match(harness.errors[0].message, /exceeds/);
       assert.strictEqual(harness.pendingLength(), 0, 'a corrupt length must not be buffered forever');
     });
+
+    it('rejects a non-empty body declared shorter than its 8-byte header', function () {
+      for (const bodyLength of [BigInt(1), BigInt(7)]) {
+        const probe = probeXpcFraming(buildWrapperHeader(bodyLength));
+
+        assert.strictEqual(probe.status, 'desynced', `body length ${bodyLength}`);
+      }
+    });
+
+    it('accepts an empty body and waits for one declared at the header size', function () {
+      assert.deepStrictEqual(probeXpcFraming(buildWrapperHeader(BigInt(0))), {status: 'ok', byteLength: 24});
+      assert.deepStrictEqual(probeXpcFraming(buildWrapperHeader(BigInt(8))), {
+        status: 'incomplete',
+        byteLength: 32,
+      });
+    });
+
+    it('treats a body length shorter than the body header as a desync instead of buffering it', function () {
+      const harness = createIngestHarness();
+
+      harness.ingest(buildWrapperHeader(BigInt(4)));
+
+      assert.strictEqual(harness.errors.length, 1);
+      assert.match(harness.errors[0].message, /shorter than the 8-byte body header/);
+      assert.strictEqual(harness.pendingLength(), 0, 'a corrupt length must not be buffered');
+    });
   });
 
   describe('outbound flow control', function () {

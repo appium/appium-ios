@@ -20,6 +20,8 @@ extern "C" {
 
 #include "ffmpeg_util.h"
 #include "h264_encoder.h"
+#include "h264_selection.h"
+#include "hevc_decoder.h"
 
 namespace media_proxy {
 
@@ -116,6 +118,17 @@ void RotateFrame(const AVFrame& src, AVFrame& dst, int degrees) {
   }
 }
 
+// MEDIA_PROXY_FFMPEG_LOG=<av log level, e.g. 32 for info> re-enables FFmpeg's own logging for debugging.
+void ConfigureLogging() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    const char* text = std::getenv("MEDIA_PROXY_FFMPEG_LOG");
+    char* end = nullptr;
+    const long parsed = text != nullptr ? std::strtol(text, &end, 10) : AV_LOG_QUIET;
+    av_log_set_level(end == text ? AV_LOG_QUIET : static_cast<int>(parsed));
+  });
+}
+
 }  // namespace
 
 // FFmpeg state; touched only by the worker thread after construction.
@@ -131,13 +144,16 @@ class Pipeline::Impl {
         appliedRotation_(config.rotation),
         onUnit_(std::move(onUnit)),
         intervalMicros_(std::max<int64_t>(1, std::llround(1e6 / std::max(config.fps, 1.0)))),
-        toleranceMicros_(intervalMicros_ / kToleranceDivisor) {
+        toleranceMicros_(intervalMicros_ / kToleranceDivisor),
+        selection_(config.encoder),
+        decoder_(selection_.device) {
     if (!isH264_ && config.outputCodec != "mjpeg") {
       throw PipelineError{"MediaProxyOptionError", "outputCodec must be 'h264' or 'mjpeg'"};
     }
     const AVCodec* decoder = avcodec_find_decoder(AV_CODEC_ID_HEVC);
+    ConfigureLogging();
     if (isH264_) {
-      RequireH264Encoder();
+      RequireH264Encoder(selection_);
     } else {
       mjpeg_ = avcodec_find_encoder(AV_CODEC_ID_MJPEG);
     }
@@ -145,57 +161,31 @@ class Pipeline::Impl {
       throw PipelineError{kEncoderUnavailableError,
                           "The HEVC decoder or the output encoder is missing from this build"};
     }
-    ConfigureLogging();
-    decoder_.reset(avcodec_alloc_context3(decoder));
-    decoder_->flags |= AV_CODEC_FLAG_LOW_DELAY;
-    decoder_->thread_type = FF_THREAD_SLICE;
-    decoder_->thread_count = CodecThreads();
-    if (const int ret = avcodec_open2(decoder_.get(), decoder, nullptr); ret < 0) {
-      throw Fatal("Could not open the HEVC decoder", ret);
-    }
+    decoder_.Start(*decoder, CodecThreads(), config_.vaapiDecode);
     packet_.reset(av_packet_alloc());
-    decoded_.reset(av_frame_alloc());
     converted_.reset(av_frame_alloc());
     rotated_.reset(av_frame_alloc());
     sws_.reset(sws_alloc_context());
+    // Also scales pictures the device scaled down back up to the frame size, ~4 MP per frame on a tablet.
+    sws_->threads = CodecThreads();
   }
 
   void Decode(const Input& input) {
-    if (const int ret = av_new_packet(packet_.get(), static_cast<int>(input.data.size())); ret < 0) {
-      throw Fatal("Could not allocate a packet", ret);
+    if (decoder_.Push(input.data, input.timestampMicros, input.isKeyFrame, input.pictureWidth, input.pictureHeight)) {
+      DrainDecoder();
     }
-    std::copy(input.data.begin(), input.data.end(), packet_->data);
-    packet_->pts = input.timestampMicros;
-    packet_->dts = input.timestampMicros;
-    const int ret = avcodec_send_packet(decoder_.get(), packet_.get());
-    av_packet_unref(packet_.get());
-    // Corrupt or undecodable units (e.g. before the first IRAP) are skipped, not fatal.
-    if (ret < 0 && ret != AVERROR_INVALIDDATA && ret != AVERROR(EAGAIN)) {
-      throw Fatal("HEVC decode failed", ret);
-    }
-    DrainDecoder();
   }
 
   [[nodiscard]] bool EncoderOpen() const { return h264_ || mjpegCtx_; }
 
   void Flush() {
-    avcodec_send_packet(decoder_.get(), nullptr);
-    DrainDecoder();
+    if (decoder_.Finish()) {
+      DrainDecoder();
+    }
     FlushEncoder();
   }
 
  private:
-  // MEDIA_PROXY_FFMPEG_LOG=<av log level, e.g. 32 for info> re-enables FFmpeg's own logging for debugging.
-  static void ConfigureLogging() {
-    static std::once_flag once;
-    std::call_once(once, [] {
-      const char* text = std::getenv("MEDIA_PROXY_FFMPEG_LOG");
-      char* end = nullptr;
-      const long parsed = text != nullptr ? std::strtol(text, &end, 10) : AV_LOG_QUIET;
-      av_log_set_level(end == text ? AV_LOG_QUIET : static_cast<int>(parsed));
-    });
-  }
-
   // fps is an upper bound: output frames fill slots of a 1/fps grid and each frame consumes one, so the
   // long-run rate never exceeds fps while the tolerance absorbs timestamp jitter.
   bool AcceptFrame(int64_t pts) {
@@ -213,28 +203,18 @@ class Pipeline::Impl {
   }
 
   void DrainDecoder() {
-    for (;;) {
-      const int ret = avcodec_receive_frame(decoder_.get(), decoded_.get());
-      if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) {
-        return;
+    for (AVFrame* frame = decoder_.Receive(); frame != nullptr; frame = decoder_.Receive()) {
+      if (AcceptFrame(frame->pts)) {
+        AVFrame* software = decoder_.SoftwareFrame(frame);
+        Encode(software, decoder_.ContentSize(*software));
       }
-      if (ret == AVERROR_INVALIDDATA) {
-        continue;
-      }
-      if (ret < 0) {
-        throw Fatal("HEVC decode failed", ret);
-      }
-      Encode(decoded_.get());
-      av_frame_unref(decoded_.get());
     }
   }
 
-  void Encode(AVFrame* decoded) {
+  // `content` is the part of the frame that holds the screen (see ReferenceScaler).
+  void Encode(AVFrame* decoded, std::pair<int, int> content) {
     const int64_t pts = decoded->pts;
-    if (!AcceptFrame(pts)) {
-      return;
-    }
-    ApplyCrop(decoded);
+    const auto [visibleWidth, visibleHeight] = ApplyCrop(decoded, content);
     const int rotation = rotation_.load();
     if (rotation != appliedRotation_) {
       appliedRotation_ = rotation;
@@ -242,8 +222,8 @@ class Pipeline::Impl {
       keyFrameRequested_.store(true);
     }
     const bool turned = rotation == 90 || rotation == 270;
-    const int width = ScaledSize(decoded->width);
-    const int height = ScaledSize(decoded->height);
+    const int width = ScaledSize(visibleWidth);
+    const int height = ScaledSize(visibleHeight);
     const int outWidth = turned ? height : width;
     const int outHeight = turned ? width : height;
     OpenEncoder(outWidth, outHeight);
@@ -275,13 +255,26 @@ class Pipeline::Impl {
   }
 
   // Keeps the top-left part of the picture, without copying: only the size changes, the rows keep their stride.
-  void ApplyCrop(AVFrame* frame) const {
-    if (config_.cropWidth <= 0 || config_.cropHeight <= 0) {
-      return;
+  // Returns the visible size in whole-frame pixels: a picture the device scaled down is cropped to the matching
+  // smaller region, which the conversion scales back up, so the output size stays the same.
+  std::pair<int, int> ApplyCrop(AVFrame* frame, std::pair<int, int> content) const {
+    const bool cropped = config_.cropWidth > 0 && config_.cropHeight > 0;
+    const int visibleWidth = cropped ? std::min(config_.cropWidth, frame->width) : frame->width;
+    const int visibleHeight = cropped ? std::min(config_.cropHeight, frame->height) : frame->height;
+    const auto region = [](int visible, int whole, int part) {
+      if (part <= 0 || part >= whole) {
+        return visible;
+      }
+      return std::max(1, static_cast<int>(std::lround(static_cast<double>(visible) * part / whole)));
+    };
+    const int regionWidth = region(visibleWidth, frame->width, content.first);
+    const int regionHeight = region(visibleHeight, frame->height, content.second);
+    if (regionWidth != frame->width || regionHeight != frame->height) {
+      frame->crop_right = static_cast<size_t>(frame->width - regionWidth);
+      frame->crop_bottom = static_cast<size_t>(frame->height - regionHeight);
+      av_frame_apply_cropping(frame, AV_FRAME_CROP_UNALIGNED);
     }
-    frame->crop_right = static_cast<size_t>(std::max(0, frame->width - config_.cropWidth));
-    frame->crop_bottom = static_cast<size_t>(std::max(0, frame->height - config_.cropHeight));
-    av_frame_apply_cropping(frame, AV_FRAME_CROP_UNALIGNED);
+    return {visibleWidth, visibleHeight};
   }
 
   // A hardware session can die mid-stream (media-service reset): reopen once and retry; the new session starts
@@ -319,10 +312,13 @@ class Pipeline::Impl {
         params.fps = config_.fps;
         params.bitrate = static_cast<int64_t>(config_.bitrate);
         params.gopFrames = static_cast<int>(std::lround(std::clamp(config_.fps * kGopSeconds, 1.0, kMaxGopFrames)));
-        h264_ = CreateH264Encoder(params, [this](EncodedUnit&& unit) {
-          sawKeyFrame_ = sawKeyFrame_ || unit.isKeyFrame;
-          onUnit_(std::move(unit));
-        });
+        h264_ = CreateH264Encoder(
+            params,
+            [this](EncodedUnit&& unit) {
+              sawKeyFrame_ = sawKeyFrame_ || unit.isKeyFrame;
+              onUnit_(std::move(unit));
+            },
+            selection_);
         openWidth_ = width;
         openHeight_ = height;
       }
@@ -409,20 +405,21 @@ class Pipeline::Impl {
   int64_t toleranceMicros_;
   int64_t nextSlotMicros_ = -1;
   const AVCodec* mjpeg_ = nullptr;
+  H264Selection selection_;
   std::unique_ptr<H264Encoder> h264_;
   bool sawKeyFrame_ = false;
   int openWidth_ = 0;
   int openHeight_ = 0;
-  CodecContext decoder_;
+  HevcDecoder decoder_;
   CodecContext mjpegCtx_;
   Packet packet_;
-  Frame decoded_;
   Frame converted_;
   Frame rotated_;
   Sws sws_;
 };
 
-Capabilities Pipeline::Probe() {
+Capabilities Pipeline::Probe(const EncoderOptions& options) {
+  ConfigureLogging();
   Capabilities caps;
   if (const AVCodec* decoder = avcodec_find_decoder(AV_CODEC_ID_HEVC); decoder != nullptr) {
     caps.decoders.emplace_back(decoder->name);
@@ -436,7 +433,8 @@ Capabilities Pipeline::Probe() {
   if (const AVCodec* encoder = avcodec_find_encoder(AV_CODEC_ID_AAC); encoder != nullptr) {
     caps.encoders.emplace_back(encoder->name);
   }
-  for (std::string& name : H264EncoderNames()) {
+  H264Selection selection(options);
+  for (std::string& name : H264EncoderNames(selection)) {
     caps.encoders.push_back(std::move(name));
   }
   return caps;
@@ -461,7 +459,8 @@ Pipeline::~Pipeline() {
   }
 }
 
-void Pipeline::Push(std::vector<uint8_t> accessUnit, int64_t timestampMicros, bool isKeyFrame) {
+void Pipeline::Push(std::vector<uint8_t> accessUnit, int64_t timestampMicros, bool isKeyFrame, int pictureWidth,
+                    int pictureHeight) {
   {
     const std::scoped_lock<std::mutex> lock(mutex_);
     if (finishing_ || aborting_) {
@@ -482,7 +481,7 @@ void Pipeline::Push(std::vector<uint8_t> accessUnit, int64_t timestampMicros, bo
         return;
       }
     }
-    queue_.push_back({std::move(accessUnit), timestampMicros, isKeyFrame});
+    queue_.push_back({std::move(accessUnit), timestampMicros, isKeyFrame, pictureWidth, pictureHeight});
   }
   wake_.notify_one();
 }

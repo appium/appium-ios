@@ -8,6 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {createTranscoder, transcode} from '../../src/transcoder.js';
 import type {AudioAccessUnit, NalAccessUnit, VideoAccessUnit} from '../../src/types.js';
 import {HAS_H264, readHevcFixture} from '../helpers/annexb.js';
+import {SKIP_WITHOUT_FFMPEG} from '../helpers/ffmpeg.js';
 
 const HEVC_FIXTURE = fileURLToPath(new URL('../../../test/fixtures/hevc-360x640-30f.h265', import.meta.url));
 // 1 s of 440 Hz (left) / 880 Hz (right) from AudioToolbox (`afconvert -d aace@48000`), stored as u16 BE length +
@@ -62,7 +63,7 @@ describe('AAC-ELD -> ADTS AAC-LC', {skip: !HAS_H264}, () => {
     });
   });
 
-  it('decodes back to the original tones', {skip: spawnSync('ffmpeg', ['-version']).error !== undefined}, async () => {
+  it('decodes back to the original tones', {skip: SKIP_WITHOUT_FFMPEG}, async () => {
     const adts = Buffer.concat((await transcodeAudio(readEld())).map((u) => u.data));
     const decoded = spawnSync('ffmpeg', ['-loglevel', 'error', '-f', 'aac', '-i', 'pipe:0', '-f', 's16le', 'pipe:1'], {
       input: adts,
@@ -124,8 +125,18 @@ describe('AAC-ELD -> ADTS AAC-LC', {skip: !HAS_H264}, () => {
   });
 
   it('interleaves with video on one clock, with a sequence per track', async () => {
+    const videoInput = readHevcFixture(HEVC_FIXTURE);
+    const videoUnits: VideoAccessUnit[] = [];
+    const audioUnits: VideoAccessUnit[] = [];
     async function* video(): AsyncGenerator<NalAccessUnit> {
-      for (const au of readHevcFixture(HEVC_FIXTURE)) {
+      for (const [index, au] of videoInput.entries()) {
+        // Keep the backlog below the native queue limit, even when the encoder is slow.
+        // Allow several pictures in flight so the encoder can produce its first output.
+        const deadline = performance.now() + 5_000;
+        while (index - videoUnits.length >= 4 && performance.now() < deadline) {
+          await sleep(10);
+        }
+        assert.ok(index - videoUnits.length < 4, `video stalled after ${videoUnits.length} frames`);
         yield au;
         await sleep(10);
       }
@@ -136,14 +147,10 @@ describe('AAC-ELD -> ADTS AAC-LC', {skip: !HAS_H264}, () => {
         await sleep(5);
       }
     }
-    const out: VideoAccessUnit[] = [];
     for await (const unit of transcode(video(), OPTIONS, undefined, audio())) {
-      out.push(unit);
+      (unit.track === 'video' ? videoUnits : audioUnits).push(unit);
     }
-    const videoUnits = out.filter((u) => u.track === 'video');
-    const audioUnits = out.filter((u) => u.track === 'audio');
-    // A loaded runner may drop video to the next key frame, so only a lower bound is stable.
-    assert.ok(videoUnits.length > 10, `${videoUnits.length} video units`);
+    assert.strictEqual(videoUnits.length, videoInput.length);
     assert.ok(audioUnits.length > 10);
     for (const track of [videoUnits, audioUnits]) {
       track.forEach((u, i) => assert.strictEqual(u.sequence, i));

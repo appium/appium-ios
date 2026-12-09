@@ -24,7 +24,7 @@ import type {
 
 interface FakeBackend extends NativeModule {
   config?: NativeConfig;
-  pushes: {chunks: Buffer[]; ts: number; key: boolean}[];
+  pushes: {chunks: Buffer[]; ts: number; key: boolean; picture: [number, number]}[];
   audioPushes: {data: Buffer; ts: number}[];
   emit(unit: Partial<NativeUnit> & {data: Buffer}): void;
   fail(err: Error): void;
@@ -51,11 +51,11 @@ function fakeBackend(
       onUnit = unitCb;
       onError = errorCb;
       const handle: NativeTranscoderHandle = {
-        push: (chunks, ts, key) => {
+        push: (chunks, ts, key, pictureWidth, pictureHeight) => {
           if (opts.failPush) {
             throw new Error('push failed');
           }
-          backend.pushes.push({chunks, ts, key});
+          backend.pushes.push({chunks, ts, key, picture: [pictureWidth ?? 0, pictureHeight ?? 0]});
           if (opts.echo) {
             onUnit({data: chunks[0], isKeyFrame: key, timestampMicros: ts});
           }
@@ -190,6 +190,23 @@ describe('Transcoder', () => {
       [
         [2, 0, true],
         [1, 33_333, false],
+      ],
+    );
+  });
+
+  it("forwards the picture size from each unit's trailer, 0 when there is none", () => {
+    const backend = fakeBackend();
+    const t = new Transcoder(h264, backend);
+    // iPad (A16), iPadOS 27.0: a 1632x2176 picture of the 1640x2360 screen
+    const trailer = Buffer.from('0660088000000300000668093803', 'hex');
+    const slice = Buffer.concat([Buffer.from([0x02, 0x01, 0xd0, 0x11]), trailer]);
+    t.push({nals: [Buffer.from([0x40, 1]), slice], isKeyFrame: true, timestamp: 0});
+    t.push({nals: [Buffer.from([0x02, 0x01, 0xd0, 0x11, 0x22])], isKeyFrame: false, timestamp: 400});
+    assert.deepStrictEqual(
+      backend.pushes.map((p) => p.picture),
+      [
+        [1632, 2176],
+        [0, 0],
       ],
     );
   });

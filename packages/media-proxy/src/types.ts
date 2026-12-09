@@ -1,3 +1,11 @@
+/** Per-picture size metadata, the same shape as remotexpc's `PictureSize` (structural, no dependency on it). */
+export interface PictureSizeInfo {
+  codedWidth: number;
+  codedHeight: number;
+  displayWidth?: number;
+  displayHeight?: number;
+}
+
 /**
  * One native HEVC access unit as produced by `appium-ios-remotexpc`'s `ScreenStreamCapture`
  * (structural, so this package has no dependency on it): bare NAL units, no start codes.
@@ -9,6 +17,12 @@ export interface NalAccessUnit {
   timestamp: number;
   /** `performance.now()` when the unit arrived; aligns video with audio. Defaults to the push time. */
   receivedAt?: number;
+  /**
+   * Size the device coded this picture at, as `appium-ios-remotexpc` reports it in `VideoAccessUnit.size` when the
+   * version in use provides it. A size smaller than the frame means the device scaled the screen into the frame's
+   * top-left part. Without it, the size is read from the trailer the device appends to the last slice, if present.
+   */
+  size?: PictureSizeInfo;
 }
 
 /**
@@ -135,8 +149,17 @@ export interface NativeConfig {
 }
 
 export interface NativeTranscoderHandle {
-  /** Each chunk is one bare HEVC NAL unit (no start code). */
-  push(chunks: Buffer[], timestampMicros: number, isKeyFrame: boolean): void;
+  /**
+   * Each chunk is one bare HEVC NAL unit (no start code). `pictureWidth`/`pictureHeight` are the part of the decoded
+   * frame that holds the screen (see `NalAccessUnit.size`); 0 or omitted means the whole frame.
+   */
+  push(
+    chunks: Buffer[],
+    timestampMicros: number,
+    isKeyFrame: boolean,
+    pictureWidth?: number,
+    pictureHeight?: number,
+  ): void;
   /** One AAC-ELD access unit (only with `audio`). */
   pushAudio(data: Buffer, timestampMicros: number): void;
   /** Forces the next H.264 output to be an IDR frame (used to resync after an overflow). */
@@ -153,6 +176,6 @@ export interface NativeModule {
     onUnit: (unit: NativeUnit) => void,
     onError: (err: Error) => void,
   ): NativeTranscoderHandle;
-  /** Encoders/decoders compiled into this build, e.g. `['h264_videotoolbox', 'mjpeg']`. */
+  /** Encoder/decoder names, e.g. `['h264_videotoolbox', 'mjpeg']` or `['h264_vaapi', 'mjpeg']`. */
   capabilities(): {decoders: string[]; encoders: string[]};
 }

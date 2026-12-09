@@ -62,6 +62,6 @@ export async function revokePermission(this: Simctl, bundleId: string, perm: str
  */
 export async function resetPermission(this: Simctl, bundleId: string, perm: string): Promise<void> {
   await this.exec('privacy', {
-    args: [this.requireUdid('private reset'), 'reset', perm, bundleId],
+    args: [this.requireUdid('privacy reset'), 'reset', perm, bundleId],
   });
 }

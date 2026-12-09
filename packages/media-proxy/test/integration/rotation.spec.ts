@@ -7,14 +7,13 @@ import {fileURLToPath} from 'node:url';
 import {createTranscoder} from '../../src/transcoder.js';
 import type {JpegFrame, MjpegOptions, Rotation, VideoAccessUnit} from '../../src/types.js';
 import {HAS_H264, h264NalTypes, jpegSize, readHevcFixture} from '../helpers/annexb.js';
+import {SKIP_WITHOUT_FFMPEG} from '../helpers/ffmpeg.js';
 
 const FIXTURE = fileURLToPath(new URL('../../../test/fixtures/hevc-360x640-30f.h265', import.meta.url));
 const WIDTH = 360;
 const HEIGHT = 640;
 // The pipeline treats input as a live stream, so tests pace their input like a device.
 const PACE_MS = 10;
-
-const HAS_FFMPEG = spawnSync('ffmpeg', ['-version']).status === 0;
 
 async function jpegs(opts: Omit<MjpegOptions, 'codec'>, frames = 1): Promise<JpegFrame[]> {
   const transcoder = createTranscoder({codec: 'mjpeg', ...opts});
@@ -100,7 +99,7 @@ describe('rotation and crop (MJPEG)', () => {
     assert.deepStrictEqual(jpegSize(frame.data), {width: WIDTH, height: HEIGHT});
   });
 
-  describe('turns the picture the right way', {skip: HAS_FFMPEG ? false : 'ffmpeg is not installed'}, () => {
+  describe('turns the picture the right way', {skip: SKIP_WITHOUT_FFMPEG}, () => {
     it('matches an independent rotation of the unrotated output, and not the other three', async () => {
       const [base] = await jpegs({quality: 100});
       const upright = decodeGray(base.data, WIDTH, HEIGHT);

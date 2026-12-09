@@ -15,7 +15,7 @@ The primary input is the HEVC stream of `appium-ios-remotexpc`'s `ScreenStreamCa
 > **Status:** HEVC → MJPEG works on every platform (bundled LGPL FFmpeg, software decode). H.264 output works on
 > macOS (VideoToolbox) and Windows (Media Foundation); everywhere else (and when those fail to open) it falls back to
 > Cisco's OpenH264 once [installed by the client](#software-h264-openh264), and throws `MediaProxyEncoderUnavailableError` if it
-> is not installed. Hardware encoders for Linux are still to come.
+> is not installed. Linux source builds can also enable [VA-API](#linux-va-api).
 
 The input is treated as a **live stream**: the native side buffers at most 8 access units and, when
 it falls behind, drops to the next keyframe instead of adding latency. Feeding a file faster than
@@ -96,6 +96,16 @@ are also the clockwise degrees to pass as `rotation`). The crop is applied first
 without a copy, then the picture is scaled and turned, so `scale` and the output size refer to the cropped,
 turned picture. A crop larger than the picture keeps the whole picture.
 
+Some devices scale the screen into a smaller top-left part of the frame for a while (an iPad (A16) on iPadOS 27.0
+codes 1632x2176 of its 1648x2384 frames after most keyframes) and switch back without a keyframe; their own decoder
+then predicts from reference pictures scaled to the new size. Each picture reports its size: remotexpc passes it as
+`VideoAccessUnit.size` when the version in use provides it (pass the unit to `push()` as it is), otherwise it is read from the trailer after the
+picture's slice data. The pipeline follows it: it scales the reference pictures before decoding a picture of another size
+and scales the picture back up, so the output keeps the full frame size and `crop` stays in full-frame pixels. This
+covers 8-bit 4:2:0 streams, which is what the devices send; in any other pixel format the sizes are ignored and the
+picture is decoded as it is.
+Without this, the picture smears until the next keyframe.
+
 Options, defaults and validation (`RangeError`) match coresim's `VideoStreamOptions` and
 `JpegStreamOptions`. Android-only options (`resolution`, `localPort`, ...) are not supported.
 
@@ -126,9 +136,54 @@ one AAC frame (1024 samples, ~21 ms) plus the ELD unit being waited for (≤ 10 
 - `formatMjpegPart` / `serveMjpeg`: MJPEG over HTTP; each client keeps only its newest unsent frame.
   `server.done` rejects if the frame source fails; clients connecting after the source ended get `410`.
 
+## Linux VA-API
+
+To build the optional backend, install the development headers (e.g. `libva-dev` and `pkg-config`
+on Debian/Ubuntu) and build from this repository:
+
+```sh
+MEDIA_PROXY_BUILD_VAAPI=1 npm run build:ffmpeg -w packages/media-proxy
+npm run build:addon -w packages/media-proxy
+```
+
+This build links the system VA-API runtime (`libva` and `libva-drm`). The regular npm prebuild keeps
+the software FFmpeg build so it can still load on Linux systems without these libraries. For hardware
+use, install a VA-API driver for the GPU and give the Appium process access to its render node.
+By default, the bundled FFmpeg looks for the first existing node from `/dev/dri/renderD128` through
+`/dev/dri/renderD135`. If opening or initializing that node fails, it stops there. On hosts with
+multiple render nodes, set `MEDIA_PROXY_VAAPI_DEVICE` to the node of the VA-API-capable GPU you
+intend to use. For example, if a virtual `vgem` device is first, select the real GPU explicitly.
+
+- H.264 tries `h264_vaapi` before OpenH264 and falls back if the VA-API encoder cannot open for the
+  requested output size. `listH264Encoders()` reports backends that can open at the probe size and
+  VA-API probe successes and failures are cached for two seconds per device selection. The actual size comes from the stream,
+  so failure to open any encoder at that size is reported when the first frame is processed.
+  Set `MEDIA_PROXY_H264_ENCODER=h264_vaapi` to require VA-API for diagnostics.
+- To try hardware HEVC decoding on an ordinary Annex-B stream, set `MEDIA_PROXY_VAAPI_DECODE=1`
+  before creating the transcoder. If the device cannot open or FFmpeg cannot negotiate a usable
+  hardware format, decoding uses software. iOS screen streams with per-picture size metadata
+  use the software decoder because the reference scaler needs writable decoder buffers.
+  If metadata first appears after hardware decoding starts, decoding resumes in software at the
+  next input keyframe, reusing the parameter sets seen in the stream. H.264 encoding can still use VA-API.
+  A fatal hardware decode or download error after startup, such as after a GPU reset, ends the
+  transcoder and reports an error. To restart in software, clear `MEDIA_PROXY_VAAPI_DECODE` before
+  creating a new transcoder.
+- Crop, scale, rotation and MJPEG encoding run on the CPU. Hardware-decoded frames are downloaded
+  and converted on the CPU even when the output size is unchanged and no transforms are requested.
+  H.264 input frames then go back to the GPU. At high resolutions or frame rates (for example,
+  4K at 60 fps), the transfers and conversion can make hardware decoding slower than software
+  decoding and cause dropped frames under load. Compare both settings at your target resolution
+  and frame rate before enabling `MEDIA_PROXY_VAAPI_DECODE` in production.
+
+Run the hardware integration cases on a Linux host with a working VA-API render device:
+
+```sh
+MEDIA_PROXY_TEST_VAAPI=1 npm run test:integration -w packages/media-proxy
+```
+
 ## Software H.264 (OpenH264)
 
-Without a hardware encoder (Linux, some VMs), H.264 uses Cisco's OpenH264. This package never bundles or
+Without a usable hardware encoder, H.264 uses Cisco's OpenH264. This package never bundles or
 downloads it: **the client package (e.g. the driver) installs it and points `MEDIA_PROXY_OPENH264_PATH` at it**.
 Without it, `createTranscoder({codec: 'h264'})` throws `MediaProxyEncoderUnavailableError`;
 `listH264Encoders()` tells beforehand (it returns the encoders that can open here, empty if none).
@@ -155,8 +210,10 @@ user's machine, on request, not at publish time:
 | win32-x64     | `openh264-2.6.0-win64.dll`            | `openh264.dll`      | `dab5f2a872777f9a58b69bfa9fbcf20d9f82f2d6ec91383fd70bff49bd34ac9f` |
 
 On Windows keep the `.dll` extension (the loader appends one otherwise). `scripts/ci/fetch-openh264.py` is the CI's
-version of these steps. Set `MEDIA_PROXY_H264_ENCODER=libopenh264` (or `h264_videotoolbox`, `h264_mf`) to force one
-encoder for diagnostics. OpenH264 output is multi-slice (one slice per core, up to 4; a frame too short for that falls back to one slice), tagged BT.709 limited range like the other encoders, and needs frames of at least 16×16.
+version of these steps. Set `MEDIA_PROXY_H264_ENCODER` to `libopenh264`, `h264_videotoolbox`, `h264_mf`,
+or `h264_vaapi` to force one encoder for diagnostics. OpenH264 output is multi-slice (one slice per core,
+up to 4; a frame too short for that falls back to one slice), tagged BT.709 limited range like the other
+encoders, and needs frames of at least 16×16.
 
 ## Performance
 

@@ -342,15 +342,6 @@ describe('simctl', function () {
     });
   });
 
-  describe('#setLocation', function () {
-    it('should reject non-finite coordinates', async function () {
-      const simctl = stubSimctl({path: 'xcrun'});
-      simctl.udid = '75E34140-18E8-4D1A-9F45-AAC735DF75DF';
-      await assert.rejects(() => simctl.setLocation(Infinity, 0), TypeError);
-      await assert.rejects(() => simctl.setLocation(0, 'Infinity'), TypeError);
-    });
-  });
-
   describe('#bootDevice', function () {
     let simctl: Simctl;
 

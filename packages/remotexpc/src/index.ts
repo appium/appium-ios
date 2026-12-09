@@ -126,6 +126,7 @@ export type {
   ScreenStreamCaptureOptions,
 } from './services/ios/display/video/screen-stream-capture.js';
 export {AccessUnitAssembler} from './services/ios/display/video/access-unit-assembler.js';
+export type {PictureSize} from './services/ios/display/video/hevc.js';
 export type {
   HevcParameterSets,
   ScreenStreamStats,

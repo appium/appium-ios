@@ -6,6 +6,9 @@ on:
 
 jobs:
   labeler:
+    permissions:
+      contents: read
+      pull-requests: write
     name: Auto-Label PRs
     runs-on: ubuntu-latest
     steps:

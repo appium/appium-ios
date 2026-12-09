@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -17,6 +18,11 @@ namespace media_proxy {
 // Typed error name (src/errors.ts) and the Annex-B start code shared by the native sources.
 inline constexpr const char* kEncoderUnavailableError = "MediaProxyEncoderUnavailableError";
 inline constexpr std::array<uint8_t, 4> kAnnexBStartCode = {0, 0, 0, 1};
+
+struct EncoderOptions {
+  std::optional<std::string> forced;
+  std::string device;
+};
 
 struct PipelineConfig {
   std::string outputCodec;  // "h264" | "mjpeg"
@@ -31,6 +37,9 @@ struct PipelineConfig {
   int cropHeight = 0;
   // Clockwise degrees (0, 90, 180 or 270) that make the decoded picture upright; changeable with SetRotation().
   int rotation = 0;
+  // Environment selections captured before the pipeline starts its worker.
+  bool vaapiDecode = false;
+  EncoderOptions encoder;
 };
 
 struct EncodedUnit {
@@ -54,7 +63,7 @@ struct Capabilities {
 // HEVC access units in, encoded units out, on a dedicated worker thread. Pure C++/FFmpeg: no N-API.
 class Pipeline {
  public:
-  static Capabilities Probe();
+  static Capabilities Probe(const EncoderOptions& options);
 
   using UnitCallback = std::function<void(EncodedUnit&&)>;
   using ErrorCallback = std::function<void(PipelineError&&)>;
@@ -72,8 +81,11 @@ class Pipeline {
   // changes shape, makes the encoder start a new stream with a key frame.
   void SetRotation(int degrees) { rotation_.store(degrees); }
 
-  // One access unit with 4-byte start codes. Non-blocking; overflow drops to the next key frame.
-  void Push(std::vector<uint8_t> accessUnit, int64_t timestampMicros, bool isKeyFrame);
+  // One access unit with 4-byte start codes. Non-blocking; overflow drops to the next key frame. `pictureWidth` and
+  // `pictureHeight` are the top-left part of the decoded frame that holds the screen, as the device reports it per
+  // picture; 0 means the whole frame.
+  void Push(std::vector<uint8_t> accessUnit, int64_t timestampMicros, bool isKeyFrame, int pictureWidth = 0,
+            int pictureHeight = 0);
   // Drains queued input, flushes the codecs, then calls `onDone` from the worker thread (once).
   void Finish(DoneCallback onDone);
 
@@ -86,6 +98,8 @@ class Pipeline {
     std::vector<uint8_t> data;
     int64_t timestampMicros = 0;
     bool isKeyFrame = false;
+    int pictureWidth = 0;
+    int pictureHeight = 0;
   };
   class Impl;
 
