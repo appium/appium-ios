@@ -2,6 +2,107 @@
   "boundaries": [],
   "cycles": {
     "runtime": [],
-    "typeOnly": []
+    "typeOnly": [
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/addmedia.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/appinfo.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/boot.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/bootstatus.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/create.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/delete.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/erase.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/get_app_container.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/getenv.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/install.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/io.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/keychain.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/launch.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/list.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/location.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/openurl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/pbcopy.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/pbpaste.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/privacy.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/push.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/shutdown.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/spawn.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/terminate.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/ui.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      },
+      {
+        "cycle": ["lib/simctl.ts", "lib/subcommands/uninstall.ts"],
+        "reason": "Mixin: the command module types `this` as its host (Simctl), which attaches it."
+      }
+    ]
   }
 }

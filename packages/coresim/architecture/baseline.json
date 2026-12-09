@@ -2,6 +2,95 @@
   "boundaries": [],
   "cycles": {
     "runtime": [],
-    "typeOnly": []
+    "typeOnly": [
+      {
+        "cycle": ["src/commands/app.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/biometric.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/darwin-notification.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/duo.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/hid.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/interaction.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/jpeg-stream.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/keychain.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/lifecycle.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/media.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/misc.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/pasteboard.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/permissions.ts", "src/commands/support/springboard.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/permissions.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/process.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/screenshot.ts", "src/commands/support/display-cache.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/screenshot.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/spawn.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/ui.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/video-recording.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/video-stream.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      },
+      {
+        "cycle": ["src/commands/webinspector.ts", "src/native-simctl.ts"],
+        "reason": "Mixin: the command module types `this` as its host (NativeSimctl), which attaches it."
+      }
+    ]
   }
 }

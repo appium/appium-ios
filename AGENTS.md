@@ -14,7 +14,8 @@ package that has an `architecture/` folder. CI runs `npm run arch:check`
 - Remove `baseline.json` entries when you fix the violation they cover
   (`npm run arch:baseline` rewrites the baselines).
 - Keep component descriptions and the paths they own in sync with the code.
-- Type-only import cycles fail the check. `typeOnlyCycles: "ignore"` is set only in `coresim`, `simctl` and
-  `remote-debugger`, where command mixins reference their host class's type by design; do not add it elsewhere.
+- Type-only import cycles fail the check. The only tolerated ones are the baselined mixin cycles in `coresim`,
+  `simctl` and `remote-debugger` (command modules type `this` as their host class); each carries a `reason`.
+  Do not set `typeOnlyCycles: "ignore"`.
 - Preview a package's diagrams with `npx likec4 start packages/<name>/architecture`.
 - Packages without a model (`xcode`, `devicectl`, `uicatalog`, and `remotexpc` for now) are not checked.

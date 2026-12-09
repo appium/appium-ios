@@ -1,7 +1,6 @@
 {
   "sourceRoot": "src",
   "entryPointScopes": ["@appium"],
-  "typeOnlyCycles": "ignore",
   "undeclaredDependencies": "error",
   "unusedEdges": "error",
   "unresolvedImports": "error"

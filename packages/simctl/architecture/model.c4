@@ -1,6 +1,6 @@
 // Component boundaries of packages/simctl, checked by `archward` (see /AGENTS.md).
 // Each component owns the files in `metadata.paths`; each `a -> b` ALLOWS a to import b.
-// typeOnlyCycles is ignored (config.json): command mixins reference their host type, `Simctl` (lib/simctl.ts).
+// Type-only cycles through the mixin host (Simctl) are baselined with a reason; new ones fail.
 model {
   node-simctl = container 'node-simctl' {
     subcommands = component 'subcommands' {
