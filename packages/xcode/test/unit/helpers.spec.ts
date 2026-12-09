@@ -1,20 +1,10 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import {afterEach, beforeEach, describe, it, mock} from 'node:test';
+import {afterEach, beforeEach, describe, it} from 'node:test';
 
 import {fs, plist, tempDir} from '@appium/support';
-import * as teenProcess from 'teen_process';
 
-type ExecResult = {stdout: string; stderr: string; code: number};
-
-const exec = mock.fn(async (_cmd: string, _args: string[], _opts?: object): Promise<ExecResult> => ({
-  stdout: '',
-  stderr: '',
-  code: 0,
-}));
-
-// Must run before the helpers are imported, so their `exec` import resolves to this mock.
-mock.module('teen_process', {namedExports: {...teenProcess, exec}});
+import {exec} from './exec-mock.js';
 
 const {findAppPaths, readXcodePlist, runXcrunCommand} = await import('../../lib/helpers.js');
 

@@ -1,22 +1,11 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import {afterEach, beforeEach, describe, it, mock} from 'node:test';
+import {afterEach, beforeEach, describe, it} from 'node:test';
 
 import {fs, plist, tempDir} from '@appium/support';
-import * as teenProcess from 'teen_process';
 
 import type * as XcodeModuleType from '../../lib/xcode.js';
-
-type ExecResult = {stdout: string; stderr: string; code: number};
-
-const exec = mock.fn(async (_cmd: string, _args: string[], _opts?: object): Promise<ExecResult> => ({
-  stdout: '',
-  stderr: '',
-  code: 0,
-}));
-
-// Must run before the module under test is imported, so its `exec` import resolves to this mock.
-mock.module('teen_process', {namedExports: {...teenProcess, exec}});
+import {exec} from './exec-mock.js';
 
 type XcodeModule = typeof XcodeModuleType;
 
@@ -101,10 +90,8 @@ describe('xcode', function () {
     it('should propose the only installed Xcode app if Command Line Tools are selected', async function () {
       const xcodeApp = path.dirname(path.dirname(await createXcodeApp('Xcode.app', {})));
       mockExecOutput({
-        'xcode-select': `${path.join(tmpRoot, 'CommandLineTools')}
-`,
-        '/usr/bin/mdfind': `${xcodeApp}
-`,
+        'xcode-select': `${path.join(tmpRoot, 'CommandLineTools')}\n`,
+        '/usr/bin/mdfind': `${xcodeApp}\n`,
       });
 
       await assert.rejects(xcode.getPathFromXcodeSelect(), (err: Error) => {
@@ -168,6 +155,15 @@ describe('xcode', function () {
 
       assert.equal(await getPath(), process.env.DEVELOPER_DIR);
       assert.equal(exec.mock.callCount(), 0);
+    });
+
+    it('should fall back to xcode-select with the given timeout if DEVELOPER_DIR is not set', async function () {
+      const {getPath} = await importFreshXcode();
+      const developerRoot = await createXcodeApp('Xcode.app', {CFBundleIdentifier: 'com.apple.dt.Xcode'});
+      mockExecOutput({'xcode-select': `${developerRoot}\n`});
+
+      assert.equal(await getPath(3000), developerRoot);
+      assert.deepEqual(exec.mock.calls[0].arguments, ['xcode-select', ['--print-path'], {timeout: 3000}]);
     });
   });
 
@@ -269,7 +265,7 @@ describe('xcode', function () {
       await assert.rejects(xcode.getMaxTVOSSDKWithoutRetry(), /non-numeric tvOS SDK version/);
     });
 
-    it('should retry a failed xcrun call', async function () {
+    it('should retry a failed iOS xcrun call', async function () {
       const {getMaxIOSSDK} = await importFreshXcode();
       exec.mock.mockImplementationOnce(async () => {
         throw new Error('xcrun timed out');
@@ -278,6 +274,20 @@ describe('xcode', function () {
 
       assert.equal(await getMaxIOSSDK(), '18.2');
       assert.equal(exec.mock.callCount(), 2);
+    });
+
+    it('should retry a failed tvOS xcrun call', async function () {
+      const {getMaxTVOSSDK} = await importFreshXcode();
+      exec.mock.mockImplementationOnce(async () => {
+        throw new Error('xcrun timed out');
+      }, 0);
+      exec.mock.mockImplementationOnce(async () => ({stdout: '18.2\n', stderr: '', code: 0}), 1);
+
+      assert.equal(await getMaxTVOSSDK(), '18.2');
+      assert.equal(exec.mock.callCount(), 2);
+      const tvosArgs = ['--sdk', 'appletvsimulator', '--show-sdk-version'];
+      assert.deepEqual(exec.mock.calls[0].arguments[1], tvosArgs);
+      assert.deepEqual(exec.mock.calls[1].arguments[1], tvosArgs);
     });
   });
 });
