@@ -186,7 +186,7 @@ class BinaryPlistCreator {
    * @returns Buffer containing the encoded UID
    */
   private _createUIDData(value: number): Buffer {
-    // UID format: 0x80 | length_marker, followed by the UID value
+    // UID format: 0x80 | (byte count - 1), followed by the UID value
     let buffer: Buffer;
     if (value <= 255) {
       buffer = Buffer.alloc(2);
@@ -198,7 +198,7 @@ class BinaryPlistCreator {
       buffer.writeUInt16BE(value, 1);
     } else {
       buffer = Buffer.alloc(5);
-      buffer.writeUInt8(BPLIST_TYPE.UID | 2, 0);
+      buffer.writeUInt8(BPLIST_TYPE.UID | 3, 0);
       buffer.writeUInt32BE(value, 1);
     }
     return buffer;
