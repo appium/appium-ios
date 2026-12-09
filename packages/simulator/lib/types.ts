@@ -297,6 +297,8 @@ export interface LaunchAppOptions {
 export type AppContainerType = 'app' | 'data' | 'groups' | (string & Record<never, never>);
 
 export interface InteractsWithApps {
+  /** Dispatches the URL to its registered handler and resolves when CoreSimulator accepts it. */
+  openUrlWithDefaultHandler(url: string): Promise<void>;
   installApp(app: string): Promise<void>;
   getUserInstalledBundleIdsByBundleName(bundleName: string): Promise<string[]>;
   isAppInstalled(bundleId: string): Promise<boolean>;

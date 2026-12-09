@@ -42,7 +42,7 @@ export async function openUrl(this: CoreSimulatorWithSafariBrowser, url: string)
     throw new Error(`Tried to open '${url}', but Simulator is not in Booted state`);
   }
   const timer = new timing.Timer().start();
-  await this._native.openUrl(this.udid, url);
+  await this.openUrlWithDefaultHandler(url);
   let psError: Error | undefined | null;
   try {
     await waitForCondition(

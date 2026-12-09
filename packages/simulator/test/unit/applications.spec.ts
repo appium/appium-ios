@@ -3,7 +3,21 @@ import {describe, it} from 'node:test';
 
 import sinon from 'sinon';
 
-import {launchApp} from '../../lib/extensions/applications.js';
+import {launchApp, openUrlWithDefaultHandler} from '../../lib/extensions/applications.js';
+
+describe('openUrlWithDefaultHandler', function () {
+  it('dispatches the URL with CoreSimulator and propagates handler errors', async function () {
+    const url = 'myapp://items/42?sort=name#details';
+    const openUrl = sinon.stub().resolves();
+    const simulator = {udid: 'sim-1', _native: {openUrl}} as any;
+    await openUrlWithDefaultHandler.call(simulator, url);
+    sinon.assert.calledOnceWithExactly(openUrl, 'sim-1', url);
+
+    const error = new Error('No registered handler');
+    openUrl.rejects(error);
+    await assert.rejects(openUrlWithDefaultHandler.call(simulator, url), (actual) => actual === error);
+  });
+});
 
 describe('launchApp', function () {
   for (const activateSuspended of [undefined, false, true]) {

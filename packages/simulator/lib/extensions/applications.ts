@@ -14,6 +14,11 @@ declare module '../simulator-xcode-15.js' {
 
 type CoreSimulatorWithApps = CoreSimulator & InteractsWithApps & HasNativeSimctl;
 
+/** Dispatch a URL to the application registered to handle it on this simulator. */
+export async function openUrlWithDefaultHandler(this: CoreSimulatorWithApps, url: string): Promise<void> {
+  await this._native.openUrl(this.udid, url);
+}
+
 interface PlistBundleInfo {
   CFBundleName?: string;
   CFBundleIdentifier?: string;
