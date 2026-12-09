@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.3](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.2...appium-ios-remotexpc@6.2.3) (2026-12-09)
+
+**Note:** Version bump only for package appium-ios-remotexpc
+
+
+
+
+
 ## [6.2.2](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.1...appium-ios-remotexpc@6.2.2) (2026-12-09)
 
 ### Bug Fixes

@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.1.43](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.42...appium-remote-debugger@19.1.43) (2026-12-09)
+
+### Miscellaneous Chores
+
+* check package architecture with @appium/archward ([#296](https://github.com/appium/appium-ios/issues/296)) ([33ed6a6](https://github.com/appium/appium-ios/commit/33ed6a6ad16e69193b4feefa9c38fedb578cba82))
+
+
 ## [19.1.42](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.41...appium-remote-debugger@19.1.42) (2026-12-09)
 
 **Note:** Version bump only for package appium-remote-debugger
