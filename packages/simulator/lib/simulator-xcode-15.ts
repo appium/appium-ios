@@ -190,7 +190,6 @@ Object.assign(SimulatorXcode15.prototype, {
   getLaunchDaemonsRoot: systemRootExtensions.getLaunchDaemonsRoot,
 
   // applications
-  openUrlWithDefaultHandler: appExtensions.openUrlWithDefaultHandler,
   installApp: appExtensions.installApp,
   getUserInstalledBundleIdsByBundleName: appExtensions.getUserInstalledBundleIdsByBundleName,
   isAppInstalled: appExtensions.isAppInstalled,

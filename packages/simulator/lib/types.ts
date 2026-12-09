@@ -297,8 +297,6 @@ export interface LaunchAppOptions {
 export type AppContainerType = 'app' | 'data' | 'groups' | (string & Record<never, never>);
 
 export interface InteractsWithApps {
-  /** Dispatches the URL to its registered handler and resolves when CoreSimulator accepts it. */
-  openUrlWithDefaultHandler(url: string): Promise<void>;
   installApp(app: string): Promise<void>;
   getUserInstalledBundleIdsByBundleName(bundleName: string): Promise<string[]>;
   isAppInstalled(bundleId: string): Promise<boolean>;
@@ -349,8 +347,13 @@ export interface SupportsAppPermissions {
   getPermission(bundleId: string, serviceName: string): Promise<string>;
 }
 
+export interface OpenUrlOptions {
+  /** Wait for the Mobile Safari process after dispatching the URL. Defaults to true. */
+  waitForSafari?: boolean;
+}
+
 export interface InteractsWithSafariBrowser {
-  openUrl(url: string): Promise<void>;
+  openUrl(url: string, options?: OpenUrlOptions): Promise<void>;
   scrubSafari(keepPrefs?: boolean): Promise<void>;
   updateSafariSettings(updates: StringRecord): Promise<boolean>;
   getWebInspectorSocket(): Promise<string | null>;
