@@ -1,31 +1,31 @@
-import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
-import fs from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
-import { afterEach, beforeEach, describe, it, mock } from "node:test";
+import assert from 'node:assert/strict';
+import {EventEmitter} from 'node:events';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {afterEach, beforeEach, describe, it, mock} from 'node:test';
 
-import sinon from "sinon";
-import * as teenProcess from "teen_process";
+import sinon from 'sinon';
+import * as teenProcess from 'teen_process';
 
-let currentExec: (...args: any[]) => any = async () => ({ stdout: "", stderr: "" });
+let currentExec: (...args: any[]) => any = async () => ({stdout: '', stderr: ''});
 
-mock.module("teen_process", {
+mock.module('teen_process', {
   namedExports: {
     ...teenProcess,
     exec: (...args: any[]) => currentExec(...args),
   },
 });
 
-const { backupKeychains, clearKeychains, restoreKeychains } = await import("../../lib/extensions/keychain.js");
-const { LAUNCHCTL_PATH } = await import("../../lib/native/spawn.js");
+const {backupKeychains, clearKeychains, restoreKeychains} = await import('../../lib/extensions/keychain.js');
+const {LAUNCHCTL_PATH} = await import('../../lib/native/spawn.js');
 
-const UDID = "SIM-KEYCHAIN-UDID";
+const UDID = 'SIM-KEYCHAIN-UDID';
 
-function fakeCleanProcess(): EventEmitter & { stderr: EventEmitter } {
-  const proc = new EventEmitter() as EventEmitter & { stderr: EventEmitter };
+function fakeCleanProcess(): EventEmitter & {stderr: EventEmitter} {
+  const proc = new EventEmitter() as EventEmitter & {stderr: EventEmitter};
   proc.stderr = new EventEmitter();
-  setImmediate(() => proc.emit("exit", 0, null));
+  setImmediate(() => proc.emit('exit', 0, null));
   return proc;
 }
 
@@ -38,7 +38,7 @@ async function pathExists(target: string): Promise<boolean> {
   }
 }
 
-describe("keychain extension", function () {
+describe('keychain extension', function () {
   let sandbox: sinon.SinonSandbox;
   let execStub: sinon.SinonStub;
   let tmpRoot: string;
@@ -49,18 +49,18 @@ describe("keychain extension", function () {
 
   beforeEach(async function () {
     sandbox = sinon.createSandbox();
-    tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), "appium-sim-keychain-"));
-    keychainDir = path.join(tmpRoot, "Keychains");
-    launchDaemonsDir = path.join(tmpRoot, "LaunchDaemons");
-    securitydPlist = path.join(launchDaemonsDir, "com.apple.securityd.plist");
-    await fs.mkdir(keychainDir, { recursive: true });
-    await fs.mkdir(launchDaemonsDir, { recursive: true });
+    tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'appium-sim-keychain-'));
+    keychainDir = path.join(tmpRoot, 'Keychains');
+    launchDaemonsDir = path.join(tmpRoot, 'LaunchDaemons');
+    securitydPlist = path.join(launchDaemonsDir, 'com.apple.securityd.plist');
+    await fs.mkdir(keychainDir, {recursive: true});
+    await fs.mkdir(launchDaemonsDir, {recursive: true});
 
     execStub = sandbox.stub().callsFake(async (cmd: string, args: string[]) => {
-      if (cmd === "zip") {
-        await fs.writeFile(args[1], "zip-bytes");
+      if (cmd === 'zip') {
+        await fs.writeFile(args[1], 'zip-bytes');
       }
-      return { stdout: "", stderr: "" };
+      return {stdout: '', stderr: ''};
     });
     currentExec = execStub;
 
@@ -83,16 +83,16 @@ describe("keychain extension", function () {
 
   afterEach(async function () {
     sandbox.restore();
-    if (typeof sim._keychainsBackupPath === "string") {
-      await fs.rm(sim._keychainsBackupPath, { force: true });
+    if (typeof sim._keychainsBackupPath === 'string') {
+      await fs.rm(sim._keychainsBackupPath, {force: true});
     }
-    await fs.rm(tmpRoot, { recursive: true, force: true });
+    await fs.rm(tmpRoot, {recursive: true, force: true});
   });
 
-  describe("backupKeychains", function () {
-    it("returns false and cleans up any previous backup when keychains directory is empty or missing", async function () {
-      const staleBackup = path.join(tmpRoot, "stale-backup.zip");
-      await fs.writeFile(staleBackup, "old");
+  describe('backupKeychains', function () {
+    it('returns false and cleans up any previous backup when keychains directory is empty or missing', async function () {
+      const staleBackup = path.join(tmpRoot, 'stale-backup.zip');
+      await fs.writeFile(staleBackup, 'old');
       sim._keychainsBackupPath = staleBackup;
 
       assert.strictEqual(await backupKeychains.call(sim), false);
@@ -100,21 +100,21 @@ describe("keychain extension", function () {
       assert.strictEqual(await pathExists(staleBackup), false);
       sinon.assert.notCalled(execStub);
 
-      await fs.rm(keychainDir, { recursive: true, force: true });
+      await fs.rm(keychainDir, {recursive: true, force: true});
       assert.strictEqual(await backupKeychains.call(sim), false);
       sinon.assert.notCalled(execStub);
     });
 
-    it("zips keychains into a temp archive and deletes the prior archive on repeated backup", async function () {
-      await fs.writeFile(path.join(keychainDir, "keychain-2.db"), "db");
+    it('zips keychains into a temp archive and deletes the prior archive on repeated backup', async function () {
+      await fs.writeFile(path.join(keychainDir, 'keychain-2.db'), 'db');
 
       assert.strictEqual(await backupKeychains.call(sim), true);
       const firstBackup = sim._keychainsBackupPath;
-      assert.strictEqual(typeof firstBackup, "string");
-      assert.ok(firstBackup.endsWith(".zip"));
+      assert.strictEqual(typeof firstBackup, 'string');
+      assert.ok(firstBackup.endsWith('.zip'));
       assert.strictEqual(await pathExists(firstBackup), true);
 
-      sinon.assert.calledOnceWithExactly(execStub, "zip", ["-r", firstBackup, `Keychains${path.sep}`], {
+      sinon.assert.calledOnceWithExactly(execStub, 'zip', ['-r', firstBackup, `Keychains${path.sep}`], {
         cwd: tmpRoot,
       });
 
@@ -125,9 +125,9 @@ describe("keychain extension", function () {
       assert.strictEqual(await pathExists(secondBackup), true);
     });
 
-    it("wraps zip execution failures with original error context and cause", async function () {
-      await fs.writeFile(path.join(keychainDir, "keychain-2.db"), "db");
-      const cause = Object.assign(new Error("exit 12"), { stderr: "zip failed" });
+    it('wraps zip execution failures with original error context and cause', async function () {
+      await fs.writeFile(path.join(keychainDir, 'keychain-2.db'), 'db');
+      const cause = Object.assign(new Error('exit 12'), {stderr: 'zip failed'});
       execStub.rejects(cause);
 
       await assert.rejects(backupKeychains.call(sim), (err: any) => {
@@ -138,44 +138,44 @@ describe("keychain extension", function () {
     });
   });
 
-  describe("restoreKeychains", function () {
-    it("throws when no backup archive exists", async function () {
+  describe('restoreKeychains', function () {
+    it('throws when no backup archive exists', async function () {
       await assert.rejects(restoreKeychains.call(sim), /The keychains backup archive does not exist/);
 
-      sim._keychainsBackupPath = path.join(tmpRoot, "missing.zip");
+      sim._keychainsBackupPath = path.join(tmpRoot, 'missing.zip');
       await assert.rejects(restoreKeychains.call(sim), /The keychains backup archive does not exist/);
     });
 
-    it("restores while simulator is shut down, applies comma-separated exclude patterns, and deletes the backup", async function () {
-      const backupFile = path.join(tmpRoot, "backup.zip");
-      await fs.writeFile(backupFile, "zip");
-      await fs.writeFile(path.join(keychainDir, "old.db"), "old");
+    it('restores while simulator is shut down, applies comma-separated exclude patterns, and deletes the backup', async function () {
+      const backupFile = path.join(tmpRoot, 'backup.zip');
+      await fs.writeFile(backupFile, 'zip');
+      await fs.writeFile(path.join(keychainDir, 'old.db'), 'old');
       sim._keychainsBackupPath = backupFile;
       sim.isRunning.resolves(false);
 
-      const result = await restoreKeychains.call(sim, "*.db*, secret.sqlite ");
+      const result = await restoreKeychains.call(sim, '*.db*, secret.sqlite ');
 
       assert.strictEqual(result, true);
       assert.strictEqual(sim._keychainsBackupPath, null);
       assert.strictEqual(await pathExists(backupFile), false);
-      assert.strictEqual(await pathExists(path.join(keychainDir, "old.db")), false);
+      assert.strictEqual(await pathExists(path.join(keychainDir, 'old.db')), false);
       assert.strictEqual(await pathExists(keychainDir), true);
       sinon.assert.notCalled(sim._native.spawnProcess);
-      sinon.assert.calledOnceWithExactly(execStub, "unzip", [
-        "-o",
+      sinon.assert.calledOnceWithExactly(execStub, 'unzip', [
+        '-o',
         backupFile,
-        "-x",
-        "*.db*",
-        "-x",
-        "secret.sqlite",
-        "-d",
+        '-x',
+        '*.db*',
+        '-x',
+        'secret.sqlite',
+        '-d',
         tmpRoot,
       ]);
     });
 
-    it("throws before touching files when simulator is running and securityd plist is missing", async function () {
-      const backupFile = path.join(tmpRoot, "backup.zip");
-      await fs.writeFile(backupFile, "zip");
+    it('throws before touching files when simulator is running and securityd plist is missing', async function () {
+      const backupFile = path.join(tmpRoot, 'backup.zip');
+      await fs.writeFile(backupFile, 'zip');
       sim._keychainsBackupPath = backupFile;
       sim.isRunning.resolves(true);
 
@@ -187,17 +187,65 @@ describe("keychain extension", function () {
       sinon.assert.notCalled(execStub);
     });
 
-    it("unloads and reloads securityd around unzip when simulator is running, even if unzip fails", async function () {
-      await fs.writeFile(securitydPlist, "<plist/>");
-      const backupFile = path.join(tmpRoot, "backup.zip");
-      await fs.writeFile(backupFile, "zip");
+    it('unloads securityd, unzips with array excludePatterns, deletes the backup, and reloads securityd when simulator is running', async function () {
+      await fs.writeFile(securitydPlist, '<plist/>');
+      const backupFile = path.join(tmpRoot, 'backup.zip');
+      await fs.writeFile(backupFile, 'zip');
+      await fs.writeFile(path.join(keychainDir, 'old.db'), 'old');
       sim._keychainsBackupPath = backupFile;
       sim.isRunning.resolves(true);
 
-      const cause = Object.assign(new Error("unzip err"), { stdout: "corrupt archive" });
+      const sequence: string[] = [];
+      sim._native.spawnProcess.callsFake(async (_udid: string, _bin: string, opts: {arguments: string[]}) => {
+        sequence.push(opts.arguments[1]);
+        return fakeCleanProcess();
+      });
+      execStub.callsFake(async (cmd: string) => {
+        sequence.push(cmd);
+        return {stdout: '', stderr: ''};
+      });
+
+      const result = await restoreKeychains.call(sim, ['*.tmp', '*.db-wal']);
+
+      assert.strictEqual(result, true);
+      assert.strictEqual(sim._keychainsBackupPath, null);
+      assert.strictEqual(await pathExists(backupFile), false);
+      assert.strictEqual(await pathExists(path.join(keychainDir, 'old.db')), false);
+      assert.strictEqual(await pathExists(keychainDir), true);
+      assert.deepStrictEqual(sequence, ['unload', 'unzip', 'load']);
+      sinon.assert.calledOnceWithExactly(execStub, 'unzip', [
+        '-o',
+        backupFile,
+        '-x',
+        '*.tmp',
+        '-x',
+        '*.db-wal',
+        '-d',
+        tmpRoot,
+      ]);
+      assert.deepStrictEqual(sim._native.spawnProcess.firstCall.args, [
+        UDID,
+        LAUNCHCTL_PATH,
+        {arguments: [LAUNCHCTL_PATH, 'unload', securitydPlist]},
+      ]);
+      assert.deepStrictEqual(sim._native.spawnProcess.secondCall.args, [
+        UDID,
+        LAUNCHCTL_PATH,
+        {arguments: [LAUNCHCTL_PATH, 'load', securitydPlist]},
+      ]);
+    });
+
+    it('unloads and reloads securityd around unzip when simulator is running, even if unzip fails', async function () {
+      await fs.writeFile(securitydPlist, '<plist/>');
+      const backupFile = path.join(tmpRoot, 'backup.zip');
+      await fs.writeFile(backupFile, 'zip');
+      sim._keychainsBackupPath = backupFile;
+      sim.isRunning.resolves(true);
+
+      const cause = Object.assign(new Error('unzip err'), {stdout: 'corrupt archive'});
       execStub.rejects(cause);
 
-      await assert.rejects(restoreKeychains.call(sim, ["*.tmp"]), (err: any) => {
+      await assert.rejects(restoreKeychains.call(sim, ['*.tmp']), (err: any) => {
         assert.match(err.message, /Cannot restore keychains.*Original error: corrupt archive/);
         assert.strictEqual(err.cause, cause);
         return true;
@@ -207,18 +255,18 @@ describe("keychain extension", function () {
       assert.deepStrictEqual(sim._native.spawnProcess.firstCall.args, [
         UDID,
         LAUNCHCTL_PATH,
-        { arguments: [LAUNCHCTL_PATH, "unload", securitydPlist] },
+        {arguments: [LAUNCHCTL_PATH, 'unload', securitydPlist]},
       ]);
       assert.deepStrictEqual(sim._native.spawnProcess.secondCall.args, [
         UDID,
         LAUNCHCTL_PATH,
-        { arguments: [LAUNCHCTL_PATH, "load", securitydPlist] },
+        {arguments: [LAUNCHCTL_PATH, 'load', securitydPlist]},
       ]);
     });
   });
 
-  describe("clearKeychains", function () {
-    it("throws when securityd plist does not exist", async function () {
+  describe('clearKeychains', function () {
+    it('throws when securityd plist does not exist', async function () {
       await assert.rejects(
         clearKeychains.call(sim),
         /Cannot clear keychains because '.*com\.apple\.securityd\.plist' does not exist/,
@@ -226,10 +274,10 @@ describe("keychain extension", function () {
       sinon.assert.notCalled(sim._native.spawnProcess);
     });
 
-    it("unloads securityd, clears and recreates keychain directory, then reloads securityd", async function () {
-      await fs.writeFile(securitydPlist, "<plist/>");
-      const dbFile = path.join(keychainDir, "keychain-2.db");
-      await fs.writeFile(dbFile, "secret");
+    it('unloads securityd, clears and recreates keychain directory, then reloads securityd', async function () {
+      await fs.writeFile(securitydPlist, '<plist/>');
+      const dbFile = path.join(keychainDir, 'keychain-2.db');
+      await fs.writeFile(dbFile, 'secret');
 
       await clearKeychains.call(sim);
 
@@ -239,18 +287,18 @@ describe("keychain extension", function () {
       assert.deepStrictEqual(sim._native.spawnProcess.firstCall.args, [
         UDID,
         LAUNCHCTL_PATH,
-        { arguments: [LAUNCHCTL_PATH, "unload", securitydPlist] },
+        {arguments: [LAUNCHCTL_PATH, 'unload', securitydPlist]},
       ]);
       assert.deepStrictEqual(sim._native.spawnProcess.secondCall.args, [
         UDID,
         LAUNCHCTL_PATH,
-        { arguments: [LAUNCHCTL_PATH, "load", securitydPlist] },
+        {arguments: [LAUNCHCTL_PATH, 'load', securitydPlist]},
       ]);
     });
 
-    it("still unloads and reloads securityd when keychain directory does not exist", async function () {
-      await fs.writeFile(securitydPlist, "<plist/>");
-      await fs.rm(keychainDir, { recursive: true, force: true });
+    it('still unloads and reloads securityd when keychain directory does not exist', async function () {
+      await fs.writeFile(securitydPlist, '<plist/>');
+      await fs.rm(keychainDir, {recursive: true, force: true});
 
       await clearKeychains.call(sim);
 

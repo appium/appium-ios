@@ -1,15 +1,15 @@
-import assert from "node:assert/strict";
-import os from "node:os";
-import path from "node:path";
-import { afterEach, beforeEach, describe, it } from "node:test";
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
+import {afterEach, beforeEach, describe, it} from 'node:test';
 
-import { fs } from "@appium/support";
-import sinon from "sinon";
+import {fs} from '@appium/support';
+import sinon from 'sinon';
 
-import { openUrl, scrubSafari, updateSafariSettings } from "../../lib/extensions/safari.js";
-import { MOBILE_SAFARI_BUNDLE_ID, SAFARI_STARTUP_TIMEOUT_MS } from "../../lib/utils/index.js";
+import {openUrl, scrubSafari, updateSafariSettings} from '../../lib/extensions/safari.js';
+import {MOBILE_SAFARI_BUNDLE_ID, SAFARI_STARTUP_TIMEOUT_MS} from '../../lib/utils/index.js';
 
-const UDID = "SIM-SAFARI-UDID";
+const UDID = 'SIM-SAFARI-UDID';
 
 async function advanceUntilSettled(
   t: any,
@@ -39,7 +39,7 @@ async function advanceUntilSettled(
   await tracked;
 }
 
-describe("safari extension", function () {
+describe('safari extension', function () {
   let sandbox: sinon.SinonSandbox;
   let sim: any;
 
@@ -55,7 +55,7 @@ describe("safari extension", function () {
       isRunning: sandbox.stub().resolves(true),
       ps: sandbox.stub().resolves([]),
       terminateApp: sandbox.stub().resolves(),
-      getAppContainer: sandbox.stub().resolves("/tmp/safari-container"),
+      getAppContainer: sandbox.stub().resolves('/tmp/safari-container'),
       updateSettings: sandbox.stub().resolves(true),
       _native: {
         openUrl: sandbox.stub().resolves(),
@@ -67,26 +67,26 @@ describe("safari extension", function () {
     sandbox.restore();
   });
 
-  describe("openUrl", function () {
-    it("throws when Simulator is not booted", async function () {
+  describe('openUrl', function () {
+    it('throws when Simulator is not booted', async function () {
       sim.isRunning.resolves(false);
 
       await assert.rejects(
-        openUrl.call(sim, "https://appium.io"),
+        openUrl.call(sim, 'https://appium.io'),
         /Tried to open 'https:\/\/appium\.io', but Simulator is not in Booted state/,
       );
       sinon.assert.notCalled(sim._native.openUrl);
     });
 
-    it("opens the URL and resolves once MobileSafari appears in ps()", async function (t) {
+    it('opens the URL and resolves once MobileSafari appears in ps()', async function (t) {
       let virtualNow = 1_000;
-      t.mock.timers.enable({ apis: ["setTimeout"] });
-      t.mock.method(performance, "now", () => virtualNow);
+      t.mock.timers.enable({apis: ['setTimeout']});
+      t.mock.method(performance, 'now', () => virtualNow);
 
-      sim.ps.onFirstCall().resolves([{ name: "com.apple.SpringBoard", pid: 10 }]);
-      sim.ps.onSecondCall().resolves([{ name: MOBILE_SAFARI_BUNDLE_ID, pid: 42 }]);
+      sim.ps.onFirstCall().resolves([{name: 'com.apple.SpringBoard', pid: 10}]);
+      sim.ps.onSecondCall().resolves([{name: MOBILE_SAFARI_BUNDLE_ID, pid: 42}]);
 
-      const pending = openUrl.call(sim, "https://appium.io");
+      const pending = openUrl.call(sim, 'https://appium.io');
       await advanceUntilSettled(
         t,
         pending,
@@ -99,19 +99,19 @@ describe("safari extension", function () {
       );
       await pending;
 
-      sinon.assert.calledOnceWithExactly(sim._native.openUrl, UDID, "https://appium.io");
+      sinon.assert.calledOnceWithExactly(sim._native.openUrl, UDID, 'https://appium.io');
       assert.strictEqual(sim.ps.callCount, 2);
       sinon.assert.notCalled(sim.log.warn);
     });
 
-    it("logs warnings and continues when ps() keeps failing until timeout", async function (t) {
+    it('logs warnings and continues when ps() keeps failing until timeout', async function (t) {
       let virtualNow = 1_000;
-      t.mock.timers.enable({ apis: ["setTimeout"] });
-      t.mock.method(performance, "now", () => virtualNow);
+      t.mock.timers.enable({apis: ['setTimeout']});
+      t.mock.method(performance, 'now', () => virtualNow);
 
-      sim.ps.rejects(new Error("ps unavailable"));
+      sim.ps.rejects(new Error('ps unavailable'));
 
-      const pending = openUrl.call(sim, "https://appium.io");
+      const pending = openUrl.call(sim, 'https://appium.io');
       await advanceUntilSettled(
         t,
         pending,
@@ -126,17 +126,17 @@ describe("safari extension", function () {
 
       sinon.assert.calledTwice(sim.log.warn);
       assert.match(sim.log.warn.firstCall.args[0], /Original error: ps unavailable/);
-      assert.strictEqual(sim.log.warn.secondCall.args[0], "Continuing anyway");
+      assert.strictEqual(sim.log.warn.secondCall.args[0], 'Continuing anyway');
     });
 
-    it("throws when ps() succeeds but MobileSafari never starts before timeout", async function (t) {
+    it('throws when ps() succeeds but MobileSafari never starts before timeout', async function (t) {
       let virtualNow = 1_000;
-      t.mock.timers.enable({ apis: ["setTimeout"] });
-      t.mock.method(performance, "now", () => virtualNow);
+      t.mock.timers.enable({apis: ['setTimeout']});
+      t.mock.method(performance, 'now', () => virtualNow);
 
-      sim.ps.resolves([{ name: "com.apple.SpringBoard", pid: 10 }]);
+      sim.ps.resolves([{name: 'com.apple.SpringBoard', pid: 10}]);
 
-      const pending = openUrl.call(sim, "https://appium.io");
+      const pending = openUrl.call(sim, 'https://appium.io');
       await advanceUntilSettled(
         t,
         pending,
@@ -155,49 +155,49 @@ describe("safari extension", function () {
     });
   });
 
-  describe("scrubSafari", function () {
-    it("terminates Safari (ignoring terminate errors), removes data paths, and keeps preferences by default", async function () {
-      const container = path.join(os.tmpdir(), "appium-sim-safari");
-      const libraryDir = path.resolve(container, "Library");
-      const rimrafStub = sandbox.stub(fs, "rimraf").resolves();
-      sim.terminateApp.rejects(new Error("not running"));
+  describe('scrubSafari', function () {
+    it('terminates Safari (ignoring terminate errors), removes data paths, and keeps preferences by default', async function () {
+      const container = path.join(os.tmpdir(), 'appium-sim-safari');
+      const libraryDir = path.resolve(container, 'Library');
+      const rimrafStub = sandbox.stub(fs, 'rimraf').resolves();
+      sim.terminateApp.rejects(new Error('not running'));
       sim.getAppContainer.resolves(container);
 
       await scrubSafari.call(sim);
 
       sinon.assert.calledOnceWithExactly(sim.terminateApp, MOBILE_SAFARI_BUNDLE_ID);
-      sinon.assert.calledOnceWithExactly(sim.getAppContainer, MOBILE_SAFARI_BUNDLE_ID, "data");
+      sinon.assert.calledOnceWithExactly(sim.getAppContainer, MOBILE_SAFARI_BUNDLE_ID, 'data');
       assert.deepStrictEqual(
         rimrafStub.getCalls().map((c: sinon.SinonSpyCall) => c.args[0]),
         [
-          path.join(libraryDir, "Caches", "*"),
-          path.join(libraryDir, "Image Cache", "*"),
-          path.join(libraryDir, "WebKit", MOBILE_SAFARI_BUNDLE_ID, "*"),
-          path.join(libraryDir, "WebKit", "GeolocationSites.plist"),
-          path.join(libraryDir, "WebKit", "LocalStorage", "*.*"),
-          path.join(libraryDir, "Safari", "*"),
-          path.join(libraryDir, "Cookies", "*.binarycookies"),
-          path.join(libraryDir, "..", "tmp", MOBILE_SAFARI_BUNDLE_ID, "*"),
+          path.join(libraryDir, 'Caches', '*'),
+          path.join(libraryDir, 'Image Cache', '*'),
+          path.join(libraryDir, 'WebKit', MOBILE_SAFARI_BUNDLE_ID, '*'),
+          path.join(libraryDir, 'WebKit', 'GeolocationSites.plist'),
+          path.join(libraryDir, 'WebKit', 'LocalStorage', '*.*'),
+          path.join(libraryDir, 'Safari', '*'),
+          path.join(libraryDir, 'Cookies', '*.binarycookies'),
+          path.join(libraryDir, '..', 'tmp', MOBILE_SAFARI_BUNDLE_ID, '*'),
         ],
       );
     });
 
-    it("also removes preference plists when keepPrefs is false", async function () {
-      const container = path.join(os.tmpdir(), "appium-sim-safari");
-      const libraryDir = path.resolve(container, "Library");
-      const rimrafStub = sandbox.stub(fs, "rimraf").resolves();
+    it('also removes preference plists when keepPrefs is false', async function () {
+      const container = path.join(os.tmpdir(), 'appium-sim-safari');
+      const libraryDir = path.resolve(container, 'Library');
+      const rimrafStub = sandbox.stub(fs, 'rimraf').resolves();
       sim.getAppContainer.resolves(container);
 
       await scrubSafari.call(sim, false);
 
       const deletedPaths = rimrafStub.getCalls().map((c: sinon.SinonSpyCall) => c.args[0]);
       assert.strictEqual(deletedPaths.length, 9);
-      assert.ok(deletedPaths.includes(path.join(libraryDir, "Preferences", "*.plist")));
+      assert.ok(deletedPaths.includes(path.join(libraryDir, 'Preferences', '*.plist')));
     });
   });
 
-  describe("updateSafariSettings", function () {
-    it("returns false immediately when updates object is empty", async function () {
+  describe('updateSafariSettings', function () {
+    it('returns false immediately when updates object is empty', async function () {
       const updated = await updateSafariSettings.call(sim, {});
 
       assert.strictEqual(updated, false);
@@ -205,19 +205,19 @@ describe("safari extension", function () {
       sinon.assert.notCalled(sim.updateSettings);
     });
 
-    it("resolves the Mobile Safari plist path and forwards updates to updateSettings", async function () {
-      const containerRoot = path.join(os.tmpdir(), "safari-data");
+    it('resolves the Mobile Safari plist path and forwards updates to updateSettings', async function () {
+      const containerRoot = path.join(os.tmpdir(), 'safari-data');
       sim.getAppContainer.resolves(containerRoot);
       sim.updateSettings.resolves(true);
 
-      const updates = { WarnAboutFraudulentWebsites: false };
+      const updates = {WarnAboutFraudulentWebsites: false};
       const updated = await updateSafariSettings.call(sim, updates);
 
       assert.strictEqual(updated, true);
-      sinon.assert.calledOnceWithExactly(sim.getAppContainer, MOBILE_SAFARI_BUNDLE_ID, "data");
+      sinon.assert.calledOnceWithExactly(sim.getAppContainer, MOBILE_SAFARI_BUNDLE_ID, 'data');
       sinon.assert.calledOnceWithExactly(
         sim.updateSettings,
-        path.join(containerRoot, "Library", "Preferences", "com.apple.mobilesafari.plist"),
+        path.join(containerRoot, 'Library', 'Preferences', 'com.apple.mobilesafari.plist'),
         updates,
       );
     });
