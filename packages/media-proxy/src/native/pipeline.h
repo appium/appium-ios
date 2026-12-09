@@ -19,6 +19,11 @@ namespace media_proxy {
 inline constexpr const char* kEncoderUnavailableError = "MediaProxyEncoderUnavailableError";
 inline constexpr std::array<uint8_t, 4> kAnnexBStartCode = {0, 0, 0, 1};
 
+struct EncoderOptions {
+  std::optional<std::string> forced;
+  std::string device;
+};
+
 struct PipelineConfig {
   std::string outputCodec;  // "h264" | "mjpeg"
   // Doubles: the TS layer accepts fractional values (e.g. fps 29.97, scale 33.3).
@@ -34,8 +39,7 @@ struct PipelineConfig {
   int rotation = 0;
   // Environment selections captured before the pipeline starts its worker.
   bool vaapiDecode = false;
-  std::string vaapiDevice;
-  std::optional<std::string> h264Encoder;
+  EncoderOptions encoder;
 };
 
 struct EncodedUnit {
@@ -59,7 +63,7 @@ struct Capabilities {
 // HEVC access units in, encoded units out, on a dedicated worker thread. Pure C++/FFmpeg: no N-API.
 class Pipeline {
  public:
-  static Capabilities Probe(const std::string& vaapiDevice, const std::optional<std::string>& h264Encoder);
+  static Capabilities Probe(const EncoderOptions& options);
 
   using UnitCallback = std::function<void(EncodedUnit&&)>;
   using ErrorCallback = std::function<void(PipelineError&&)>;

@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
+import {existsSync, symlinkSync, unlinkSync} from 'node:fs';
+import {join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 
 import {listH264Encoders} from '../../src/capabilities.js';
-import {createTranscoder} from '../../src/transcoder.js';
+import {loadNative} from '../../src/native.js';
+import {createTranscoder, resolveOptions} from '../../src/transcoder.js';
 import type {JpegFrame, TranscoderOptions, NalAccessUnit, VideoAccessUnit} from '../../src/types.js';
 import {h264NalTypes, jpegSize, readHevcFixture, RTP_TICKS_PER_FRAME} from './annexb.js';
 
@@ -65,6 +68,50 @@ if (mode === 'encode') {
     const types = h264NalTypes(output[i].data);
     assert.deepEqual(types.slice(0, 2), [7, 8]);
     assert.ok(types.includes(5));
+  }
+} else if (mode === 'probe-expiry') {
+  const renderNode =
+    process.env.MEDIA_PROXY_VAAPI_DEVICE ||
+    Array.from({length: 8}, (_, i) => `/dev/dri/renderD${128 + i}`).find(existsSync);
+  assert.ok(renderNode);
+  const link = join(process.argv[3], 'gpu');
+  symlinkSync('/dev/null', link);
+  process.env.MEDIA_PROXY_VAAPI_DEVICE = link;
+  assert.deepEqual(listH264Encoders(), []);
+  unlinkSync(link);
+  symlinkSync(renderNode, link);
+  assert.deepEqual(listH264Encoders(), [], 'retain the recent failure');
+  await sleep(2100);
+  assert.deepEqual(listH264Encoders(), ['h264_vaapi'], 'recover after a device becomes usable');
+  unlinkSync(link);
+  await sleep(2100);
+  assert.deepEqual(listH264Encoders(), [], 'expire a success after the render node disappears');
+} else if (mode === 'single-axis') {
+  const input = readHevcFixture(short);
+  for (const [width, height] of [
+    [128, 0],
+    [0, 128],
+  ]) {
+    const timestamps: number[] = [];
+    const errors: Error[] = [];
+    const handle = loadNative().createTranscoder(
+      resolveOptions({codec: 'mjpeg'}),
+      (frame) => timestamps.push(frame.timestampMicros),
+      (err) => errors.push(err),
+    );
+    try {
+      for (const [i, au] of [...input, input[1], ...input].entries()) {
+        handle.push(au.nals, i * 20000, au.isKeyFrame, i === 10 ? width : 0, i === 10 ? height : 0);
+        await sleep(20);
+      }
+    } finally {
+      await handle.close();
+    }
+    assert.deepEqual(errors, []);
+    assert.deepEqual(
+      timestamps,
+      Array.from({length: 21}, (_, i) => i * 20000).filter((pts) => pts !== 200000),
+    );
   }
 } else if (mode === 'headers-first') {
   const input = readHevcFixture(short);

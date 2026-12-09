@@ -20,6 +20,7 @@ extern "C" {
 
 #include "ffmpeg_util.h"
 #include "h264_encoder.h"
+#include "h264_selection.h"
 #include "hevc_decoder.h"
 
 namespace media_proxy {
@@ -144,15 +145,15 @@ class Pipeline::Impl {
         onUnit_(std::move(onUnit)),
         intervalMicros_(std::max<int64_t>(1, std::llround(1e6 / std::max(config.fps, 1.0)))),
         toleranceMicros_(intervalMicros_ / kToleranceDivisor),
-        vaapiDevice_(config.vaapiDevice),
-        decoder_(vaapiDevice_) {
+        selection_(config.encoder),
+        decoder_(selection_.device) {
     if (!isH264_ && config.outputCodec != "mjpeg") {
       throw PipelineError{"MediaProxyOptionError", "outputCodec must be 'h264' or 'mjpeg'"};
     }
     const AVCodec* decoder = avcodec_find_decoder(AV_CODEC_ID_HEVC);
     ConfigureLogging();
     if (isH264_) {
-      RequireH264Encoder(config_.h264Encoder, vaapiDevice_);
+      RequireH264Encoder(selection_);
     } else {
       mjpeg_ = avcodec_find_encoder(AV_CODEC_ID_MJPEG);
     }
@@ -317,7 +318,7 @@ class Pipeline::Impl {
               sawKeyFrame_ = sawKeyFrame_ || unit.isKeyFrame;
               onUnit_(std::move(unit));
             },
-            config_.h264Encoder, vaapiDevice_);
+            selection_);
         openWidth_ = width;
         openHeight_ = height;
       }
@@ -404,7 +405,7 @@ class Pipeline::Impl {
   int64_t toleranceMicros_;
   int64_t nextSlotMicros_ = -1;
   const AVCodec* mjpeg_ = nullptr;
-  VaapiDevice vaapiDevice_;
+  H264Selection selection_;
   std::unique_ptr<H264Encoder> h264_;
   bool sawKeyFrame_ = false;
   int openWidth_ = 0;
@@ -417,7 +418,7 @@ class Pipeline::Impl {
   Sws sws_;
 };
 
-Capabilities Pipeline::Probe(const std::string& vaapiDevice, const std::optional<std::string>& h264Encoder) {
+Capabilities Pipeline::Probe(const EncoderOptions& options) {
   ConfigureLogging();
   Capabilities caps;
   if (const AVCodec* decoder = avcodec_find_decoder(AV_CODEC_ID_HEVC); decoder != nullptr) {
@@ -432,8 +433,8 @@ Capabilities Pipeline::Probe(const std::string& vaapiDevice, const std::optional
   if (const AVCodec* encoder = avcodec_find_encoder(AV_CODEC_ID_AAC); encoder != nullptr) {
     caps.encoders.emplace_back(encoder->name);
   }
-  VaapiDevice device(vaapiDevice);
-  for (std::string& name : H264EncoderNames(h264Encoder, device)) {
+  H264Selection selection(options);
+  for (std::string& name : H264EncoderNames(selection)) {
     caps.encoders.push_back(std::move(name));
   }
   return caps;

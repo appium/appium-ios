@@ -6,16 +6,21 @@
 #include "ffmpeg_util.h"
 #include "hevc_headers.h"
 #include "reference_scaler.h"
-#include "vaapi.h"
+#include "vaapi_device.h"
 
 namespace media_proxy {
 
+// Starts in software or tries hardware on the first untagged access unit. If size metadata appears
+// during hardware decoding, wait for a keyframe to resume with writable software references.
 class HevcDecoder {
  public:
   explicit HevcDecoder(VaapiDevice& device) : device_(device) {}
 
+  // Allocate packet and output buffers and select the initial decode mode.
   void Start(const AVCodec& codec, int threads, bool tryHardware);
+  // Submit one access unit. False means it was dropped while waiting for a restart keyframe.
   bool Push(const std::vector<uint8_t>& data, int64_t pts, bool keyFrame, int pictureWidth, int pictureHeight);
+  // Signal end of input. True means the caller should drain remaining output with Receive().
   bool Finish();
 
   // Returns the next decoded picture, or nullptr when the decoder needs more input.

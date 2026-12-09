@@ -12,7 +12,7 @@ struct AVFrame;
 
 namespace media_proxy {
 
-class VaapiDevice;
+struct H264Selection;
 
 struct H264Params {
   int width = 0;
@@ -37,15 +37,16 @@ class H264Encoder {
   virtual void Flush() = 0;
 };
 
+// The selection restricts the backend when forced and supplies the pipeline device for hardware codecs.
 // Names of the H.264 encoders this platform's build can offer, best first (empty: none).
-std::vector<std::string> H264EncoderNames(const std::optional<std::string>& forced, VaapiDevice& device);
+std::vector<std::string> H264EncoderNames(H264Selection& selection);
 
 // Throws PipelineError (MediaProxyEncoderUnavailableError) unless some encoder opens; the message says why each
 // backend failed and how to install OpenH264.
-void RequireH264Encoder(const std::optional<std::string>& forced, VaapiDevice& device);
+void RequireH264Encoder(H264Selection& selection);
 
 // Opens the best available encoder. Throws PipelineError (MediaProxyEncoderUnavailableError) if none opens.
 std::unique_ptr<H264Encoder> CreateH264Encoder(const H264Params& params, const H264Encoder::Sink& sink,
-                                               const std::optional<std::string>& forced, VaapiDevice& device);
+                                               H264Selection& selection);
 
 }  // namespace media_proxy

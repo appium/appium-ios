@@ -81,7 +81,7 @@ bool HevcDecoder::PrepareFor(const std::vector<uint8_t>& data, bool keyFrame, bo
 
 bool HevcDecoder::Push(const std::vector<uint8_t>& data, int64_t pts, bool keyFrame, int pictureWidth,
                        int pictureHeight) {
-  if (!PrepareFor(data, keyFrame, pictureWidth > 0 && pictureHeight > 0)) {
+  if (!PrepareFor(data, keyFrame, pictureWidth > 0 || pictureHeight > 0)) {
     return false;
   }
   // IDR pictures don't predict from prior pictures. RASL pictures can, and are not marked as key frames.

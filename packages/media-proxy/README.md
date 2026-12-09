@@ -152,11 +152,11 @@ use, install a VA-API driver for the GPU and give the Appium process access to i
 By default, the bundled FFmpeg looks for the first existing node from `/dev/dri/renderD128` through
 `/dev/dri/renderD135`. If opening or initializing that node fails, it stops there. On hosts with
 multiple render nodes, set `MEDIA_PROXY_VAAPI_DEVICE` to the node of the VA-API-capable GPU you
-intend to use.
+intend to use. For example, if a virtual `vgem` device is first, select the real GPU explicitly.
 
 - H.264 tries `h264_vaapi` before OpenH264 and falls back if the VA-API encoder cannot open for the
   requested output size. `listH264Encoders()` reports backends that can open at the probe size and
-  successful VA-API probes are cached per device selection. The actual size comes from the stream,
+  VA-API probe successes and failures are cached for two seconds per device selection. The actual size comes from the stream,
   so failure to open any encoder at that size is reported when the first frame is processed.
   Set `MEDIA_PROXY_H264_ENCODER=h264_vaapi` to require VA-API for diagnostics.
 - To try hardware HEVC decoding on an ordinary Annex-B stream, set `MEDIA_PROXY_VAAPI_DECODE=1`

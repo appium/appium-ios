@@ -85,17 +85,19 @@ describe(
       ['fps-limit', 10],
       ['download-resize', 30],
       ['shared-device', 80],
+      ['single-axis', 20],
+      ['probe-expiry', 0],
     ] as const;
     for (const [mode, expectedPictures] of cases) {
       it(mode, () => {
         const dir = mkdtempSync(join(tmpdir(), 'media-proxy-vaapi-'));
         try {
-          const result = spawnSync(process.execPath, [child, mode], {
+          const result = spawnSync(process.execPath, [child, mode, dir], {
             env: {
               ...process.env,
               LIBVA_TRACE: join(dir, 'trace'),
               MEDIA_PROXY_VAAPI_DECODE: mode === 'encode' ? '0' : '1',
-              MEDIA_PROXY_H264_ENCODER: mode === 'encode' || mode === 'shared-device' ? 'h264_vaapi' : '',
+              MEDIA_PROXY_H264_ENCODER: ['encode', 'shared-device', 'probe-expiry'].includes(mode) ? 'h264_vaapi' : '',
             },
             encoding: 'utf8',
             timeout: 30_000,

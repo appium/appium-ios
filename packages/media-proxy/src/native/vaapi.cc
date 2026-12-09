@@ -1,7 +1,8 @@
 #include "vaapi.h"
 
+#include <chrono>
+#include <map>
 #include <mutex>
-#include <set>
 #include <utility>
 
 extern "C" {
@@ -153,6 +154,45 @@ std::unique_ptr<H264Encoder> OpenEncoder(const H264Params& params, const H264Enc
   return std::make_unique<VaapiEncoder>(*codec, params, sink, device);
 }
 
+using ProbeClock = std::chrono::steady_clock;
+
+struct ProbeResult {
+  ProbeClock::time_point started;
+  ProbeClock::time_point expires;
+  std::optional<PipelineError> error;
+  bool deviceUnavailable;
+};
+
+// Protect only the result table. Driver initialization runs outside this lock, including for other selections.
+std::mutex g_probeMutex;
+std::map<std::string, ProbeResult> g_probeResults;
+
+std::optional<ProbeResult> CachedProbe(const std::string& selection) {
+  const std::scoped_lock lock(g_probeMutex);
+  const auto it = g_probeResults.find(selection);
+  if (it != g_probeResults.end() && ProbeClock::now() < it->second.expires) {
+    return it->second;
+  }
+  return std::nullopt;
+}
+
+void RecordProbe(const VaapiDevice& device, ProbeClock::time_point started, std::optional<PipelineError> error) {
+  const auto now = ProbeClock::now();
+  const std::scoped_lock lock(g_probeMutex);
+  for (auto it = g_probeResults.begin(); it != g_probeResults.end();) {
+    if (it->second.expires <= now) {
+      it = g_probeResults.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  const auto it = g_probeResults.find(device.Selection());
+  if (it == g_probeResults.end() || it->second.started <= started) {
+    g_probeResults.insert_or_assign(
+        device.Selection(), ProbeResult{started, now + std::chrono::seconds(2), std::move(error), !device.IsOpen()});
+  }
+}
+
 }  // namespace
 
 AVBufferRef* VaapiDevice::NewRef() {
@@ -195,18 +235,39 @@ bool VaapiDevice::ConfigureDecoder(AVCodecContext& decoder) {
 }
 
 void ProbeVaapiEncoder(const H264Params& params, VaapiDevice& device) {
-  static std::mutex mutex;
-  static std::set<std::string> successfulDevices;
-  const std::scoped_lock lock(mutex);
-  if (successfulDevices.find(device.Selection()) == successfulDevices.end()) {
-    OpenEncoder(params, [](EncodedUnit&&) {}, device);
-    successfulDevices.insert(device.Selection());
+  if (const auto cached = CachedProbe(device.Selection())) {
+    if (cached->error) {
+      throw PipelineError(*cached->error);
+    }
+    return;
   }
+  const auto started = ProbeClock::now();
+  try {
+    OpenEncoder(params, [](EncodedUnit&&) {}, device);
+  } catch (const PipelineError& error) {
+    RecordProbe(device, started, error);
+    throw;
+  }
+  RecordProbe(device, started, std::nullopt);
 }
 
 std::unique_ptr<H264Encoder> CreateVaapiEncoder(const H264Params& params, const H264Encoder::Sink& sink,
                                                 VaapiDevice& device) {
-  return OpenEncoder(params, sink, device);
+  // A size-specific rejection must not exclude another output size or an already opened device.
+  if (!device.IsOpen()) {
+    if (const auto cached = CachedProbe(device.Selection()); cached && cached->deviceUnavailable && cached->error) {
+      throw PipelineError(*cached->error);
+    }
+  }
+  const auto started = ProbeClock::now();
+  try {
+    return OpenEncoder(params, sink, device);
+  } catch (const PipelineError& error) {
+    if (!device.IsOpen()) {
+      RecordProbe(device, started, error);
+    }
+    throw;
+  }
 }
 
 AVFrame* VaapiFrameDownloader::SoftwareFrame(AVFrame* frame) {
