@@ -27,7 +27,7 @@
     "access": "public"
   },
   "scripts": {
-    "arch:baseline": "archward --workspaces . --update-baseline",
+    "arch:baseline": "archward --workspaces . --update-baseline && oxfmt -c oxfmt.config.mjs packages/*/architecture/baseline.json",
     "arch:check": "archward --workspaces .",
     "build": "tsc -b",
     "ci": "npm ci",
