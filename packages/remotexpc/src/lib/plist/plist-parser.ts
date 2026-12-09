@@ -176,5 +176,6 @@ function parseInteger(text: string): number | bigint {
   const magnitude = BigInt(match[2]);
   const value = match[1] === '-' ? -magnitude : magnitude;
   const numberValue = Number(value);
-  return BigInt(numberValue) === value ? numberValue : value;
+  // past ~1.8e308 the number is Infinity, which BigInt() rejects: keep the exact bigint
+  return Number.isFinite(numberValue) && BigInt(numberValue) === value ? numberValue : value;
 }

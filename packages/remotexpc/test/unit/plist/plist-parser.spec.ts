@@ -386,6 +386,16 @@ describe('Plist Parser', function () {
         assert.strictEqual(parseInteger(text), value, text);
       }
     });
+
+    it('should parse integers too large for a number as bigints', function () {
+      for (const [text, value] of [
+        ['1' + '0'.repeat(309), 10n ** 309n],
+        ['-1' + '0'.repeat(309), -(10n ** 309n)],
+        ['0x' + 'f'.repeat(262), 16n ** 262n - 1n],
+      ] as const) {
+        assert.strictEqual(parseInteger(text), value, text.slice(0, 12));
+      }
+    });
   });
 });
 
