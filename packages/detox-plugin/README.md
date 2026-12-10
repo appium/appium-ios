@@ -2,7 +2,8 @@
 
 An Appium plugin (`detox-xcuitest`) that adds a `DETOX` context to XCUITest **simulator** sessions. In that context, commands are
 served by [Detox](https://github.com/wix/Detox)'s in-app client (the app is driven from inside its own process) instead of
-WebDriverAgent. The `NATIVE_APP` context keeps using XCUITest as usual.
+WebDriverAgent. The `NATIVE_APP` context keeps using XCUITest as usual. See [When and why to use Detox](docs/why-detox.md) for what it
+adds (React Native, synchronization, no XCTest snapshot depth limit) and when it does not fit.
 
 > Work in progress. The package is `private` for now and is not published; install it from a local checkout (`appium plugin install --source=local <path>`). Implemented: session wiring, `DETOX` context switching, page source, `mobile: detoxStatus`,
 > `mobile: detoxReloadReactNative`, and basic element commands (see [Elements](docs/elements.md)). Gestures, XPath and nested element search are not implemented yet.
@@ -39,6 +40,7 @@ fails only the `setContext('DETOX')` call, and the switch can be retried.
 
 ## Documentation
 
+- [When and why to use Detox](docs/why-detox.md): what it gives you over plain XCUITest, and when it does not fit.
 - [Client examples](docs/clients.md): Python and Java usage.
 - [W3C support](docs/w3c-support.md): which commands the `DETOX` context handles, refuses or passes through.
 - [Protocol and bridging](docs/protocol.md): the Detox wire protocol and how the plugin connects it to the XCUITest driver.
