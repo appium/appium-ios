@@ -4,8 +4,8 @@ import {after, before, describe, it} from 'node:test';
 
 import {logger} from '@appium/support';
 
-import type {CompanionProxyService} from '../../src/lib/types.js';
 import * as Services from '../../src/services.js';
+import type {CompanionProxyService} from '../../src/services/types.js';
 import {requireDeviceUdid} from './helpers/device.js';
 
 const log = logger.getLogger('CompanionProxyService.test');

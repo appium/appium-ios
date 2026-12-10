@@ -3,7 +3,6 @@ import {DOMParser, type Element, Node} from '@xmldom/xmldom';
 import {setDictionaryEntry} from '../dictionary.js';
 import {getLogger} from '../logger.js';
 import type {PlistArray, PlistDictionary, PlistValue} from '../types.js';
-import {PlistService} from './plist-service.js';
 import {
   cleanXmlWithReplacementChar,
   ensureString,
@@ -14,6 +13,7 @@ import {
   removeExtraContentAfterPlist,
   trimBeforeXmlDeclaration,
 } from './utils.js';
+import {isVerboseErrorLoggingEnabled} from './verbose-logging.js';
 
 const errorLog = getLogger('PlistError');
 
@@ -34,7 +34,7 @@ export function parsePlist(xmlData: string | Buffer): PlistDictionary {
   }
 
   if (!isValidXml(xmlStr)) {
-    if (PlistService.isVerboseErrorLoggingEnabled()) {
+    if (isVerboseErrorLoggingEnabled()) {
       errorLog.debug(`Invalid XML: missing root element - XML content: ${xmlStr.substring(0, 200)}...`);
     }
     throw new Error('Invalid XML: missing root element or malformed XML');

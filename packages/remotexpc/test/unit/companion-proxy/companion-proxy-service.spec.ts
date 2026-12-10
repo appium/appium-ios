@@ -7,7 +7,8 @@ import {setImmediate as nextTick} from 'node:timers/promises';
 import {LockdownStartServiceError} from '../../../src/lib/lockdown/index.js';
 import type {PlistDictionary} from '../../../src/lib/types.js';
 import {CompanionProxyError} from '../../../src/services/ios/companion-proxy/errors.js';
-import {type CompanionDeviceEvent, CompanionProxyService} from '../../../src/services/ios/companion-proxy/index.js';
+import {CompanionProxyService} from '../../../src/services/ios/companion-proxy/index.js';
+import type {CompanionDeviceEvent} from '../../../src/services/ios/companion-proxy/types.js';
 import {mockImport} from '../../helpers/mock-module.js';
 
 const UDID = 'phone-udid';
