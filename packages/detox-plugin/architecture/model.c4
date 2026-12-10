@@ -1,0 +1,72 @@
+// Component boundaries of packages/detox-plugin, checked by `archward` (see /AGENTS.md).
+// Each component owns the files in `metadata.paths`; each `a -> b` ALLOWS a to import b.
+// Type-only cycles through the mixin host (DetoxXcuitestPlugin) are baselined with a reason; new ones fail.
+model {
+  appium-detox-xcuitest-plugin = container '@appium/detox-xcuitest-plugin' {
+    commands = component 'commands' {
+      description 'Plugin commands (context switching, page source, `mobile:` extensions) mixed into the plugin class.'
+      metadata { paths 'lib/commands/**' }
+    }
+    capabilities = component 'capabilities.ts' {
+      description 'Parsing and validation of `appium:detox`, and merging Detox launch arguments into `appium:processArguments`.'
+      metadata { paths 'lib/capabilities.ts' }
+    }
+    constants = component 'constants.ts' {
+      description 'Shared constants, such as the `DETOX` context name.'
+      metadata { paths 'lib/constants.ts' }
+    }
+    detox-session = component 'detox-session.ts' {
+      description 'Local WebSocket server that the injected Detox client in the app connects to; sends and correlates requests.'
+      metadata { paths 'lib/detox-session.ts' }
+    }
+    errors = component 'errors.ts' {
+      description 'Typed errors of the Detox session.'
+      metadata { paths 'lib/errors.ts' }
+    }
+    framework = component 'framework.ts' {
+      description 'Locates and extracts the bundled Detox.framework binary to inject.'
+      metadata { paths 'lib/framework.ts' }
+    }
+    index = component 'index.ts' {
+      description 'Public entry point; re-exports only.'
+      metadata { paths 'lib/index.ts' }
+    }
+    plugin = component 'plugin.ts' {
+      description 'Appium plugin class: session lifecycle and the mixin host for the commands.'
+      metadata { paths 'lib/plugin.ts' }
+    }
+    protocol = component 'protocol.ts' {
+      description 'Detox wire protocol message types and constants.'
+      metadata { paths 'lib/protocol.ts' }
+    }
+    simulator = component 'simulator.ts' {
+      description 'Tells whether a udid belongs to a simulator.'
+      metadata { paths 'lib/simulator.ts' }
+    }
+    types = component 'types.ts' {
+      description 'Shared types. Depends on nothing.'
+      metadata { paths 'lib/types.ts' }
+    }
+  }
+
+  appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.capabilities
+  appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.constants
+  appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.plugin
+  appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.protocol
+  appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.types
+  appium-detox-xcuitest-plugin.detox-session -> appium-detox-xcuitest-plugin.errors
+  appium-detox-xcuitest-plugin.detox-session -> appium-detox-xcuitest-plugin.protocol
+  appium-detox-xcuitest-plugin.index -> appium-detox-xcuitest-plugin.capabilities
+  appium-detox-xcuitest-plugin.index -> appium-detox-xcuitest-plugin.detox-session
+  appium-detox-xcuitest-plugin.index -> appium-detox-xcuitest-plugin.errors
+  appium-detox-xcuitest-plugin.index -> appium-detox-xcuitest-plugin.plugin
+  appium-detox-xcuitest-plugin.index -> appium-detox-xcuitest-plugin.protocol
+  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.capabilities
+  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.commands
+  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.constants
+  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.detox-session
+  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.errors
+  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.framework
+  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.simulator
+  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.types
+}
