@@ -58,6 +58,8 @@ jobs:
     with:
       platform: ${{ matrix.combo.image }}
       xcode-version: ${{ matrix.combo.xcodeVersion }}
+      ios-version: ${{ matrix.combo.iosVersion }}
+      device-name: ${{ matrix.combo.deviceName }}
       node-version: lts/*
       test-command: test:integration
       test-name: Integration tests (Xcode ${{ matrix.combo.xcodeVersion }})

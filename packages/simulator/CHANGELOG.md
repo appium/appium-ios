@@ -3,6 +3,21 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [11.3.3](https://github.com/appium/appium-ios/compare/appium-ios-simulator@11.3.2...appium-ios-simulator@11.3.3) (2026-12-09)
+
+### Miscellaneous Chores
+
+* check package architecture with @appium/archward ([#296](https://github.com/appium/appium-ios/issues/296)) ([33ed6a6](https://github.com/appium/appium-ios/commit/33ed6a6ad16e69193b4feefa9c38fedb578cba82))
+
+
+## [11.3.2](https://github.com/appium/appium-ios/compare/appium-ios-simulator@11.3.1...appium-ios-simulator@11.3.2) (2026-12-09)
+
+**Note:** Version bump only for package appium-ios-simulator
+
+
+
+
+
 ## [11.3.1](https://github.com/appium/appium-ios/compare/appium-ios-simulator@11.3.0...appium-ios-simulator@11.3.1) (2026-11-27)
 
 ### Miscellaneous Chores

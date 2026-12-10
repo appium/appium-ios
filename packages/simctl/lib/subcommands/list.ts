@@ -48,6 +48,11 @@ export async function getDevicesByParsing(
   // get all the devices for each sdk
   const devices: Record<string, DeviceInfo[]> = {};
   for (match of matches) {
+    // newer Xcode versions list devices of missing runtimes in separate
+    // `-- Unavailable: <runtime identifier> --` sections
+    if (!platform && match[1].toLowerCase() === 'unavailable:') {
+      continue;
+    }
     const sdk = platform ? match[1] : match[2];
     devices[sdk] = devices[sdk] || [];
     // split the full match into lines and remove the first

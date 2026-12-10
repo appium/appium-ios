@@ -3,6 +3,28 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [10.0.10](https://github.com/appium/appium-ios/compare/node-simctl@10.0.9...node-simctl@10.0.10) (2026-12-09)
+
+**Note:** Version bump only for package node-simctl
+
+
+
+
+
+## [10.0.9](https://github.com/appium/appium-ios/compare/node-simctl@10.0.8...node-simctl@10.0.9) (2026-12-09)
+
+### Bug Fixes
+
+* **simctl:** skip the Unavailable runtime sections when parsing the device list and add list unit tests ([#285](https://github.com/appium/appium-ios/issues/285)) ([b3a097c](https://github.com/appium/appium-ios/commit/b3a097c37af17195f621851db1484f70c5c11912))
+
+
+## [10.0.8](https://github.com/appium/appium-ios/compare/node-simctl@10.0.7...node-simctl@10.0.8) (2026-12-07)
+
+### Bug Fixes
+
+* **simctl:** name the privacy reset command in the missing udid error and add ui, privacy and keychain unit tests ([#283](https://github.com/appium/appium-ios/issues/283)) ([d1ea5fc](https://github.com/appium/appium-ios/commit/d1ea5fce068c2d1ecc532a410fb881b2ef8b96a4))
+
+
 ## [10.0.7](https://github.com/appium/appium-ios/compare/node-simctl@10.0.6...node-simctl@10.0.7) (2026-11-27)
 
 ### Miscellaneous Chores

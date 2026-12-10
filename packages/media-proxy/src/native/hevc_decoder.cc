@@ -1,0 +1,132 @@
+#include "hevc_decoder.h"
+
+#include <algorithm>
+
+namespace media_proxy {
+
+void HevcDecoder::Start(const AVCodec& codec, int threads, bool tryHardware) {
+  codec_ = &codec;
+  threads_ = threads;
+  packet_.reset(av_packet_alloc());
+  decoded_.reset(av_frame_alloc());
+  if (!packet_ || !decoded_) {
+    throw Fatal("Could not allocate HEVC decoder buffers", AVERROR(ENOMEM));
+  }
+  if (tryHardware) {
+    // The first access unit tells us whether this stream already needs the software reference scaler.
+    mode_ = Mode::TryHardware;
+    return;
+  }
+  decoder_ = Open(false);
+}
+
+CodecContext HevcDecoder::Open(bool hardware, const HevcHeaders* headers) {
+  CodecContext ctx(avcodec_alloc_context3(codec_));
+  if (!ctx) {
+    throw Fatal("Could not allocate the HEVC decoder", AVERROR(ENOMEM));
+  }
+  ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
+  ctx->thread_type = FF_THREAD_SLICE;
+  ctx->thread_count = threads_;
+  if (hardware && !device_.ConfigureDecoder(*ctx)) {
+    return {};
+  }
+  if (headers != nullptr) {
+    headers->Apply(*ctx);
+  }
+  referenceScaler_.Attach(ctx.get());
+  if (const int ret = avcodec_open2(ctx.get(), codec_, nullptr); ret < 0) {
+    if (hardware) {
+      av_log(ctx.get(), AV_LOG_VERBOSE, "Could not open the VA-API HEVC decoder: %d\n", ret);
+      return {};
+    }
+    throw Fatal("Could not open the HEVC decoder", ret);
+  }
+  return ctx;
+}
+
+bool HevcDecoder::PrepareFor(const std::vector<uint8_t>& data, bool keyFrame, bool tagged) {
+  if (mode_ == Mode::TryHardware) {
+    if (!tagged) {
+      decoder_ = Open(true);
+    }
+    if (!decoder_) {
+      decoder_ = Open(false);
+      mode_ = Mode::Software;
+    } else {
+      mode_ = Mode::Hardware;
+    }
+  }
+  if (mode_ == Mode::Software) {
+    return true;
+  }
+
+  const bool hasPicture = headers_.Track(data);
+  if (mode_ == Mode::Hardware && !tagged) {
+    submittedPicture_ = submittedPicture_ || hasPicture;
+    return true;
+  }
+  // Never change get_format or hw_device_ctx on an open context. Before the first VCL, the cached
+  // parameter sets are enough to restart immediately. Otherwise wait for a new random-access picture.
+  if (submittedPicture_ && !keyFrame) {
+    mode_ = Mode::AwaitingKeyFrame;
+    return false;
+  }
+  decoder_ = Open(false, &headers_);
+  referenceScaler_.Prune();
+  headers_ = {};
+  mode_ = Mode::Software;
+  return true;
+}
+
+bool HevcDecoder::Push(const std::vector<uint8_t>& data, int64_t pts, bool keyFrame, int pictureWidth,
+                       int pictureHeight) {
+  if (!PrepareFor(data, keyFrame, pictureWidth > 0 || pictureHeight > 0)) {
+    return false;
+  }
+  // IDR pictures don't predict from prior pictures. RASL pictures can, and are not marked as key frames.
+  if (!keyFrame) {
+    referenceScaler_.Fit(pictureWidth, pictureHeight);
+  }
+  if (const int ret = av_new_packet(packet_.get(), static_cast<int>(data.size())); ret < 0) {
+    throw Fatal("Could not allocate a packet", ret);
+  }
+  packet_->opaque = ReferenceScaler::SizeTag(pictureWidth, pictureHeight);
+  std::copy(data.begin(), data.end(), packet_->data);
+  packet_->pts = pts;
+  packet_->dts = pts;
+  const int ret = avcodec_send_packet(decoder_.get(), packet_.get());
+  av_packet_unref(packet_.get());
+  // Corrupt or undecodable units (e.g. before the first IRAP) are skipped, not fatal.
+  if (ret < 0 && ret != AVERROR_INVALIDDATA && ret != AVERROR(EAGAIN)) {
+    throw Fatal("HEVC decode failed", ret);
+  }
+  return true;
+}
+
+bool HevcDecoder::Finish() {
+  if (!decoder_ || mode_ == Mode::AwaitingKeyFrame) {
+    return false;
+  }
+  avcodec_send_packet(decoder_.get(), nullptr);
+  return true;
+}
+
+AVFrame* HevcDecoder::Receive() {
+  int ret = 0;
+  do {
+    ret = avcodec_receive_frame(decoder_.get(), decoded_.get());
+  } while (ret == AVERROR_INVALIDDATA);
+  if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) {
+    referenceScaler_.Prune();
+    return nullptr;
+  }
+  if (ret < 0) {
+    throw Fatal("HEVC decode failed", ret);
+  }
+  return decoded_.get();
+}
+
+std::pair<int, int> HevcDecoder::ContentSize(const AVFrame& frame) const { return referenceScaler_.ContentSize(frame); }
+
+}  // namespace media_proxy

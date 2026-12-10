@@ -55,4 +55,4 @@ export type {
   UserPreferenceName,
   PageUserPreferences,
   WebInspectorPageSettings,
-} from './page-overrides.js';
+} from './types.js';

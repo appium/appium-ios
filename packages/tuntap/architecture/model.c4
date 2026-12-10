@@ -1,0 +1,54 @@
+// Component boundaries of packages/tuntap, checked by `archward` (see /AGENTS.md).
+// Each component owns the files in `metadata.paths`; each `a -> b` ALLOWS a to import b.
+model {
+  appium-ios-tuntap = container 'appium-ios-tuntap' {
+    platform = component 'platform' {
+      description 'OS-specific tunnel device setup (darwin, linux, windows) and privilege checks.'
+      metadata { paths 'src/platform/**' }
+    }
+    tunnel = component 'tunnel' {
+      description 'Tunnel manager and packet forwarder built on TunTap devices.'
+      metadata { paths 'src/tunnel/**' }
+    }
+    TunTap = component 'TunTap.ts' {
+      description 'TUN/TAP device wrapper over the native addon.'
+      metadata { paths 'src/TunTap.ts' }
+    }
+    errors = component 'errors.ts' {
+      description 'Package error types.'
+      metadata { paths 'src/errors.ts' }
+    }
+    index = component 'index.ts' {
+      description 'Public entry point; re-exports only.'
+      metadata { paths 'src/index.ts' }
+    }
+    debug-log = component 'debug-log.ts' {
+      description 'Tunnel debug logging switched by APPIUM_TUNTAP_DEBUG.'
+      metadata { paths 'src/debug-log.ts' }
+    }
+    logger = component 'logger.ts' {
+      description 'Package logger.'
+      metadata { paths 'src/logger.ts' }
+    }
+    pkg-root = component 'pkg-root.ts' {
+      description 'Locates the package root for loading the native addon.'
+      metadata { paths 'src/pkg-root.ts' }
+    }
+  }
+
+  appium-ios-tuntap.TunTap -> appium-ios-tuntap.errors
+  appium-ios-tuntap.TunTap -> appium-ios-tuntap.logger
+  appium-ios-tuntap.TunTap -> appium-ios-tuntap.pkg-root
+  appium-ios-tuntap.TunTap -> appium-ios-tuntap.platform
+  appium-ios-tuntap.debug-log -> appium-ios-tuntap.logger
+  appium-ios-tuntap.index -> appium-ios-tuntap.TunTap
+  appium-ios-tuntap.index -> appium-ios-tuntap.errors
+  appium-ios-tuntap.index -> appium-ios-tuntap.tunnel
+  appium-ios-tuntap.platform -> appium-ios-tuntap.errors
+  appium-ios-tuntap.platform -> appium-ios-tuntap.debug-log
+  appium-ios-tuntap.platform -> appium-ios-tuntap.logger
+  appium-ios-tuntap.tunnel -> appium-ios-tuntap.TunTap
+  appium-ios-tuntap.tunnel -> appium-ios-tuntap.debug-log
+  appium-ios-tuntap.tunnel -> appium-ios-tuntap.logger
+  appium-ios-tuntap.tunnel -> appium-ios-tuntap.pkg-root
+}

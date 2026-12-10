@@ -49,7 +49,7 @@
       "allowBranch": ["main"]
     }
   },
-  "ignoreChanges": ["**/test/**", "**/*.md", "packages/detox-plugin/**"],
+  "ignoreChanges": ["**/test/**", "**/*.md", "**/architecture/**", "packages/detox-plugin/**"],
   "useNx": false,
   "version": "independent"
 }

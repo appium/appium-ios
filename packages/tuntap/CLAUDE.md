@@ -75,11 +75,11 @@ src/
   TunTap.ts              # Wraps native TunDevice; validation; delegates OS networking to platform layer
   pkg-root.ts            # Memoized package root for node-gyp-build
   tunnel/
-    manager.ts           # TunnelManager, connectToTunnelLockdown, connectToTunnelPsk
+    manager.ts           # TunnelManager, TunnelConnection, connectToTunnelLockdown, connectToTunnelPsk
     forwarder.ts         # TunnelForwarder TS wrapper (+ Windows loopback bridge)
     constants.ts         # CD_TUNNEL_MTU, IPv6 header constants
-    debug-log.ts         # APPIUM_TUNTAP_DEBUG + tunDebug
-    types.ts             # TunnelConnection, TunnelInfo
+    types.ts             # TunnelInfo, TunnelClientParameters
+  debug-log.ts           # APPIUM_TUNTAP_DEBUG + tunDebug (shared by tunnel/ and platform/)
   logger.ts              # @appium/support logger
   errors.ts              # TunTapError, TunTapPermissionError, TunTapDeviceError
   platform/

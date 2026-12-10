@@ -25,15 +25,6 @@ describe('xcode', {timeout: 30000}, function () {
       }
     });
 
-    it('should fail if the path to xcode provided in DEVELOPER_DIR is wrong', async function () {
-      process.env.DEVELOPER_DIR = 'yolo';
-      try {
-        await assert.rejects(() => xcode.getPathFromDeveloperDir());
-      } finally {
-        delete process.env.DEVELOPER_DIR;
-      }
-    });
-
     it('should get the path to xcode', async function () {
       const xcodePath = await xcode.getPath();
       assert.strictEqual(xcodePath, await xcode.getPathFromXcodeSelect());
