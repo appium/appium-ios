@@ -17,5 +17,8 @@ package that has an `architecture/` folder. CI runs `npm run arch:check`
 - Type-only import cycles fail the check. The only tolerated ones are the baselined mixin cycles in `coresim`,
   `simctl` and `remote-debugger` (command modules type `this` as their host class); each carries a `reason`.
   Do not set `typeOnlyCycles: "ignore"`.
+- `remotexpc`'s `service-types` is an interface hub: services implement its interfaces and it names the data
+  types they define (type-only), so it and those services depend on each other by design. This is only valid while
+  the file-level import graph stays acyclic, which the check enforces; do not add such mutual edges elsewhere.
 - Preview a package's diagrams with `npx likec4 start packages/<name>/architecture`.
 - Packages without a model (`xcode`, `devicectl`, `uicatalog`) are not checked.

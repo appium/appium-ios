@@ -4,7 +4,7 @@ import type {PlistDictionary} from '../../../lib/types.js';
 import {type ServiceConnection} from '../../../service-connection.js';
 import type {PowerAssertionService as PowerAssertionServiceInterface} from '../../types.js';
 import {BaseService} from '../base-service.js';
-import type {PowerAssertionOptions, PowerAssertionType} from './types.js';
+import type {PowerAssertionOptions} from './types.js';
 
 const log = getLogger('PowerAssertionService');
 

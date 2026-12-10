@@ -4,14 +4,7 @@
 import {type EventEmitter} from 'node:events';
 import type {Socket} from 'node:net';
 
-import type {
-  EmptyObject,
-  OutputReceivedEvent,
-  PlistDictionary,
-  PlistMessage,
-  PlistValue,
-  ProcessLaunchOptions,
-} from '../lib/types.js';
+import type {EmptyObject, PlistDictionary, PlistMessage, PlistValue} from '../lib/types.js';
 import type {Device} from '../lib/usbmux/types.js';
 import type {ServiceConnection} from '../service-connection.js';
 import type AfcService from './ios/afc/index.js';
@@ -21,6 +14,7 @@ import type {SendMessageOptions} from './ios/dvt/channel.js';
 import type {iOSApplication} from './ios/dvt/instruments/application-listing.js';
 import type {LocationCoordinates} from './ios/dvt/instruments/location-simulation.js';
 import type {NotificationMessage} from './ios/dvt/instruments/notifications.js';
+import type {OutputReceivedEvent, ProcessLaunchOptions} from './ios/dvt/instruments/process-control.js';
 import {type InstallationProxyService} from './ios/installation-proxy/index.js';
 import {type ProvisioningProfile} from './ios/misagent/provisioning-profile.js';
 import type {ProfileList} from './ios/mobile-config/types.js';

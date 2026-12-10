@@ -190,7 +190,8 @@ export type {
 
 export type {SyslogEntry, SyslogLabel, SyslogLogLevel} from './services/ios/syslog-service/syslog-entry-parser.js';
 
-export type {TunnelRegistry, TunnelRegistryEntry, ProcessLaunchOptions, OutputReceivedEvent} from './lib/types.js';
+export type {TunnelRegistry, TunnelRegistryEntry} from './lib/types.js';
+export type {ProcessLaunchOptions, OutputReceivedEvent} from './services/ios/dvt/instruments/process-control.js';
 export type {
   CrashReport,
   CrashReportMetadata,
