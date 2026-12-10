@@ -1,6 +1,7 @@
 import type {ExternalDriver} from '@appium/types';
 import {errors} from 'appium/driver.js';
 import {util} from 'appium/support.js';
+import {ConditionUnmetError, waitForCondition} from 'asyncbox';
 
 import {countMatches, locatorToPredicate, matchesInvocation} from '../elements.js';
 import type {DetoxXcuitestPlugin} from '../plugin.js';
@@ -78,16 +79,18 @@ async function locate(
   multiple: boolean,
 ): Promise<string[]> {
   const predicate = locatorToPredicate(strategy, selector);
-  const deadline = Date.now() + ((driver as {implicitWaitMs?: number}).implicitWaitMs ?? 0);
-  for (;;) {
-    const count = await countNow(plugin, predicate);
-    if (count > 0 || Date.now() >= deadline) {
-      return Array.from({length: multiple ? count : Math.min(count, 1)}, (_, index) =>
-        plugin._elements.add({predicate, index}),
-      );
+  const count = await waitForCondition(() => countNow(plugin, predicate), {
+    waitMs: (driver as {implicitWaitMs?: number}).implicitWaitMs ?? 0,
+    intervalMs: POLL_INTERVAL_MS,
+  }).catch((err) => {
+    if (err instanceof ConditionUnmetError) {
+      return 0;
     }
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
-  }
+    throw err;
+  });
+  return Array.from({length: multiple ? count : Math.min(count, 1)}, (_, index) =>
+    plugin._elements.add({predicate, index}),
+  );
 }
 
 async function countNow(plugin: DetoxXcuitestPlugin, predicate: Record<string, any>): Promise<number> {

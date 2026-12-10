@@ -72,12 +72,12 @@ describe('DetoxXcuitestPlugin elements', () => {
     const found = plugin.findElement(noNext, waiting as any, 'id', 'late');
     setTimeout(() => elements.push({identifier: 'late', label: 'Late'}), 300);
     assert.match(idOf(await found), /^detox-/);
-    const start = Date.now();
+    const start = performance.now();
     await assert.rejects(
       plugin.findElement(noNext, {implicitWaitMs: 400} as any, 'id', 'never'),
       errors.NoSuchElementError,
     );
-    assert.ok(Date.now() - start >= 350);
+    assert.ok(performance.now() - start >= 350);
   });
 
   it('refuses unsupported locators and nested searches', async () => {
