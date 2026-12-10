@@ -396,6 +396,18 @@ describe('Plist Parser', function () {
         assert.strictEqual(parseInteger(text), value, text.slice(0, 12));
       }
     });
+
+    it('should parse any other text with parseInt, as before', function () {
+      for (const [text, value] of [
+        ['12abc', 12],
+        ['3.7', 3],
+        ['1e3', 1],
+        ['0x', 0],
+      ] as const) {
+        assert.strictEqual(parseInteger(text), value, text);
+      }
+      assert.ok(Number.isNaN(parseInteger('abc')));
+    });
   });
 });
 
