@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.4](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.3...appium-ios-remotexpc@6.2.4) (2026-12-10)
+
+### Miscellaneous Chores
+
+* **remotexpc:** check the package architecture with archward ([#299](https://github.com/appium/appium-ios/issues/299)) ([1721091](https://github.com/appium/appium-ios/commit/172109120626953efc66bbf1981202327c31ea0b))
+
+
 ## [6.2.3](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.2...appium-ios-remotexpc@6.2.3) (2026-12-09)
 
 **Note:** Version bump only for package appium-ios-remotexpc
