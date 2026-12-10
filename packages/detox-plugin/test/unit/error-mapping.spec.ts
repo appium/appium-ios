@@ -15,6 +15,10 @@ describe('toW3CError', () => {
   });
 
   it('maps non-interactable failures', () => {
+    // Wording Detox reports for a tap on a clipped view
+    const clipped =
+      'View is not hittable at its visible point. Error: View is not visible around point.\n- view point: {37, 10}';
+    assert.ok(toW3CError(new DetoxTestFailedError(clipped)) instanceof errors.ElementNotInteractableError);
     assert.ok(
       toW3CError(new DetoxTestFailedError('The view is not hittable')) instanceof errors.ElementNotInteractableError,
     );
