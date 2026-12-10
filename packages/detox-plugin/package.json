@@ -1,0 +1,86 @@
+{
+  "name": "@appium/detox-xcuitest-plugin",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Appium plugin that adds a DETOX context to XCUITest sessions on simulators, driven by the Detox in-app framework",
+  "keywords": [
+    "appium",
+    "appium-plugin",
+    "detox",
+    "ios",
+    "xcuitest"
+  ],
+  "homepage": "https://appium.io",
+  "bugs": {
+    "url": "https://github.com/appium/appium-ios/issues"
+  },
+  "license": "Apache-2.0",
+  "author": "Appium Contributors",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/appium/appium-ios.git",
+    "directory": "packages/detox-plugin"
+  },
+  "directories": {
+    "lib": "./lib"
+  },
+  "files": [
+    "lib",
+    "build/lib",
+    "vendor",
+    "CHANGELOG.md"
+  ],
+  "type": "module",
+  "main": "./build/lib/index.js",
+  "types": "./build/lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./build/lib/index.d.ts",
+      "import": "./build/lib/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "npm run build -- --clean",
+    "rebuild": "npm run clean; npm run build",
+    "dev": "npm run build -- --watch",
+    "prepare": "npm run build",
+    "test": "node --enable-source-maps --test --test-timeout=60000 \"./build/test/unit/**/*.spec.js\"",
+    "fetch-framework": "node scripts/fetch-framework.mjs",
+    "prepack": "npm run fetch-framework"
+  },
+  "dependencies": {
+    "@appium/coresim": "^2.2.0",
+    "@appium/strongbox": "^3.0.0",
+    "ws": "^8.18.2"
+  },
+  "devDependencies": {
+    "@appium/tsconfig": "^2.0.0-beta.2",
+    "@appium/types": "^3.0.0",
+    "@types/node": "^26.0.0",
+    "@types/ws": "^8.18.2",
+    "appium": "^4.0.2"
+  },
+  "peerDependencies": {
+    "appium": "^4.0.0"
+  },
+  "config": {
+    "detoxIntegrity": "sha512-tVes0sVV+jdr5Hp3XONRDtLqLvbTHZORfEAImY50MYdrUgtnrSHx8HsgqZqAuw3ulRdfp4kN6RH5P1s0Aoagng==",
+    "detoxVersion": "20.51.4"
+  },
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0",
+    "npm": ">=10"
+  },
+  "appium": {
+    "pluginName": "detox-xcuitest",
+    "mainClass": "DetoxXcuitestPlugin"
+  },
+  "tags": [
+    "appium"
+  ]
+}

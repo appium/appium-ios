@@ -15,7 +15,7 @@ package that has an `architecture/` folder. CI runs `npm run arch:check`
   (`npm run arch:baseline` rewrites the baselines).
 - Keep component descriptions and the paths they own in sync with the code.
 - Type-only import cycles fail the check. The only tolerated ones are the baselined mixin cycles in `coresim`,
-  `simctl` and `remote-debugger` (command modules type `this` as their host class); each carries a `reason`.
+  `simctl`, `remote-debugger` and `detox-plugin` (command modules type `this` as their host class); each carries a `reason`.
   Do not set `typeOnlyCycles: "ignore"`.
 - `remotexpc`'s `service-types` is an interface hub: services implement its interfaces and it names the data
   types they define (type-only), so it and those services depend on each other by design. This is only valid while
