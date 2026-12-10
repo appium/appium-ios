@@ -26,5 +26,6 @@ describe('openUrl', function () {
     await openUrl.call(sim as any, url, {waitForSafari: false});
     sinon.assert.calledOnceWithExactly(sim._native.openUrl, sim.udid, url);
     sinon.assert.notCalled(sim.ps);
+    sinon.assert.calledOnceWithMatch(sim.log.debug, `CoreSimulator accepted '${url}'`);
   });
 });

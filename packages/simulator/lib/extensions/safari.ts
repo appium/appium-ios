@@ -42,7 +42,8 @@ const DATA_FILES: string[][] = [
  * Open the URL with its registered handler. By default, wait for Mobile Safari to start.
  *
  * @param url URL to open
- * @param options Set `waitForSafari` to false to return as soon as CoreSimulator accepts the URL.
+ * @param options Set `waitForSafari` to false to resolve when CoreSimulator accepts the URL,
+ * without verifying whether an application handled it.
  */
 export async function openUrl(
   this: CoreSimulatorWithSafariBrowser,
@@ -55,6 +56,7 @@ export async function openUrl(
   const timer = new timing.Timer().start();
   await this._native.openUrl(this.udid, url);
   if (!waitForSafari) {
+    this.log.debug(`CoreSimulator accepted '${url}' in ${timer.getDuration().asSeconds.toFixed(3)}s`);
     return;
   }
   let psError: Error | undefined | null;
