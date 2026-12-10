@@ -212,7 +212,8 @@ class BinaryPlistCreator {
    * Creates binary data for an integer value
    * @param value - The integer value (number or bigint)
    * @returns Buffer containing the binary data
-   * @throws {RangeError} For a bigint outside the plist integer range, which CoreFoundation rejects
+   * @throws {RangeError} For a bigint outside the plist integer range: it would not read back as written,
+   * since CoreFoundation keeps only the low 64 bits of a 16-byte integer
    */
   private _createIntegerData(value: number | bigint): Buffer {
     let buffer: Buffer;

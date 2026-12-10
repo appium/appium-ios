@@ -19,8 +19,9 @@ export interface TagsAroundPosition {
 }
 
 /**
- * Whether CoreFoundation accepts the integer in a plist, which holds values from INT64_MIN
- * to UINT64_MAX.
+ * Whether the integer reads back as written from a plist, which holds values from INT64_MIN
+ * to UINT64_MAX: CoreFoundation rejects a wider integer in XML and keeps only its low 64 bits
+ * in a binary plist.
  */
 export function fitsPlistInteger(value: bigint): boolean {
   return value >= INT64_MIN && value <= UINT64_MAX;
