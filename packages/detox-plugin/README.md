@@ -5,7 +5,7 @@ served by [Detox](https://github.com/wix/Detox)'s in-app client (the app is driv
 WebDriverAgent. The `NATIVE_APP` context keeps using XCUITest as usual.
 
 > Work in progress. The package is `private` for now and is not published; install it from a local checkout (`appium plugin install --source=local <path>`). Implemented: session wiring, `DETOX` context switching, page source, `mobile: detoxStatus`,
-> `mobile: detoxReloadReactNative`, and basic element commands (see [Elements](#elements)). Gestures, XPath and nested element search are not implemented yet.
+> `mobile: detoxReloadReactNative`, and basic element commands (see [Elements](docs/elements.md)). Gestures, XPath and nested element search are not implemented yet.
 
 ## Usage
 
@@ -37,38 +37,11 @@ framework injected (`DYLD_INSERT_LIBRARIES`) and pointed at that server, and str
 The session fails to start if the target is not a simulator (Detox has no iOS real-device support). A connection problem
 fails only the `setContext('DETOX')` call, and the switch can be retried.
 
-## Elements
+## Documentation
 
-In the `DETOX` context these commands go to Detox; in `NATIVE_APP` they pass through to XCUITest.
-
-| Command | Detox |
-|---|---|
-| Find element(s) | `getAttributes` on a matcher built from the locator |
-| Click | `tap` |
-| Send keys | `typeText` (Detox focuses the element first) |
-| Clear | `clearText` |
-| Get text | `text` when Detox reports one (even an empty one), else `label`, else `value` |
-| Get attribute | any attribute Detox reports (`label`, `text`, `value`, `enabled`, `frame`, ...); `name` is the `identifier` |
-| Is displayed / enabled | `toBeVisible` expectation / `enabled` attribute |
-
-Locator strategies: `id` and `accessibility id` (Detox `id`, i.e. `testID`), `name` (accessibility label) and `class name`
-(native class, such as `UIButton`). Other strategies fail with `invalid selector`, and so does finding inside another element.
-
-Detox has no element handles, so an element id stands for "the Nth match of this matcher" and is re-matched on every command.
-Consequently an element that disappears is reported as `stale element reference`, but another element that matches the
-same locator can silently take its place, and the index shifts when the matches change. The implicit wait applies to
-finding (polled every 200 ms). Detox failures map to W3C errors: no match to `no such element` / `stale element reference`,
-a view that is not hittable to `element not interactable`, anything else to `unknown error`.
-
-## Detox framework
-
-The prebuilt `Detox.framework` (MIT, see `vendor/LICENSE.detox`) is fetched from the pinned `detox` npm package (`config.detoxVersion`)
-when the package is packed (repacked as a zip; extracting needs no external tools). The downloaded tarball must match `config.detoxIntegrity` (an npm `sha512-…` string; get it with `npm view detox@<version> dist.integrity`), so a version bump changes both values. In a source checkout, run `npm run fetch-framework`. It is extracted once into
-the strongbox container of `appium-detox-xcuitest` (on macOS `~/Library/Application Support/appium-detox-xcuitest-nodejs/strongbox/framework/<version>`). Only the bundled framework can be used: a client-supplied path would let a session load arbitrary code into the app.
-
-## Adding a command
-
-Commands live in `lib/commands/*.ts` as functions with `this: DetoxXcuitestPlugin`, plus a `declare module '../plugin.js'`
-entry that types them on the class. List each one in `lib/commands/index.ts`; `plugin.ts` assigns that list to the
-plugin prototype. Session lifecycle (`createSession`, `deleteSession`) and the overridable hooks stay in the class.
-`mobile:` commands also need an entry in `executeMethodMap`.
+- [Client examples](docs/clients.md): Python and Java usage.
+- [W3C support](docs/w3c-support.md): which commands the `DETOX` context handles, refuses or passes through.
+- [Protocol and bridging](docs/protocol.md): the Detox wire protocol and how the plugin connects it to the XCUITest driver.
+- [Elements](docs/elements.md): element commands, locator strategies, element ids and error mapping.
+- [Detox framework](docs/detox-framework.md): where the injected `Detox.framework` comes from and how it is pinned.
+- [Development](docs/development.md): how the plugin is organised and how to add a command.

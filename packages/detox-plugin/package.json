@@ -28,6 +28,7 @@
     "lib",
     "build/lib",
     "vendor",
+    "docs",
     "CHANGELOG.md"
   ],
   "type": "module",

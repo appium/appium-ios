@@ -1,0 +1,43 @@
+# W3C and Appium API support
+
+Which WebDriver commands the `DETOX` context handles. In `NATIVE_APP` the plugin handles nothing: every command goes to the
+XCUITest driver. Element ids from one context are not valid in the other.
+
+## Handled by Detox in the `DETOX` context
+
+| Command | Notes |
+|---|---|
+| Get Contexts / Get Current Context / Set Context | `DETOX` is added to the driver's contexts. Switching to it waits for the app. |
+| Find Element / Find Elements | Strategies `id`, `accessibility id`, `name`, `class name`; honours the implicit wait. |
+| Element Click | `tap` |
+| Element Send Keys | `typeText` |
+| Element Clear | `clearText` |
+| Get Element Text | `text`, else `label`, else `value` |
+| Get Element Attribute | any attribute Detox reports; `name` is the `identifier` |
+| Is Element Displayed | `toBeVisible` expectation (Detox's 75 % visibility threshold) |
+| Is Element Enabled | `enabled` attribute |
+| Get Page Source | Detox's view hierarchy XML |
+| Execute Script | `mobile: detoxStatus`, `mobile: detoxReloadReactNative` |
+
+Details and error mapping: [Elements](elements.md).
+
+## Refused in the `DETOX` context
+
+These fail instead of passing a Detox element id on to XCUITest, which would report it as unknown or stale.
+
+| Command | Error |
+|---|---|
+| Find Element(s) From Element | `unsupported operation` (Detox can match a parent but not pin one) |
+| Get Element Rect, Is Element Selected, Get Element Tag Name, Get Element Property, Take Element Screenshot | `unsupported operation` |
+| Find with `xpath`, `css selector`, `link text`, `partial link text`, `tag name`, `-ios predicate string`, `-ios class chain` | `invalid selector` |
+
+## Passed through to XCUITest in any context
+
+The plugin does not implement these, so they run against WebDriverAgent even when the context is `DETOX`: Take Screenshot,
+W3C Actions and the `mobile:` gestures of the XCUITest driver, alerts, window and orientation commands, timeouts and settings,
+app management, device-level `mobile:` commands, and session commands.
+They act on the same app, but Detox does not know about them and does not synchronize with them.
+
+## Not implemented yet
+
+Detox gestures (swipe, scroll, long press, ...), XPath over the Detox hierarchy, and element rects.
