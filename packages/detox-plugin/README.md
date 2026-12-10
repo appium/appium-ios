@@ -5,7 +5,7 @@ served by [Detox](https://github.com/wix/Detox)'s in-app client (the app is driv
 WebDriverAgent. The `NATIVE_APP` context keeps using XCUITest as usual.
 
 > Work in progress. The package is `private` for now and is not published; install it from a local checkout (`appium plugin install --source=local <path>`). Implemented: session wiring, `DETOX` context switching, page source, `mobile: detoxStatus`,
-> `mobile: detoxReloadReactNative`. Element finding and interactions are not implemented yet.
+> `mobile: detoxReloadReactNative`, and basic element commands (see [Elements](#elements)). Gestures, XPath and nested element search are not implemented yet.
 
 ## Usage
 
@@ -36,6 +36,29 @@ The plugin starts a local WebSocket server, extends `appium:processArguments` so
 framework injected (`DYLD_INSERT_LIBRARIES`) and pointed at that server, and strips `appium:detox` before the driver sees it.
 The session fails to start if the target is not a simulator (Detox has no iOS real-device support). A connection problem
 fails only the `setContext('DETOX')` call, and the switch can be retried.
+
+## Elements
+
+In the `DETOX` context these commands go to Detox; in `NATIVE_APP` they pass through to XCUITest.
+
+| Command | Detox |
+|---|---|
+| Find element(s) | `getAttributes` on a matcher built from the locator |
+| Click | `tap` |
+| Send keys | `typeText` (Detox focuses the element first) |
+| Clear | `clearText` |
+| Get text | `text`, else `label`, else `value` |
+| Get attribute | any attribute Detox reports (`label`, `text`, `value`, `enabled`, `frame`, ...); `name` is the `identifier` |
+| Is displayed / enabled | `toBeVisible` expectation / `enabled` attribute |
+
+Locator strategies: `id` and `accessibility id` (Detox `id`, i.e. `testID`), `name` (accessibility label) and `class name`
+(native class, such as `UIButton`). Other strategies fail with `invalid selector`, and so does finding inside another element.
+
+Detox has no element handles, so an element id stands for "the Nth match of this matcher" and is re-matched on every command.
+Consequently an element that disappears is reported as `stale element reference`, but another element that matches the
+same locator can silently take its place, and the index shifts when the matches change. The implicit wait applies to
+finding (polled every 200 ms). Detox failures map to W3C errors: no match to `no such element` / `stale element reference`,
+a view that is not hittable to `element not interactable`, anything else to `unknown error`.
 
 ## Detox framework
 

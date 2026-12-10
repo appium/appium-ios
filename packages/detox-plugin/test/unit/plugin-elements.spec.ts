@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import {afterEach, beforeEach, describe, it} from 'node:test';
+
+import {errors} from 'appium/driver.js';
+import {util} from 'appium/support.js';
+
+import {defaultReply, FakeApp} from './fake-app.js';
+import {elementsReply, type FakeElement} from './fake-elements.js';
+import {TestPlugin} from './test-plugin.js';
+
+const noNext = async () => {
+  throw new Error('next() must not be called');
+};
+const idOf = (el: any) => util.unwrapElement(el) as string;
+
+describe('DetoxXcuitestPlugin elements', () => {
+  let plugin: TestPlugin;
+  let elements: FakeElement[];
+  let app: FakeApp;
+  const driver: any = {implicitWaitMs: 0};
+
+  beforeEach(async () => {
+    plugin = new TestPlugin('detox-xcuitest');
+    elements = [
+      {identifier: 'title', label: 'Welcome', type: 'UILabel', text: 'Welcome', visible: true},
+      {identifier: 'input', label: 'Name', type: 'UITextField', text: 'ab', enabled: true, visible: true},
+      {identifier: 'row', label: 'Row 1', type: 'UITableViewCell'},
+      {identifier: 'row', label: 'Row 2', type: 'UITableViewCell'},
+      {identifier: 'off', label: 'Off', type: 'UIButton', enabled: false, visible: false},
+    ];
+    const args: any = {alwaysMatch: {'appium:detox': {connectTimeout: 500}}};
+    await plugin.createSession(async () => ({value: ['sid', {}, 'W3C']}), driver, args);
+    app = FakeApp.fromArgs(args.alwaysMatch['appium:processArguments'].args, elementsReply(elements, defaultReply));
+    await app.connect();
+    await plugin.setContext(noNext, driver, 'DETOX');
+  });
+  afterEach(async () => {
+    await plugin.deleteSession(async () => null);
+  });
+
+  const find = async (using: string, value: string) => idOf(await plugin.findElement(noNext, driver, using, value));
+
+  it('passes element commands through outside the DETOX context', async () => {
+    await plugin.setContext(async () => null, driver, 'NATIVE_APP');
+    assert.equal(await plugin.findElement(async () => 'native', driver, 'id', 'x'), 'native');
+    assert.deepEqual(await plugin.findElements(async () => ['native'], driver, 'id', 'x'), ['native']);
+    assert.equal(await plugin.click(async () => 'native', driver, 'native-id'), 'native');
+    assert.equal(await plugin.getText(async () => 'native', driver, 'native-id'), 'native');
+    assert.equal(await plugin.findElementFromElement(async () => 'native', driver), 'native');
+  });
+
+  it('finds an element by accessibility id, name and class name', async () => {
+    assert.match(await find('accessibility id', 'title'), /^detox-/);
+    assert.equal(await plugin.getText(noNext, driver, await find('name', 'Welcome')), 'Welcome');
+    assert.equal(await plugin.getText(noNext, driver, await find('class name', 'UILabel')), 'Welcome');
+  });
+
+  it('returns the first of several matches, and all of them from findElements', async () => {
+    assert.equal(await plugin.getText(noNext, driver, await find('id', 'row')), 'Row 1');
+    const rows = (await plugin.findElements(noNext, driver, 'id', 'row')).map(idOf);
+    assert.equal(rows.length, 2);
+    assert.deepEqual(await Promise.all(rows.map((id) => plugin.getText(noNext, driver, id))), ['Row 1', 'Row 2']);
+  });
+
+  it('answers no such element, or an empty list, when nothing matches', async () => {
+    await assert.rejects(plugin.findElement(noNext, driver, 'id', 'missing'), errors.NoSuchElementError);
+    assert.deepEqual(await plugin.findElements(noNext, driver, 'id', 'missing'), []);
+  });
+
+  it('waits for an element to appear within the implicit wait', async () => {
+    const waiting = {implicitWaitMs: 2000};
+    const found = plugin.findElement(noNext, waiting as any, 'id', 'late');
+    setTimeout(() => elements.push({identifier: 'late', label: 'Late'}), 300);
+    assert.match(idOf(await found), /^detox-/);
+    const start = Date.now();
+    await assert.rejects(
+      plugin.findElement(noNext, {implicitWaitMs: 400} as any, 'id', 'never'),
+      errors.NoSuchElementError,
+    );
+    assert.ok(Date.now() - start >= 350);
+  });
+
+  it('refuses unsupported locators and nested searches', async () => {
+    await assert.rejects(plugin.findElement(noNext, driver, 'xpath', '//a'), errors.InvalidSelectorError);
+    await assert.rejects(plugin.findElementFromElement(noNext, driver), errors.UnsupportedOperationError);
+    await assert.rejects(plugin.findElementsFromElement(noNext, driver), errors.UnsupportedOperationError);
+  });
+
+  it('taps, types and clears, targeting the matched index', async () => {
+    const second = idOf((await plugin.findElements(noNext, driver, 'id', 'row'))[1]);
+    await plugin.click(noNext, driver, second);
+    const tap = app.received.filter((m) => m.params?.action === 'tap').at(-1);
+    assert.equal(tap.params.atIndex, 1);
+
+    const input = await find('id', 'input');
+    await plugin.setValue(noNext, driver, 'cd', input);
+    assert.equal(await plugin.getText(noNext, driver, input), 'abcd');
+    await plugin.clear(noNext, driver, input);
+    assert.equal(await plugin.getText(noNext, driver, input), '');
+  });
+
+  it('reads attributes as strings', async () => {
+    const input = await find('id', 'input');
+    assert.equal(await plugin.getAttribute(noNext, driver, 'label', input), 'Name');
+    assert.equal(await plugin.getAttribute(noNext, driver, 'name', input), 'input');
+    assert.equal(await plugin.getAttribute(noNext, driver, 'enabled', input), 'true');
+    assert.equal(await plugin.getAttribute(noNext, driver, 'nope', input), null);
+  });
+
+  it('reports displayed and enabled state', async () => {
+    assert.equal(await plugin.elementDisplayed(noNext, driver, await find('id', 'title')), true);
+    const off = await find('id', 'off');
+    assert.equal(await plugin.elementDisplayed(noNext, driver, off), false);
+    assert.equal(await plugin.elementEnabled(noNext, driver, off), false);
+    assert.equal(await plugin.elementEnabled(noNext, driver, await find('id', 'title')), true);
+  });
+
+  it('maps failures to W3C errors', async () => {
+    await assert.rejects(plugin.click(noNext, driver, await find('id', 'off')), errors.ElementNotInteractableError);
+    const title = await find('id', 'title');
+    elements.shift();
+    await assert.rejects(plugin.click(noNext, driver, title), errors.StaleElementReferenceError);
+    await assert.rejects(plugin.elementDisplayed(noNext, driver, title), errors.StaleElementReferenceError);
+    await assert.rejects(plugin.click(noNext, driver, 'unknown-id'), errors.NoSuchElementError);
+  });
+
+  it('forgets the elements when the session ends', async () => {
+    const id = await find('id', 'input');
+    await plugin.deleteSession(async () => null);
+    assert.equal(plugin._elements.get(id), undefined);
+  });
+});

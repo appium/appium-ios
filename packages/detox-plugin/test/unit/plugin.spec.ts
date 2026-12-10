@@ -1,20 +1,8 @@
 import assert from 'node:assert/strict';
 import {afterEach, beforeEach, describe, it} from 'node:test';
 
-import {DetoxXcuitestPlugin} from '../../lib/plugin.js';
 import {FakeApp} from './fake-app.js';
-
-const FRAMEWORK = '/fake/Detox.framework/Detox';
-
-class TestPlugin extends DetoxXcuitestPlugin {
-  simulator: boolean | ((udid: string) => boolean) = true;
-  protected override async resolveFrameworkBinary(): Promise<string> {
-    return FRAMEWORK;
-  }
-  protected override async isSimulator(udid: string): Promise<boolean> {
-    return typeof this.simulator === 'function' ? this.simulator(udid) : this.simulator;
-  }
-}
+import {FRAMEWORK, TestPlugin} from './test-plugin.js';
 
 describe('DetoxXcuitestPlugin', () => {
   let plugin: TestPlugin;

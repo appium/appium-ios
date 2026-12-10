@@ -1,4 +1,6 @@
 import {getContexts, getCurrentContext, setContext} from './context.js';
+import {clear, click, elementDisplayed, elementEnabled, getAttribute, getText, setValue} from './element.js';
+import {findElement, findElementFromElement, findElements, findElementsFromElement} from './find.js';
 import {detoxReloadReactNative, detoxStatus} from './mobile.js';
 import {getPageSource} from './source.js';
 
@@ -11,6 +13,19 @@ export const commands = {
   getContexts,
   getCurrentContext,
   setContext,
+  // find
+  findElement,
+  findElements,
+  findElementFromElement,
+  findElementsFromElement,
+  // element
+  click,
+  setValue,
+  clear,
+  getText,
+  getAttribute,
+  elementDisplayed,
+  elementEnabled,
   // source
   getPageSource,
   // mobile: extensions
