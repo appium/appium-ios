@@ -7,6 +7,7 @@ import {fs, plist, tempDir} from '@appium/support';
 import sinon from 'sinon';
 
 import {PLATFORM_NAME_IOS, PLATFORM_NAME_TVOS, PLATFORM_NAME_WATCHOS} from '../../lib/constants.js';
+import {log} from '../../lib/logger.js';
 import type {DeviceInfo} from '../../lib/types.js';
 import {
   getXctestrunFilePath,
@@ -464,7 +465,7 @@ describe('xctestrun', function () {
         });
       });
 
-      it('should keep the other runner and metadata entries when both options are omitted', async function () {
+      it('should keep the remaining runner keys and metadata when both options are omitted', async function () {
         await setXctestrunFile({deviceInfo, sdkVersion: '18.2', bootstrapPath, wdaRemotePort: 8101});
 
         const content: Record<string, any> = await plist.parsePlistFile(xctestrunPath);
@@ -477,6 +478,24 @@ describe('xctestrun', function () {
           },
           __xctestrun_metadata__: {FormatVersion: 1},
         });
+      });
+
+      it('should log each value it removes', async function () {
+        const sandbox = sinon.createSandbox();
+        const info = sandbox.stub(log, 'info');
+        try {
+          await setXctestrunFile({deviceInfo, sdkVersion: '18.2', bootstrapPath, wdaRemotePort: 8101});
+        } finally {
+          sandbox.restore();
+        }
+
+        const removals = info.args.map(([message]) => message).filter((m) => m.startsWith('Removing'));
+        assert.deepEqual(removals, [
+          `Removing USE_IP=192.168.1.20 from '${xctestrunPath}' because 'wdaBindingIP' is not set. ` +
+            `Set 'wdaBindingIP' to keep it`,
+          `Removing MAX_HTTP_REQUEST_BODY_SIZE=1048576 from '${xctestrunPath}' because 'maxHttpRequestBodySize' is not set. ` +
+            `Set 'maxHttpRequestBodySize' to keep it`,
+        ]);
       });
 
       it('should replace USE_IP and MAX_HTTP_REQUEST_BODY_SIZE with the newly given values', async function () {
