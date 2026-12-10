@@ -61,7 +61,6 @@ model {
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.constants
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.elements
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.error-mapping
-  appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.errors
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.plugin
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.protocol
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.types

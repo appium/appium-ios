@@ -3,7 +3,7 @@ import {describe, it} from 'node:test';
 
 import {errors} from 'appium/driver.js';
 
-import {isNoElementsFailure, toW3CError} from '../../lib/error-mapping.js';
+import {isNotVisibleFailure, toW3CError} from '../../lib/error-mapping.js';
 import {DetoxAppDisconnectedError, DetoxRequestTimeoutError, DetoxTestFailedError} from '../../lib/errors.js';
 
 describe('toW3CError', () => {
@@ -31,9 +31,21 @@ describe('toW3CError', () => {
     assert.equal(toW3CError(err), err);
   });
 
-  it('recognises the "no elements" failure', () => {
-    assert.equal(isNoElementsFailure(noElements), true);
-    assert.equal(isNoElementsFailure(new DetoxTestFailedError('other')), false);
-    assert.equal(isNoElementsFailure(new Error('No elements found')), false);
+  it('recognises a failed visibility expectation only', () => {
+    assert.equal(
+      isNotVisibleFailure(
+        new DetoxTestFailedError(
+          `Failed expectation: TOBEVISIBLE WITH MATCHER(class ⊇ “UITableViewCell”) AT INDEX(17), View “<UITableViewCell: 0x1>” is not visible: View is clipped by one or more of its superviews' bounds and does not pass visibility percent threshold (75)`,
+        ),
+      ),
+      true,
+    );
+    assert.equal(isNotVisibleFailure(noElements), false);
+    assert.equal(isNotVisibleFailure(new DetoxTestFailedError('boom')), false);
+    assert.equal(
+      isNotVisibleFailure(new DetoxTestFailedError('Failed expectation: TOBEVISIBLE, internal error')),
+      false,
+    );
+    assert.equal(isNotVisibleFailure(new Error('not visible')), false);
   });
 });

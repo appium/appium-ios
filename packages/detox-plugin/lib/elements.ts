@@ -37,11 +37,17 @@ export function locatorToPredicate(strategy: string, selector: string): DetoxPre
 /** Element ids handed out in the `DETOX` context; cleared when the session ends. */
 export class ElementRegistry {
   private readonly refs = new Map<string, ElementRef>();
+  private readonly ids = new Map<string, string>();
 
-  /** Registers a reference and returns the element id. */
+  /** Registers a reference and returns its element id (the same id for the same matcher and index). */
   add(ref: ElementRef): string {
-    const id = `detox-${randomUUID()}`;
-    this.refs.set(id, ref);
+    const key = JSON.stringify([ref.predicate, ref.index]);
+    let id = this.ids.get(key);
+    if (id === undefined) {
+      id = `detox-${randomUUID()}`;
+      this.ids.set(key, id);
+      this.refs.set(id, ref);
+    }
     return id;
   }
 
@@ -53,6 +59,7 @@ export class ElementRegistry {
   /** Forgets every id. */
   clear(): void {
     this.refs.clear();
+    this.ids.clear();
   }
 }
 

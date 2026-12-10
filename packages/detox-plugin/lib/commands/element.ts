@@ -2,8 +2,7 @@ import type {ExternalDriver} from '@appium/types';
 import {errors} from 'appium/driver.js';
 
 import {actionInvocation, expectationInvocation, type ElementRef} from '../elements.js';
-import {isNoElementsFailure, toW3CError} from '../error-mapping.js';
-import {DetoxTestFailedError} from '../errors.js';
+import {isNotVisibleFailure, toW3CError} from '../error-mapping.js';
 import type {DetoxXcuitestPlugin} from '../plugin.js';
 import type {Next} from '../types.js';
 
@@ -16,6 +15,11 @@ declare module '../plugin.js' {
     getAttribute(next: Next, driver: ExternalDriver, name: string, elementId: string): Promise<string | null>;
     elementDisplayed(next: Next, driver: ExternalDriver, elementId: string): Promise<boolean>;
     elementEnabled(next: Next, driver: ExternalDriver, elementId: string): Promise<boolean>;
+    getElementRect(next: Next, driver: ExternalDriver, elementId: string): Promise<unknown>;
+    elementSelected(next: Next, driver: ExternalDriver, elementId: string): Promise<unknown>;
+    getName(next: Next, driver: ExternalDriver, elementId: string): Promise<unknown>;
+    getProperty(next: Next, driver: ExternalDriver, name: string, elementId: string): Promise<unknown>;
+    getElementScreenshot(next: Next, driver: ExternalDriver, elementId: string): Promise<unknown>;
   }
 }
 
@@ -91,7 +95,7 @@ export async function getAttribute(
     return await next();
   }
   const attrs = await attributesOf(this, elementId);
-  const value = attrs[name] ?? attrs[ATTRIBUTE_ALIASES[name] ?? name];
+  const value = ownValue(attrs, name) ?? ownValue(attrs, ownValue(ATTRIBUTE_ALIASES, name) ?? name);
   if (value === undefined || value === null) {
     return null;
   }
@@ -113,8 +117,8 @@ export async function elementDisplayed(
     await (await this._activeDetox()).invoke(expectationInvocation(ref, 'toBeVisible'));
     return true;
   } catch (err) {
-    // Any other failed expectation means the element exists but is not visible
-    if (err instanceof DetoxTestFailedError && !isNoElementsFailure(err)) {
+    // Only a failed visibility expectation means "not displayed"; anything else is a real error
+    if (isNotVisibleFailure(err)) {
       return false;
     }
     throw toW3CError(err, {element: true});
@@ -132,6 +136,27 @@ export async function elementEnabled(
     return await next();
   }
   return (await attributesOf(this, elementId)).enabled !== false;
+}
+
+/** Element commands not mapped to Detox yet: refuse them in `DETOX` rather than let XCUITest reject the unknown id. */
+function unsupported(command: string) {
+  return async function (this: DetoxXcuitestPlugin, next: Next): Promise<unknown> {
+    if (!this._inDetoxContext) {
+      return await next();
+    }
+    throw new errors.UnsupportedOperationError(`'${command}' is not supported in the DETOX context yet`);
+  };
+}
+
+export const getElementRect = unsupported('getElementRect');
+export const elementSelected = unsupported('elementSelected');
+export const getName = unsupported('getName');
+export const getProperty = unsupported('getProperty');
+export const getElementScreenshot = unsupported('getElementScreenshot');
+
+/** Own property only, so names like `constructor` do not resolve to `Object.prototype` members. */
+function ownValue(obj: Record<string, any>, key: string): any {
+  return Object.hasOwn(obj, key) ? obj[key] : undefined;
 }
 
 function refOf(plugin: DetoxXcuitestPlugin, elementId: string): ElementRef {

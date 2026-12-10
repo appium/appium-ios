@@ -1,5 +1,18 @@
 import {getContexts, getCurrentContext, setContext} from './context.js';
-import {clear, click, elementDisplayed, elementEnabled, getAttribute, getText, setValue} from './element.js';
+import {
+  clear,
+  click,
+  elementDisplayed,
+  elementEnabled,
+  elementSelected,
+  getAttribute,
+  getElementRect,
+  getElementScreenshot,
+  getName,
+  getProperty,
+  getText,
+  setValue,
+} from './element.js';
 import {findElement, findElementFromElement, findElements, findElementsFromElement} from './find.js';
 import {detoxReloadReactNative, detoxStatus} from './mobile.js';
 import {getPageSource} from './source.js';
@@ -26,6 +39,12 @@ export const commands = {
   getAttribute,
   elementDisplayed,
   elementEnabled,
+  // element commands not mapped yet (refused in DETOX)
+  getElementRect,
+  elementSelected,
+  getName,
+  getProperty,
+  getElementScreenshot,
   // source
   getPageSource,
   // mobile: extensions

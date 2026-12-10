@@ -35,7 +35,13 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
     }
     if (type === 'expectation') {
       return expectation === 'toBeVisible' && target.visible === false
-        ? {type: 'testFailed', params: {details: 'Failed expectation: view is not visible'}}
+        ? {
+            type: 'testFailed',
+            params: {
+              details:
+                "Failed expectation: TOBEVISIBLE WITH MATCHER(...), View “<UIView: 0x1>” is not visible: View is clipped by one or more of its superviews' bounds",
+            },
+          }
         : {type: 'invokeResult', params: {}};
     }
     switch (action) {

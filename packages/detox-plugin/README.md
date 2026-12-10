@@ -47,7 +47,7 @@ In the `DETOX` context these commands go to Detox; in `NATIVE_APP` they pass thr
 | Click | `tap` |
 | Send keys | `typeText` (Detox focuses the element first) |
 | Clear | `clearText` |
-| Get text | `text`, else `label`, else `value` |
+| Get text | `text` when Detox reports one (even an empty one), else `label`, else `value` |
 | Get attribute | any attribute Detox reports (`label`, `text`, `value`, `enabled`, `frame`, ...); `name` is the `identifier` |
 | Is displayed / enabled | `toBeVisible` expectation / `enabled` attribute |
 

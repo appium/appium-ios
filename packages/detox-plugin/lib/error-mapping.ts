@@ -3,11 +3,12 @@ import {errors} from 'appium/driver.js';
 import {DetoxAppDisconnectedError, DetoxRequestTimeoutError, DetoxTestFailedError} from './errors.js';
 
 const NO_ELEMENTS = /no elements? found/i;
+const NOT_VISIBLE = /\bis not visible\b/i;
 const NOT_INTERACTABLE = /not (hittable|visible|interactable|enabled)/i;
 
-/** Whether Detox reports that the matcher found nothing. */
-export function isNoElementsFailure(err: unknown): boolean {
-  return err instanceof DetoxTestFailedError && NO_ELEMENTS.test(err.details);
+/** Whether Detox reports a failed visibility expectation (the element exists but is not visible). */
+export function isNotVisibleFailure(err: unknown): boolean {
+  return err instanceof DetoxTestFailedError && NOT_VISIBLE.test(err.details);
 }
 
 /**

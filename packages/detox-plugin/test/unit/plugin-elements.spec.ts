@@ -105,6 +105,8 @@ describe('DetoxXcuitestPlugin elements', () => {
     assert.equal(await plugin.getAttribute(noNext, driver, 'name', input), 'input');
     assert.equal(await plugin.getAttribute(noNext, driver, 'enabled', input), 'true');
     assert.equal(await plugin.getAttribute(noNext, driver, 'nope', input), null);
+    assert.equal(await plugin.getAttribute(noNext, driver, 'constructor', input), null);
+    assert.equal(await plugin.getAttribute(noNext, driver, 'toString', input), null);
   });
 
   it('reports displayed and enabled state', async () => {
@@ -113,6 +115,28 @@ describe('DetoxXcuitestPlugin elements', () => {
     assert.equal(await plugin.elementDisplayed(noNext, driver, off), false);
     assert.equal(await plugin.elementEnabled(noNext, driver, off), false);
     assert.equal(await plugin.elementEnabled(noNext, driver, await find('id', 'title')), true);
+  });
+
+  it('keeps empty text instead of falling back to the label', async () => {
+    elements.push({identifier: 'empty', label: 'Save', text: ''});
+    assert.equal(await plugin.getText(noNext, driver, await find('id', 'empty')), '');
+  });
+
+  it('refuses element commands that are not mapped, in DETOX only', async () => {
+    const id = await find('id', 'title');
+    await assert.rejects(plugin.getElementRect(noNext, driver, id), errors.UnsupportedOperationError);
+    await assert.rejects(plugin.elementSelected(noNext, driver, id), errors.UnsupportedOperationError);
+    await assert.rejects(plugin.getName(noNext, driver, id), errors.UnsupportedOperationError);
+    await assert.rejects(plugin.getProperty(noNext, driver, 'x', id), errors.UnsupportedOperationError);
+    await assert.rejects(plugin.getElementScreenshot(noNext, driver, id), errors.UnsupportedOperationError);
+    await plugin.setContext(async () => null, driver, 'NATIVE_APP');
+    assert.equal(await plugin.getElementRect(async () => 'native', driver, 'x'), 'native');
+  });
+
+  it('does not report an app failure as not displayed', async () => {
+    const id = await find('id', 'title');
+    app.disconnect();
+    await assert.rejects(plugin.elementDisplayed(noNext, driver, id), errors.UnknownError);
   });
 
   it('maps failures to W3C errors', async () => {

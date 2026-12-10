@@ -24,11 +24,13 @@ describe('locatorToPredicate', () => {
 });
 
 describe('ElementRegistry', () => {
-  it('issues unique ids that resolve until cleared', () => {
+  it('issues one id per matcher and index, resolving until cleared', () => {
     const registry = new ElementRegistry();
     const ref = {predicate: {type: 'id', value: 'a'}, index: 0};
-    const [a, b] = [registry.add(ref), registry.add(ref)];
-    assert.notEqual(a, b);
+    const a = registry.add(ref);
+    assert.equal(registry.add({predicate: {type: 'id', value: 'a'}, index: 0}), a);
+    assert.notEqual(registry.add({...ref, index: 1}), a);
+    assert.notEqual(registry.add({predicate: {type: 'id', value: 'b'}, index: 0}), a);
     assert.equal(registry.get(a), ref);
     assert.equal(registry.get('unknown'), undefined);
     registry.clear();
