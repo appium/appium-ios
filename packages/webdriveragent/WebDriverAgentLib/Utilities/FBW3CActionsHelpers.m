@@ -73,9 +73,9 @@ NSString *FBMapIfSpecialCharacter(NSString *value)
     case 0xE00C:
       return [NSString stringWithFormat:@"%C", 0x001B];
     case 0xE00D:
-    case 0xE05D:
       return @" ";
     case 0xE017:
+    case 0xE05D: // Delete of the numpad
       return [NSString stringWithFormat:@"%C", 0x007F];
     case 0xE018:
       return @";";
@@ -159,6 +159,10 @@ NSString *FBMapToXCUIKeyboardKey(NSString *value)
   unichar code = [value characterAtIndex:0];
   if (code >= 0xE031 && code <= 0xE03C) {
     return [NSString stringWithFormat:@"%C", (unichar)(0xF704 + (code - 0xE031))];
+  }
+  if (code >= 0xE054 && code <= 0xE05B) {
+    // PageUp, PageDown, End, Home and the arrows of the numpad, in the order of the main ones
+    code = (unichar)(0xE00E + (code - 0xE054));
   }
   switch (code) {
     case 0xE00E:

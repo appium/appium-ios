@@ -1189,7 +1189,8 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
       [[FBErrorBuilder.builder withDescription:description] buildError:error];
       return nil;
     }
-    BOOL isDeletion = 0xE003 == [value characterAtIndex:0] || 0xE017 == [value characterAtIndex:0];
+    unichar code = [value characterAtIndex:0];
+    BOOL isDeletion = 0xE003 == code || 0xE017 == code || 0xE05D == code;
     if (nil == key && oldFlags > 0 && isDeletion) {
       // Delete keys are only delivered as text, which cannot carry modifiers
       NSString *description = [NSString stringWithFormat:@"The key '%@' in '%@' is not supported while modifier keys are pressed", value, actionId];
