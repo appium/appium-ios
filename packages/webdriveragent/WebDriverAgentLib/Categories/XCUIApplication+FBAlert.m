@@ -97,9 +97,13 @@ static NSString *const FB_LIMITED_ACCESS_PROMPT_BUNDLE_ID = @"com.apple.Contacts
 // iPad popover check, the Safari web-alert walk) only run for candidates
 // that actually matched, not for every possible type.
 - (nullable XCUIElement *)fb_alertElementWithSnapshot:(id<FBXCElementSnapshot> _Nullable * _Nullable)snapshotOut
+                                     includingSheets:(BOOL)includingSheets
 {
-  NSPredicate *predicate = [NSPredicate predicateWithFormat:@"elementType IN {%lu,%lu,%lu}",
-                            XCUIElementTypeAlert, XCUIElementTypeSheet, XCUIElementTypeScrollView];
+  NSPredicate *predicate = includingSheets
+    ? [NSPredicate predicateWithFormat:@"elementType IN {%lu,%lu,%lu}",
+       XCUIElementTypeAlert, XCUIElementTypeSheet, XCUIElementTypeScrollView]
+    : [NSPredicate predicateWithFormat:@"elementType IN {%lu,%lu}",
+       XCUIElementTypeAlert, XCUIElementTypeScrollView];
   // allElementsBoundByAccessibilityElement resolves all matches in one
   // round trip; allElementsBoundByIndex pays one extra round trip per
   // match, costly while the target is JS-blocked inside alert() (~5s per

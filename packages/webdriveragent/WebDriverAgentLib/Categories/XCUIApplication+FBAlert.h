@@ -28,9 +28,11 @@ extern NSString *const FB_SAFARI_APP_NAME;
  already required taking one as a side effect (the iPad sheet popover check,
  or the Safari web-alert scan) - left untouched if no snapshot was taken, so
  callers should seed it with nil beforehand. Pass NULL if not needed.
+ @param includingSheets Whether action sheets are eligible for detection.
  @return Alert element instance, or nil if no alert is present
  */
-- (nullable XCUIElement *)fb_alertElementWithSnapshot:(id<FBXCElementSnapshot> _Nullable * _Nullable)snapshotOut;
+- (nullable XCUIElement *)fb_alertElementWithSnapshot:(id<FBXCElementSnapshot> _Nullable * _Nullable)snapshotOut
+                                     includingSheets:(BOOL)includingSheets;
 
 /**
  Retrieve the application hosting the iOS 18+ limited access permission prompt,

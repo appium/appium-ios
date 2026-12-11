@@ -25,6 +25,13 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)alertWithApplication:(XCUIApplication *)application;
 
 /**
+ Creates an alert helper with optional application action sheet detection.
+ System and limited access permission prompts are always considered.
+ */
++ (instancetype)alertWithApplication:(XCUIApplication *)application
+                    includingAppSheets:(BOOL)includingAppSheets;
+
+/**
  Determines whether alert is present.
 
  An FBAlert instance resolves the alert (and, if found, its snapshot) at

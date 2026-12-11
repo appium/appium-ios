@@ -24,14 +24,14 @@
 
 - (IBAction)createAppSheet:(UIButton *)sender
 {
-    UIAlertController *alerController =
-    [UIAlertController alertControllerWithTitle:@"Magic Sheet"
-                                        message:@"Should read"
-                                 preferredStyle:UIAlertControllerStyleActionSheet];
-    UIPopoverPresentationController *popPresenter = [alerController popoverPresentationController];
-    popPresenter.sourceView = sender;
-    [self presentViewController:alerController animated:YES completion:nil];
-    
+  UIAlertController *sheet =
+  [UIAlertController alertControllerWithTitle:@"Magic Sheet"
+                                      message:@"Should read"
+                               preferredStyle:UIAlertControllerStyleActionSheet];
+  [sheet addAction:[UIAlertAction actionWithTitle:@"Confirm" style:UIAlertActionStyleDefault handler:nil]];
+  [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+  sheet.popoverPresentationController.sourceView = sender;
+  [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (IBAction)createNotificationAlert:(UIButton *)sender
