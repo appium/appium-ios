@@ -240,7 +240,10 @@ static BOOL fbGestureStranded = NO;
 {
   [self recoverIfStuck];
   @synchronized([FBGestureQueue class]) {
-    if (atomic_load(&fbGesturesPending) == 0 && nil == fbGestureActiveStart && !fbGestureStranded) {
+    if (fbGestureStranded) {
+      return NO;
+    }
+    if (atomic_load(&fbGesturesPending) == 0 && nil == fbGestureActiveStart) {
       return YES;
     }
   }

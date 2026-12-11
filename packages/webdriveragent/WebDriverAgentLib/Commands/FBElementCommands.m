@@ -533,7 +533,8 @@ static long long FBDisplayIDForCoordinate(XCUICoordinate *coordinate)
                             withVelocity:XCUIGestureVelocityDefault
                      thenHoldForDuration:0
                                    error:&error]) {
-    return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:error.localizedDescription
+    // Keep the confirmed path's historical error text; clients may match it.
+    return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:error.description
                                                                            traceback:nil]);
   }
   return FBResponseWithOK();
