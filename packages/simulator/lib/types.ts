@@ -347,8 +347,17 @@ export interface SupportsAppPermissions {
   getPermission(bundleId: string, serviceName: string): Promise<string>;
 }
 
+/** Options for {@link InteractsWithSafariBrowser.openUrl}. */
+export interface OpenUrlOptions {
+  /**
+   * Wait for the Mobile Safari process after dispatching the URL. Defaults to true.
+   * With `false`, success indicates only that CoreSimulator accepted the URL.
+   */
+  waitForSafari?: boolean;
+}
+
 export interface InteractsWithSafariBrowser {
-  openUrl(url: string): Promise<void>;
+  openUrl(url: string, options?: OpenUrlOptions): Promise<void>;
   scrubSafari(keepPrefs?: boolean): Promise<void>;
   updateSafariSettings(updates: StringRecord): Promise<boolean>;
   getWebInspectorSocket(): Promise<string | null>;
