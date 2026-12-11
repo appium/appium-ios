@@ -53,10 +53,20 @@ typedef XCUICoordinate * _Nullable (^FBGestureCoordinateResolver)(CGVector offse
 @interface FBElementCommands ()
 @end
 
-@interface XCUIApplication (FBElementCommandsPrivate)
-+ (long long)fb_displayIDForCoordinate:(XCUICoordinate *)coordinate;
-+ (nullable XCUIApplication *)fb_applicationForElement:(XCUIElement *)element;
-@end
+static XCUIApplication *FBApplicationForElement(XCUIElement *element)
+{
+  return [element isKindOfClass:XCUIApplication.class]
+    ? (XCUIApplication *)element
+    : element.application;
+}
+
+static long long FBDisplayIDForCoordinate(XCUICoordinate *coordinate)
+{
+  XCUIElement *referencedElement = coordinate.referencedElement;
+  return [referencedElement respondsToSelector:@selector(displayID)]
+    ? referencedElement.displayID
+    : 0;
+}
 
 @implementation FBElementCommands
 
@@ -481,7 +491,7 @@ typedef XCUICoordinate * _Nullable (^FBGestureCoordinateResolver)(CGVector offse
     ? (XCUIApplication *)target
     : target.application;
 #else
-  XCUIApplication *application = [XCUIApplication fb_applicationForElement:target];
+  XCUIApplication *application = FBApplicationForElement(target);
 #endif
   if (nil == application) {
     return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:@"Cannot determine the application of the drag target"
@@ -634,12 +644,12 @@ typedef XCUICoordinate * _Nullable (^FBGestureCoordinateResolver)(CGVector offse
     return nil;
   }
   XCUIElement *anchor = coordinate.referencedElement ?: (XCUIElement *)target;
-  XCUIApplication *application = [XCUIApplication fb_applicationForElement:anchor];
+  XCUIApplication *application = FBApplicationForElement(anchor);
   if (nil == application) {
     [[[FBErrorBuilder builder] withDescription:@"Cannot determine the application of the tap target"] buildError:error];
     return nil;
   }
-  long long displayID = [XCUIApplication fb_displayIDForCoordinate:coordinate];
+  long long displayID = FBDisplayIDForCoordinate(coordinate);
   return [XCUIApplication fb_tapEventFromPoint:point
                                      displayID:displayID
                           interfaceOrientation:application.interfaceOrientation];

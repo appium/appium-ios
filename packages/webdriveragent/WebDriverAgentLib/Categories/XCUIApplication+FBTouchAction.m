@@ -27,9 +27,7 @@
 
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
 
-@implementation XCUIApplication (FBTouchAction)
-
-+ (long long)fb_displayIDForCoordinate:(XCUICoordinate *)coordinate
+static long long FBDisplayIDForCoordinate(XCUICoordinate *coordinate)
 {
   XCUIElement *referencedElement = coordinate.referencedElement;
   return [referencedElement respondsToSelector:@selector(displayID)]
@@ -37,12 +35,7 @@
     : 0;
 }
 
-+ (nullable XCUIApplication *)fb_applicationForElement:(XCUIElement *)element
-{
-  return [element isKindOfClass:XCUIApplication.class]
-    ? (XCUIApplication *)element
-    : element.application;
-}
+@implementation XCUIApplication (FBTouchAction)
 
 /**
  Maps a drag XCUIGestureVelocity to the speed XCTest drags at. XCTest calls the result "pixels per
@@ -192,7 +185,7 @@ static XCSynthesizedEventRecord *FBMakeEventRecord(NSString *name, long long dis
 
   // Like XCTest, target the display of the element the start coordinate belongs to. displayID
   // only reads the element's last snapshot, which resolving screenPoint above has just refreshed.
-  long long displayID = [self.class fb_displayIDForCoordinate:startCoordinate];
+  long long displayID = FBDisplayIDForCoordinate(startCoordinate);
   return [self.class fb_pressDragEventFromPoint:startPoint
                                     forDuration:pressDuration
                                         toPoint:endPoint
