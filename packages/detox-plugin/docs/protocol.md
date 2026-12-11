@@ -103,7 +103,10 @@ Messages that are not JSON objects are ignored.
   `enabled`, `hittable`, `frame`). A matcher that finds several elements and no `atIndex` returns `{elements: [...]}`
   instead; the plugin uses that to count matches.
 - **Failures** arrive as `testFailed` `{details, viewHierarchy?}`, or `error` `{error}`. The wording the plugin relies on:
-  `No elements found for “MATCHER(...) AT INDEX(0)”` and `Failed expectation: TOBEVISIBLE ..., View “...” is not visible: ...`.
+  `No elements found for “MATCHER(...) AT INDEX(0)”`, `Index 17 beyond bounds [0 .. 6] for “MATCHER(...) AT INDEX(17)”` (the
+  match an id pointed at is gone, but other matches remain) and
+  `Failed expectation: TOBEVISIBLE ..., View “...” is not visible: ...`. Every message repeats the matcher, whose labels come from
+  the app, so the plugin matches the start of each message instead of searching it.
   See [Elements](elements.md) for how these become W3C errors.
 
 ## Synchronization

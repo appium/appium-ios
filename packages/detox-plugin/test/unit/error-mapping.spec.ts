@@ -14,6 +14,12 @@ describe('toW3CError', () => {
     assert.ok(toW3CError(noElements, {element: true}) instanceof errors.StaleElementReferenceError);
   });
 
+  it('maps an index past the end of the matches like a missing element', () => {
+    const outOfBounds = new DetoxTestFailedError('Index 1 beyond bounds [0 .. 0] for “MATCHER(id == a) AT INDEX(1)”');
+    assert.ok(toW3CError(outOfBounds) instanceof errors.NoSuchElementError);
+    assert.ok(toW3CError(outOfBounds, {element: true}) instanceof errors.StaleElementReferenceError);
+  });
+
   it('maps non-interactable failures', () => {
     // Wording Detox reports for a tap on a clipped view
     const clipped =
@@ -33,6 +39,16 @@ describe('toW3CError', () => {
   it('passes unrelated errors through', () => {
     const err = new Error('x');
     assert.equal(toW3CError(err), err);
+  });
+
+  it('does not take a label inside the matcher for the failure reason', () => {
+    const noElements = new DetoxTestFailedError('No elements found for “MATCHER(label == “Payment is not visible”)”');
+    const outOfBounds = new DetoxTestFailedError(
+      'Index 3 beyond bounds [0 .. 1] for “MATCHER(label == “Payment is not visible”) AT INDEX(3)”',
+    );
+    assert.equal(isNotVisibleFailure(noElements), false);
+    assert.equal(isNotVisibleFailure(outOfBounds), false);
+    assert.ok(toW3CError(noElements, {element: true}) instanceof errors.StaleElementReferenceError);
   });
 
   it('recognises a failed visibility expectation only', () => {

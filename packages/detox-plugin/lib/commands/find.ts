@@ -79,10 +79,14 @@ async function locate(
   multiple: boolean,
 ): Promise<string[]> {
   const predicate = locatorToPredicate(strategy, selector);
-  const count = await waitForCondition(() => countNow(plugin, predicate), {
-    waitMs: (driver as {implicitWaitMs?: number}).implicitWaitMs ?? 0,
-    intervalMs: POLL_INTERVAL_MS,
-  }).catch((err) => {
+  const count = await waitForCondition(
+    // A single lookup asks Detox for the first match only, instead of the attributes of every match
+    () => countNow(plugin, predicate, multiple ? undefined : 0),
+    {
+      waitMs: (driver as {implicitWaitMs?: number}).implicitWaitMs ?? 0,
+      intervalMs: POLL_INTERVAL_MS,
+    },
+  ).catch((err) => {
     if (err instanceof ConditionUnmetError) {
       return 0;
     }
@@ -93,9 +97,9 @@ async function locate(
   );
 }
 
-async function countNow(plugin: DetoxXcuitestPlugin, predicate: Record<string, any>): Promise<number> {
+async function countNow(plugin: DetoxXcuitestPlugin, predicate: Record<string, any>, index?: number): Promise<number> {
   try {
-    return countMatches(await plugin._invoke(matchesInvocation(predicate)));
+    return countMatches(await plugin._invoke(matchesInvocation(predicate, index)));
   } catch (err) {
     // A failed match arrives as the mapped W3C error
     if (err instanceof errors.NoSuchElementError) {

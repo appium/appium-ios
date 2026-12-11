@@ -79,9 +79,9 @@ export function expectationInvocation(ref: ElementRef, expectation: string): Rec
   return {type: 'expectation', predicate: ref.predicate, atIndex: ref.index, expectation};
 }
 
-/** `invoke` payload that reads the attributes of every element the matcher finds. */
-export function matchesInvocation(predicate: DetoxPredicate): Record<string, any> {
-  return {type: 'action', action: 'getAttributes', predicate};
+/** `invoke` payload that reads the attributes of every element the matcher finds, or only of the one at `index`. */
+export function matchesInvocation(predicate: DetoxPredicate, index?: number): Record<string, any> {
+  return {type: 'action', action: 'getAttributes', predicate, ...(index !== undefined && {atIndex: index})};
 }
 
 /** Number of elements in the answer to {@link matchesInvocation} (a single match is not wrapped by Detox). */

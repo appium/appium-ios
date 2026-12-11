@@ -30,8 +30,15 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
     const {type, action, expectation, predicate, atIndex, params} = msg.params;
     const found = elements.filter((el) => matches(el, predicate));
     const target = found[atIndex ?? 0];
-    if (found.length === 0 || !target) {
-      return {type: 'testFailed', params: {details: `No elements found for "MATCHER(${JSON.stringify(predicate)})"`}};
+    const matcher = `MATCHER(${JSON.stringify(predicate)}) AT INDEX(${atIndex ?? 0})`;
+    if (found.length === 0) {
+      return {type: 'testFailed', params: {details: `No elements found for “${matcher}”`}};
+    }
+    if (!target) {
+      return {
+        type: 'testFailed',
+        params: {details: `Index ${atIndex} beyond bounds [0 .. ${found.length - 1}] for “${matcher}”`},
+      };
     }
     if (type === 'expectation') {
       return expectation === 'toBeVisible' && target.visible === false

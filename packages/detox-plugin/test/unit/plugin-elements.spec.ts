@@ -139,6 +139,33 @@ describe('DetoxXcuitestPlugin elements', () => {
     await assert.rejects(plugin.elementDisplayed(noNext, driver, id), errors.UnknownError);
   });
 
+  it('asks Detox for the first match only when finding a single element', async () => {
+    const lastMatchesRequest = () => app.received.filter((m) => m.params?.action === 'getAttributes').at(-1);
+    await find('id', 'row');
+    assert.equal(lastMatchesRequest().params.atIndex, 0);
+    await plugin.findElements(noNext, driver, 'id', 'row');
+    assert.equal('atIndex' in lastMatchesRequest().params, false);
+  });
+
+  it('reports an element stale when its index is past the end of the remaining matches', async () => {
+    const [first, last] = (await plugin.findElements(noNext, driver, 'id', 'row')).map(idOf);
+    elements.splice(
+      elements.findIndex((el) => el.label === 'Row 2'),
+      1,
+    );
+    await assert.rejects(plugin.click(noNext, driver, last), errors.StaleElementReferenceError);
+    await assert.rejects(plugin.getText(noNext, driver, last), errors.StaleElementReferenceError);
+    assert.equal(await plugin.getText(noNext, driver, first), 'Row 1');
+  });
+
+  it('does not take a label for a visibility failure when the element is gone', async () => {
+    elements.push({identifier: 'pay', label: 'Payment is not visible', visible: true});
+    const id = await find('name', 'Payment is not visible');
+    assert.equal(await plugin.elementDisplayed(noNext, driver, id), true);
+    elements.pop();
+    await assert.rejects(plugin.elementDisplayed(noNext, driver, id), errors.StaleElementReferenceError);
+  });
+
   it('maps failures to W3C errors', async () => {
     await assert.rejects(plugin.click(noNext, driver, await find('id', 'off')), errors.ElementNotInteractableError);
     const title = await find('id', 'title');

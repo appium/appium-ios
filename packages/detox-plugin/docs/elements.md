@@ -6,7 +6,7 @@ In the `DETOX` context these commands go to Detox; in `NATIVE_APP` they pass thr
 
 | Command | Detox |
 |---|---|
-| Find element(s) | `getAttributes` on a matcher built from the locator |
+| Find element(s) | `getAttributes` on a matcher built from the locator (`findElement` asks for the first match only) |
 | Click | `tap` |
 | Send keys | `typeText` (Detox focuses the element first) |
 | Clear | `clearText` |
@@ -21,7 +21,7 @@ Locator strategies: `id` and `accessibility id` (Detox `id`, i.e. `testID`), `na
 Detox has no element handles, so an element id stands for "the Nth match of this matcher" and is re-matched on every command.
 Consequently an element that disappears is reported as `stale element reference`, but another element that matches the
 same locator can silently take its place, and the index shifts when the matches change. The implicit wait applies to
-finding (polled every 200 ms). Detox failures map to W3C errors: no match to `no such element` / `stale element reference`,
+finding (polled every 200 ms). Detox failures map to W3C errors: no match, or an index past the remaining matches, to `no such element` / `stale element reference`,
 a view that is not hittable to `element not interactable`, anything else to `unknown error`.
 
 Element commands that are not mapped yet (`getElementRect`, `elementSelected`, `getName`, `getProperty`,

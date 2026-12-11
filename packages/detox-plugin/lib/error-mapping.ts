@@ -2,8 +2,10 @@ import {errors} from 'appium/driver.js';
 
 import {DetoxAppDisconnectedError, DetoxRequestTimeoutError, DetoxTestFailedError} from './errors.js';
 
-const NO_ELEMENTS = /no elements? found/i;
-const NOT_VISIBLE = /\bis not visible\b/i;
+// Detox repeats the matcher, and with it user-controlled labels, in its messages, so anchor on how each one starts
+const NO_ELEMENTS = /^No elements? found\b/i;
+const INDEX_OUT_OF_BOUNDS = /^Index \d+ beyond bounds \[/i;
+const NOT_VISIBLE = /^Failed expectation: TOBEVISIBLE\b[\s\S]*\), View “<[^>]*>” is not visible:/;
 const NOT_INTERACTABLE = /not (hittable|visible|interactable|enabled)/i;
 
 /** Whether Detox reports a failed visibility expectation (the element exists but is not visible). */
@@ -17,7 +19,8 @@ export function isNotVisibleFailure(err: unknown): boolean {
  */
 export function toW3CError(err: unknown, opts: {element?: boolean} = {}): unknown {
   if (err instanceof DetoxTestFailedError) {
-    if (NO_ELEMENTS.test(err.details)) {
+    // An index past the end means the match the id pointed at is gone, as does no match at all
+    if (NO_ELEMENTS.test(err.details) || INDEX_OUT_OF_BOUNDS.test(err.details)) {
       return opts.element
         ? new errors.StaleElementReferenceError(`The element is gone from the app: ${err.details}`)
         : new errors.NoSuchElementError(err.details);
