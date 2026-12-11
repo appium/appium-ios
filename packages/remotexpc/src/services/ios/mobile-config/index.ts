@@ -5,42 +5,14 @@ import {fs} from '@appium/support';
 import {getLogger} from '../../../lib/logger.js';
 import {SUPPORTED_EXTENSIONS} from '../../../lib/plist/constants.js';
 import {createPlist, parsePlist} from '../../../lib/plist/index.js';
-import {type MobileConfigService as MobileConfigServiceInterface, type PlistDictionary} from '../../../lib/types.js';
+import {type PlistDictionary} from '../../../lib/types.js';
 import {type ServiceConnection} from '../../../service-connection.js';
+import {type MobileConfigService as MobileConfigServiceInterface} from '../../types.js';
 import {BaseService} from '../base-service.js';
+import type {ProfileList} from './types.js';
 
 const ERROR_CLOUD_CONFIGURATION_ALREADY_PRESENT = 14002;
 const log = getLogger('MobileConfigService');
-
-/**
- * Profile manifest information
- */
-interface ProfileManifest {
-  Description: string;
-  IsActive: boolean;
-}
-
-/**
- * Profile metadata information
- */
-interface ProfileMetadata {
-  PayloadDescription: string;
-  PayloadDisplayName: string;
-  PayloadOrganization: string;
-  PayloadRemovalDisallowed: boolean;
-  PayloadUUID: string;
-  PayloadVersion: number;
-}
-
-/**
- * Profile list
- */
-interface ProfileList {
-  OrderedIdentifiers: string[];
-  ProfileManifest: Record<string, ProfileManifest>;
-  ProfileMetadata: Record<string, ProfileMetadata>;
-  Status: 'Acknowledged';
-}
 
 /**
  * MobileConfigService provides an API to:
@@ -217,4 +189,4 @@ class MobileConfigService extends BaseService implements MobileConfigServiceInte
   }
 }
 
-export {type ProfileManifest, type ProfileMetadata, type ProfileList, MobileConfigService};
+export {MobileConfigService};

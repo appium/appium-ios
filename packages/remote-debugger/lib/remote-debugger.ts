@@ -14,10 +14,17 @@ import * as messageHandlerMixins from './mixins/message-handlers.js';
 import * as miscellaneousMixins from './mixins/misc.js';
 import * as navigationMixins from './mixins/navigate.js';
 import * as screenshotMixins from './mixins/screenshot.js';
-import {validateWebInspectorPageSettings, type WebInspectorPageSettings} from './page-overrides.js';
+import {validateWebInspectorPageSettings} from './page-overrides.js';
 import {RpcClientSimulator, type AutomationSession} from './rpc/index.js';
 import type {RpcClient} from './rpc/rpc-client.js';
-import type {RemoteDebuggerOptions, AppDict, EventListener, PageIdKey, AppIdKey} from './types.js';
+import type {
+  RemoteDebuggerOptions,
+  AppDict,
+  EventListener,
+  PageIdKey,
+  AppIdKey,
+  WebInspectorPageSettings,
+} from './types.js';
 import {getModuleProperties} from './utils/index.js';
 
 export const REMOTE_DEBUGGER_PORT = 27753;

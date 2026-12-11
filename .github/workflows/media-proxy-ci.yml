@@ -38,6 +38,7 @@ jobs:
       node-version: ${{ matrix.node-version }}
       test-command: test:unit
       test-name: Unit tests
+      vaapi: true
       run-cpp-format-check: true
       run-cpp-lint: true
 
@@ -53,3 +54,13 @@ jobs:
       node-version: lts/*
       test-command: test:integration
       test-name: Integration tests
+      vaapi: ${{ matrix.image == 'ubuntu-latest' }}
+
+  integration-test-linux-software:
+    if: ${{ github.event_name == 'pull_request' }}
+    uses: ./.github/workflows/media-proxy-shared-test.yml
+    with:
+      image: ubuntu-latest
+      node-version: lts/*
+      test-command: test:integration
+      test-name: Integration tests (software FFmpeg)

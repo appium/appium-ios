@@ -100,8 +100,18 @@ describe('safari extension', function () {
       await pending;
 
       sinon.assert.calledOnceWithExactly(sim._native.openUrl, UDID, 'https://appium.io');
+      sinon.assert.callOrder(sim._native.openUrl, sim.ps);
       assert.strictEqual(sim.ps.callCount, 2);
       sinon.assert.notCalled(sim.log.warn);
+    });
+
+    it('dispatches a deep link without checking for Safari when waitForSafari is false', async function () {
+      const url = 'myapp://items/42?sort=name#details';
+      await openUrl.call(sim, url, {waitForSafari: false});
+
+      sinon.assert.calledOnceWithExactly(sim._native.openUrl, UDID, url);
+      sinon.assert.notCalled(sim.ps);
+      sinon.assert.calledOnceWithMatch(sim.log.debug, `CoreSimulator accepted '${url}'`);
     });
 
     it('logs warnings and continues when ps() keeps failing until timeout', async function (t) {

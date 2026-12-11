@@ -5,8 +5,8 @@ import {timing} from '@appium/support';
 
 import {getLogger} from '../../../lib/logger.js';
 import {createBinaryPlist} from '../../../lib/plist/index.js';
-import type {TestmanagerdService, XCTestServices} from '../../../lib/types.js';
 import * as Services from '../../../services.js';
+import type {TestmanagerdService, XCTestServices} from '../../types.js';
 import {MessageAux} from '../dvt/dtx-message.js';
 import {type InstallationProxyService} from '../installation-proxy/index.js';
 import {

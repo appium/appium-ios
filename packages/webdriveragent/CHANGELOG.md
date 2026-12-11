@@ -3,6 +3,21 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.2.3](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.2.2...appium-webdriveragent@17.2.3) (2026-12-09)
+
+### Miscellaneous Chores
+
+* check package architecture with @appium/archward ([#296](https://github.com/appium/appium-ios/issues/296)) ([33ed6a6](https://github.com/appium/appium-ios/commit/33ed6a6ad16e69193b4feefa9c38fedb578cba82))
+
+
+## [17.2.2](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.2.1...appium-webdriveragent@17.2.2) (2026-12-09)
+
+**Note:** Version bump only for package appium-webdriveragent
+
+
+
+
+
 ## [17.2.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.2.0...appium-webdriveragent@17.2.1) (2026-12-02)
 
 ### Bug Fixes

@@ -218,6 +218,7 @@ describe('rpc-client', function () {
       const {send} = RpcClient.prototype;
       let sendToDeviceCallCount = 0;
       const mockRpcClient = {
+        connectionController: new AbortController(),
         sendToDevice() {
           sendToDeviceCallCount++;
           if (sendToDeviceCallCount === 1) {
@@ -250,6 +251,7 @@ describe('rpc-client', function () {
         msgId: 1,
         connId: 'connection-id',
         senderId: 'default-sender-id',
+        connectionController: new AbortController(),
         messageHandler: {
           on: sinon.stub(),
           once: sinon.stub(),
@@ -282,6 +284,7 @@ describe('rpc-client', function () {
         msgId: 1,
         connId: 'connection-id',
         senderId: 'default-sender-id',
+        connectionController: new AbortController(),
         messageHandler: {
           on: sinon.stub(),
           once: sinon.stub(),
@@ -303,6 +306,7 @@ describe('rpc-client', function () {
         msgId: 1,
         connId: 'connection-id',
         senderId: 'sender-id',
+        connectionController: new AbortController(),
         messageHandler,
         remoteMessages: {
           getRemoteCommand: () => ({
@@ -424,6 +428,195 @@ describe('rpc-client', function () {
       );
       await new Promise(setImmediate);
       assert.deepStrictEqual(client.messageHandler.eventNames(), []);
+    });
+
+    it('should reject an in-flight command and waitForTarget when disconnect() is called', async function () {
+      const client = connectedClient();
+      sinon.stub(client, 'sendMessage').resolves();
+
+      const pendingCommand = client.sendToDevice('Runtime.evaluate', {
+        appIdKey: 'PID:1',
+        pageIdKey: '1',
+        expression: '1 + 1',
+      });
+      const pendingTarget = client.waitForTarget('PID:1', '1');
+      await new Promise(setImmediate);
+
+      await client.disconnect();
+
+      await assert.rejects(pendingCommand, /disconnected/i);
+      await assert.rejects(pendingTarget, /disconnected/i);
+      assert.deepStrictEqual((client as any).messageHandler.eventNames(), []);
+    });
+
+    it('should reject sendToDevice immediately with the disconnect cause when already disconnected', async function () {
+      const client = connectedClient();
+      const sendMessage = sinon.stub(client, 'sendMessage').resolves();
+      const cause = new Error('Frame exceeds maximum length');
+      (client as any).failConnection(cause);
+
+      await assert.rejects(
+        client.sendToDevice('Runtime.evaluate', {
+          appIdKey: 'PID:1',
+          pageIdKey: '1',
+          expression: '1 + 1',
+        }),
+        (err: unknown) => err === cause,
+      );
+      sinon.assert.notCalled(sendMessage);
+    });
+
+    it('should reject pending page settings with the underlying failConnection cause', async function () {
+      const client = connectedClient();
+      sinon.stub(client, 'send').resolves();
+      await addPage(client, 'page-1');
+      const entered = deferred();
+      sinon.stub(client, 'sendMessage').callsFake(async () => {
+        entered.resolve();
+      });
+
+      const cause = new Error('Socket reset by peer');
+      const pendingSettings = client.setWebInspectorPageSettings({userAgent: 'Pending/1'});
+      await entered.promise;
+      (client as any).failConnection(cause);
+
+      await assert.rejects(pendingSettings, (err: unknown) => err === cause);
+    });
+
+    it('should let waitForTarget wait across a disconnect window and resolve after reconnect', async function () {
+      const client = connectedClient();
+      await client.disconnect();
+
+      const enteredLoop = deferred();
+      const getTarget = sinon.stub(client, 'getTarget').callsFake((...args) => {
+        if (getTarget.callCount === 2) {
+          enteredLoop.resolve();
+        }
+        return RpcClient.prototype.getTarget.apply(client, args);
+      });
+
+      const pendingTarget = client.waitForTarget('PID:1', '1');
+      await enteredLoop.promise;
+
+      client.isConnected = true;
+      (client.targets as any)['PID:1'] = {'1': 'target-reconnected', lock: new AsyncLock()};
+
+      assert.strictEqual(await pendingTarget, 'target-reconnected');
+    });
+
+    it('should reject waitForTarget if a reconnected session disconnects again before target arrives', async function () {
+      const client = connectedClient();
+      await client.disconnect();
+
+      const enteredLoop = deferred();
+      const reboundToReconnect = deferred();
+      const getTarget = sinon.stub(client, 'getTarget').callsFake((...args) => {
+        if (getTarget.callCount === 2) {
+          enteredLoop.resolve();
+        } else if (client.isConnected) {
+          reboundToReconnect.resolve();
+        }
+        return RpcClient.prototype.getTarget.apply(client, args);
+      });
+
+      const pendingTarget = client.waitForTarget('PID:1', '1');
+      await enteredLoop.promise;
+
+      client.isConnected = true;
+      await reboundToReconnect.promise;
+
+      const cause = new Error('Reconnect dropped');
+      (client as any).failConnection(cause);
+
+      await assert.rejects(pendingTarget, (err: unknown) => err === cause);
+    });
+
+    it('should reject waitForTarget if reconnect and disconnect both happen within one poll tick', async function () {
+      const client = connectedClient();
+      await client.disconnect();
+
+      const enteredLoop = deferred();
+      const getTarget = sinon.stub(client, 'getTarget').callsFake((...args) => {
+        if (getTarget.callCount === 2) {
+          enteredLoop.resolve();
+        }
+        return RpcClient.prototype.getTarget.apply(client, args);
+      });
+
+      const pendingTarget = client.waitForTarget('PID:1', '1');
+      await enteredLoop.promise;
+
+      const cause = new Error('Dropped before next tick');
+      client.isConnected = true;
+      (client as any).failConnection(cause);
+
+      await assert.rejects(pendingTarget, (err: unknown) => err === cause);
+    });
+
+    it('should preserve the last disconnect cause when waitForTarget times out while disconnected', async function () {
+      const client = connectedClient();
+      const cause = new Error('Socket reset by peer');
+      (client as any).failConnection(cause);
+
+      const clock = sinon.useFakeTimers({toFake: ['Date']});
+      try {
+        const enteredLoop = deferred();
+        const getTarget = sinon.stub(client, 'getTarget').callsFake((...args) => {
+          if (getTarget.callCount === 2) {
+            enteredLoop.resolve();
+          }
+          return RpcClient.prototype.getTarget.apply(client, args);
+        });
+
+        const pendingTarget = client.waitForTarget('PID:1', '1');
+        await enteredLoop.promise;
+        clock.setSystemTime(Date.now() + 30_000);
+
+        await assert.rejects(pendingTarget, (err: unknown) => {
+          assert.ok(err instanceof Error);
+          assert.match(err.message, /No targets could be matched.*Socket reset by peer/);
+          assert.strictEqual(err.cause, cause);
+          return true;
+        });
+      } finally {
+        clock.restore();
+      }
+    });
+
+    it('should reject send() missing-target retry immediately when the connection has dropped', async function () {
+      const client = connectedClient();
+      const cause = new Error('Socket closed mid-retry');
+      sinon.stub(client, 'sendToDevice').callsFake(async () => {
+        (client as any).failConnection(cause);
+        throw new Error('Missing target for given targetId');
+      });
+      const waitForTargetSpy = sinon.spy(client, 'waitForTarget');
+
+      await assert.rejects(
+        client.send('Runtime.evaluate', {appIdKey: 'PID:1', pageIdKey: '1', expression: '1 + 1'}),
+        (err: unknown) => err === cause,
+      );
+      sinon.assert.notCalled(waitForTargetSpy);
+    });
+
+    it('should build the combined AbortSignal once per bound connection in waitForTarget', async function () {
+      const client = connectedClient();
+      const caller = new AbortController();
+      const anySpy = sinon.spy(AbortSignal, 'any');
+      try {
+        const getTarget = sinon.stub(client, 'getTarget').callsFake((...args) => {
+          if (getTarget.callCount === 3) {
+            return 'target-after-two-ticks';
+          }
+          return RpcClient.prototype.getTarget.apply(client, args);
+        });
+
+        const target = await client.waitForTarget('PID:1', '1', caller.signal);
+        assert.strictEqual(target, 'target-after-two-ticks');
+        assert.strictEqual(anySpy.callCount, 1);
+      } finally {
+        anySpy.restore();
+      }
     });
   });
 

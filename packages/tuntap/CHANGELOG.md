@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [3.1.3](https://github.com/appium/appium-ios/compare/appium-ios-tuntap@3.1.2...appium-ios-tuntap@3.1.3) (2026-12-09)
+
+### Miscellaneous Chores
+
+* check package architecture with @appium/archward ([#296](https://github.com/appium/appium-ios/issues/296)) ([33ed6a6](https://github.com/appium/appium-ios/commit/33ed6a6ad16e69193b4feefa9c38fedb578cba82))
+
+
 ## [3.1.2](https://github.com/appium/appium-ios/compare/appium-ios-tuntap@3.1.1...appium-ios-tuntap@3.1.2) (2026-11-26)
 
 ### Miscellaneous Chores

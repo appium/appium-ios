@@ -3,6 +3,28 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.4](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.3...appium-ios-remotexpc@6.2.4) (2026-12-10)
+
+### Miscellaneous Chores
+
+* **remotexpc:** check the package architecture with archward ([#299](https://github.com/appium/appium-ios/issues/299)) ([1721091](https://github.com/appium/appium-ios/commit/172109120626953efc66bbf1981202327c31ea0b))
+
+
+## [6.2.3](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.2...appium-ios-remotexpc@6.2.3) (2026-12-09)
+
+**Note:** Version bump only for package appium-ios-remotexpc
+
+
+
+
+
+## [6.2.2](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.1...appium-ios-remotexpc@6.2.2) (2026-12-09)
+
+### Bug Fixes
+
+* **remotexpc:** write 4-byte binary plist UIDs with the right length marker ([#291](https://github.com/appium/appium-ios/issues/291)) ([c23a9c7](https://github.com/appium/appium-ios/commit/c23a9c7e096d755656266180e7e719f2927a66dd))
+
+
 ## [6.2.1](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.0...appium-ios-remotexpc@6.2.1) (2026-12-06)
 
 ### Bug Fixes

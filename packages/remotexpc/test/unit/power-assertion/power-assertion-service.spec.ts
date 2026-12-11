@@ -2,11 +2,8 @@ import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
 import type {PlistDictionary} from '../../../src/lib/types.js';
-import {
-  type PowerAssertionOptions,
-  PowerAssertionService,
-  PowerAssertionType,
-} from '../../../src/services/ios/power-assertion/index.js';
+import {PowerAssertionService} from '../../../src/services/ios/power-assertion/index.js';
+import {type PowerAssertionOptions, PowerAssertionType} from '../../../src/services/ios/power-assertion/types.js';
 import {
   type FakeShimDaemon,
   type ShimReply,

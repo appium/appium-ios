@@ -1,0 +1,153 @@
+{
+  "boundaries": [],
+  "cycles": {
+    "runtime": [],
+    "typeOnly": [
+      {
+        "cycle": ["lib/mixins/automation.ts", "lib/mixins/property-accessors.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/automation.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/connect.ts", "lib/mixins/events.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/connect.ts", "lib/mixins/property-accessors.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/connect.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/cookies.ts", "lib/mixins/property-accessors.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/cookies.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/events.ts", "lib/mixins/property-accessors.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/events.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/events.ts", "lib/remote-debugger.ts", "lib/mixins/message-handlers.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/events.ts", "lib/remote-debugger.ts", "lib/mixins/navigate.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/execute.ts", "lib/mixins/property-accessors.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/execute.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/message-handlers.ts", "lib/mixins/property-accessors.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/message-handlers.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/misc.ts", "lib/mixins/property-accessors.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/misc.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/navigate.ts", "lib/mixins/property-accessors.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/navigate.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/property-accessors.ts", "lib/remote-debugger.ts", "lib/mixins/screenshot.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/mixins/screenshot.ts", "lib/remote-debugger.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": [
+          "lib/rpc/automation/actions.ts",
+          "lib/rpc/automation/elements.ts",
+          "lib/rpc/automation/screenshot.ts",
+          "lib/rpc/automation/session.ts"
+        ],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/rpc/automation/actions.ts", "lib/rpc/automation/session.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/rpc/automation/cookies.ts", "lib/rpc/automation/session.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/rpc/automation/dialogs.ts", "lib/rpc/automation/session.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": [
+          "lib/rpc/automation/elements.ts",
+          "lib/rpc/automation/screenshot.ts",
+          "lib/rpc/automation/session.ts"
+        ],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/rpc/automation/elements.ts", "lib/rpc/automation/session.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/rpc/automation/frames.ts", "lib/rpc/automation/navigation.ts", "lib/rpc/automation/session.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/rpc/automation/frames.ts", "lib/rpc/automation/session.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/rpc/automation/input.ts", "lib/rpc/automation/session.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/rpc/automation/navigation.ts", "lib/rpc/automation/session.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/rpc/automation/screenshot.ts", "lib/rpc/automation/session.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/rpc/automation/script.ts", "lib/rpc/automation/session.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      },
+      {
+        "cycle": ["lib/rpc/automation/session.ts", "lib/rpc/automation/windows.ts"],
+        "reason": "Mixin: the command module types `this` as its host (RemoteDebugger / the automation session), which attaches it."
+      }
+    ]
+  }
+}

@@ -8,7 +8,6 @@ import {
   resolveTunnelService,
   resolveTunnelServicePorts,
 } from './lib/tunnel/tunnel-service-resolver.js';
-import type {DVTInstruments, SyslogService as SyslogServiceType, XCTestServices} from './lib/types.js';
 import {AccessibilityAuditService} from './services/ios/accessibility-audit/index.js';
 import {AfcService} from './services/ios/afc/index.js';
 import {AmfiService} from './services/ios/amfi/index.js';
@@ -49,6 +48,7 @@ import SyslogService from './services/ios/syslog-service/index.js';
 import {DvtTestmanagedProxyService} from './services/ios/testmanagerd/index.js';
 import {WebInspectorService} from './services/ios/webinspector/index.js';
 import {ZipConduitService} from './services/ios/zipconduit/index.js';
+import type {DVTInstruments, SyslogService as SyslogServiceType, XCTestServices} from './services/types.js';
 
 export {getAvailableDevices, getTunnelForDevice} from './lib/tunnel/tunnel-availability.js';
 export {getAvailableTransports} from './lib/service-transport/index.js';

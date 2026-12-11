@@ -3,6 +3,36 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.1.44](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.43...appium-remote-debugger@19.1.44) (2026-12-10)
+
+**Note:** Version bump only for package appium-remote-debugger
+
+
+
+
+
+## [19.1.43](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.42...appium-remote-debugger@19.1.43) (2026-12-09)
+
+### Miscellaneous Chores
+
+* check package architecture with @appium/archward ([#296](https://github.com/appium/appium-ios/issues/296)) ([33ed6a6](https://github.com/appium/appium-ios/commit/33ed6a6ad16e69193b4feefa9c38fedb578cba82))
+
+
+## [19.1.42](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.41...appium-remote-debugger@19.1.42) (2026-12-09)
+
+**Note:** Version bump only for package appium-remote-debugger
+
+
+
+
+
+## [19.1.41](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.40...appium-remote-debugger@19.1.41) (2026-12-08)
+
+### Bug Fixes
+
+* **remote-debugger:** reject in-flight RPC commands on frame decode error or disconnect ([#281](https://github.com/appium/appium-ios/issues/281)) ([e4acb07](https://github.com/appium/appium-ios/commit/e4acb078331702dad7889efc5e093b6dd2a2a225))
+
+
 ## [19.1.40](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.39...appium-remote-debugger@19.1.40) (2026-12-06)
 
 **Note:** Version bump only for package appium-remote-debugger

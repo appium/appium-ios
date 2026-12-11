@@ -8,7 +8,8 @@ import {fileURLToPath} from 'node:url';
 
 import {fs, node} from '@appium/support';
 
-import {type Device, Usbmux, getDefaultSocket} from '../../../src/lib/usbmux/index.js';
+import {Usbmux, getDefaultSocket} from '../../../src/lib/usbmux/index.js';
+import type {Device} from '../../../src/lib/usbmux/types.js';
 import {UsbmuxDecoder} from '../../../src/lib/usbmux/usbmux-decoder.js';
 import {prioritizeUsbOverNetworkForDuplicateUdids} from '../../../src/lib/usbmux/utils.js';
 import {mockImport} from '../../helpers/mock-module.js';
