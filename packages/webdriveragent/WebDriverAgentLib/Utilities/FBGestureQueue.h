@@ -16,6 +16,7 @@ typedef NS_ENUM(NSInteger, FBGestureEnqueueResult) {
   FBGestureEnqueueResultQueued = 0,
   FBGestureEnqueueResultQueueFull,
   FBGestureEnqueueResultDuplicateGestureId,
+  FBGestureEnqueueResultUnavailable,
 };
 
 /**
@@ -23,10 +24,10 @@ typedef NS_ENUM(NSInteger, FBGestureEnqueueResult) {
  recent-result map that /status exposes. Command handlers only build the event and map
  the enqueue result to a response.
 
- Confirmed tap and drag wait for already queued fast events via waitUntilIdleWithTimeout:
- without running on this queue. Other gesture routes (double tap, touch-and-hold,
- tap-with-N-taps, /wda/touch/perform) do not use this queue and are not ordered against
- fast events.
+ Confirmed tap and drag make a best-effort wait for already queued fast events via
+ waitUntilIdleWithTimeout: without running on this queue. Other gesture routes (double tap,
+ touch-and-hold, tap-with-N-taps, /wda/touch/perform) do not use this queue and are not
+ ordered against fast events.
  */
 @interface FBGestureQueue : NSObject
 
@@ -58,6 +59,10 @@ typedef NS_ENUM(NSInteger, FBGestureEnqueueResult) {
 
 /** Cumulative counters plus the bounded recent `gestureId` results. */
 + (NSDictionary *)stats;
+
+/** Test-only: override the stuck threshold and result lifetime. */
++ (void)setMaxSynthesisAgeForTesting:(NSTimeInterval)age;
++ (void)setResultLifetimeForTesting:(NSTimeInterval)lifetime;
 
 @end
 

@@ -56,23 +56,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
 /**
- Resolves the display a coordinate belongs to, using the element the coordinate was derived
- from and falling back to the main display (0) when the runtime does not expose displayID.
-
- @param coordinate The coordinate to resolve
- @return The display identifier to target
- */
-+ (long long)fb_displayIDForCoordinate:(XCUICoordinate *)coordinate;
-
-/**
- Resolves the application an element or coordinate belongs to.
-
- @param element The element to resolve; XCUIApplication is returned as-is
- @return The owning application, or nil when it cannot be determined
- */
-+ (nullable XCUIApplication *)fb_applicationForElement:(XCUIElement *)element;
-
-/**
  Builds the event record used by
  -fb_pressAtCoordinate:forDuration:thenDragToCoordinate:withVelocity:thenHoldForDuration:error:
  without sending it, so a caller can dispatch it itself. The confirmed path and any caller

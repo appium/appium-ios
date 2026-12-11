@@ -41,6 +41,8 @@
 {
   [super setUp];
   [FBGestureQueue resetSessionState];
+  [FBGestureQueue setMaxSynthesisAgeForTesting:30.0];
+  [FBGestureQueue setResultLifetimeForTesting:60.0];
   self.synthesisGate = dispatch_semaphore_create(0);
   [self stubSynthesis];
 }
@@ -63,7 +65,7 @@
   self.originalSynthesis = method_getImplementation(method);
   dispatch_semaphore_t gate = self.synthesisGate;
   self.replacementSynthesis = imp_implementationWithBlock(^BOOL(id target, XCSynthesizedEventRecord *record, NSError **error) {
-    dispatch_semaphore_wait(gate, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * NSEC_PER_SEC)));
+    dispatch_semaphore_wait(gate, DISPATCH_TIME_FOREVER);
     return YES;
   });
   method_setImplementation(method, self.replacementSynthesis);
@@ -85,6 +87,17 @@
   return [XCUIApplication fb_tapEventFromPoint:CGPointMake(100, 100)
                                      displayID:0
                           interfaceOrientation:UIInterfaceOrientationPortrait];
+}
+
+- (void)waitForInFlightSynthesis
+{
+  for (NSInteger i = 0; i < 40; i++) {
+    if ([[FBGestureQueue stats][@"inFlightSeconds"] doubleValue] > 0) {
+      return;
+    }
+    [NSThread sleepForTimeInterval:0.05];
+  }
+  XCTFail(@"The synthesis did not start");
 }
 
 - (void)releaseSynthesisGate:(NSInteger)count
@@ -129,7 +142,8 @@
   XCTAssertEqual(first, FBGestureEnqueueResultQueued);
   [self releaseSynthesisGate:1];
   XCTAssertTrue([FBGestureQueue waitUntilIdleWithTimeout:2.0]);
-  [NSThread sleepForTimeInterval:61.0];
+  [FBGestureQueue setResultLifetimeForTesting:0.1];
+  [NSThread sleepForTimeInterval:0.2];
   FBGestureEnqueueResult second = [FBGestureQueue enqueueEvent:[self tapEvent]
                                                          name:@"tap"
                                                     gestureId:@"expire"];
@@ -140,18 +154,54 @@
 
 - (void)testRecoversAStuckGesture
 {
+  [FBGestureQueue setMaxSynthesisAgeForTesting:0.1];
   FBGestureEnqueueResult first = [FBGestureQueue enqueueEvent:[self tapEvent]
                                                         name:@"drag"
                                                    gestureId:@"stuck"];
   XCTAssertEqual(first, FBGestureEnqueueResultQueued);
-  [NSThread sleepForTimeInterval:31.0];
+  [self waitForInFlightSynthesis];
+  [NSThread sleepForTimeInterval:0.2];
   FBGestureEnqueueResult second = [FBGestureQueue enqueueEvent:[self tapEvent]
                                                          name:@"drag"
                                                     gestureId:@"after-stuck"];
-  XCTAssertEqual(second, FBGestureEnqueueResultQueued);
+  XCTAssertEqual(second, FBGestureEnqueueResultUnavailable);
   XCTAssertGreaterThanOrEqual([[FBGestureQueue stats][@"failed"] integerValue], 1);
-  [self releaseSynthesisGate:2];
+  XCTAssertTrue([[FBGestureQueue stats][@"stranded"] boolValue]);
+  [self releaseSynthesisGate:1];
+  [NSThread sleepForTimeInterval:0.2];
+  XCTAssertFalse([[FBGestureQueue stats][@"stranded"] boolValue]);
+  FBGestureEnqueueResult after = [FBGestureQueue enqueueEvent:[self tapEvent]
+                                                         name:@"drag"
+                                                    gestureId:@"after-stuck"];
+  XCTAssertEqual(after, FBGestureEnqueueResultQueued);
+  [self releaseSynthesisGate:1];
   XCTAssertTrue([FBGestureQueue waitUntilIdleWithTimeout:2.0]);
+}
+
+- (void)testRejectsNullFastFlag
+{
+  XCUIElementDouble *element = [XCUIElementDouble new];
+  element.elementType = XCUIElementTypeButton;
+  FBRouteRequest *request = [FBRouteRequest routeRequestWithURL:[NSURL URLWithString:@"http://localhost:8100/wda/tap"]
+                                                       parameters:@{}
+                                                        arguments:@{@"fast": [NSNull null]}];
+  id<FBResponsePayload> payload = [FBElementCommands tapElement:(XCUIElement *)element
+                                                         offset:nil
+                                                        request:request];
+  RouteResponse *response = [RouteResponse new];
+  [payload dispatchWithResponse:response];
+  XCTAssertEqual(response.statusCode, 400);
+}
+
+- (void)testRejectsAnOverlongGestureId
+{
+  FBRouteRequest *request = [FBRouteRequest routeRequestWithURL:[NSURL URLWithString:@"http://localhost:8100/wda/tap"]
+                                                       parameters:@{}
+                                                        arguments:@{@"gestureId": [@"" stringByPaddingToLength:129 withString:@"x" startingAtIndex:0]}];
+  NSString *gestureId = nil;
+  NSError *error = nil;
+  XCTAssertFalse([FBElementCommands getGestureIdByRequest:request gestureId:&gestureId error:&error]);
+  XCTAssertEqualObjects(error.localizedDescription, @"gestureId must be at most 128 characters");
 }
 
 - (void)testRejectsFastElementTaps
@@ -191,11 +241,14 @@
   XCTAssertEqual(first, FBGestureEnqueueResultQueued);
   [FBGestureQueue resetSessionState];
   XCTAssertEqual(0, [[FBGestureQueue stats][@"pending"] integerValue]);
+  [self releaseSynthesisGate:1];
+  [NSThread sleepForTimeInterval:0.2];
+  XCTAssertFalse([[FBGestureQueue stats][@"stranded"] boolValue]);
   FBGestureEnqueueResult retry = [FBGestureQueue enqueueEvent:[self tapEvent]
                                                         name:@"tap"
                                                    gestureId:@"stale"];
   XCTAssertEqual(retry, FBGestureEnqueueResultQueued);
-  [self releaseSynthesisGate:2];
+  [self releaseSynthesisGate:1];
   XCTAssertTrue([FBGestureQueue waitUntilIdleWithTimeout:2.0]);
 }
 

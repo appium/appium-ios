@@ -194,10 +194,7 @@ static id<FBResponsePayload> FBRunWithValidBundleId(FBRouteRequest *request,
 
 + (id<FBResponsePayload>)handleDeleteSession:(FBRouteRequest *)request
 {
-  // Drain before killing the app so queued touches cannot land after the session is gone.
-  [FBGestureQueue drainWithTimeout];
   [request.session kill];
-  [FBGestureQueue resetSessionState];
   return FBResponseWithOK();
 }
 

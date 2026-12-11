@@ -25,14 +25,17 @@ static NSMutableArray<NSString *> *fbGestureResultOrder;
 
 static const int32_t FBMaxPendingGestures = 16;
 static const NSUInteger FBMaxGestureResults = 32;
-static const NSTimeInterval FBGestureResultLifetime = 60.0;
+static NSTimeInterval fbGestureResultLifetime = 60.0;
 
 static dispatch_queue_t fbGestureQueue;
 static NSDate *fbGestureActiveStart;
 static NSString *fbGestureActiveId;
 static NSString *fbGestureActiveName;
 static NSUInteger fbGestureGeneration;
-static const NSTimeInterval FBMaxGestureSynthesisAge = 30.0;
+static const NSTimeInterval FBDefaultMaxGestureSynthesisAge = 30.0;
+static NSTimeInterval fbMaxGestureSynthesisAge = FBDefaultMaxGestureSynthesisAge;
+static NSTimeInterval fbGestureActiveTimeout = FBDefaultMaxGestureSynthesisAge;
+static BOOL fbGestureStranded = NO;
 
 @implementation FBGestureQueue
 
@@ -60,6 +63,20 @@ static const NSTimeInterval FBMaxGestureSynthesisAge = 30.0;
   return 5.0;
 }
 
++ (void)setMaxSynthesisAgeForTesting:(NSTimeInterval)age
+{
+  @synchronized([FBGestureQueue class]) {
+    fbMaxGestureSynthesisAge = age;
+  }
+}
+
++ (void)setResultLifetimeForTesting:(NSTimeInterval)lifetime
+{
+  @synchronized([FBGestureQueue class]) {
+    fbGestureResultLifetime = lifetime;
+  }
+}
+
 + (NSUInteger)getGeneration
 {
   @synchronized([FBGestureQueue class]) {
@@ -71,13 +88,13 @@ static const NSTimeInterval FBMaxGestureSynthesisAge = 30.0;
 {
   @synchronized([FBGestureQueue class]) {
     if (nil == fbGestureActiveStart
-        || [[NSDate date] timeIntervalSinceDate:fbGestureActiveStart] < FBMaxGestureSynthesisAge) {
+        || [[NSDate date] timeIntervalSinceDate:fbGestureActiveStart] < fbGestureActiveTimeout) {
       return NO;
     }
-    [FBLogger logFmt:@"Fast gesture has been in flight for more than %.0f seconds; replacing the queue",
-     FBMaxGestureSynthesisAge];
+    [FBLogger logFmt:@"Fast gesture has been in flight for more than %.2f seconds; measuring it as stuck",
+     fbGestureActiveTimeout];
     NSError *stuckError = [[[FBErrorBuilder builder]
-      withDescriptionFormat:@"Fast gesture synthesis timed out after %.0f seconds", FBMaxGestureSynthesisAge]
+      withDescriptionFormat:@"Fast gesture synthesis timed out after %.2f seconds", fbGestureActiveTimeout]
       build];
     NSInteger dropped = atomic_exchange(&fbGesturesPending, 0);
     for (NSString *gestureId in [fbGestureResults copy]) {
@@ -91,6 +108,7 @@ static const NSTimeInterval FBMaxGestureSynthesisAge = 30.0;
       }
     }
     fbGestureGeneration += 1;
+    fbGestureStranded = YES;
     fbGestureActiveStart = nil;
     fbGestureActiveId = nil;
     fbGestureActiveName = nil;
@@ -105,6 +123,12 @@ static const NSTimeInterval FBMaxGestureSynthesisAge = 30.0;
                              gestureId:(NSString *)gestureId
 {
   [self recoverIfStuck];
+  @synchronized([FBGestureQueue class]) {
+    if (fbGestureStranded) {
+      atomic_fetch_add_explicit(&fbGesturesRejected, 1, memory_order_relaxed);
+      return FBGestureEnqueueResultUnavailable;
+    }
+  }
   if (gestureId.length > 0) {
     @synchronized([FBGestureQueue class]) {
       NSDictionary *existing = fbGestureResults[gestureId];
@@ -113,7 +137,7 @@ static const NSTimeInterval FBMaxGestureSynthesisAge = 30.0;
         BOOL completed = [existing[@"state"] isEqualToString:@"completed"];
         NSTimeInterval age = [[NSDate date] timeIntervalSince1970] - [existing[@"updatedAt"] doubleValue];
         // A failed id may be retried immediately; only a live or recently completed id is reserved.
-        if (pending || (completed && age <= FBGestureResultLifetime)) {
+        if (pending || (completed && age <= fbGestureResultLifetime)) {
           atomic_fetch_add_explicit(&fbGesturesRejected, 1, memory_order_relaxed);
           return FBGestureEnqueueResultDuplicateGestureId;
         }
@@ -136,6 +160,9 @@ static const NSTimeInterval FBMaxGestureSynthesisAge = 30.0;
         return;
       }
       fbGestureActiveStart = [NSDate date];
+      fbGestureActiveTimeout = event.maximumOffset > 0
+        ? MAX(fbMaxGestureSynthesisAge, event.maximumOffset + MIN(5.0, fbMaxGestureSynthesisAge))
+        : fbMaxGestureSynthesisAge;
       fbGestureActiveId = gestureId;
       fbGestureActiveName = name;
     }
@@ -145,26 +172,29 @@ static const NSTimeInterval FBMaxGestureSynthesisAge = 30.0;
     BOOL succeeded = [FBXCTestDaemonsProxy synthesizeEventWithRecord:event error:&error];
     [[NSRunLoop currentRunLoop] removePort:keepAlive forMode:NSDefaultRunLoopMode];
     @synchronized([FBGestureQueue class]) {
-      if (eventGeneration == fbGestureGeneration) {
-        fbGestureActiveStart = nil;
-        fbGestureActiveId = nil;
-        fbGestureActiveName = nil;
+      if (eventGeneration != fbGestureGeneration) {
+        // The old worker finally returned. Its gesture already failed and the queue
+        // was replaced, so clear the stranded flag before dropping the result.
+        fbGestureStranded = NO;
+        return;
       }
-    }
-    if (eventGeneration != [self getGeneration]) {
-      return;
+      fbGestureActiveStart = nil;
+      fbGestureActiveId = nil;
+      fbGestureActiveName = nil;
+      if (!succeeded) {
+        atomic_fetch_add_explicit(&fbGesturesFailed, 1, memory_order_relaxed);
+      }
+      [self recordGesture:gestureId
+                     name:name
+                    state:succeeded ? @"completed" : @"failed"
+                    error:error
+               generation:eventGeneration];
+      atomic_fetch_sub_explicit(&fbGesturesPending, 1, memory_order_relaxed);
     }
     if (!succeeded) {
-      atomic_fetch_add_explicit(&fbGesturesFailed, 1, memory_order_relaxed);
       [FBLogger logFmt:@"Failed to synthesize the %@ event without waiting for confirmation: %@",
        name, error.localizedDescription ?: @"unknown error"];
     }
-    [self recordGesture:gestureId
-                   name:name
-                  state:succeeded ? @"completed" : @"failed"
-                  error:error
-             generation:eventGeneration];
-    atomic_fetch_sub_explicit(&fbGesturesPending, 1, memory_order_relaxed);
   });
   return FBGestureEnqueueResultQueued;
 }
@@ -209,6 +239,11 @@ static const NSTimeInterval FBMaxGestureSynthesisAge = 30.0;
 + (BOOL)waitUntilIdleWithTimeout:(NSTimeInterval)timeout
 {
   [self recoverIfStuck];
+  @synchronized([FBGestureQueue class]) {
+    if (atomic_load(&fbGesturesPending) == 0 && nil == fbGestureActiveStart && !fbGestureStranded) {
+      return YES;
+    }
+  }
   dispatch_semaphore_t drained = dispatch_semaphore_create(0);
   dispatch_async([self getQueue], ^{
     dispatch_semaphore_signal(drained);
@@ -227,7 +262,9 @@ static const NSTimeInterval FBMaxGestureSynthesisAge = 30.0;
 + (void)resetSessionState
 {
   @synchronized([FBGestureQueue class]) {
+    BOOL inFlight = nil != fbGestureActiveStart;
     fbGestureGeneration += 1;
+    fbGestureStranded = fbGestureStranded || inFlight;
     fbGestureActiveStart = nil;
     fbGestureActiveId = nil;
     fbGestureActiveName = nil;
@@ -253,7 +290,7 @@ static const NSTimeInterval FBMaxGestureSynthesisAge = 30.0;
     for (NSString *gestureId in [fbGestureResultOrder copy]) {
       NSDictionary *result = fbGestureResults[gestureId];
       BOOL pending = [result[@"state"] isEqualToString:@"pending"];
-      if (!pending && now - [result[@"updatedAt"] doubleValue] > FBGestureResultLifetime) {
+      if (!pending && now - [result[@"updatedAt"] doubleValue] > fbGestureResultLifetime) {
         [fbGestureResultOrder removeObject:gestureId];
         [fbGestureResults removeObjectForKey:gestureId];
       }
@@ -263,6 +300,7 @@ static const NSTimeInterval FBMaxGestureSynthesisAge = 30.0;
     stats[@"inFlightSeconds"] = nil != fbGestureActiveStart
       ? @([[NSDate date] timeIntervalSinceDate:fbGestureActiveStart])
       : @0;
+    stats[@"stranded"] = @(fbGestureStranded);
     return [stats copy];
   }
 }
