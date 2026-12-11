@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [11.4.0](https://github.com/appium/appium-ios/compare/appium-ios-simulator@11.3.3...appium-ios-simulator@11.4.0) (2026-12-11)
+
+### Features
+
+* **simulator:** make the Safari wait optional in openUrl ([#295](https://github.com/appium/appium-ios/issues/295)) ([7be30b7](https://github.com/appium/appium-ios/commit/7be30b714347ce413dad57f9649e646dd9c7817d))
+
+
 ## [11.3.3](https://github.com/appium/appium-ios/compare/appium-ios-simulator@11.3.2...appium-ios-simulator@11.3.3) (2026-12-09)
 
 ### Miscellaneous Chores
