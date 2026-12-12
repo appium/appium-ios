@@ -189,7 +189,16 @@ typedef NS_ENUM(NSInteger, FBConfigurationKeyboardPreference) {
  */
 @property (atomic, assign) int snapshotMaxDepth;
 
-/** Honor accessibility modal views in application snapshots and queries. */
+/**
+ When YES, page source and element lookups honor the accessibility modal view in each
+ window. Defaults to NO for each session. A small modal view can exclude visible siblings,
+ and a modal presented in a separate window can leave other windows searchable.
+
+ An action on a cached element behind the modal can fail as stale. In that case, find
+ the element again after dismissal. Set this property to NO while interacting with remote
+ controllers whose controls disappear, such as the color picker or Safari view controller.
+ On iPad this can also affect share sheets and photo, contact, or document pickers.
+ */
 @property (atomic, assign) BOOL excludeNonModalElements;
 
 /**

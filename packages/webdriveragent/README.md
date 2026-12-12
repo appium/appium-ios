@@ -26,19 +26,6 @@ and start sending [requests](https://github.com/facebook/WebDriverAgent/wiki/Que
 
 More about how to start WebDriverAgent [here](https://github.com/facebook/WebDriverAgent/wiki/Starting-WebDriverAgent).
 
-## Accessibility modal views
-
-Set `excludeNonModalElements` to `true` in `POST /session/:sessionId/appium/settings` to
-honor accessibility modal views in page source and element lookups. Each session starts
-with the setting disabled. A covered element may become stale while a modal is open.
-Find it again after dismissal if an action on its cached reference failed.
-
-Pruning follows the accessibility modal boundary within each window. A small view marked
-as modal can exclude visible siblings, and a modal in a separate window can leave other
-windows searchable. Some remote controllers, including the color picker and Safari view
-controller, can lose their own controls. On iPad this can also affect share sheets and
-photo, contact, or document pickers. Set the setting to `false` while using those controls.
-
 ## Multiple displays
 
 See [Multiple displays](docs/multiple-displays.md) for display selection, capture,
