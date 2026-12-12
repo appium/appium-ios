@@ -17,6 +17,8 @@
 #import "FBScreen.h"
 #import "FBSession.h"
 #import "FBSettings.h"
+#import "XCUIElement.h"
+#import "XCUIElementQuery.h"
 
 typedef FBCommandStatus * _Nullable (^FBSettingApplyBlock)(FBSession *session, id value);
 typedef id _Nonnull (^FBSettingGetBlock)(FBSession *session);
@@ -96,7 +98,13 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
       return nil;
     };
     map[FB_SETTING_EXCLUDE_NON_MODAL_ELEMENTS] = ^FBCommandStatus *(FBSession *session, id value) {
-      FBConfiguration.sharedInstance.excludeNonModalElements = [value boolValue];
+      BOOL enabled = [value boolValue];
+      if (enabled && (![XCUIElement instancesRespondToSelector:@selector(excludingNonModalElements)] ||
+                      ![XCUIElementQuery instancesRespondToSelector:@selector(excludingNonModalElements)])) {
+        return [FBCommandStatus invalidArgumentErrorWithMessage:@"This XCTest runtime does not support excludeNonModalElements"
+                                                      traceback:nil];
+      }
+      FBConfiguration.sharedInstance.excludeNonModalElements = enabled;
       return nil;
     };
     map[FB_SETTING_SNAPSHOT_MAX_DEPTH] = ^FBCommandStatus *(FBSession *session, id value) {

@@ -138,7 +138,11 @@
     NSString *modalUid = cacheWindow();
     XCTAssertEqualObjects(modalUid, uid);
     config.excludeNonModalElements = NO;
+    XCUIElement *pruned = [cache elementForUUID:modalUid];
     XCTAssertGreaterThan(findInWindow(modalUid, FBShowAlertButtonName).count, 0u);
+    XCUIElement *rebound = [cache elementForUUID:modalUid];
+    XCTAssertNotEqual(pruned, rebound);
+    XCTAssertEqual([cache searchScopeForUUID:modalUid], rebound);
   } @finally {
     config.excludeNonModalElements = NO;
   }

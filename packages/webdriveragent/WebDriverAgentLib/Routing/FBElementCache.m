@@ -50,13 +50,18 @@ const int ELEMENT_CACHE_SIZE = 1024;
   if (nil == uuid) {
     return nil;
   }
+  [self storeElement:element forUUID:uuid];
+  return uuid;
+}
+
+- (void)storeElement:(XCUIElement *)element forUUID:(NSString *)uuid
+{
   @synchronized (self.elementCache) {
     if (FBConfiguration.sharedInstance.excludeNonModalElements) {
       objc_setAssociatedObject(element, &FBCachedWithModalPruningKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     [self.elementCache setObject:element forKey:uuid];
   }
-  return uuid;
 }
 
 - (XCUIElement *)elementForUUID:(NSString *)uuid
@@ -88,9 +93,7 @@ const int ELEMENT_CACHE_SIZE = 1024;
         // AX identity may change with the element state, so retry by uid before giving up
         XCUIElement *stable = nil == element.fb_boundAccessibilityElement ? nil : [element fb_stableInstanceWithUid:uuid];
         if (nil != stable && stable != element) {
-          @synchronized (self.elementCache) {
-            [self.elementCache setObject:stable forKey:uuid];
-          }
+          [self storeElement:stable forUUID:uuid];
           return stable;
         }
         @synchronized (self.elementCache) {
@@ -117,7 +120,18 @@ const int ELEMENT_CACHE_SIZE = 1024;
     // identity from the application so the entire search uses XCTest's default policy.
     NSPredicate *identity = [NSPredicate predicateWithFormat:@"%K == %@", FBStringify(FBXCElementSnapshotWrapper, fb_uid), uuid];
     XCUIElementQuery *descendants = [scope.application.fb_query descendantsMatchingType:XCUIElementTypeAny];
-    return [descendants matchingPredicate:identity].element;
+    XCUIElementQuery *matches = [descendants matchingPredicate:identity];
+    // Bind to the AX element so subsequent child lookups do not replay the identity predicate.
+    XCUIElement *rebound = matches.allElementsBoundByAccessibilityElement.firstObject;
+    if (nil == rebound) {
+      return matches.element;
+    }
+    @synchronized (self.elementCache) {
+      if ([self.elementCache objectForKey:uuid] == scope) {
+        [self.elementCache setObject:rebound forKey:uuid];
+      }
+    }
+    return rebound;
   }
   return scope;
 }
