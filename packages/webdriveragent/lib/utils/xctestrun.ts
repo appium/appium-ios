@@ -49,17 +49,15 @@ export async function setXctestrunFile(args: XctestrunFileArgs): Promise<string>
     maxHttpRequestBodySize,
   );
   const newXctestRunContent = mergeObjects(xctestRunContent, updateWDAPort);
-  // The per-device file is reused across sessions, so drop values that a previous session
-  // has written there, but the current one did not ask for
+  // The per-device file is reused across sessions, so remove the values that the current session
+  // did not ask for, whether a previous session wrote them or they were added to the template by hand
   const [runner] = Object.keys(updateWDAPort);
   const env = newXctestRunContent[runner].EnvironmentVariables;
-  for (const [name, isGiven] of [
-    ['USE_IP', !!wdaBindingIP],
-    ['MAX_HTTP_REQUEST_BODY_SIZE', !!maxHttpRequestBodySize],
-  ] as const) {
-    if (!isGiven) {
-      delete env[name];
-    }
+  if (!wdaBindingIP) {
+    delete env.USE_IP;
+  }
+  if (!maxHttpRequestBodySize) {
+    delete env.MAX_HTTP_REQUEST_BODY_SIZE;
   }
   await plist.updatePlistFile(xctestrunFilePath, newXctestRunContent, true);
 

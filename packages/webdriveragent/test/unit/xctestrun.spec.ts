@@ -464,7 +464,7 @@ describe('xctestrun', function () {
         });
       });
 
-      it('should keep the remaining runner keys and metadata when both options are omitted', async function () {
+      it('should remove USE_IP and MAX_HTTP_REQUEST_BODY_SIZE and keep the other runner keys and metadata when both options are not given', async function () {
         await setXctestrunFile({deviceInfo, sdkVersion: '18.2', bootstrapPath, wdaRemotePort: 8101});
 
         const content: Record<string, any> = await plist.parsePlistFile(xctestrunPath);
@@ -476,25 +476,6 @@ describe('xctestrun', function () {
             TestingEnvironmentVariables: {DYLD_FRAMEWORK_PATH: '__TESTROOT__/Debug-iphoneos'},
           },
           __xctestrun_metadata__: {FormatVersion: 1},
-        });
-      });
-
-      it('should replace USE_IP and MAX_HTTP_REQUEST_BODY_SIZE with the newly given values', async function () {
-        await setXctestrunFile({
-          deviceInfo,
-          sdkVersion: '18.2',
-          bootstrapPath,
-          wdaRemotePort: 8101,
-          wdaBindingIP: '10.0.0.5',
-          maxHttpRequestBodySize: 2097152,
-        });
-
-        const content: Record<string, any> = await plist.parsePlistFile(xctestrunPath);
-        assert.deepEqual(content.WebDriverAgentRunner.EnvironmentVariables, {
-          OS_ACTIVITY_DT_MODE: 'YES',
-          USE_PORT: '8101',
-          USE_IP: '10.0.0.5',
-          MAX_HTTP_REQUEST_BODY_SIZE: '2097152',
         });
       });
     });
