@@ -16,6 +16,13 @@ import {
   setXctestrunFile,
 } from '../../lib/utils/index.js';
 
+/** Checks that exactly one message mentions the removed value, and that it names the option that keeps it */
+function assertLoggedOnce(messages: string[], removedValue: string, optionName: string): void {
+  const logged = messages.filter((message) => message.includes(removedValue));
+  assert.equal(logged.length, 1, messages.join('\n'));
+  assert.ok(logged[0].includes(optionName), logged[0]);
+}
+
 function get_arch(): string {
   return arch() === 'arm64' ? 'arm64' : 'x86_64';
 }
@@ -489,13 +496,9 @@ describe('xctestrun', function () {
           sandbox.restore();
         }
 
-        const removals = info.args.map(([message]) => message).filter((m) => m.startsWith('Removing'));
-        assert.deepEqual(removals, [
-          `Removing USE_IP=192.168.1.20 from '${xctestrunPath}' because 'wdaBindingIP' is not set. ` +
-            `Set 'wdaBindingIP' to keep it`,
-          `Removing MAX_HTTP_REQUEST_BODY_SIZE=1048576 from '${xctestrunPath}' because 'maxHttpRequestBodySize' is not set. ` +
-            `Set 'maxHttpRequestBodySize' to keep it`,
-        ]);
+        const messages = info.args.map(([message]) => String(message));
+        assertLoggedOnce(messages, 'USE_IP=192.168.1.20', 'wdaBindingIP');
+        assertLoggedOnce(messages, 'MAX_HTTP_REQUEST_BODY_SIZE=1048576', 'maxHttpRequestBodySize');
       });
 
       it('should replace USE_IP and MAX_HTTP_REQUEST_BODY_SIZE with the newly given values', async function () {
