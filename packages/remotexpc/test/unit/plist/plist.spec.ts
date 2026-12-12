@@ -212,6 +212,48 @@ describe('Plist Module', function () {
     });
   });
 
+  describe('Binary Plist Integer Range', function () {
+    it('should write integer-valued numbers past 2^53 as integers', function () {
+      for (const value of [2 ** 60, 2 ** 63, -(2 ** 63), 2 ** 64 - 2 ** 11]) {
+        const parsed = parseBinaryPlist(createBinaryPlist({value})) as PlistDictionary;
+        assert.strictEqual(parsed.value, value);
+      }
+    });
+
+    it('should write integer-valued numbers outside the integer range as reals', function () {
+      for (const value of [2 ** 64, -(2 ** 64), 1e21, 1e300, Number.MAX_VALUE, -Number.MAX_VALUE]) {
+        const plist = createBinaryPlist({value}) as Buffer;
+        const real = Buffer.alloc(9);
+        real.writeUInt8(0x23, 0);
+        real.writeDoubleBE(value, 1);
+        assert.ok(plist.includes(real), `expected ${real.toString('hex')} in ${plist.toString('hex')}`);
+        assert.deepStrictEqual(parseBinaryPlist(plist), {value});
+      }
+    });
+
+    it('should write bigint values from INT64_MIN to UINT64_MAX', function () {
+      for (const value of [123n, -(2n ** 63n), 2n ** 63n - 1n, 2n ** 63n, 18446744073709551615n]) {
+        const parsed = parseBinaryPlist(createBinaryPlist({value})) as PlistDictionary;
+        assert.strictEqual(BigInt(parsed.value as number | bigint), value);
+      }
+    });
+
+    it('should write bigint values past INT64_MAX as 16-byte integers, like CoreFoundation', function () {
+      const plist = createBinaryPlist({value: 18446744073709551615n}) as Buffer;
+      const encoded = Buffer.concat([Buffer.from([0x14]), Buffer.alloc(8), Buffer.alloc(8, 0xff)]);
+      assert.ok(plist.includes(encoded), plist.toString('hex'));
+    });
+
+    it('should throw RangeError for bigint values outside the integer range', function () {
+      for (const value of [2n ** 64n, -(2n ** 63n) - 1n]) {
+        assert.throws(() => createBinaryPlist({value}), {
+          name: 'RangeError',
+          message: new RegExp(`Cannot write ${value} `),
+        });
+      }
+    });
+  });
+
   describe('Binary Plist Dictionaries With A "type" Key', function () {
     it('should parse a root dictionary with a "type" key', function () {
       const obj = {type: 'WiFi', name: 'en0'};

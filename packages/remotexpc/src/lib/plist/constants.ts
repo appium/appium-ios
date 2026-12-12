@@ -57,3 +57,11 @@ export const BPLIST_TYPE = {
 
 // Supported file extensions for plist-related file
 export const SUPPORTED_EXTENSIONS = ['.pem', '.cer', '.crt', '.p12', '.pfx', '.mobileconfig', '.plist'] as const;
+
+/**
+ * The integer range of a plist: CoreFoundation reads and writes integers from INT64_MIN to
+ * UINT64_MAX, the values past INT64_MAX on 16 bytes in a binary plist.
+ */
+export const INT64_MIN = -(2n ** 63n);
+export const INT64_MAX = 2n ** 63n - 1n;
+export const UINT64_MAX = 2n ** 64n - 1n;

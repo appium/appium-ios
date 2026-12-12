@@ -11,8 +11,12 @@ import {
   BPLIST_MAGIC_AND_VERSION,
   BPLIST_TRAILER_SIZE,
   BPLIST_TYPE,
+  INT64_MAX,
+  INT64_MIN,
+  UINT64_MAX,
 } from './constants.js';
 import {PlistUID} from './plist-uid.js';
+import {fitsPlistInteger} from './utils.js';
 
 /**
  * Class for creating binary property lists
@@ -208,16 +212,30 @@ class BinaryPlistCreator {
    * Creates binary data for an integer value
    * @param value - The integer value (number or bigint)
    * @returns Buffer containing the binary data
+   * @throws {RangeError} For a bigint outside the plist integer range: it would not read back as written,
+   * since CoreFoundation keeps only the low 64 bits of a 16-byte integer
    */
   private _createIntegerData(value: number | bigint): Buffer {
     let buffer: Buffer;
 
     // If value is a BigInt, handle it directly
     if (typeof value === 'bigint') {
-      // For BigInt values, we always use 64-bit representation
-      buffer = Buffer.alloc(9);
-      buffer.writeUInt8(BPLIST_TYPE.INT | 3, 0);
-      buffer.writeBigInt64BE(value, 1);
+      if (!fitsPlistInteger(value)) {
+        throw new RangeError(
+          `Cannot write ${value} to a binary plist: integers must be between ${INT64_MIN} and ${UINT64_MAX}`,
+        );
+      }
+      if (value > INT64_MAX) {
+        // Like CoreFoundation, write an unsigned 64-bit value past INT64_MAX as a 16-byte
+        // integer, which readers take as signed: the upper 8 bytes stay zero.
+        buffer = Buffer.alloc(17);
+        buffer.writeUInt8(BPLIST_TYPE.INT | 4, 0);
+        buffer.writeBigUInt64BE(value, 9);
+      } else {
+        buffer = Buffer.alloc(9);
+        buffer.writeUInt8(BPLIST_TYPE.INT | 3, 0);
+        buffer.writeBigInt64BE(value, 1);
+      }
     }
     // For number values, determine the smallest representation
     else if (value >= 0 && value <= 0xff) {
@@ -444,15 +462,16 @@ class BinaryPlistCreator {
       return this._createIntegerData(value);
     }
 
-    // Handle numbers
+    // Handle numbers like the XML creator: integers within the plist integer range as integers,
+    // through BigInt past 2^53, and all other numbers, including the infinities, as reals
     if (typeof value === 'number') {
-      // Check if it's an integer
-      if (Number.isInteger(value)) {
+      if (Number.isSafeInteger(value)) {
         return this._createIntegerData(value);
-      } else {
-        // Float
-        return this._createFloatData(value);
       }
+      if (Number.isInteger(value) && fitsPlistInteger(BigInt(value))) {
+        return this._createIntegerData(BigInt(value));
+      }
+      return this._createFloatData(value);
     }
 
     // Handle Date
