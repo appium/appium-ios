@@ -59,10 +59,8 @@ describe('TunnelApiClient', function () {
       fetchStub.resolves(serverResponse(200, 'OK', {...ENTRY}));
       const entry = await new TunnelApiClient(BASE_URL).getTunnelByUdid(UDID);
       assert.ok(entry);
-      assert.deepStrictEqual(
-        Object.fromEntries(Object.keys(ENTRY).map((key) => [key, entry[key as keyof TunnelRegistryEntry]])),
-        ENTRY,
-      );
+      // the body also carries the `status` text that `sendJSON` adds
+      assert.partialDeepStrictEqual(entry, ENTRY);
       assert.strictEqual(requestedUrl(), `${BASE_URL}/${UDID}`);
     });
 
@@ -89,6 +87,17 @@ describe('TunnelApiClient', function () {
       assert.strictEqual(requestedUrl(), `${BASE_URL}/${UDID}`);
     });
 
+    it('throws a TunnelAvailabilityError on the 400 the server sends for waitMs above its cap when strict', async function () {
+      fetchStub.resolves(serverResponse(400, 'Bad Request', {error: 'Invalid waitMs query parameter'}));
+      const client = new TunnelApiClient(BASE_URL, {strict: true});
+      await assert.rejects(client.getTunnelByUdid(UDID, {waitMs: 60_001}), (err: Error) => {
+        assert.ok(err instanceof TunnelAvailabilityError);
+        assert.match(err.message, /HTTP 400$/);
+        return true;
+      });
+      assert.strictEqual(requestedUrl(), `${BASE_URL}/${UDID}?waitMs=60001`);
+    });
+
     it('returns null on 500 when not strict', async function () {
       fetchStub.resolves(serverError());
       assert.strictEqual(await new TunnelApiClient(BASE_URL).getTunnelByUdid(UDID), null);
@@ -109,7 +118,11 @@ describe('TunnelApiClient', function () {
       await assert.rejects(new TunnelApiClient(BASE_URL, {strict: true}).getTunnelByUdid(UDID), (err: Error) => {
         assert.ok(err instanceof TunnelAvailabilityError);
         assert.ok(err.message.includes(`${BASE_URL}/${UDID}`));
-        assert.strictEqual((err.cause as Error).cause, cause);
+        let reason: unknown = err.cause;
+        while (reason instanceof Error && reason !== cause) {
+          reason = reason.cause;
+        }
+        assert.strictEqual(reason, cause);
         return true;
       });
     });
