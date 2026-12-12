@@ -27,6 +27,11 @@ export interface XctestrunFileArgs {
  * e.g. Xcode which has iOS SDK Version 12.2 on an intel Mac host machine generates WebDriverAgentRunner_iphonesimulator.2-x86_64.xctestrun
  *      even if the cap has platform version 11.4
  *
+ * The `USE_PORT`, `USE_IP` and `MAX_HTTP_REQUEST_BODY_SIZE` environment variables of the runner are set from
+ * `wdaRemotePort`, `wdaBindingIP` and `maxHttpRequestBodySize`. Because the per-device file is reused, `USE_IP` and
+ * `MAX_HTTP_REQUEST_BODY_SIZE` are removed from it when the corresponding option is not set, including values that
+ * were added to the original template by hand.
+ *
  * @param args
  * @return returns xctestrunFilePath for given device
  * @throws if WebDriverAgentRunner_iphoneos${sdkVersion|platformVersion}-arm64.xctestrun for real device
@@ -44,6 +49,16 @@ export async function setXctestrunFile(args: XctestrunFileArgs): Promise<string>
     maxHttpRequestBodySize,
   );
   const newXctestRunContent = mergeObjects(xctestRunContent, updateWDAPort);
+  // The per-device file is reused across sessions, so remove the values that the current session
+  // did not ask for, whether a previous session wrote them or they were added to the template by hand
+  const [runner] = Object.keys(updateWDAPort);
+  const env = newXctestRunContent[runner].EnvironmentVariables;
+  if (!wdaBindingIP) {
+    delete env.USE_IP;
+  }
+  if (!maxHttpRequestBodySize) {
+    delete env.MAX_HTTP_REQUEST_BODY_SIZE;
+  }
   await plist.updatePlistFile(xctestrunFilePath, newXctestRunContent, true);
 
   return xctestrunFilePath;
