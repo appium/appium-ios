@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
+import {EventEmitter} from 'node:events';
 import {describe, it} from 'node:test';
 
+import sinon from 'sinon';
+
 import {RemoteDebugger} from '../../../lib/remote-debugger.js';
+import {RpcClientSimulator} from '../../../lib/rpc/rpc-client-simulator.js';
 
 describe('navigate', function () {
   describe('isPageLoadingCompleted', function () {
@@ -74,6 +78,42 @@ describe('navigate', function () {
         const remoteDebugger = new RemoteDebugger({bundleId: BUNDLE_ID, pageLoadStrategy: 'NONE'});
         assert.strictEqual(remoteDebugger.isPageLoadingCompleted('loading'), true);
       });
+    });
+  });
+
+  describe('navToUrl', function () {
+    const APP_ID_KEY = 'PID:42';
+    const PAGE_URL = 'https://appium.io/';
+    const PAGE_DICT = {
+      '1': {WIRPageIdentifierKey: 1, WIRTitleKey: 'Appium', WIRURLKey: PAGE_URL, WIRTypeKey: 'WIRTypeWebPage'},
+    };
+
+    function makeRemoteDebugger(rpcClient: object) {
+      const remoteDebugger = new RemoteDebugger({bundleId: 'com.apple.mobilesafari'});
+      (remoteDebugger as any)._appIdKey = APP_ID_KEY;
+      (remoteDebugger as any)._pageIdKey = 1;
+      sinon.stub(remoteDebugger, 'requireRpcClient').returns(rpcClient as any);
+      const pageChanges: unknown[] = [];
+      remoteDebugger.on(RemoteDebugger.EVENT_PAGE_CHANGE, (notification) => pageChanges.push(notification));
+      return {remoteDebugger, pageChanges};
+    }
+
+    it('should not report page changes while it waits for the page', async function () {
+      const waitForPage = sinon.stub().returns(new Promise(() => {}));
+      const {remoteDebugger, pageChanges} = makeRemoteDebugger(Object.assign(new EventEmitter(), {waitForPage}));
+      void remoteDebugger.navToUrl(PAGE_URL);
+      await remoteDebugger.onPageChange(null, APP_ID_KEY, PAGE_DICT);
+      sinon.assert.calledOnceWithExactly(waitForPage, APP_ID_KEY, 1);
+      assert.deepStrictEqual(pageChanges, []);
+    });
+
+    it('should report page changes again after it fails to wait for the page', async function () {
+      const {remoteDebugger, pageChanges} = makeRemoteDebugger(new RpcClientSimulator({udid: 'sim'}));
+      await assert.rejects(remoteDebugger.navToUrl(PAGE_URL), /No targets found for app 'PID:42'/);
+      await remoteDebugger.onPageChange(null, APP_ID_KEY, PAGE_DICT);
+      assert.deepStrictEqual(pageChanges, [
+        {appIdKey: '42', pageArray: [{id: 1, title: 'Appium', url: PAGE_URL, isKey: false}]},
+      ]);
     });
   });
 });
