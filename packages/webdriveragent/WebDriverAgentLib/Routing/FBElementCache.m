@@ -86,6 +86,10 @@ const int ELEMENT_CACHE_SIZE = 1024;
   }
   if (checkStaleness) {
     @try {
+      BOOL pruned = objc_getAssociatedObject(element, &FBCachedWithModalPruningKey) != nil;
+      if (FBConfiguration.sharedInstance.excludeNonModalElements != pruned && ![element isKindOfClass:XCUIApplication.class]) {
+        element = [self rebindElement:element forUUID:uuid];
+      }
       [element fb_standardSnapshot];
     } @catch (NSException *exception) {
       //  if the snapshot method threw FBStaleElementException (implying the element is stale) we need to explicitly remove it from the cache, PR: https://github.com/appium/WebDriverAgent/pull/985
@@ -116,24 +120,27 @@ const int ELEMENT_CACHE_SIZE = 1024;
     return scope.excludingNonModalElements;
   }
   if (objc_getAssociatedObject(scope, &FBCachedWithModalPruningKey)) {
-    // The cached query can carry pruning in its ancestors. Rebind the same accessibility
-    // identity from the application so the entire search uses XCTest's default policy.
-    NSPredicate *identity = [NSPredicate predicateWithFormat:@"%K == %@", FBStringify(FBXCElementSnapshotWrapper, fb_uid), uuid];
-    XCUIElementQuery *descendants = [scope.application.fb_query descendantsMatchingType:XCUIElementTypeAny];
-    XCUIElementQuery *matches = [descendants matchingPredicate:identity];
-    // Bind to the AX element so subsequent child lookups do not replay the identity predicate.
-    XCUIElement *rebound = matches.allElementsBoundByAccessibilityElement.firstObject;
-    if (nil == rebound) {
-      return matches.element;
-    }
-    @synchronized (self.elementCache) {
-      if ([self.elementCache objectForKey:uuid] == scope) {
-        [self.elementCache setObject:rebound forKey:uuid];
-      }
-    }
-    return rebound;
+    return [self rebindElement:scope forUUID:uuid];
   }
   return scope;
+}
+
+- (XCUIElement *)rebindElement:(XCUIElement *)element forUUID:(NSString *)uuid
+{
+  // Start at the application to resolve the identity under the current modal policy.
+  NSPredicate *identity = [NSPredicate predicateWithFormat:@"%K == %@", FBStringify(FBXCElementSnapshotWrapper, fb_uid), uuid];
+  XCUIElementQuery *descendants = [element.application.fb_query descendantsMatchingType:XCUIElementTypeAny];
+  XCUIElementQuery *matches = [descendants matchingPredicate:identity];
+  XCUIElement *rebound = matches.allElementsBoundByAccessibilityElement.firstObject;
+  if (nil == rebound) {
+    return matches.element;
+  }
+  @synchronized (self.elementCache) {
+    if ([self.elementCache objectForKey:uuid] == element) {
+      [self storeElement:rebound forUUID:uuid];
+    }
+  }
+  return rebound;
 }
 
 - (BOOL)hasElementWithUUID:(NSString *)uuid

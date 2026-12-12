@@ -150,8 +150,18 @@
 
 - (void)testCoveredElementIsStaleForActions
 {
+  [self assertCoveredElementIsStaleWithPruningAtLookup:YES];
+}
+
+- (void)testCoveredElementIsStaleAfterEnablingPruning
+{
+  [self assertCoveredElementIsStaleWithPruningAtLookup:NO];
+}
+
+- (void)assertCoveredElementIsStaleWithPruningAtLookup:(BOOL)pruned
+{
   FBConfiguration *config = FBConfiguration.sharedInstance;
-  config.excludeNonModalElements = YES;
+  config.excludeNonModalElements = pruned;
   @try {
     XCUIApplication *app = self.testedApplication;
     XCUIElement *button = [app fb_descendantsMatchingIdentifier:FBShowAlertButtonName shouldReturnAfterFirstMatch:YES].firstObject;
@@ -160,9 +170,12 @@
     XCTAssertNotNil(uid);
     [button tap];
     FBAssertWaitTillBecomesTrue(app.alerts.count != 0);
+    XCUIElement *dismiss = [app fb_descendantsMatchingIdentifier:@"Will do" shouldReturnAfterFirstMatch:YES].firstObject;
+    NSString *dismissUid = [cache storeElement:dismiss];
+    config.excludeNonModalElements = YES;
     XCTAssertThrowsSpecificNamed([cache elementForUUID:uid checkStaleness:YES], NSException, FBStaleElementException);
     XCTAssertFalse([cache hasElementWithUUID:uid]);
-    [[app fb_descendantsMatchingIdentifier:@"Will do" shouldReturnAfterFirstMatch:YES].firstObject tap];
+    [[cache elementForUUID:dismissUid checkStaleness:YES] tap];
     FBAssertWaitTillBecomesTrue(app.alerts.count == 0);
     XCTAssertGreaterThan([app fb_descendantsMatchingIdentifier:FBShowAlertButtonName shouldReturnAfterFirstMatch:NO].count, 0u);
   } @finally {
