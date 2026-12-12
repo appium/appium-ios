@@ -8,6 +8,9 @@
 
 #import "FBElementCache.h"
 
+#import <objc/runtime.h>
+
+#import "FBConfiguration.h"
 #import "LRUCache.h"
 #import "FBAlert.h"
 #import "FBExceptions.h"
@@ -20,6 +23,8 @@
 #import "XCUIElement+FBUID.h"
 #import "XCUIElement+FBResolve.h"
 #import "XCUIElementQuery.h"
+
+static char FBCachedWithModalPruningKey;
 
 const int ELEMENT_CACHE_SIZE = 1024;
 
@@ -46,6 +51,9 @@ const int ELEMENT_CACHE_SIZE = 1024;
     return nil;
   }
   @synchronized (self.elementCache) {
+    if (FBConfiguration.sharedInstance.excludeNonModalElements) {
+      objc_setAssociatedObject(element, &FBCachedWithModalPruningKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
     [self.elementCache setObject:element forKey:uuid];
   }
   return uuid;
@@ -93,6 +101,25 @@ const int ELEMENT_CACHE_SIZE = 1024;
     }
   }
   return element;
+}
+
+- (XCUIElement *)searchScopeForUUID:(NSString *)uuid
+{
+  XCUIElement *scope = [self elementForUUID:uuid];
+  if ([scope isKindOfClass:XCUIApplication.class]) {
+    return scope;
+  }
+  if (FBConfiguration.sharedInstance.excludeNonModalElements) {
+    return scope.excludingNonModalElements;
+  }
+  if (objc_getAssociatedObject(scope, &FBCachedWithModalPruningKey)) {
+    // The cached query can carry pruning in its ancestors. Rebind the same accessibility
+    // identity from the application so the entire search uses XCTest's default policy.
+    NSPredicate *identity = [NSPredicate predicateWithFormat:@"%K == %@", FBStringify(FBXCElementSnapshotWrapper, fb_uid), uuid];
+    XCUIElementQuery *descendants = [scope.application.fb_query descendantsMatchingType:XCUIElementTypeAny];
+    return [descendants matchingPredicate:identity].element;
+  }
+  return scope;
 }
 
 - (BOOL)hasElementWithUUID:(NSString *)uuid

@@ -104,12 +104,42 @@
     [self assertAlertHierarchyIncludesPresenter:NO];
     config.excludeNonModalElements = NO;
     [self assertAlertHierarchyIncludesPresenter:YES];
+    config.includeHittableInPageSource = NO;
+    [self assertAlertHierarchyIncludesPresenter:YES];
     config.excludeNonModalElements = YES;
     [config resetSessionSettings];
     XCTAssertFalse(config.excludeNonModalElements);
     [self assertAlertHierarchyIncludesPresenter:YES];
   } @finally {
     config.includeHittableInPageSource = NO;
+    config.excludeNonModalElements = NO;
+  }
+}
+
+- (void)testCachedWindowLookupUsesCurrentModalSetting
+{
+  [self showApplicationAlert];
+  XCUIApplication *app = self.testedApplication;
+  FBElementCache *cache = [FBElementCache new];
+  NSString *(^cacheWindow)(void) = ^{
+    XCUIElement *window = [app fb_descendantsMatchingClassName:@"XCUIElementTypeWindow" shouldReturnAfterFirstMatch:YES].firstObject;
+    return [cache storeElement:window];
+  };
+  NSArray *(^findInWindow)(NSString *, NSString *) = ^(NSString *uid, NSString *name) {
+    return [[cache searchScopeForUUID:uid] fb_descendantsMatchingIdentifier:name shouldReturnAfterFirstMatch:NO];
+  };
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  NSString *uid = cacheWindow();
+  XCTAssertGreaterThan(findInWindow(uid, FBShowAlertButtonName).count, 0u);
+  @try {
+    config.excludeNonModalElements = YES;
+    XCTAssertEqual(findInWindow(uid, FBShowAlertButtonName).count, 0u);
+    XCTAssertGreaterThan(findInWindow(uid, @"Will do").count, 0u);
+    NSString *modalUid = cacheWindow();
+    XCTAssertEqualObjects(modalUid, uid);
+    config.excludeNonModalElements = NO;
+    XCTAssertGreaterThan(findInWindow(modalUid, FBShowAlertButtonName).count, 0u);
+  } @finally {
     config.excludeNonModalElements = NO;
   }
 }
