@@ -51,6 +51,8 @@ export class DetoxXcuitestPlugin extends BasePlugin {
     try {
       const patched = mergeProcessArguments(strippedCaps, source, {
         args: detox.launchArguments,
+        // Every failed poll of an implicit wait would otherwise dump the view hierarchy to the app's temp dir
+        defaultArgs: {'-detoxDisableHierarchyDump': 'YES'},
         env: {DYLD_INSERT_LIBRARIES: framework, GULGeneratedClassDisposeDisabled: 'YES'},
       });
       // next() reuses this very caps object, so patch it in place to keep the rest of the plugin chain running.

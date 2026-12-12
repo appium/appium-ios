@@ -9,7 +9,7 @@ import type {Next} from '../types.js';
 declare module '../plugin.js' {
   interface DetoxXcuitestPlugin {
     click(next: Next, driver: ExternalDriver, elementId: string): Promise<null>;
-    setValue(next: Next, driver: ExternalDriver, text: string, elementId: string): Promise<null>;
+    setValue(next: Next, driver: ExternalDriver, text: string | string[] | number, elementId: string): Promise<null>;
     clear(next: Next, driver: ExternalDriver, elementId: string): Promise<null>;
     getText(next: Next, driver: ExternalDriver, elementId: string): Promise<string>;
     getAttribute(next: Next, driver: ExternalDriver, name: string, elementId: string): Promise<string | null>;
@@ -22,6 +22,17 @@ declare module '../plugin.js' {
     getElementScreenshot(next: Next, driver: ExternalDriver, elementId: string): Promise<unknown>;
   }
 }
+
+/** WebDriver key codes that Detox types as `\b` (backspace, delete) and `\n` (return, enter), as XCUITest does. */
+const KEY_TRANSLATIONS: Record<string, string> = {
+  '\uE003': '\b',
+  '\uE017': '\b',
+  '\uE006': '\n',
+  '\uE007': '\n',
+};
+
+/** Class names of text inputs that do not report a `placeholder` (e.g. `UITextView`, React Native inputs). */
+const TEXT_INPUT_CLASS = /Text(Field|View|Input)$/;
 
 /** XCUITest attribute names that Detox reports under another name. */
 const ATTRIBUTE_ALIASES: Record<string, string> = {name: 'identifier'};
@@ -45,13 +56,14 @@ export async function setValue(
   this: DetoxXcuitestPlugin,
   next: Next,
   _driver: ExternalDriver,
-  text: string,
+  text: string | string[] | number,
   elementId: string,
 ): Promise<null> {
   if (!this._inDetoxContext) {
     return await next();
   }
-  await this._invoke(actionInvocation(refOf(this, elementId), 'typeText', String(text)), {element: true});
+  const ref = await editableRef(this, elementId);
+  await this._invoke(actionInvocation(ref, 'typeText', toDetoxKeys(text)), {element: true});
   return null;
 }
 
@@ -65,7 +77,7 @@ export async function clear(
   if (!this._inDetoxContext) {
     return await next();
   }
-  await this._invoke(actionInvocation(refOf(this, elementId), 'clearText'), {element: true});
+  await this._invoke(actionInvocation(await editableRef(this, elementId), 'clearText'), {element: true});
   return null;
 }
 
@@ -165,6 +177,22 @@ function refOf(plugin: DetoxXcuitestPlugin, elementId: string): ElementRef {
     throw new errors.NoSuchElementError(`The element '${elementId}' was not found in the DETOX context`);
   }
   return ref;
+}
+
+/** The element's reference, once it is known to take text: Detox taps the element before it checks that. */
+async function editableRef(plugin: DetoxXcuitestPlugin, elementId: string): Promise<ElementRef> {
+  const ref = refOf(plugin, elementId);
+  const attrs = await attributesOf(plugin, elementId);
+  if (!('placeholder' in attrs) && !TEXT_INPUT_CLASS.test(String(attrs.className ?? ''))) {
+    throw new errors.InvalidElementStateError(`The element '${elementId}' is not a text input`);
+  }
+  return ref;
+}
+
+/** Joins the input as XCUITest does, then maps WebDriver key codes to what Detox types. */
+function toDetoxKeys(input: string | string[] | number): string {
+  const text = Array.isArray(input) ? input.join('') : String(input);
+  return text.replace(/[\uE003\uE017\uE006\uE007]/g, (key) => KEY_TRANSLATIONS[key]);
 }
 
 async function attributesOf(plugin: DetoxXcuitestPlugin, elementId: string): Promise<Record<string, any>> {

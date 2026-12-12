@@ -50,7 +50,7 @@
     "rebuild": "npm run clean; npm run build",
     "dev": "npm run build -- --watch",
     "prepare": "npm run build",
-    "test": "node --enable-source-maps --test --test-timeout=60000 \"./build/test/unit/**/*.spec.js\"",
+    "test": "node scripts/run-tests.mjs",
     "fetch-framework": "node scripts/fetch-framework.mjs",
     "prepack": "npm run fetch-framework"
   },

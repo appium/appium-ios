@@ -7,6 +7,9 @@ export interface FakeElement {
   value?: string;
   enabled?: boolean;
   visible?: boolean;
+  placeholder?: string;
+  /** How many times a tap reached the element (also when Detox taps it to focus). */
+  taps?: number;
 }
 
 /** Reply function for {@link FakeApp} that answers Detox `invoke` messages from a list of elements. */
@@ -28,6 +31,14 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
       return base(msg);
     }
     const {type, action, expectation, predicate, atIndex, params} = msg.params;
+    // Detox rejects a class the app does not have while it builds the matcher
+    if (
+      predicate.type === 'type' &&
+      !elements.some((el) => el.type === predicate.value) &&
+      predicate.value.startsWith('NoSuch')
+    ) {
+      return {type: 'testFailed', params: {details: `Unknown class “${predicate.value}”`}};
+    }
     const found = elements.filter((el) => matches(el, predicate));
     const target = found[atIndex ?? 0];
     const matcher = `MATCHER(${JSON.stringify(predicate)}) AT INDEX(${atIndex ?? 0})`;
@@ -52,21 +63,30 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
         : {type: 'invokeResult', params: {}};
     }
     switch (action) {
-      case 'getAttributes':
+      case 'getAttributes': {
+        const attrs = (el: FakeElement) => ({...el, className: el.type});
         return {
           type: 'invokeResult',
-          params: atIndex === undefined && found.length > 1 ? {elements: found} : target,
+          params: atIndex === undefined && found.length > 1 ? {elements: found.map(attrs)} : attrs(target),
         };
+      }
       case 'tap':
+        target.taps = (target.taps ?? 0) + 1;
         if (target.enabled === false) {
           return {type: 'testFailed', params: {details: 'The view is not hittable'}};
         }
         return {type: 'invokeResult', params: {}};
       case 'typeText':
-        target.text = (target.text ?? '') + params[0];
-        return {type: 'invokeResult', params: {}};
       case 'clearText':
-        target.text = '';
+        // Like Detox: tap to focus first, only then find out the element takes no text
+        target.taps = (target.taps ?? 0) + 1;
+        if (!/Text(Field|View|Input)$/.test(target.type ?? '') && target.placeholder === undefined) {
+          return {type: 'testFailed', params: {details: 'Element does not support text input'}};
+        }
+        target.text =
+          action === 'clearText'
+            ? ''
+            : [...params[0]].reduce((text, ch) => (ch === '\b' ? text.slice(0, -1) : text + ch), target.text ?? '');
         return {type: 'invokeResult', params: {}};
       default:
         return {type: 'error', params: {error: `fake app: unsupported action ${action}`}};

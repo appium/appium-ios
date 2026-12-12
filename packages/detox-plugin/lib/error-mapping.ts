@@ -4,6 +4,7 @@ import {DetoxAppDisconnectedError, DetoxRequestTimeoutError, DetoxTestFailedErro
 
 // Detox repeats the matcher, and with it user-controlled labels, in its messages, so anchor on how each one starts
 const NO_ELEMENTS = /^No elements? found\b/i;
+const UNKNOWN_CLASS = /^Unknown class “/;
 const INDEX_OUT_OF_BOUNDS = /^Index \d+ beyond bounds \[/i;
 const NOT_VISIBLE = /^Failed expectation: TOBEVISIBLE\b[\s\S]*\), View “<[^>]*>” is not visible:/;
 const NOT_INTERACTABLE = /not (hittable|visible|interactable|enabled)/i;
@@ -20,7 +21,8 @@ export function isNotVisibleFailure(err: unknown): boolean {
 export function toW3CError(err: unknown, opts: {element?: boolean} = {}): unknown {
   if (err instanceof DetoxTestFailedError) {
     // An index past the end means the match the id pointed at is gone, as does no match at all
-    if (NO_ELEMENTS.test(err.details) || INDEX_OUT_OF_BOUNDS.test(err.details)) {
+    // A class the app does not have cannot match anything
+    if (NO_ELEMENTS.test(err.details) || INDEX_OUT_OF_BOUNDS.test(err.details) || UNKNOWN_CLASS.test(err.details)) {
       return opts.element
         ? new errors.StaleElementReferenceError(`The element is gone from the app: ${err.details}`)
         : new errors.NoSuchElementError(err.details);

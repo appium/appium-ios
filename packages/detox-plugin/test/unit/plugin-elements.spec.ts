@@ -99,6 +99,32 @@ describe('DetoxXcuitestPlugin elements', () => {
     assert.equal(await plugin.getText(noNext, driver, input), '');
   });
 
+  it('refuses to type into or clear an element that takes no text, without tapping it', async () => {
+    elements.push({identifier: 'submit', label: 'Submit', type: 'UIButton', enabled: true, visible: true});
+    const submit = await find('id', 'submit');
+    await assert.rejects(plugin.clear(noNext, driver, submit), errors.InvalidElementStateError);
+    await assert.rejects(plugin.setValue(noNext, driver, 'x', submit), errors.InvalidElementStateError);
+    assert.equal(elements.at(-1)?.taps ?? 0, 0);
+    // Anything that reports a placeholder takes text, whatever its class
+    elements.push({identifier: 'custom', type: 'RCTUICustom', placeholder: 'Name', enabled: true, visible: true});
+    await plugin.setValue(noNext, driver, 'x', await find('id', 'custom'));
+    assert.equal(elements.at(-1)?.text, 'x');
+  });
+
+  it('translates WebDriver key codes before typing', async () => {
+    const input = await find('id', 'input');
+    await plugin.setValue(noNext, driver, 'ab\uE003', input);
+    assert.equal(await plugin.getText(noNext, driver, input), 'aba');
+    await plugin.clear(noNext, driver, input);
+    await plugin.setValue(noNext, driver, 'ab\uE017', input);
+    await plugin.setValue(noNext, driver, ['c', '\uE006', '\uE007'], input);
+    const typed = app.received.filter((m) => m.params?.action === 'typeText').map((m) => m.params.params);
+    assert.deepEqual(typed, [['ab\b'], ['ab\b'], ['c\n\n']]);
+    assert.equal(await plugin.getText(noNext, driver, input), 'ac\n\n');
+    await plugin.setValue(noNext, driver, 12, input);
+    assert.deepEqual(app.received.filter((m) => m.params?.action === 'typeText').at(-1).params.params, ['12']);
+  });
+
   it('reads attributes as strings', async () => {
     const input = await find('id', 'input');
     assert.equal(await plugin.getAttribute(noNext, driver, 'label', input), 'Name');
@@ -164,6 +190,14 @@ describe('DetoxXcuitestPlugin elements', () => {
     assert.equal(await plugin.elementDisplayed(noNext, driver, id), true);
     elements.pop();
     await assert.rejects(plugin.elementDisplayed(noNext, driver, id), errors.StaleElementReferenceError);
+  });
+
+  it('treats a class the app does not have as no match, waiting for it like any other', async () => {
+    assert.deepEqual(await plugin.findElements(noNext, driver, 'class name', 'NoSuchFixtureClass'), []);
+    await assert.rejects(
+      plugin.findElement(noNext, driver, 'class name', 'NoSuchFixtureClass'),
+      errors.NoSuchElementError,
+    );
   });
 
   it('maps failures to W3C errors', async () => {

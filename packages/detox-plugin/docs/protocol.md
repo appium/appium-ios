@@ -42,7 +42,9 @@ sequenceDiagram
 1. **`createSession`**: the plugin reads `appium:detox` (also from `appium:options`, `alwaysMatch` and `firstMatch`), validates it
    and strips it so the driver does not warn about an unknown capability. It refuses real devices. It then starts the
    WebSocket server and merges these into `appium:processArguments` (an object or a JSON string; existing values are kept):
-   - args `-detoxServer ws://127.0.0.1:<port>` and `-detoxSessionId <random uuid>`;
+   - args `-detoxServer ws://127.0.0.1:<port>` and `-detoxSessionId <random uuid>`, plus `-detoxDisableHierarchyDump YES` unless
+     your `args` already contain that flag (otherwise every failed poll of an implicit wait writes a `.viewhierarchy` file to
+     the app's temp directory);
    - env `DYLD_INSERT_LIBRARIES=<Detox.framework binary>` and `GULGeneratedClassDisposeDisabled=YES`.
 
    The caps object is patched in place and `next()` is called, so later plugins in the chain still run. XCUITest launches the

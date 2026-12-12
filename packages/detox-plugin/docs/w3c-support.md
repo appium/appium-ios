@@ -34,9 +34,13 @@ These fail instead of passing a Detox element id on to XCUITest, which would rep
 ## Passed through to XCUITest in any context
 
 The plugin does not implement these, so they run against WebDriverAgent even when the context is `DETOX`: Take Screenshot,
-W3C Actions and the `mobile:` gestures of the XCUITest driver, alerts, window and orientation commands, timeouts and settings,
+W3C Actions with coordinates and the `mobile:` gestures of the XCUITest driver, alerts, window and orientation commands, timeouts and settings,
 app management, device-level `mobile:` commands, and session commands.
 They act on the same app, but Detox does not know about them and does not synchronize with them.
+
+W3C Actions whose pointer origin is an element (`pointerMove` with `origin` set to a `DETOX` element) are the exception: the
+plugin's element id means nothing to WebDriverAgent, so the action fails. For an element-relative gesture, switch to
+`NATIVE_APP` and find the element again there.
 
 ## Not implemented yet
 

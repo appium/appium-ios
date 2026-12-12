@@ -20,6 +20,14 @@ describe('toW3CError', () => {
     assert.ok(toW3CError(outOfBounds, {element: true}) instanceof errors.StaleElementReferenceError);
   });
 
+  it('maps a class the app does not have like a missing element', () => {
+    const unknown = new DetoxTestFailedError('Unknown class “NoSuchFixtureClass”');
+    assert.ok(toW3CError(unknown) instanceof errors.NoSuchElementError);
+    // Only the start of the message counts, not a label that says so
+    const label = new DetoxTestFailedError('Failed: label == “Unknown class “x””');
+    assert.ok(toW3CError(label) instanceof errors.UnknownError);
+  });
+
   it('maps non-interactable failures', () => {
     // Wording Detox reports for a tap on a clipped view
     const clipped =

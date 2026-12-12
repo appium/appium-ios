@@ -6,7 +6,9 @@ well and switch to Detox where the app runs inside its own process and XCTest ge
 ## What Detox gives you
 
 - **A view hierarchy that is not an XCTest snapshot.** XCUITest builds the element tree from the accessibility snapshot, and
-  XCTest limits how deep it goes (60 levels). React Native apps often nest deeper, and React Navigation stacks can make
+  XCTest limits how deep it goes: the driver defaults to 50 levels and can raise that to 62 at most
+  ([`snapshotMaxDepth`](https://github.com/appium/appium-xcuitest-driver/blob/master/docs/troubleshooting/element-lookup.md#adjust-the-tree-depth)).
+  React Native apps often nest deeper, and React Navigation stacks can make
   content disappear or collapse into a single `XCUIElementTypeOther`
   ([appium/appium#14825](https://github.com/appium/appium/issues/14825)). Detox matches against the app's own views from inside
   the process, so the snapshot depth limit and the `accessible` / `accessibilityElement` workarounds for nested containers do not
@@ -27,7 +29,7 @@ well and switch to Detox where the app runs inside its own process and XCTest ge
 ## When it fits
 
 - A React Native (or deeply nested native) app whose elements XCUITest cannot see, or sees only after tuning
-  `snapshotMaxDepth`, `customSnapshotTimeout` or `accessible` props.
+  `snapshotMaxDepth` or `accessible` props.
 - Flaky tests caused by animations, timers or pending network calls, where you would otherwise add sleeps.
 - Slow element lookups on big screens, where page source and `find` dominate the test time.
 

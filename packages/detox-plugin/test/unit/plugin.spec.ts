@@ -47,6 +47,8 @@ describe('DetoxXcuitestPlugin', () => {
     assert.match(args[1], /^ws:\/\/127\.0\.0\.1:\d+$/);
     assert.equal(env.DYLD_INSERT_LIBRARIES, FRAMEWORK);
     assert.equal(env.GULGeneratedClassDisposeDisabled, 'YES');
+    // Detox would dump the view hierarchy on every failed poll of an implicit wait
+    assert.deepEqual(args.slice(-2), ['-detoxDisableHierarchyDump', 'YES']);
   });
 
   it('lets later plugins in the chain handle createSession (patched caps reach next)', async () => {
