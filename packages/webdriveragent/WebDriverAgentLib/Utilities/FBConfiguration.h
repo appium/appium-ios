@@ -189,6 +189,9 @@ typedef NS_ENUM(NSInteger, FBConfigurationKeyboardPreference) {
  */
 @property (atomic, assign) int snapshotMaxDepth;
 
+/** Honor accessibility modal views in application snapshots and queries. */
+@property (atomic, assign) BOOL excludeNonModalElements;
+
 /**
  Maximum number of element children to traverse in each snapshot
  while requesting XCElementSnapshot.

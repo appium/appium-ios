@@ -60,6 +60,9 @@
 
 - (XCUIElementQuery *)fb_query
 {
+  if (FBConfiguration.sharedInstance.excludeNonModalElements && [self isKindOfClass:XCUIApplication.class]) {
+    return self.query.excludingNonModalElements;
+  }
   return self.query;
 }
 

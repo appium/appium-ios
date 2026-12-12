@@ -95,6 +95,10 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
       FBConfiguration.sharedInstance.shouldRespectSystemAlerts = [value boolValue];
       return nil;
     };
+    map[FB_SETTING_EXCLUDE_NON_MODAL_ELEMENTS] = ^FBCommandStatus *(FBSession *session, id value) {
+      FBConfiguration.sharedInstance.excludeNonModalElements = [value boolValue];
+      return nil;
+    };
     map[FB_SETTING_SNAPSHOT_MAX_DEPTH] = ^FBCommandStatus *(FBSession *session, id value) {
       FBConfiguration.sharedInstance.snapshotMaxDepth = [value intValue];
       return nil;
@@ -279,6 +283,9 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
     };
     map[FB_SETTING_KEYBOARD_PREDICTION] = ^id(FBSession *session) {
       return @((BOOL)(FBConfiguration.sharedInstance.keyboardPrediction == FBConfigurationKeyboardPreferenceEnabled));
+    };
+    map[FB_SETTING_EXCLUDE_NON_MODAL_ELEMENTS] = ^id(FBSession *session) {
+      return @(FBConfiguration.sharedInstance.excludeNonModalElements);
     };
     map[FB_SETTING_SNAPSHOT_MAX_DEPTH] = ^id(FBSession *session) {
       return @(FBConfiguration.sharedInstance.snapshotMaxDepth);

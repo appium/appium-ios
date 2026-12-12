@@ -25,6 +25,7 @@
   @"snapshotKeyHonorModalViews" : NO
   @"maxDepth" : (int)2147483647
  */
+NSString *const FBSnapshotHonorModalViewsKey = @"snapshotKeyHonorModalViews";
 NSString *const FBSnapshotMaxDepthKey = @"maxDepth";
 NSString *const FBSnapshotMaxChildrenKey = @"maxChildren";
 

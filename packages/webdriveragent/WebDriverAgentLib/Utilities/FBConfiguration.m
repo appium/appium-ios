@@ -274,6 +274,16 @@ static NSString *const axSettingsClassName = @"AXSettings";
   FBSetCustomParameterForElementSnapshot(FBSnapshotMaxDepthKey, @(maxDepth));
 }
 
+- (void)setExcludeNonModalElements:(BOOL)excludeNonModalElements
+{
+  FBSetCustomParameterForElementSnapshot(FBSnapshotHonorModalViewsKey, excludeNonModalElements ? @YES : nil);
+}
+
+- (BOOL)excludeNonModalElements
+{
+  return [FBGetCustomParameterForElementSnapshot(FBSnapshotHonorModalViewsKey) boolValue];
+}
+
 - (int)snapshotMaxDepth
 {
   return [FBGetCustomParameterForElementSnapshot(FBSnapshotMaxDepthKey) intValue];
@@ -353,6 +363,7 @@ static NSString *const axSettingsClassName = @"AXSettings";
   self.waitForIdleTimeout = 10.;
   self.animationCoolOffTimeout = 2.;
   self.accessibilityDeadline = 0.;
+  self.excludeNonModalElements = NO;
   // 50 should be enough for the majority of the cases. The performance is acceptable for values up to 100.
   FBSetCustomParameterForElementSnapshot(FBSnapshotMaxDepthKey, @50);
   FBSetCustomParameterForElementSnapshot(FBSnapshotMaxChildrenKey, @INT_MAX);

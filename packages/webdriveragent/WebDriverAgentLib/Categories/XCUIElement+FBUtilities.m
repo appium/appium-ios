@@ -166,12 +166,15 @@ static NSArray<XCUIElement *> *FBQueryElementsWithUids(XCUIElementQuery *scopeQu
 
 - (id<FBXCElementSnapshot>)fb_nativeSnapshot
 {
+  XCUIElement *target = FBConfiguration.sharedInstance.excludeNonModalElements && [self isKindOfClass:XCUIApplication.class]
+    ? self.excludingNonModalElements
+    : self;
   NSError *error = nil;
-  BOOL isSuccessful = [self resolveOrRaiseTestFailure:NO error:&error];
-  if (nil == self.lastSnapshot || !isSuccessful) {
-    [self fb_raiseStaleElementExceptionWithError:error];
+  BOOL isSuccessful = [target resolveOrRaiseTestFailure:NO error:&error];
+  if (nil == target.lastSnapshot || !isSuccessful) {
+    [target fb_raiseStaleElementExceptionWithError:error];
   }
-  return self.lastSnapshot;
+  return target.lastSnapshot;
 }
 
 - (id<FBXCElementSnapshot>)fb_cachedSnapshot
