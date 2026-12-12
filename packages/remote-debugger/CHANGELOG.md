@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.1.45](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.44...appium-remote-debugger@19.1.45) (2026-12-12)
+
+### Bug Fixes
+
+* **remote-debugger:** report page changes again after navToUrl fails to wait for the page ([#304](https://github.com/appium/appium-ios/issues/304)) ([7d37038](https://github.com/appium/appium-ios/commit/7d37038defb887980f727953a6075759ff47ed87))
+
+
 ## [19.1.44](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.43...appium-remote-debugger@19.1.44) (2026-12-10)
 
 **Note:** Version bump only for package appium-remote-debugger
