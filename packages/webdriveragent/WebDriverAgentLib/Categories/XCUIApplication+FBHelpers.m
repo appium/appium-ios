@@ -264,7 +264,7 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
     return info.copy;
   }
 
-  NSArray *childElements = snapshot.children;
+  NSArray *childElements = FBSourceChildrenForDisplay(snapshot);
   if ([childElements count]) {
     info[@"children"] = [[NSMutableArray alloc] init];
     for (id<FBXCElementSnapshot> childSnapshot in childElements) {
