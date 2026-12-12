@@ -15,6 +15,7 @@
 #import "FBIntegrationTestCase.h"
 #import "FBTestMacros.h"
 #import "FBMacros.h"
+#import "FBSession.h"
 
 @interface FBAlertTests : FBIntegrationTestCase
 @end
@@ -81,6 +82,34 @@
   XCTAssertFalse([FBAlert alertWithApplication:self.testedApplication].isPresent);
   [self showApplicationAlert];
   XCTAssertTrue([FBAlert alertWithApplication:self.testedApplication].isPresent);
+  XCTAssertTrue([FBAlert alertWithApplication:self.testedApplication includingAppSheets:NO].isPresent);
+}
+
+- (void)testApplicationSheetCanBeExcludedFromAlertDetection
+{
+  XCTSkipIf(UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPhone,
+            @"The sheet fixture is a popover on iPad");
+  [self showApplicationSheet];
+
+  FBSession *session = [FBSession initWithApplication:nil defaultAlertAction:@"accept"];
+  @try {
+    // The monitor queues its initial poll on the main queue. Queue a
+    // marker behind it so we can check the sheet after that poll.
+    XCTestExpectation *poll = [[XCTestExpectation alloc] initWithDescription:@"Initial alert monitor poll"];
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [poll fulfill];
+    });
+    XCTAssertEqual([XCTWaiter waitForExpectations:@[poll] timeout:10], XCTWaiterResultCompleted);
+    XCTAssertTrue(self.testedApplication.sheets[@"Magic Sheet"].exists);
+    XCTAssertFalse([FBAlert alertWithApplication:self.testedApplication includingAppSheets:NO].isPresent);
+
+    FBAlert *sheet = [FBAlert alertWithApplication:self.testedApplication];
+    XCTAssertTrue(sheet.isPresent);
+    [sheet accept];
+    FBAssertWaitTillBecomesTrue(self.testedApplication.sheets.count == 0);
+  } @finally {
+    [session kill];
+  }
 }
 
 - (void)testAlertText

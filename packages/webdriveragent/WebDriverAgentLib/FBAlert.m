@@ -25,6 +25,7 @@
 
 @interface FBAlert ()
 @property (nonatomic, strong) XCUIApplication *application;
+@property (nonatomic) BOOL includingAppSheets;
 @property (nonatomic, nullable) XCUIElement *cachedAlertElement;
 @property (nonatomic) BOOL hasCachedAlertElement;
 @property (nonatomic, nullable) id<FBXCElementSnapshot> cachedAlertSnapshot;
@@ -35,8 +36,15 @@
 
 + (instancetype)alertWithApplication:(XCUIApplication *)application
 {
+  return [self alertWithApplication:application includingAppSheets:YES];
+}
+
++ (instancetype)alertWithApplication:(XCUIApplication *)application
+                    includingAppSheets:(BOOL)includingAppSheets
+{
   FBAlert *alert = [FBAlert new];
   alert.application = application;
+  alert.includingAppSheets = includingAppSheets;
   return alert;
 }
 
@@ -441,7 +449,8 @@
       [candidates addObject:promptApp];
     }
     for (XCUIApplication *candidate in candidates) {
-      XCUIElement *element = [candidate fb_alertElementWithSnapshot:snapshotOut];
+      BOOL includingSheets = self.includingAppSheets || candidate == systemApp || candidate == promptApp;
+      XCUIElement *element = [candidate fb_alertElementWithSnapshot:snapshotOut includingSheets:includingSheets];
       if (nil != element) {
         return element;
       }
