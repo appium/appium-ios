@@ -1346,6 +1346,10 @@
 		77D6E2ADDCA4B3699EC5D998 /* ResultDataPublisher.framework in Embed XCTest dependencies */ = {isa = PBXBuildFile; fileRef = 4A87FE3382A533B8DEB7058B /* ResultDataPublisher.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		31DD0D697B49CF2268088116 /* XCTestSupport.framework in Embed XCTest dependencies */ = {isa = PBXBuildFile; fileRef = 68610745541FC52D7D4871B9 /* XCTestSupport.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		F90EE9F08FCA503CB848FFA9 /* libXCTestSwiftSupport.dylib in Embed XCTest dependencies */ = {isa = PBXBuildFile; fileRef = 74FB18A20255DDF3F2C5FD18 /* libXCTestSwiftSupport.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		23FA1296B3A3BE6DD202AA2C /* FBGestureQueue.m in Sources */ = {isa = PBXBuildFile; fileRef = B7CD42A9D8B18D85348F6802 /* FBGestureQueue.m */; };
+		609021807769343BA899F37E /* FBGestureQueue.m in Sources */ = {isa = PBXBuildFile; fileRef = B7CD42A9D8B18D85348F6802 /* FBGestureQueue.m */; };
+		D01A52A376C664EB86509059 /* FBGestureQueue.m in Sources */ = {isa = PBXBuildFile; fileRef = B7CD42A9D8B18D85348F6802 /* FBGestureQueue.m */; };
+		A11C0FFEE000000000000002 /* FBGestureQueueTests.m in Sources */ = {isa = PBXBuildFile; fileRef = A11C0FFEE000000000000003 /* FBGestureQueueTests.m */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -2106,6 +2110,9 @@
 		4A87FE3382A533B8DEB7058B /* ResultDataPublisher.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = ResultDataPublisher.framework; path = Developer/Library/PrivateFrameworks/ResultDataPublisher.framework; sourceTree = PLATFORM_DIR; };
 		68610745541FC52D7D4871B9 /* XCTestSupport.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = XCTestSupport.framework; path = Developer/Library/PrivateFrameworks/XCTestSupport.framework; sourceTree = PLATFORM_DIR; };
 		74FB18A20255DDF3F2C5FD18 /* libXCTestSwiftSupport.dylib */ = {isa = PBXFileReference; lastKnownFileType = compiled.mach-o.dylib; name = libXCTestSwiftSupport.dylib; path = Developer/usr/lib/libXCTestSwiftSupport.dylib; sourceTree = PLATFORM_DIR; };
+		6F424EEDF4155E5F0ED829D0 /* FBGestureQueue.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = FBGestureQueue.h; sourceTree = "<group>"; };
+		B7CD42A9D8B18D85348F6802 /* FBGestureQueue.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = FBGestureQueue.m; sourceTree = "<group>"; };
+		A11C0FFEE000000000000003 /* FBGestureQueueTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FBGestureQueueTests.m; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -2752,6 +2759,8 @@
 				EE5A24411F136C8D0078B1D9 /* FBXCodeCompatibility.m */,
 				EE35AD791E3B80C000A02D78 /* FBXCTestDaemonsProxy.h */,
 				EE35AD7A1E3B80C000A02D78 /* FBXCTestDaemonsProxy.m */,
+				6F424EEDF4155E5F0ED829D0 /* FBGestureQueue.h */,
+				B7CD42A9D8B18D85348F6802 /* FBGestureQueue.m */,
 				714D88CA2733FB970074A925 /* FBXMLGenerationOptions.h */,
 				714D88CB2733FB970074A925 /* FBXMLGenerationOptions.m */,
 				712A0C861DA3E55D007D02E5 /* FBXPath-Private.h */,
@@ -2851,6 +2860,7 @@
 				5353F27B287D52C5113E2EA8 /* XCUIElementScrollingTests.m */,
 				733489603E35E977168967D2 /* XCUIApplicationTouchActionTests.m */,
 				5707F16F26C1B062C0E49AB8 /* FBGestureCoordinateContextTests.m */,
+				A11C0FFEE000000000000003 /* FBGestureQueueTests.m */,
 				C6C41765AE727E20E786BE5A /* FBW3CActionsSynthesizerTests.m */,
 				7082725E6C3C09257F396CBD /* XCUIDeviceHelpersTests.m */,
 				2D2F875367566BF48B995ACD /* FBHIDOperationsRotationLogicTests.m */,
@@ -4717,6 +4727,7 @@
 				43DE58587952717F4DEE228E /* FBHTTPServer.m in Sources */,
 				667705A8195BF7B0D48180B3 /* RouteRequest.m in Sources */,
 				90C6C1E34B9B850CC79BABCB /* RouteResponse.m in Sources */,
+				609021807769343BA899F37E /* FBGestureQueue.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -4881,6 +4892,7 @@
 				0A4413521ECE45EA182E8403 /* FBHTTPServer.m in Sources */,
 				D1172A7F53F89B78D8324A13 /* RouteRequest.m in Sources */,
 				AB531917FF460EB87E4AD5A2 /* RouteResponse.m in Sources */,
+				D01A52A376C664EB86509059 /* FBGestureQueue.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -5009,6 +5021,7 @@
 				35924251B4B5D0A486A6A0BB /* FBHTTPServer.m in Sources */,
 				7072174F17BA109C6AB2859F /* RouteRequest.m in Sources */,
 				5B9C00B488A31A95F1460727 /* RouteResponse.m in Sources */,
+				23FA1296B3A3BE6DD202AA2C /* FBGestureQueue.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -5111,6 +5124,7 @@
 				7C1D0A3B2F4E5A6B7C8D9E02 /* FBW3CKeyActionsTests.m in Sources */,
 				21C0068C990412E75A135DD4 /* FBCustomCommandsTests.m in Sources */,
 				3C7A624760DBBCCB12311C1F /* FBSessionCommandsTests.m in Sources */,
+				A11C0FFEE000000000000002 /* FBGestureQueueTests.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

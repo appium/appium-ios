@@ -9,10 +9,11 @@
 #import "FBElementCommands.h"
 
 #import "FBConfiguration.h"
+#import "FBGestureQueue.h"
+#import "FBLogger.h"
 #import "FBScreen.h"
 #import "FBDuoElementTap.h"
 #import "FBGestureCoordinateContext.h"
-#import "XCUIScreen.h"
 #import "FBRoute.h"
 #import "FBRouteRequest.h"
 #import "FBRunLoopSpinner.h"
@@ -27,6 +28,7 @@
 #import "XCTestPrivateSymbols.h"
 #import "XCUIApplication+FBTouchAction.h"
 #import "XCUICoordinate.h"
+#import "XCUIScreen.h"
 #import "XCUIDevice.h"
 #import "XCUIElement+FBIsVisible.h"
 #import "XCUIElement+FBPickerWheel.h"
@@ -50,6 +52,21 @@ typedef XCUICoordinate * _Nullable (^FBGestureCoordinateResolver)(CGVector offse
 
 @interface FBElementCommands ()
 @end
+
+static XCUIApplication *FBApplicationForElement(XCUIElement *element)
+{
+  return [element isKindOfClass:XCUIApplication.class]
+    ? (XCUIApplication *)element
+    : element.application;
+}
+
+static long long FBDisplayIDForCoordinate(XCUICoordinate *coordinate)
+{
+  XCUIElement *referencedElement = coordinate.referencedElement;
+  return [referencedElement respondsToSelector:@selector(displayID)]
+    ? referencedElement.displayID
+    : 0;
+}
 
 @implementation FBElementCommands
 
@@ -249,7 +266,7 @@ typedef XCUICoordinate * _Nullable (^FBGestureCoordinateResolver)(CGVector offse
   FBElementCache *elementCache = request.session.elementCache;
   XCUIElement *element = [elementCache elementForUUID:(NSString *)request.parameters[@"uuid"] checkStaleness:YES];
 #if !TARGET_OS_TV
-  return [self tapElement:element offset:nil];
+  return [self tapElement:element offset:nil request:nil];
 #else
   NSError *error = nil;
   if (![element fb_selectWithError:&error]) {
@@ -449,6 +466,12 @@ typedef XCUICoordinate * _Nullable (^FBGestureCoordinateResolver)(CGVector offse
 
 + (id<FBResponsePayload>)handleDrag:(FBRouteRequest *)request
 {
+  BOOL fast = NO;
+  NSError *fastError = nil;
+  if (![self getFastFlagByRequest:request fast:&fast error:&fastError]) {
+    return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:fastError.localizedDescription
+                                                                       traceback:nil]);
+  }
   XCUIElement *target = [self targetFromRequest:request];
   NSError *error;
   CGVector startOffset = CGVectorMake([request.arguments[@"fromX"] doubleValue],
@@ -463,16 +486,56 @@ typedef XCUICoordinate * _Nullable (^FBGestureCoordinateResolver)(CGVector offse
   XCUICoordinate *startCoordinate = coordinates[0];
   XCUICoordinate *endCoordinate = coordinates[1];
   NSTimeInterval duration = [request.arguments[@"duration"] doubleValue];
+#if TARGET_OS_WATCH
   XCUIApplication *application = [target isKindOfClass:XCUIApplication.class]
     ? (XCUIApplication *)target
     : target.application;
+#else
+  XCUIApplication *application = FBApplicationForElement(target);
+#endif
+  if (nil == application) {
+    return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:@"Cannot determine the application of the drag target"
+                                                                           traceback:nil]);
+  }
+  if (fast) {
+#if TARGET_OS_TV || TARGET_OS_WATCH
+    // Gesture synthesis is not available on tvOS or watchOS. The handlers are excluded from
+    // tvOS at the compilation level and the category header hides these builders there, but
+    // keeping the guard aligned with the header makes the contract explicit.
+    return FBResponseWithStatus([FBCommandStatus unsupportedOperationErrorWithMessage:@"Fast mode is not supported on tvOS or watchOS"
+                                                                           traceback:nil]);
+#else
+    // The same event record the confirmed path builds, dispatched without waiting for the
+    // daemon to confirm it. See handleTap: for the response contract.
+    XCSynthesizedEventRecord *event = [application fb_pressDragEventFromCoordinate:startCoordinate
+                                                                       forDuration:duration
+                                                                      toCoordinate:endCoordinate
+                                                                      withVelocity:XCUIGestureVelocityDefault
+                                                               thenHoldForDuration:0
+                                                                             error:&error];
+    if (nil == event) {
+      // The client-facing message is the readable one; error.description would print the
+      // NSError dump (domain, code, userInfo) into the response.
+      return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:error.localizedDescription
+                                                                             traceback:nil]);
+    }
+    return [self enqueueFastEvent:event name:@"drag" request:request];
+#endif
+  }
+  // Let already queued fast events land before the confirmed gesture. This is best effort:
+  // a timed-out wait must not make the confirmed path fail.
+  if (![FBGestureQueue waitUntilIdleWithTimeout:[FBGestureQueue defaultWaitTimeout]]) {
+    [FBLogger log:@"Timed out waiting for queued fast gestures before a confirmed drag"];
+  }
   if (![application fb_pressAtCoordinate:startCoordinate
                              forDuration:duration
                     thenDragToCoordinate:endCoordinate
                             withVelocity:XCUIGestureVelocityDefault
                      thenHoldForDuration:0
                                    error:&error]) {
-    return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:error.description traceback:nil]);
+    // Keep the confirmed path's historical error text; clients may match it.
+    return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:error.description
+                                                                           traceback:nil]);
   }
   return FBResponseWithOK();
 }
@@ -506,30 +569,168 @@ typedef XCUICoordinate * _Nullable (^FBGestureCoordinateResolver)(CGVector offse
   if (![self getOffset:&offset fromRequest:request error:&error]) {
     return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:error.localizedDescription traceback:nil]);
   }
-  return [self tapElement:[self targetFromRequest:request] offset:offset];
+  return [self tapElement:[self targetFromRequest:request] offset:offset request:request];
 }
 
-+ (id<FBResponsePayload>)tapElement:(XCUIElement *)element offset:(nullable NSValue *)offset
++ (id<FBResponsePayload>)tapElement:(XCUIElement *)element
+                            offset:(nullable NSValue *)offset
+                           request:(nullable FBRouteRequest *)request
 {
   NSError *error = nil;
+  BOOL fast = NO;
+  if (nil != request && ![self getFastFlagByRequest:request fast:&fast error:&error]) {
+    return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:error.localizedDescription
+                                                                       traceback:nil]);
+  }
 #if !TARGET_OS_WATCH
-  switch ([FBDuoElementTap tapHostedElement:element offset:offset error:&error]) {
-    case FBHostedTapDelivered:
-      return FBResponseWithOK();
-    case FBHostedTapFailed:
-    default:
-      return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:error.localizedDescription traceback:nil]);
-    case FBHostedTapUseNative:
-      break;
+  if (!fast) {
+    switch ([FBDuoElementTap tapHostedElement:element offset:offset error:&error]) {
+      case FBHostedTapDelivered:
+        return FBResponseWithOK();
+      case FBHostedTapFailed:
+      default:
+        return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:error.localizedDescription traceback:nil]);
+      case FBHostedTapUseNative:
+        break;
+    }
   }
 #endif
+  if (fast && nil == offset && element.elementType != XCUIElementTypeApplication) {
+    return FBResponseWithStatus([FBCommandStatus unsupportedOperationErrorWithMessage:@"fast element taps are not supported; pass x/y or omit 'fast'"
+                                                                           traceback:nil]);
+  }
   id target = [self gestureTargetForElement:element offset:offset error:&error];
   if (nil == target) {
     return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:error.localizedDescription
                                                                        traceback:nil]);
   }
-  [target tap];
-  return FBResponseWithOK();
+  if (!fast) {
+    // Wait for queued fast gestures without running this one on the queue's thread.
+    if (![FBGestureQueue waitUntilIdleWithTimeout:[FBGestureQueue defaultWaitTimeout]]) {
+      [FBLogger log:@"Timed out waiting for queued fast gestures before a confirmed tap"];
+    }
+    [target tap];
+    return FBResponseWithOK();
+  }
+
+#if TARGET_OS_TV || TARGET_OS_WATCH
+  // Gesture synthesis is not available on tvOS or watchOS. Handlers are excluded from tvOS at
+  // the compilation level; this guard matches the category header on both platforms.
+  return FBResponseWithStatus([FBCommandStatus unsupportedOperationErrorWithMessage:@"Fast mode is not supported on tvOS or watchOS"
+                                                                         traceback:nil]);
+#else
+  // Opt-in fast mode: the event is queued and the reply is sent without waiting for XCTest
+  // to confirm it, so the touch has not landed when the caller reads this response. Callers
+  // that need proof of delivery have to observe the screen instead.
+  NSError *eventError = nil;
+  XCSynthesizedEventRecord *event = [self getFastTapEventByTarget:target error:&eventError];
+  if (nil == event) {
+    return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:eventError.localizedDescription
+                                                                           traceback:nil]);
+  }
+  return [self enqueueFastEvent:event name:@"tap" request:request];
+#endif
+}
+
+#if !TARGET_OS_TV && !TARGET_OS_WATCH
++ (nullable XCSynthesizedEventRecord *)getFastTapEventByTarget:(id)target
+                                                          error:(NSError **)error
+{
+  XCUICoordinate *coordinate = [target isKindOfClass:XCUICoordinate.class]
+    ? (XCUICoordinate *)target
+    : [(XCUIElement *)target coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)];
+  CGPoint point = coordinate.screenPoint;
+  if (!isfinite(point.x) || !isfinite(point.y)) {
+    [[[FBErrorBuilder builder] withDescription:@"Cannot resolve the on-screen position of the tap target. Make sure it is visible and idle, then retry"] buildError:error];
+    return nil;
+  }
+  XCUIElement *anchor = coordinate.referencedElement ?: (XCUIElement *)target;
+  XCUIApplication *application = FBApplicationForElement(anchor);
+  if (nil == application) {
+    [[[FBErrorBuilder builder] withDescription:@"Cannot determine the application of the tap target"] buildError:error];
+    return nil;
+  }
+  long long displayID = FBDisplayIDForCoordinate(coordinate);
+  return [XCUIApplication fb_tapEventFromPoint:point
+                                     displayID:displayID
+                          interfaceOrientation:application.interfaceOrientation];
+}
+#endif
+
++ (id<FBResponsePayload>)enqueueFastEvent:(XCSynthesizedEventRecord *)event
+                                     name:(NSString *)name
+                                  request:(FBRouteRequest *)request
+{
+  NSError *gestureIdError = nil;
+  NSString *gestureId = nil;
+  if (![self getGestureIdByRequest:request gestureId:&gestureId error:&gestureIdError]) {
+    return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:gestureIdError.localizedDescription
+                                                                       traceback:nil]);
+  }
+  FBGestureEnqueueResult result = [FBGestureQueue enqueueEvent:event name:name gestureId:gestureId];
+  return [self responseForGestureEnqueueResult:result gestureId:gestureId];
+}
+
++ (BOOL)getFastFlagByRequest:(FBRouteRequest *)request
+                         fast:(BOOL *)fast
+                        error:(NSError **)error
+{
+  id value = request.arguments[@"fast"];
+  if (nil == value) {
+    *fast = NO;
+    return YES;
+  }
+  if (![value isKindOfClass:NSNumber.class]) {
+    [[[FBErrorBuilder builder] withDescription:@"fast must be a boolean"] buildError:error];
+    return NO;
+  }
+  *fast = ((NSNumber *)value).boolValue;
+  return YES;
+}
+
++ (BOOL)getGestureIdByRequest:(FBRouteRequest *)request
+                     gestureId:(NSString **)gestureId
+                         error:(NSError **)error
+{
+  id value = request.arguments[@"gestureId"];
+  if (nil == value) {
+    *gestureId = nil;
+    return YES;
+  }
+  if (![value isKindOfClass:NSString.class]) {
+    [[[FBErrorBuilder builder] withDescription:@"gestureId must be a string"] buildError:error];
+    return NO;
+  }
+  if (((NSString *)value).length > 128) {
+    [[[FBErrorBuilder builder] withDescription:@"gestureId must be at most 128 characters"] buildError:error];
+    return NO;
+  }
+  *gestureId = (NSString *)value;
+  return YES;
+}
+
++ (id<FBResponsePayload>)responseForGestureEnqueueResult:(FBGestureEnqueueResult)result
+                                                gestureId:(NSString *)gestureId
+{
+  switch (result) {
+    case FBGestureEnqueueResultQueued:
+      return FBResponseWithOK();
+    case FBGestureEnqueueResultDuplicateGestureId:
+      return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:
+        [NSString stringWithFormat:@"gestureId '%@' is already in use", gestureId]
+                                                                       traceback:nil]);
+    case FBGestureEnqueueResultQueueFull:
+      return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:
+        @"Too many fast gestures are already queued. Wait for them to finish, then retry"
+                                                                           traceback:nil]);
+    case FBGestureEnqueueResultUnavailable:
+      return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:
+        @"A previous fast gesture is still stuck; restart WebDriverAgent before sending more"
+                                                                           traceback:nil]);
+    default:
+      return FBResponseWithStatus([FBCommandStatus unknownErrorWithMessage:@"Unexpected gesture queue result"
+                                                                 traceback:nil]);
+  }
 }
 
 + (id<FBResponsePayload>)handlePinch:(FBRouteRequest *)request
