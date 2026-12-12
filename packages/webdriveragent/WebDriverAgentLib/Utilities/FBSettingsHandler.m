@@ -17,6 +17,8 @@
 #import "FBScreen.h"
 #import "FBSession.h"
 #import "FBSettings.h"
+#import "XCUIElement.h"
+#import "XCUIElementQuery.h"
 
 typedef FBCommandStatus * _Nullable (^FBSettingApplyBlock)(FBSession *session, id value);
 typedef id _Nonnull (^FBSettingGetBlock)(FBSession *session);
@@ -93,6 +95,16 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
     };
     map[FB_SETTING_RESPECT_SYSTEM_ALERTS] = ^FBCommandStatus *(FBSession *session, id value) {
       FBConfiguration.sharedInstance.shouldRespectSystemAlerts = [value boolValue];
+      return nil;
+    };
+    map[FB_SETTING_EXCLUDE_NON_MODAL_ELEMENTS] = ^FBCommandStatus *(FBSession *session, id value) {
+      BOOL enabled = [value boolValue];
+      if (enabled && (![XCUIElement instancesRespondToSelector:@selector(excludingNonModalElements)] ||
+                      ![XCUIElementQuery instancesRespondToSelector:@selector(excludingNonModalElements)])) {
+        return [FBCommandStatus invalidArgumentErrorWithMessage:@"This XCTest runtime does not support excludeNonModalElements"
+                                                      traceback:nil];
+      }
+      FBConfiguration.sharedInstance.excludeNonModalElements = enabled;
       return nil;
     };
     map[FB_SETTING_SNAPSHOT_MAX_DEPTH] = ^FBCommandStatus *(FBSession *session, id value) {
@@ -279,6 +291,9 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
     };
     map[FB_SETTING_KEYBOARD_PREDICTION] = ^id(FBSession *session) {
       return @((BOOL)(FBConfiguration.sharedInstance.keyboardPrediction == FBConfigurationKeyboardPreferenceEnabled));
+    };
+    map[FB_SETTING_EXCLUDE_NON_MODAL_ELEMENTS] = ^id(FBSession *session) {
+      return @(FBConfiguration.sharedInstance.excludeNonModalElements);
     };
     map[FB_SETTING_SNAPSHOT_MAX_DEPTH] = ^id(FBSession *session) {
       return @(FBConfiguration.sharedInstance.snapshotMaxDepth);

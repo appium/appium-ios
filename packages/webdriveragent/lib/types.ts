@@ -23,6 +23,7 @@ export interface WDASettings {
   includeCustomActionsInPageSource?: boolean;
   respectSystemAlerts?: boolean;
   autoClickAlertSelector?: string;
+  excludeNonModalElements?: boolean;
   snapshotMaxDepth?: number;
   snapshotMaxChildren?: number;
   useFirstMatch?: boolean;

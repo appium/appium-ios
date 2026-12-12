@@ -12,9 +12,13 @@
 #import <XCTest/XCTest.h>
 
 #import "FBConfiguration.h"
+#import "FBElementCache.h"
+#import "FBExceptions.h"
 #import "FBIntegrationTestCase.h"
 #import "FBTestMacros.h"
 #import "FBMacros.h"
+#import "XCUIApplication+FBHelpers.h"
+#import "XCUIElement+FBFind.h"
 
 @interface FBAlertTests : FBIntegrationTestCase
 @end
@@ -74,6 +78,96 @@
 {
   [self.testedApplication.buttons[FBShowSheetAlertButtonName] tap];
   FBAssertWaitTillBecomesTrue(self.testedApplication.sheets.count != 0);
+}
+
+- (void)assertAlertHierarchyIncludesPresenter:(BOOL)includesPresenter
+{
+  XCUIApplication *app = self.testedApplication;
+  XCTAssertEqual([app fb_descendantsMatchingIdentifier:FBShowAlertButtonName shouldReturnAfterFirstMatch:NO].count > 0,
+                 includesPresenter);
+  XCTAssertGreaterThan([app fb_descendantsMatchingIdentifier:@"Will do" shouldReturnAfterFirstMatch:NO].count, 0u);
+  NSString *source = app.fb_xmlRepresentation;
+  XCTAssertTrue([source containsString:@"Will do"]);
+  XCTAssertEqual([source containsString:FBShowAlertButtonName], includesPresenter);
+}
+
+- (void)testExcludeNonModalElements
+{
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  [self showApplicationAlert];
+  @try {
+    XCTAssertFalse(config.excludeNonModalElements);
+    [self assertAlertHierarchyIncludesPresenter:YES];
+    config.excludeNonModalElements = YES;
+    [self assertAlertHierarchyIncludesPresenter:NO];
+    config.includeHittableInPageSource = YES;
+    [self assertAlertHierarchyIncludesPresenter:NO];
+    config.excludeNonModalElements = NO;
+    [self assertAlertHierarchyIncludesPresenter:YES];
+    config.includeHittableInPageSource = NO;
+    [self assertAlertHierarchyIncludesPresenter:YES];
+    config.excludeNonModalElements = YES;
+    [config resetSessionSettings];
+    XCTAssertFalse(config.excludeNonModalElements);
+    [self assertAlertHierarchyIncludesPresenter:YES];
+  } @finally {
+    config.includeHittableInPageSource = NO;
+    config.excludeNonModalElements = NO;
+  }
+}
+
+- (void)testCachedWindowLookupUsesCurrentModalSetting
+{
+  [self showApplicationAlert];
+  XCUIApplication *app = self.testedApplication;
+  FBElementCache *cache = [FBElementCache new];
+  NSString *(^cacheWindow)(void) = ^{
+    XCUIElement *window = [app fb_descendantsMatchingClassName:@"XCUIElementTypeWindow" shouldReturnAfterFirstMatch:YES].firstObject;
+    return [cache storeElement:window];
+  };
+  NSArray *(^findInWindow)(NSString *, NSString *) = ^(NSString *uid, NSString *name) {
+    return [[cache searchScopeForUUID:uid] fb_descendantsMatchingIdentifier:name shouldReturnAfterFirstMatch:NO];
+  };
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  NSString *uid = cacheWindow();
+  XCTAssertGreaterThan(findInWindow(uid, FBShowAlertButtonName).count, 0u);
+  @try {
+    config.excludeNonModalElements = YES;
+    XCTAssertEqual(findInWindow(uid, FBShowAlertButtonName).count, 0u);
+    XCTAssertGreaterThan(findInWindow(uid, @"Will do").count, 0u);
+    NSString *modalUid = cacheWindow();
+    XCTAssertEqualObjects(modalUid, uid);
+    config.excludeNonModalElements = NO;
+    XCUIElement *pruned = [cache elementForUUID:modalUid];
+    XCTAssertGreaterThan(findInWindow(modalUid, FBShowAlertButtonName).count, 0u);
+    XCUIElement *rebound = [cache elementForUUID:modalUid];
+    XCTAssertNotEqual(pruned, rebound);
+    XCTAssertEqual([cache searchScopeForUUID:modalUid], rebound);
+  } @finally {
+    config.excludeNonModalElements = NO;
+  }
+}
+
+- (void)testCoveredElementIsStaleForActions
+{
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  config.excludeNonModalElements = YES;
+  @try {
+    XCUIApplication *app = self.testedApplication;
+    XCUIElement *button = [app fb_descendantsMatchingIdentifier:FBShowAlertButtonName shouldReturnAfterFirstMatch:YES].firstObject;
+    FBElementCache *cache = [FBElementCache new];
+    NSString *uid = [cache storeElement:button];
+    XCTAssertNotNil(uid);
+    [button tap];
+    FBAssertWaitTillBecomesTrue(app.alerts.count != 0);
+    XCTAssertThrowsSpecificNamed([cache elementForUUID:uid checkStaleness:YES], NSException, FBStaleElementException);
+    XCTAssertFalse([cache hasElementWithUUID:uid]);
+    [[app fb_descendantsMatchingIdentifier:@"Will do" shouldReturnAfterFirstMatch:YES].firstObject tap];
+    FBAssertWaitTillBecomesTrue(app.alerts.count == 0);
+    XCTAssertGreaterThan([app fb_descendantsMatchingIdentifier:FBShowAlertButtonName shouldReturnAfterFirstMatch:NO].count, 0u);
+  } @finally {
+    config.excludeNonModalElements = NO;
+  }
 }
 
 - (void)testAlertPresence

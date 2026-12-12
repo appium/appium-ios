@@ -50,6 +50,11 @@ extern const int ELEMENT_CACHE_SIZE;
 - (XCUIElement *)elementForUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness;
 
 /**
+ Returns the cached element with the current modal policy applied to descendant searches.
+ */
+- (XCUIElement *)searchScopeForUUID:(NSString *)uuid;
+
+/**
  Checks element existence in the cache
 
  @returns YES if the element with the given UUID is present in cache
