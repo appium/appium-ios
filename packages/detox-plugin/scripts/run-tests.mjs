@@ -1,3 +1,4 @@
+/* eslint-disable no-console */
 // Runs the compiled unit specs; fails when there are none, since `node --test` passes an empty run (the package was not built).
 import {spawnSync} from 'node:child_process';
 import {glob} from 'node:fs/promises';
