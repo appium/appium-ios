@@ -196,7 +196,14 @@ export async function navToUrl(this: RemoteDebugger, url: string): Promise<void>
 
   this.log.debug(`Navigating to new URL: '${url}'`);
   setNavigatingToPage(this, true);
-  await rpcClient.waitForPage(appIdKey as AppIdKey, pageIdKey as PageIdKey);
+  try {
+    await rpcClient.waitForPage(appIdKey as AppIdKey, pageIdKey as PageIdKey);
+  } catch (e) {
+    // Page change notices are muted while navigating, so do not leave them muted
+    // for the rest of the session when the navigation cannot even start
+    setNavigatingToPage(this, false);
+    throw e;
+  }
   const readinessTimeoutMs = this.pageLoadMs;
   let onPageLoaded: (() => void) | undefined;
   let onPageLoadedTimeout: NodeJS.Timeout | undefined | null;
