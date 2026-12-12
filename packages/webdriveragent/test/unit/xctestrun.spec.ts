@@ -7,7 +7,6 @@ import {fs, plist, tempDir} from '@appium/support';
 import sinon from 'sinon';
 
 import {PLATFORM_NAME_IOS, PLATFORM_NAME_TVOS, PLATFORM_NAME_WATCHOS} from '../../lib/constants.js';
-import {log} from '../../lib/logger.js';
 import type {DeviceInfo} from '../../lib/types.js';
 import {
   getXctestrunFilePath,
@@ -15,13 +14,6 @@ import {
   getXctestrunFileName,
   setXctestrunFile,
 } from '../../lib/utils/index.js';
-
-/** Checks that exactly one message mentions the removed value, and that it names the option that keeps it */
-function assertLoggedOnce(messages: string[], removedValue: string, optionName: string): void {
-  const logged = messages.filter((message) => message.includes(removedValue));
-  assert.equal(logged.length, 1, messages.join('\n'));
-  assert.ok(logged[0].includes(optionName), logged[0]);
-}
 
 function get_arch(): string {
   return arch() === 'arm64' ? 'arm64' : 'x86_64';
@@ -485,20 +477,6 @@ describe('xctestrun', function () {
           },
           __xctestrun_metadata__: {FormatVersion: 1},
         });
-      });
-
-      it('should log each value it removes', async function () {
-        const sandbox = sinon.createSandbox();
-        const info = sandbox.stub(log, 'info');
-        try {
-          await setXctestrunFile({deviceInfo, sdkVersion: '18.2', bootstrapPath, wdaRemotePort: 8101});
-        } finally {
-          sandbox.restore();
-        }
-
-        const messages = info.args.map(([message]) => String(message));
-        assertLoggedOnce(messages, 'USE_IP=192.168.1.20', 'wdaBindingIP');
-        assertLoggedOnce(messages, 'MAX_HTTP_REQUEST_BODY_SIZE=1048576', 'maxHttpRequestBodySize');
       });
 
       it('should replace USE_IP and MAX_HTTP_REQUEST_BODY_SIZE with the newly given values', async function () {

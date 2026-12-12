@@ -53,15 +53,11 @@ export async function setXctestrunFile(args: XctestrunFileArgs): Promise<string>
   // has written there, but the current one did not ask for
   const [runner] = Object.keys(updateWDAPort);
   const env = newXctestRunContent[runner].EnvironmentVariables;
-  for (const [name, optionName, isGiven] of [
-    ['USE_IP', 'wdaBindingIP', !!wdaBindingIP],
-    ['MAX_HTTP_REQUEST_BODY_SIZE', 'maxHttpRequestBodySize', !!maxHttpRequestBodySize],
+  for (const [name, isGiven] of [
+    ['USE_IP', !!wdaBindingIP],
+    ['MAX_HTTP_REQUEST_BODY_SIZE', !!maxHttpRequestBodySize],
   ] as const) {
-    if (!isGiven && name in env) {
-      log.info(
-        `Removing ${name}=${env[name]} from '${xctestrunFilePath}' because '${optionName}' is not set. ` +
-          `Set '${optionName}' to keep it`,
-      );
+    if (!isGiven) {
       delete env[name];
     }
   }
