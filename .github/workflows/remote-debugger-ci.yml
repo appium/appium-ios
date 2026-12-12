@@ -87,6 +87,8 @@ jobs:
       matrix:
         combo: ${{ fromJSON(needs.xcode_matrix.outputs.matrix) }}
     runs-on: ${{ matrix.combo.image }}
+    # Backstop for a stuck simulator; the slowest runs take ~40 minutes
+    timeout-minutes: 75
     env:
       PLATFORM_VERSION: ${{ matrix.combo.iosVersion }}
       DEVICE_NAME: ${{ matrix.combo.deviceName }}
