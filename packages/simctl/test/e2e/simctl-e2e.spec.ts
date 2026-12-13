@@ -13,11 +13,6 @@ import {Simctl} from '../../lib/simctl.js';
 const BOOT_TIMEOUT_MS = 200000;
 // On CI one simulator is booted by the simulator-startup action and shared by all the tests
 const SHARED_SIMULATOR_UDID = process.env.SIMULATOR_UDID || undefined;
-// The simulator drops to the Shutdown state mid-run on the iOS 27 CI runners; still covered locally and by iOS 26
-const RUNNING_SIM_SKIP =
-  process.env.CI && parseInt(process.env.MOBILE_OS_VERSION ?? '', 10) >= 27
-    ? 'the simulator is unstable on iOS 27 on CI'
-    : false;
 
 describe('simctl', function () {
   const DEVICE_NAME = process.env.MOBILE_DEVICE_NAME || 'iPhone 17';
@@ -26,8 +21,18 @@ describe('simctl', function () {
   let sdk: string;
   let simctl: Simctl;
 
+  async function logSharedState(label: string) {
+    if (!SHARED_SIMULATOR_UDID) {
+      return;
+    }
+    const all = Object.values(await new Simctl().getDevices()).flat();
+    const state = all.find((d) => d.udid === SHARED_SIMULATOR_UDID)?.state;
+    console.log(`[shared simulator] ${label}: ${state}`); // eslint-disable-line no-console
+  }
+
   before(async function () {
     simctl = new Simctl();
+    await logSharedState('at start');
     const devices = await simctl.getDevices();
     console.log(`Found devices: ${JSON.stringify(devices, null, 2)}`); // eslint-disable-line no-console
     validSdks = Object.keys(devices)
@@ -57,6 +62,10 @@ describe('simctl', function () {
     }
   });
 
+  after(async function () {
+    await logSharedState('at end');
+  });
+
   it('should retrieve a device with compatible properties', async function () {
     const devices = await simctl.getDevices();
     const sdkDevices = devices[sdk];
@@ -65,78 +74,10 @@ describe('simctl', function () {
     assert.ok(expectedList.some((key) => key in firstDevice));
   });
 
-  describe('createDevice', function () {
-    after(async function () {
-      if (simctl.udid) {
-        await simctl.deleteDevice();
-        simctl.udid = null;
-      }
+  describe('on running Simulator', {timeout: 600000}, function () {
+    afterEach(async function (t) {
+      await logSharedState(`after '${t.name}'`);
     });
-
-    it('should create a device', async function () {
-      simctl.udid = await simctl.createDevice(randName, DEVICE_NAME, sdk);
-      assert.strictEqual(typeof simctl.udid, 'string');
-      assert.strictEqual(simctl.udid.length, 36);
-    });
-
-    it('should create a device and be able to see it in devices list right away', async function () {
-      const devicesBefore = await simctl.getDevices();
-      const numSimsBefore = devicesBefore[sdk].length;
-      simctl.udid = await simctl.createDevice('node-simctl test', DEVICE_NAME, sdk);
-      const devicesAfter = await simctl.getDevices();
-      const numSimsAfter = devicesAfter[sdk].length;
-      assert.strictEqual(numSimsAfter, numSimsBefore + 1);
-    });
-  });
-
-  describe('device manipulation', function () {
-    let simctl: Simctl;
-    const name = 'node-simctl test';
-    beforeEach(async function () {
-      simctl = new Simctl();
-      simctl.udid = await simctl.createDevice('node-simctl test', DEVICE_NAME, sdk);
-    });
-    afterEach(async function () {
-      if (simctl.udid) {
-        await simctl.deleteDevice();
-        simctl.udid = null;
-      }
-    });
-    it('should get devices', async function () {
-      const sdkDevices = await simctl.getDevices(sdk);
-      assert.ok(sdkDevices.map((item) => item.name).includes(name));
-    });
-
-    it('should erase devices', async function () {
-      await simctl.eraseDevice(16000);
-    });
-
-    it('should delete devices', async function () {
-      await simctl.deleteDevice();
-      const sdkDevices = await simctl.getDevices(sdk);
-      assert.ok(!sdkDevices.map((item) => item.udid).includes(simctl.udid!));
-
-      // so we do not delete again
-      simctl.udid = null;
-    });
-
-    it('should not fail to shutdown a shutdown simulator', async function () {
-      await assert.doesNotReject(simctl.shutdownDevice());
-    });
-  });
-
-  it('should return a nice error for invalid usage', async function () {
-    let err: Error | null = null;
-    try {
-      await simctl.createDevice('foo', 'bar', 'baz');
-    } catch (e) {
-      err = e as Error;
-    }
-    assert.ok(err);
-    assert.ok(err.message.includes(`Unable to parse version 'baz'`));
-  });
-
-  describe('on running Simulator', {timeout: 600000, skip: RUNNING_SIM_SKIP}, function () {
     before(async function () {
       if (SHARED_SIMULATOR_UDID) {
         simctl.udid = SHARED_SIMULATOR_UDID;
@@ -393,5 +334,77 @@ describe('simctl', function () {
         assert.ok(container.endsWith('.app'), container);
       });
     });
+  });
+
+  // Run last: creating/erasing/deleting devices while the shared simulator is booted may take it down on iOS 27 CI
+  describe('createDevice', function () {
+    after(async function () {
+      if (simctl.udid) {
+        await simctl.deleteDevice();
+        simctl.udid = null;
+      }
+    });
+
+    it('should create a device', async function () {
+      simctl.udid = await simctl.createDevice(randName, DEVICE_NAME, sdk);
+      assert.strictEqual(typeof simctl.udid, 'string');
+      assert.strictEqual(simctl.udid.length, 36);
+    });
+
+    it('should create a device and be able to see it in devices list right away', async function () {
+      const devicesBefore = await simctl.getDevices();
+      const numSimsBefore = devicesBefore[sdk].length;
+      simctl.udid = await simctl.createDevice('node-simctl test', DEVICE_NAME, sdk);
+      const devicesAfter = await simctl.getDevices();
+      const numSimsAfter = devicesAfter[sdk].length;
+      assert.strictEqual(numSimsAfter, numSimsBefore + 1);
+    });
+  });
+
+  describe('device manipulation', function () {
+    let simctl: Simctl;
+    const name = 'node-simctl test';
+    beforeEach(async function () {
+      simctl = new Simctl();
+      simctl.udid = await simctl.createDevice('node-simctl test', DEVICE_NAME, sdk);
+    });
+    afterEach(async function () {
+      if (simctl.udid) {
+        await simctl.deleteDevice();
+        simctl.udid = null;
+      }
+    });
+    it('should get devices', async function () {
+      const sdkDevices = await simctl.getDevices(sdk);
+      assert.ok(sdkDevices.map((item) => item.name).includes(name));
+    });
+
+    it('should erase devices', async function () {
+      await simctl.eraseDevice(16000);
+    });
+
+    it('should delete devices', async function () {
+      await simctl.deleteDevice();
+      const sdkDevices = await simctl.getDevices(sdk);
+      assert.ok(!sdkDevices.map((item) => item.udid).includes(simctl.udid!));
+
+      // so we do not delete again
+      simctl.udid = null;
+    });
+
+    it('should not fail to shutdown a shutdown simulator', async function () {
+      await assert.doesNotReject(simctl.shutdownDevice());
+    });
+  });
+
+  it('should return a nice error for invalid usage', async function () {
+    let err: Error | null = null;
+    try {
+      await simctl.createDevice('foo', 'bar', 'baz');
+    } catch (e) {
+      err = e as Error;
+    }
+    assert.ok(err);
+    assert.ok(err.message.includes(`Unable to parse version 'baz'`));
   });
 });
