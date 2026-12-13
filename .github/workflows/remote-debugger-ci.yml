@@ -106,6 +106,7 @@ jobs:
       - name: Install and build
         run: npm ci --foreground-scripts
       - name: Start simulator
+        id: simulator
         uses: ./.github/actions/simulator-startup
         with:
           model: ${{ matrix.combo.deviceName }}
@@ -116,15 +117,21 @@ jobs:
           timeout_minutes: 40
           max_attempts: 2
           command: npm run test:e2e --workspace packages/remote-debugger
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
       - name: Web Inspector Page Settings E2E Tests
         uses: nick-fields/retry@v4
         with:
           timeout_minutes: 40
           max_attempts: 2
           command: npm run test:e2e:web-inspector-settings --workspace packages/remote-debugger
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
       - name: Atoms E2E Tests
         uses: nick-fields/retry@v4
         with:
           timeout_minutes: 40
           max_attempts: 2
           command: npm run test:e2e:atoms --workspace packages/remote-debugger
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}

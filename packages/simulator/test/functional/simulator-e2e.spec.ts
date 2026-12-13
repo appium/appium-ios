@@ -14,7 +14,7 @@ import type {DeviceOrientation, Simulator} from '../../lib/types.js';
 import {killAllSimulators, MOBILE_SAFARI_BUNDLE_ID} from '../../lib/utils/index.js';
 import {getUIKitCatalogPath, UICATALOG_BUNDLE_ID} from '../setup.js';
 import {createSelfSignedCertContent, createTestPhoto} from './fixtures.js';
-import {ciScale, LONG_TIMEOUT} from './helpers.js';
+import {ciScale, LIFECYCLE_SKIP, LONG_TIMEOUT, SHARED_SIMULATOR_UDID} from './helpers.js';
 import {createTestDevice, deleteTestDevice} from './native-test-helpers.js';
 
 const OS_VERSION = process.env.MOBILE_OS_VERSION || '26.0';
@@ -28,6 +28,9 @@ const DEVICE_NAME = process.env.MOBILE_DEVICE_NAME || 'iPhone 17';
  * roughly by increasing "destructiveness" to shared state, and only genuinely incompatible
  * scenarios (a second device, a custom device set, killing every simulator) get their own
  * dedicated device below.
+ *
+ * On CI the device is the one booted by the simulator-startup action (SIMULATOR_UDID): it is never
+ * created, shut down, erased or killed here, and the tests that would do that are skipped.
  */
 describe(`Simulator ${DEVICE_NAME} / iOS ${OS_VERSION} (shared instance)`, function () {
   let udid: string;
@@ -35,25 +38,33 @@ describe(`Simulator ${DEVICE_NAME} / iOS ${OS_VERSION} (shared instance)`, funct
   let customApp: string;
 
   before(async function () {
-    await killAllSimulators();
     customApp = await getUIKitCatalogPath();
-    udid = await createTestDevice('appium-ios-simulator-test', DEVICE_NAME, OS_VERSION);
+    if (SHARED_SIMULATOR_UDID) {
+      udid = SHARED_SIMULATOR_UDID;
+    } else {
+      await killAllSimulators();
+      udid = await createTestDevice('appium-ios-simulator-test', DEVICE_NAME, OS_VERSION);
+    }
     sim = await getSimulator(udid);
   });
 
   after(async function () {
-    await killAllSimulators();
-    await deleteTestDevice(udid);
+    if (!SHARED_SIMULATOR_UDID) {
+      await killAllSimulators();
+      await deleteTestDevice(udid);
+    }
   });
 
-  it('is fresh and shut down before ever being run', async function () {
+  it('is fresh and shut down before ever being run', {skip: LIFECYCLE_SKIP}, async function () {
     assert.strictEqual(await sim.isFresh(), true);
     assert.strictEqual(await sim.isShutdown(), true);
     assert.strictEqual(await sim.isRunning(), false);
   });
 
   it('boots with the UI client and reports as running and no longer fresh', async function () {
-    await sim.run({startupTimeout: LONG_TIMEOUT});
+    if (!SHARED_SIMULATOR_UDID) {
+      await sim.run({startupTimeout: LONG_TIMEOUT});
+    }
     assert.strictEqual(await sim.isRunning(), true);
     assert.strictEqual(await sim.isFresh(), false);
     assert.strictEqual((await sim.stat()).state, 'Booted');
@@ -492,7 +503,7 @@ describe(`Simulator ${DEVICE_NAME} / iOS ${OS_VERSION} (shared instance)`, funct
     });
   });
 
-  describe('UI client (terminal)', function () {
+  describe('UI client (terminal)', {skip: LIFECYCLE_SKIP}, function () {
     it('kills the UI client', async function () {
       assert.strictEqual(await sim.killUIClient(), true);
       // Confirms the kill signal was sent, not that the GUI app has fully torn down yet.
@@ -504,7 +515,7 @@ describe(`Simulator ${DEVICE_NAME} / iOS ${OS_VERSION} (shared instance)`, funct
     });
   });
 
-  describe('lifecycle (terminal)', function () {
+  describe('lifecycle (terminal)', {skip: LIFECYCLE_SKIP}, function () {
     it('shuts down, erases, and becomes fresh again', async function () {
       await sim.shutdown({timeout: LONG_TIMEOUT});
       assert.strictEqual(await sim.isShutdown(), true);
@@ -519,7 +530,7 @@ describe(`Simulator ${DEVICE_NAME} / iOS ${OS_VERSION} (shared instance)`, funct
  * Own device, booted headless: the device pasteboard never reflects a write while a UI client is
  * attached (confirmed with the plain `xcrun simctl pbcopy`/`pbpaste` CLI too — a platform limit).
  */
-describe('pasteboard', function () {
+describe('pasteboard', {skip: LIFECYCLE_SKIP}, function () {
   let udid: string;
   let sim: Simulator;
 
@@ -577,23 +588,27 @@ describe('devicesSetPath', function () {
     assert.strictEqual((await sim.stat()).udid, udid);
   });
 
-  it('grants a permission via the xcrun simctl privacy carve-out on a booted custom-set device', async function () {
-    // Regression test: `simctl privacy` must be told `--set <customSetPath>`, or it looks for the
-    // device in the default set and fails, since `location` isn't a plain TCC row (see permissions.ts).
-    const sim = await getSimulator(udid, {devicesSetPath: customSetPath});
-    await sim.run({startupTimeout: LONG_TIMEOUT});
-    try {
-      await assert.doesNotReject(sim.setPermission('com.appium.ios-simulator.doesnotexist', 'location', 'yes'));
-    } finally {
-      await sim.shutdown();
-    }
-  });
+  it(
+    'grants a permission via the xcrun simctl privacy carve-out on a booted custom-set device',
+    {skip: LIFECYCLE_SKIP},
+    async function () {
+      // Regression test: `simctl privacy` must be told `--set <customSetPath>`, or it looks for the
+      // device in the default set and fails, since `location` isn't a plain TCC row (see permissions.ts).
+      const sim = await getSimulator(udid, {devicesSetPath: customSetPath});
+      await sim.run({startupTimeout: LONG_TIMEOUT});
+      try {
+        await assert.doesNotReject(sim.setPermission('com.appium.ios-simulator.doesnotexist', 'location', 'yes'));
+      } finally {
+        await sim.shutdown();
+      }
+    },
+  );
 });
 
 /**
  * Genuinely needs two devices booted simultaneously — can't share the main suite's single device.
  */
-describe('multiple simulator instances', function () {
+describe('multiple simulator instances', {skip: LIFECYCLE_SKIP}, function () {
   const DEVICES_COUNT = 2;
   let udids: string[] = [];
   let sims: Simulator[] = [];

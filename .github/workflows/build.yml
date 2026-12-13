@@ -108,7 +108,10 @@ jobs:
           # test/e2e spec), so it's harmless in this matrix even when selected.
           install-command: npm ci --workspace=packages/xcode --workspace=packages/uicatalog --workspace=packages/simulator --workspace=packages/devicectl --workspace=packages/simctl --workspace=packages/webdriveragent --include-workspace-root --foreground-scripts
           run-build: 'true'
+      # packages/xcode's tests only need the Xcode tools, not a simulator
       - name: Start simulator
+        id: simulator
+        if: ${{ matrix.package_dir != 'xcode' }}
         uses: ./.github/actions/simulator-startup
         with:
           model: ${{ matrix.combo.deviceName }}
@@ -121,6 +124,9 @@ jobs:
           MOBILE_OS_VERSION: ${{ matrix.combo.iosVersion }}
           MOBILE_DEVICE_NAME: ${{ matrix.combo.deviceName }}
           XCODE_VERSION: ${{ matrix.combo.xcodeVersion }}
+          # The simulator booted above is shared by the tests: they must not shut it down, erase it or
+          # kill it (see packages/simulator/test/functional/helpers.ts)
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
         run: |
           set -o pipefail
           cd "packages/${{ matrix.package_dir }}"
