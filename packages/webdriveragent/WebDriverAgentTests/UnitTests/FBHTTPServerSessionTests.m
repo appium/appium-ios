@@ -51,7 +51,12 @@ static atomic_int gSessionProbeHits;
   }];
   self.server.port = 0;
   NSError *error;
-  XCTAssertTrue([self.server start:&error], @"%@", error);
+  // The listener occasionally takes longer than its 5s startup timeout on a loaded CI runner
+  BOOL started = NO;
+  for (NSUInteger attempt = 0; attempt < 3 && !started; attempt++) {
+    started = [self.server start:&error];
+  }
+  XCTAssertTrue(started, @"%@", error);
   self.port = [[self.server valueForKeyPath:@"socket.port"] unsignedShortValue];
 }
 

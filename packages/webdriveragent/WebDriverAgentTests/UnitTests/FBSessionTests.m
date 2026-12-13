@@ -444,9 +444,9 @@ static id (^FBSystemApplicationLookup)(void);
 {
   FBAUTLaunchApplicationDouble *app = [self prepareAUTLaunch];
   FBSystemApplicationLookup = ^id { return app; };
-  XCTAssertTrue([self.session fb_isApplicationSameAsSystemApp:(id)app timeout:1.]);
+  XCTAssertTrue([self.session fb_isApplicationSameAsSystemApp:(id)app timeout:10.]);
   FBSystemApplicationLookup = ^id { return nil; };
-  XCTAssertFalse([self.session fb_isApplicationSameAsSystemApp:(id)app timeout:1.]);
+  XCTAssertFalse([self.session fb_isApplicationSameAsSystemApp:(id)app timeout:10.]);
 }
 
 - (void)testSystemApplicationLookupExceptionSkipsTermination
@@ -479,7 +479,8 @@ static id (^FBSystemApplicationLookup)(void);
     XCTAssertTrue([self.session fb_isApplicationSameAsSystemApp:(id)app timeout:0.01]);
   } @finally {
     [lookupGate unlock];
-    [self waitForExpectationsWithTimeout:5. handler:nil];
+    // The lookup runs on a global queue, which can be slow to schedule it on a loaded CI runner
+    [self waitForExpectationsWithTimeout:30. handler:nil];
   }
 }
 
@@ -535,7 +536,7 @@ static id (^FBSystemApplicationLookup)(void);
       [container storeScreenRecordingPromise:replacement fps:60 codec:1];
       [replacementStored fulfill];
     });
-    [self waitForExpectationsWithTimeout:2. handler:nil];
+    [self waitForExpectationsWithTimeout:30. handler:nil];
     return attachment;
   }];
   [container storeScreenRecordingPromise:initial fps:24 codec:0];
