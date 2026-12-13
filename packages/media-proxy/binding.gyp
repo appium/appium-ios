@@ -12,6 +12,8 @@
       "sources": [
         "src/native/addon.cc",
         "src/native/h264_encoder.cc",
+        "src/native/hevc_decoder.cc",
+        "src/native/hevc_headers.cc",
         "src/native/openh264_encoder.cc",
         "src/native/audio_pipeline.cc",
         "src/native/pipeline.cc",
@@ -70,6 +72,7 @@
           ]
         }],
         ["OS=='linux'", {
+          "sources": ["src/native/vaapi.cc"],
           "libraries": [
             "-L<(ffmpeg_dir)/lib", "-lavcodec-appium", "-lavutil-appium", "-lswscale-appium", "-ldl",
             "-Wl,-rpath,'$$ORIGIN'"

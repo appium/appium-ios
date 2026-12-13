@@ -1,4 +1,4 @@
-import {log} from '../logger.js';
+import {log} from './logger.js';
 
 /** Tunnel debug logging — set APPIUM_TUNTAP_DEBUG=1 on the tunnel process. */
 export const APPIUM_TUNTAP_DEBUG =

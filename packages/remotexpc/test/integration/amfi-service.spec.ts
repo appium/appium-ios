@@ -3,9 +3,9 @@ import {before, describe, it} from 'node:test';
 
 import {logger} from '@appium/support';
 
-import type {AmfiService} from '../../src/lib/types.js';
 import * as Services from '../../src/services.js';
 import {AmfiError} from '../../src/services/ios/amfi/errors.js';
+import type {AmfiService} from '../../src/services/types.js';
 import {requireDeviceUdid} from './helpers/device.js';
 
 const log = logger.getLogger('AmfiService.test');

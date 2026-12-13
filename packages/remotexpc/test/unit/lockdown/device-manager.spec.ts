@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {describe, it, mock} from 'node:test';
 
-import type {Device} from '../../../src/lib/usbmux/index.js';
 import * as usbmuxModule from '../../../src/lib/usbmux/index.js';
+import type {Device} from '../../../src/lib/usbmux/types.js';
 
 const UDID = '63c3d055c4f83e960e5980fa68be0fbf7d4ba74c';
 

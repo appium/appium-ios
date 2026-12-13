@@ -1,0 +1,28 @@
+{
+  "boundaries": [],
+  "cycles": {
+    "runtime": [],
+    "typeOnly": [
+      {
+        "cycle": ["lib/commands/context.ts", "lib/plugin.ts", "lib/commands/index.ts"],
+        "reason": "Mixin: the command module types `this` as its host (DetoxXcuitestPlugin), which attaches it."
+      },
+      {
+        "cycle": ["lib/commands/index.ts", "lib/commands/mobile.ts", "lib/plugin.ts"],
+        "reason": "Mixin: the command module types `this` as its host (DetoxXcuitestPlugin), which attaches it."
+      },
+      {
+        "cycle": ["lib/commands/index.ts", "lib/commands/source.ts", "lib/plugin.ts"],
+        "reason": "Mixin: the command module types `this` as its host (DetoxXcuitestPlugin), which attaches it."
+      },
+      {
+        "cycle": ["lib/commands/element.ts", "lib/plugin.ts", "lib/commands/index.ts"],
+        "reason": "Mixin: the command module types `this` as its host (DetoxXcuitestPlugin), which attaches it."
+      },
+      {
+        "cycle": ["lib/commands/find.ts", "lib/plugin.ts", "lib/commands/index.ts"],
+        "reason": "Mixin: the command module types `this` as its host (DetoxXcuitestPlugin), which attaches it."
+      }
+    ]
+  }
+}

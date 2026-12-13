@@ -1,5 +1,14 @@
-import type {SendMessageOptions} from '../../../lib/types.js';
 import type {MessageAux} from './dtx-message.js';
+
+/**
+ * Options for sending a DTX message
+ */
+export interface SendMessageOptions {
+  /** Optional message arguments */
+  args?: any;
+  /** Whether a reply is expected (default: true) */
+  expectsReply?: boolean;
+}
 
 /**
  * Interface for DTX services that can be used with Channel.

@@ -8,7 +8,11 @@ import {afterEach, beforeEach, describe, it} from 'node:test';
 import sinon from 'sinon';
 
 import {RpcClientSimulator} from '../../../lib/rpc/rpc-client-simulator.js';
-import {WebInspectorFrameDecoder, encodeWebInspectorFrame} from '../../../lib/rpc/web-inspector-framing.js';
+import {
+  WebInspectorFrameDecoder,
+  WebInspectorFrameError,
+  encodeWebInspectorFrame,
+} from '../../../lib/rpc/web-inspector-framing.js';
 
 async function waitFor(cond: () => boolean, timeoutMs = 3000): Promise<void> {
   const start = Date.now();
@@ -207,5 +211,188 @@ describe('RpcClientSimulator', function () {
       await client.disconnect();
       await new Promise((resolve) => proxy.close(resolve));
     }
+  });
+});
+
+describe('RpcClientSimulator in-flight command failures', function () {
+  let server: net.Server;
+  let port: number;
+  let serverSocket: net.Socket | undefined;
+  let received: any[];
+  let client: RpcClientSimulator | undefined;
+
+  beforeEach(async function () {
+    received = [];
+    serverSocket = undefined;
+    server = net.createServer((sock) => {
+      serverSocket = sock;
+      const decoder = new WebInspectorFrameDecoder();
+      sock.on('data', (chunk: Buffer) => received.push(...decoder.push(chunk)));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    port = (server.address() as net.AddressInfo).port;
+  });
+
+  afterEach(async function () {
+    await client?.disconnect();
+    client = undefined;
+    serverSocket?.destroy();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  function sendEval(rpcClient: RpcClientSimulator): Promise<any> {
+    return rpcClient.send('Runtime.evaluate', {
+      appIdKey: 'PID:1',
+      pageIdKey: '1',
+      expression: '1 + 1',
+      returnByValue: true,
+    });
+  }
+
+  function dataReplyFrame(id: number, value: unknown): Buffer {
+    return encodeWebInspectorFrame({
+      __selector: '_rpc_applicationSentData:',
+      __argument: {
+        WIRMessageDataKey: Buffer.from(JSON.stringify({id, result: {result: {value}}})),
+        WIRDestinationKey: Buffer.from('dest'),
+      },
+    });
+  }
+
+  it('rejects an in-flight command promptly with WebInspectorFrameError on an oversized frame', async function () {
+    client = new RpcClientSimulator({host: '127.0.0.1', port, udid: 'sim', webInspectorMaxFrameLength: 64});
+    await client.connect();
+
+    const pending = sendEval(client);
+    await waitFor(() => received.length === 1 && !!serverSocket);
+
+    const oversizeHeader = Buffer.alloc(4);
+    oversizeHeader.writeUInt32BE(128, 0);
+    serverSocket!.write(oversizeHeader);
+
+    await assert.rejects(pending, (err: unknown) => {
+      assert.ok(err instanceof WebInspectorFrameError);
+      assert.match(err.message, /bigger than expected/i);
+      return true;
+    });
+    assert.strictEqual(client.isConnected, false);
+    assert.deepStrictEqual(
+      (client as any).messageHandler.eventNames().filter((e: string) => /^\d+$/.test(e)),
+      [],
+    );
+  });
+
+  it('delivers a decoded reply before rejecting another in-flight command on an oversized frame', async function () {
+    client = new RpcClientSimulator({host: '127.0.0.1', port, udid: 'sim', webInspectorMaxFrameLength: 256});
+    await client.connect();
+
+    const first = sendEval(client);
+    const second = sendEval(client);
+    const secondRejected = assert.rejects(second, (err: unknown) => err instanceof WebInspectorFrameError);
+    await waitFor(() => received.length === 2 && !!serverSocket);
+
+    const outer = JSON.parse(received[0].__argument.WIRSocketDataKey.toString('utf8'));
+    const firstId = outer.method === 'Target.sendMessageToTarget' ? JSON.parse(outer.params.message).id : outer.id;
+    const oversizeHeader = Buffer.alloc(4);
+    oversizeHeader.writeUInt32BE(512, 0);
+    serverSocket!.write(Buffer.concat([dataReplyFrame(firstId, 'ok'), oversizeHeader]));
+
+    assert.strictEqual(await first, 'ok');
+    await secondRejected;
+    assert.strictEqual(client.isConnected, false);
+  });
+
+  it('rejects an in-flight command promptly when the simulator socket closes unexpectedly', async function () {
+    client = new RpcClientSimulator({host: '127.0.0.1', port, udid: 'sim'});
+    await client.connect();
+
+    const pending = sendEval(client);
+    await waitFor(() => received.length === 1 && !!serverSocket);
+    serverSocket!.destroy();
+
+    await assert.rejects(pending, /disconnected/i);
+    assert.strictEqual(client.isConnected, false);
+    assert.deepStrictEqual(
+      (client as any).messageHandler.eventNames().filter((e: string) => /^\d+$/.test(e)),
+      [],
+    );
+  });
+
+  it('rejects an in-flight command promptly when the simulator socket ends cleanly', async function () {
+    client = new RpcClientSimulator({host: '127.0.0.1', port, udid: 'sim'});
+    await client.connect();
+
+    const pending = sendEval(client);
+    await waitFor(() => received.length === 1 && !!serverSocket);
+    serverSocket!.end();
+
+    await assert.rejects(pending, /disconnected/i);
+    assert.strictEqual(client.isConnected, false);
+    assert.deepStrictEqual(
+      (client as any).messageHandler.eventNames().filter((e: string) => /^\d+$/.test(e)),
+      [],
+    );
+  });
+
+  it('rejects an in-flight command promptly on EOF even when buffered writes cannot drain', async function () {
+    client = new RpcClientSimulator({host: '127.0.0.1', port, udid: 'sim'});
+    await client.connect();
+
+    const pending = sendEval(client);
+    await waitFor(() => received.length === 1 && !!serverSocket);
+
+    // Pause server reads and fill the client socket's send buffer so Node would delay 'close' on FIN.
+    serverSocket!.removeAllListeners('data');
+    serverSocket!.pause();
+    const clientSocket = (client as any).socket as net.Socket;
+    const chunk = Buffer.alloc(1024 * 1024, 0x61);
+    for (let i = 0; i < 64 && clientSocket.write(chunk); i++) {
+      // keep writing until backpressure queues data in the client socket
+    }
+    assert.ok(clientSocket.writableLength > 0, 'expected client socket to have buffered writes');
+
+    serverSocket!.end();
+
+    let timeout: NodeJS.Timeout | undefined;
+    const result = await Promise.race([
+      pending.then(
+        () => 'resolved',
+        (err) => err,
+      ),
+      new Promise((r) => {
+        timeout = setTimeout(() => r('timeout'), 1000);
+      }),
+    ]).finally(() => clearTimeout(timeout));
+    assert.ok(result instanceof Error, `expected pending RPC to reject promptly on EOF, got ${String(result)}`);
+    assert.match(result.message, /disconnected/i);
+    assert.strictEqual(client.isConnected, false);
+    assert.strictEqual((client as any).socket, null);
+    assert.deepStrictEqual(
+      (client as any).messageHandler.eventNames().filter((e: string) => /^\d+$/.test(e)),
+      [],
+    );
+  });
+
+  it('preserves the socket error cause when end is followed by ECONNRESET and close', async function () {
+    client = new RpcClientSimulator({host: '127.0.0.1', port, udid: 'sim'});
+    await client.connect();
+
+    const pending = sendEval(client);
+    await waitFor(() => received.length === 1 && !!serverSocket);
+
+    const resetError = Object.assign(new Error('read ECONNRESET'), {code: 'ECONNRESET'});
+    const socket = (client as any).socket as net.Socket;
+    socket.emit('end');
+    socket.emit('error', resetError);
+    socket.emit('close', true);
+
+    await assert.rejects(pending, (err: unknown) => err === resetError);
+    assert.strictEqual(client.isConnected, false);
+    assert.strictEqual((client as any).socket, null);
+    socket.destroy();
+    assert.deepStrictEqual(
+      (client as any).messageHandler.eventNames().filter((e: string) => /^\d+$/.test(e)),
+      [],
+    );
   });
 });

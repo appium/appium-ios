@@ -1,7 +1,7 @@
 import {util} from '@appium/support';
 
 import {getLogger} from '../../../../lib/logger.js';
-import type {SysmonProcessInfo, SysmonSample, SysmonSystemInfo, SysmontapOptions} from '../../../../lib/types.js';
+import type {SysmonProcessInfo, SysmonSample, SysmonSystemInfo, SysmontapOptions} from '../../../types.js';
 import {MessageAux} from '../dtx-message.js';
 import {BaseInstrument} from './base-instrument.js';
 import {DeviceInfo} from './device-info.js';

@@ -25,6 +25,17 @@ on:
         description: Node.js version
         required: true
         type: string
+      ios-version:
+        description: iOS runtime version for the shared simulator startup (empty skips it, for
+          suites that never boot a simulator)
+        required: false
+        default: ''
+        type: string
+      device-name:
+        description: iPhone model for the shared simulator startup (required with ios-version)
+        required: false
+        default: ''
+        type: string
       test-command:
         description: npm script to execute (run via `--workspace packages/coresim`)
         required: true
@@ -125,10 +136,16 @@ jobs:
         if: ${{ inputs.install-ffmpeg }}
         run: brew install ffmpeg
 
-      - name: Show selected Xcode and available simulator runtimes
-        run: |
-          xcodebuild -version
-          xcrun simctl list runtimes
+      - name: Show selected Xcode
+        run: xcodebuild -version
+
+      # Same slimmed-down, settled simulator the WebDriverAgent functional tests start from
+      - name: Start simulator
+        if: ${{ inputs.ios-version != '' }}
+        uses: ./.github/actions/simulator-startup
+        with:
+          model: ${{ inputs.device-name }}
+          version: ${{ inputs.ios-version }}
 
       - name: Run ${{ inputs.test-name }}
         run: npm run ${{ inputs.test-command }} --workspace packages/coresim

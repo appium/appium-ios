@@ -125,8 +125,18 @@ describe('AAC-ELD -> ADTS AAC-LC', {skip: !HAS_H264}, () => {
   });
 
   it('interleaves with video on one clock, with a sequence per track', async () => {
+    const videoInput = readHevcFixture(HEVC_FIXTURE);
+    const videoUnits: VideoAccessUnit[] = [];
+    const audioUnits: VideoAccessUnit[] = [];
     async function* video(): AsyncGenerator<NalAccessUnit> {
-      for (const au of readHevcFixture(HEVC_FIXTURE)) {
+      for (const [index, au] of videoInput.entries()) {
+        // Keep the backlog below the native queue limit, even when the encoder is slow.
+        // Allow several pictures in flight so the encoder can produce its first output.
+        const deadline = performance.now() + 5_000;
+        while (index - videoUnits.length >= 4 && performance.now() < deadline) {
+          await sleep(10);
+        }
+        assert.ok(index - videoUnits.length < 4, `video stalled after ${videoUnits.length} frames`);
         yield au;
         await sleep(10);
       }
@@ -137,14 +147,10 @@ describe('AAC-ELD -> ADTS AAC-LC', {skip: !HAS_H264}, () => {
         await sleep(5);
       }
     }
-    const out: VideoAccessUnit[] = [];
     for await (const unit of transcode(video(), OPTIONS, undefined, audio())) {
-      out.push(unit);
+      (unit.track === 'video' ? videoUnits : audioUnits).push(unit);
     }
-    const videoUnits = out.filter((u) => u.track === 'video');
-    const audioUnits = out.filter((u) => u.track === 'audio');
-    // A loaded runner may drop video to the next key frame, so only a lower bound is stable.
-    assert.ok(videoUnits.length > 10, `${videoUnits.length} video units`);
+    assert.strictEqual(videoUnits.length, videoInput.length);
     assert.ok(audioUnits.length > 10);
     for (const track of [videoUnits, audioUnits]) {
       track.forEach((u, i) => assert.strictEqual(u.sequence, i));

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {after, before, describe, it} from 'node:test';
 
 import {Services} from '../../src/index.js';
-import type {DiagnosticsService} from '../../src/lib/types.js';
+import type {DiagnosticsService} from '../../src/services/types.js';
 import {requireDeviceUdid} from './helpers/device.js';
 
 describe('Diagnostics Service', {timeout: 60000}, function () {

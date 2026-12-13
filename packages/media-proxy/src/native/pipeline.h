@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -17,6 +18,11 @@ namespace media_proxy {
 // Typed error name (src/errors.ts) and the Annex-B start code shared by the native sources.
 inline constexpr const char* kEncoderUnavailableError = "MediaProxyEncoderUnavailableError";
 inline constexpr std::array<uint8_t, 4> kAnnexBStartCode = {0, 0, 0, 1};
+
+struct EncoderOptions {
+  std::optional<std::string> forced;
+  std::string device;
+};
 
 struct PipelineConfig {
   std::string outputCodec;  // "h264" | "mjpeg"
@@ -31,6 +37,9 @@ struct PipelineConfig {
   int cropHeight = 0;
   // Clockwise degrees (0, 90, 180 or 270) that make the decoded picture upright; changeable with SetRotation().
   int rotation = 0;
+  // Environment selections captured before the pipeline starts its worker.
+  bool vaapiDecode = false;
+  EncoderOptions encoder;
 };
 
 struct EncodedUnit {
@@ -54,7 +63,7 @@ struct Capabilities {
 // HEVC access units in, encoded units out, on a dedicated worker thread. Pure C++/FFmpeg: no N-API.
 class Pipeline {
  public:
-  static Capabilities Probe();
+  static Capabilities Probe(const EncoderOptions& options);
 
   using UnitCallback = std::function<void(EncodedUnit&&)>;
   using ErrorCallback = std::function<void(PipelineError&&)>;

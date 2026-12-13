@@ -6,41 +6,18 @@ import {formatValue} from '../../../lib/format-error.js';
 import {LockdownStartServiceError} from '../../../lib/lockdown/index.js';
 import {getLogger} from '../../../lib/logger.js';
 import {connectViaTunnel} from '../../../lib/port-forwarding/connectors.js';
-import type {
-  CompanionProxyService as CompanionProxyServiceInterface,
-  PlistDictionary,
-  PlistValue,
-} from '../../../lib/types.js';
+import type {PlistDictionary, PlistValue} from '../../../lib/types.js';
 import type {ServiceConnection} from '../../../service-connection.js';
+import type {CompanionProxyService as CompanionProxyServiceInterface} from '../../types.js';
 import {BaseService} from '../base-service.js';
 import {CompanionProxyError} from './errors.js';
+import type {CompanionDeviceEvent, StartForwardingOptions} from './types.js';
 
 const log = getLogger('CompanionProxyService');
 
 const DEFAULT_TIMEOUT_MS = 10000;
 const DEFAULT_EVENT_TIMEOUT_MS = 120000;
 const MAX_PORT = 65535;
-
-export type CompanionDeviceEventCommand = 'GizmoPaired' | 'GizmoUnpaired' | 'GizmoAttach' | 'GizmoDetach';
-
-/**
- * Event frame streamed by `StartListeningForDevices`.
- */
-export type CompanionDeviceEvent = PlistDictionary & {
-  Command: CompanionDeviceEventCommand;
-  GizmoUDIDKey: string;
-  /** Present on `GizmoAttach` for watchOS >= 2 */
-  CompanionLockdownProxyPort?: number;
-};
-
-/**
- * Options for `StartForwardingServicePort`; any extra keys are merged verbatim into the request.
- */
-export type StartForwardingOptions = PlistDictionary & {
-  serviceName?: string;
-  isServiceLowPriority?: boolean;
-  preferWifi?: boolean;
-};
 
 interface GetValueFromRegistryRequest extends PlistDictionary {
   Command: 'GetValueFromRegistry';

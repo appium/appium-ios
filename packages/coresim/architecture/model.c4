@@ -1,0 +1,47 @@
+// Component boundaries of packages/coresim, checked by `archward` (see /AGENTS.md).
+// Each component owns the files in `metadata.paths`; each `a -> b` ALLOWS a to import b.
+// Type-only cycles through the mixin host (NativeSimctl) are baselined with a reason; new ones fail.
+model {
+  appium-coresim = container '@appium/coresim' {
+    commands = component 'commands' {
+      description 'Per-feature simulator commands (apps, media, hid, screenshots, video, ...) plus their client-bound helpers in support/.'
+      metadata { paths 'src/commands/**' }
+    }
+    utils = component 'utils' {
+      description 'Client-independent helpers: bulletin-board models and store, display lookup, error wrapping.'
+      metadata { paths 'src/utils/**' }
+    }
+    errors = component 'errors.ts' {
+      description 'Package error types.'
+      metadata { paths 'src/errors.ts' }
+    }
+    index = component 'index.ts' {
+      description 'Public entry point; re-exports only.'
+      metadata { paths 'src/index.ts' }
+    }
+    native-simctl = component 'native-simctl.ts' {
+      description 'Native-addon simctl facade that aggregates the commands.'
+      metadata { paths 'src/native-simctl.ts' }
+    }
+    types = component 'types.ts' {
+      description 'Shared types. Depends on nothing.'
+      metadata { paths 'src/types.ts' }
+    }
+  }
+
+  // Mixin pattern: commands augment NativeSimctl's type (type-only), NativeSimctl attaches them.
+  appium-coresim.commands -> appium-coresim.errors
+  appium-coresim.commands -> appium-coresim.native-simctl
+  appium-coresim.commands -> appium-coresim.types
+  appium-coresim.commands -> appium-coresim.utils
+  appium-coresim.index -> appium-coresim.commands
+  appium-coresim.index -> appium-coresim.errors
+  appium-coresim.index -> appium-coresim.native-simctl
+  appium-coresim.index -> appium-coresim.types
+  appium-coresim.native-simctl -> appium-coresim.commands
+  appium-coresim.native-simctl -> appium-coresim.errors
+  appium-coresim.native-simctl -> appium-coresim.types
+  appium-coresim.native-simctl -> appium-coresim.utils
+  appium-coresim.utils -> appium-coresim.errors
+  appium-coresim.utils -> appium-coresim.types
+}

@@ -2,8 +2,9 @@ import path from 'node:path';
 
 import {fs} from '@appium/support';
 
-import {type MisagentService as MisagentServiceInterface, type PlistDictionary} from '../../../lib/types.js';
+import {type PlistDictionary} from '../../../lib/types.js';
 import {type ServiceConnection} from '../../../service-connection.js';
+import {type MisagentService as MisagentServiceInterface} from '../../types.js';
 import {BaseService} from '../base-service.js';
 import {ProvisioningProfile} from './provisioning-profile.js';
 

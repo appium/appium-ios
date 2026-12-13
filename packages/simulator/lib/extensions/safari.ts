@@ -5,7 +5,14 @@ import type {StringRecord} from '@appium/types';
 import {waitForCondition} from 'asyncbox';
 
 import type {HasNativeSimctl} from '../native/types.js';
-import type {CoreSimulator, InteractsWithSafariBrowser, InteractsWithApps, HasSettings, ProcessInfo} from '../types.js';
+import type {
+  CoreSimulator,
+  InteractsWithSafariBrowser,
+  InteractsWithApps,
+  HasSettings,
+  OpenUrlOptions,
+  ProcessInfo,
+} from '../types.js';
 import {MOBILE_SAFARI_BUNDLE_ID, SAFARI_STARTUP_TIMEOUT_MS} from '../utils/index.js';
 
 declare module '../simulator-xcode-15.js' {
@@ -32,17 +39,26 @@ const DATA_FILES: string[][] = [
 ];
 
 /**
- * Open the given URL in mobile Safari browser.
- * The browser will be started automatically if it is not running.
+ * Open the URL with its registered handler. By default, wait for Mobile Safari to start.
  *
  * @param url URL to open
+ * @param options Set `waitForSafari` to false to resolve when CoreSimulator accepts the URL,
+ * without verifying whether an application handled it.
  */
-export async function openUrl(this: CoreSimulatorWithSafariBrowser, url: string): Promise<void> {
+export async function openUrl(
+  this: CoreSimulatorWithSafariBrowser,
+  url: string,
+  {waitForSafari = true}: OpenUrlOptions = {},
+): Promise<void> {
   if (!(await this.isRunning())) {
     throw new Error(`Tried to open '${url}', but Simulator is not in Booted state`);
   }
   const timer = new timing.Timer().start();
   await this._native.openUrl(this.udid, url);
+  if (!waitForSafari) {
+    this.log.debug(`CoreSimulator accepted '${url}' in ${timer.getDuration().asSeconds.toFixed(3)}s`);
+    return;
+  }
   let psError: Error | undefined | null;
   try {
     await waitForCondition(

@@ -1,8 +1,8 @@
 import {NativeSimDisplayResolutionError} from '../errors.js';
 import type {NativeSimctl} from '../native-simctl.js';
 import type {ScreenshotOptions, SimDisplayInfo} from '../types.js';
-import {beginDisplaySelection} from '../utils/display-cache.js';
 import {runCatchingAsync, validateDisplayId} from '../utils/index.js';
+import {beginDisplaySelection} from './support/display-cache.js';
 
 declare module '../native-simctl.js' {
   interface NativeSimctl {

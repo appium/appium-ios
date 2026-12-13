@@ -5,7 +5,7 @@ import type {
   InterfaceDetectionEvent,
   NetworkAddress,
   NetworkEvent,
-} from '../../../../lib/types.js';
+} from '../../../types.js';
 import {BaseInstrument} from './base-instrument.js';
 
 const log = getLogger('NetworkMonitor');

@@ -15,7 +15,7 @@ import {Usbmux, createUsbmux} from './lib/usbmux/index.js';
 import * as Services from './services.js';
 import {startCoreDeviceProxyTcp} from './services/ios/tunnel-service/index.js';
 
-export type {Device as UsbmuxDevice} from './lib/usbmux/index.js';
+export type {Device as UsbmuxDevice} from './lib/usbmux/types.js';
 export type {UsbmuxAttachEvent, UsbmuxDetachEvent, UsbmuxDeviceEvent} from './lib/usbmux/index.js';
 export type {
   DevicePortForwarderEvents,
@@ -190,6 +190,8 @@ export type {
 
 export type {SyslogEntry, SyslogLabel, SyslogLogLevel} from './services/ios/syslog-service/syslog-entry-parser.js';
 
+export type {TunnelRegistry, TunnelRegistryEntry} from './lib/types.js';
+export type {ProcessLaunchOptions, OutputReceivedEvent} from './services/ios/dvt/instruments/process-control.js';
 export type {
   CrashReport,
   CrashReportMetadata,
@@ -202,7 +204,6 @@ export type {
   NotificationProxyService,
   MobileConfigService,
   PowerAssertionService,
-  PowerAssertionOptions,
   SpringboardService,
   WebInspectorService,
   MisagentService,
@@ -220,10 +221,7 @@ export type {
   ProcessInfo,
   ConditionProfile,
   ConditionGroup,
-  SocketInfo,
   TunnelResult,
-  TunnelRegistry,
-  TunnelRegistryEntry,
   ActivityTraceTapService,
   DVTInstruments,
   NetworkAddress,
@@ -232,9 +230,6 @@ export type {
   ConnectionUpdateEvent,
   NetworkEvent,
   ProcessControlService,
-  ProcessLaunchOptions,
-  OutputReceivedEvent,
-  SendMessageOptions,
   TestmanagerdService,
   XCTestServices,
   SysmontapService,
@@ -242,8 +237,11 @@ export type {
   SysmonSample,
   SysmonProcessInfo,
   SysmonSystemInfo,
-} from './lib/types.js';
-export {PowerAssertionType} from './lib/types.js';
+  SocketInfo,
+} from './services/types.js';
+export type {PowerAssertionOptions} from './services/ios/power-assertion/types.js';
+export {PowerAssertionType} from './services/ios/power-assertion/types.js';
+export type {SendMessageOptions} from './services/ios/dvt/channel.js';
 export {AmfiError, DeviceHasPasscodeSetError} from './services/ios/amfi/errors.js';
 export {DeveloperModeAction} from './services/ios/amfi/index.js';
 export {NetworkMessageType} from './services/ios/dvt/instruments/network-monitor.js';

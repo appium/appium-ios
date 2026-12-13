@@ -16,7 +16,7 @@ import type {
   CrashReportsPullOptions,
   CrashReportsWatchOptions,
   SysdiagnoseOptions,
-} from '../../../lib/types.js';
+} from '../../types.js';
 import {createRawServiceSocket, readExact} from '../afc/codec.js';
 import {AfcService} from '../afc/index.js';
 import {NotificationProxyService} from '../notification-proxy/index.js';

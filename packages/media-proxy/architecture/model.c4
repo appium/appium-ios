@@ -1,0 +1,71 @@
+// Component boundaries of packages/media-proxy, checked by `archward` (see /AGENTS.md).
+// Each component owns the files in `metadata.paths`; each `a -> b` ALLOWS a to import b.
+model {
+  appium-media-proxy = container '@appium/media-proxy' {
+    framing = component 'framing' {
+      description 'Wire framing for transcoded output (APST, MJPEG over HTTP/multipart).'
+      metadata { paths 'src/framing/**' }
+    }
+    background = component 'background.ts' {
+      description 'Helper that detaches promises from the caller.'
+      metadata { paths 'src/background.ts' }
+    }
+    capabilities = component 'capabilities.ts' {
+      description 'Probes which encoders can open on this machine.'
+      metadata { paths 'src/capabilities.ts' }
+    }
+    errors = component 'errors.ts' {
+      description 'Package error types.'
+      metadata { paths 'src/errors.ts' }
+    }
+    index = component 'index.ts' {
+      description 'Public entry point; re-exports only.'
+      metadata { paths 'src/index.ts' }
+    }
+    native = component 'native.ts' {
+      description 'Loads the native addon and checks platform support.'
+      metadata { paths 'src/native.ts' }
+    }
+    picture-size = component 'picture-size.ts' {
+      description 'Reads the coded picture size from the trailer of each access unit.'
+      metadata { paths 'src/picture-size.ts' }
+    }
+    pkg-root = component 'pkg-root.ts' {
+      description 'Locates the package root for loading the native addon.'
+      metadata { paths 'src/pkg-root.ts' }
+    }
+    queue = component 'queue.ts' {
+      description 'Bounded single-consumer queue between native callbacks and the async iterator.'
+      metadata { paths 'src/queue.ts' }
+    }
+    transcoder = component 'transcoder.ts' {
+      description 'Transcoder API over the native encoders.'
+      metadata { paths 'src/transcoder.ts' }
+    }
+    types = component 'types.ts' {
+      description 'Shared types. Depends on nothing.'
+      metadata { paths 'src/types.ts' }
+    }
+  }
+
+  appium-media-proxy.capabilities -> appium-media-proxy.native
+  appium-media-proxy.capabilities -> appium-media-proxy.types
+  appium-media-proxy.framing -> appium-media-proxy.background
+  appium-media-proxy.framing -> appium-media-proxy.errors
+  appium-media-proxy.framing -> appium-media-proxy.types
+  appium-media-proxy.index -> appium-media-proxy.capabilities
+  appium-media-proxy.index -> appium-media-proxy.errors
+  appium-media-proxy.index -> appium-media-proxy.framing
+  appium-media-proxy.index -> appium-media-proxy.transcoder
+  appium-media-proxy.index -> appium-media-proxy.types
+  appium-media-proxy.native -> appium-media-proxy.errors
+  appium-media-proxy.native -> appium-media-proxy.pkg-root
+  appium-media-proxy.native -> appium-media-proxy.types
+  appium-media-proxy.picture-size -> appium-media-proxy.types
+  appium-media-proxy.transcoder -> appium-media-proxy.background
+  appium-media-proxy.transcoder -> appium-media-proxy.errors
+  appium-media-proxy.transcoder -> appium-media-proxy.native
+  appium-media-proxy.transcoder -> appium-media-proxy.picture-size
+  appium-media-proxy.transcoder -> appium-media-proxy.queue
+  appium-media-proxy.transcoder -> appium-media-proxy.types
+}

@@ -1,4 +1,4 @@
-import type {Device} from './index.js';
+import type {Device} from './types.js';
 
 /**
  * Emitted by {@link Usbmux.listen} when a device is plugged in (or an already-connected

@@ -3,15 +3,11 @@ import {describe, it} from 'node:test';
 
 import sinon from 'sinon';
 
-import {
-  PAGE_SETTING_NAMES,
-  USER_PREFERENCE_VALUES,
-  toPageOverrides,
-  type UserPreferenceName,
-} from '../../lib/page-overrides.js';
+import {PAGE_SETTING_NAMES, USER_PREFERENCE_VALUES, toPageOverrides} from '../../lib/page-overrides.js';
 import {RemoteDebuggerRealDevice} from '../../lib/remote-debugger-real-device.js';
 import {RemoteDebugger} from '../../lib/remote-debugger.js';
 import {RpcClient} from '../../lib/rpc/rpc-client.js';
+import type {UserPreferenceName} from '../../lib/types.js';
 import {connectedClient, addPage} from './helpers/page-settings.js';
 
 describe('page overrides', function () {

@@ -86,42 +86,14 @@ jobs:
       env:
         DEVICE_NAME: ${{matrix.test_targets.DEVICE_NAME}}
         PLATFORM_VERSION: ${{matrix.test_targets.PLATFORM_VERSION}}
-    - run: xcrun simctl list devices available
-      name: List Installed Simulators
-    - run: xcrun simctl list runtimes
-      name: List Runtimes
-    - name: Start Simulator UI
-      if: steps.tvos.outputs.skip != 'true'
-      # Xcode 27 replaced Simulator.app with DeviceHub.app, one directory level up from
-      # Simulator.app's location (Contents/Applications instead of Contents/Developer/Applications).
-      run: |
-        if [ "${PLATFORM_VERSION%%.*}" -ge 27 ]; then
-          open -Fn "$(xcode-select --print-path)/../Applications/DeviceHub.app"
-        else
-          open -Fn "$(xcode-select --print-path)/Applications/Simulator.app"
-        fi
-      env:
-        PLATFORM_VERSION: ${{matrix.test_targets.PLATFORM_VERSION}}
-    - uses: appium/appium-workflows/.github/actions/slim-simulator@b65e1c003aa744056ca38a63dca5d6d4f5ffac91 # main
-      if: matrix.test_targets.PLATFORM_NAME == 'iOS'
-      with:
-        platform: iOS
-        model: ${{matrix.test_targets.DEVICE_NAME}}
-        version: ${{matrix.test_targets.PLATFORM_VERSION}}
     - name: Prepare simulator
       id: prepareSimulator
       if: steps.tvos.outputs.skip != 'true'
-      uses: futureware-tech/simulator-action@v6
+      uses: ./.github/actions/simulator-startup
       with:
-        model: '${{matrix.test_targets.DEVICE_NAME}}'
-        os: '${{matrix.test_targets.PLATFORM_NAME}}'
-        os_version: '${{matrix.test_targets.PLATFORM_VERSION}}'
-        shutdown_after_job: false
-        # Fresh runner, nothing to erase; erasing would also drop slim-simulator's disabled.plist
-        erase_before_boot: false
-        wait_for_boot: true
-        settle_timeout_seconds: 60
-        settle_cpu_threshold_percent: 30
+        platform: ${{matrix.test_targets.PLATFORM_NAME}}
+        model: ${{matrix.test_targets.DEVICE_NAME}}
+        version: ${{matrix.test_targets.PLATFORM_VERSION}}
 
     - run: npm run e2e-test
       name: Run functional tests

@@ -238,6 +238,48 @@ describe('RpcClientRealDevice', function () {
       assert.strictEqual(client.isConnected, false);
       assert.strictEqual(client.webInspectorService, undefined);
     });
+
+    it('rejects an in-flight command promptly when the message stream ends unexpectedly', async function () {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      attach(client, makeService(gen([], gate)));
+
+      const pending = client.send('Runtime.evaluate', {
+        appIdKey: 'PID:1',
+        pageIdKey: '1',
+        expression: '1 + 1',
+      });
+      await new Promise(setImmediate);
+      release();
+
+      await assert.rejects(pending, /disconnected/i);
+      assert.strictEqual(client.isConnected, false);
+      assert.deepStrictEqual(
+        client.messageHandler.eventNames().filter((e: string) => /^\d+$/.test(e)),
+        [],
+      );
+    });
+
+    it('rejects an in-flight command promptly with the stream error when the listener fails', async function () {
+      let fail!: (err: Error) => void;
+      const gate = new Promise<void>((_resolve, reject) => (fail = reject));
+      attach(client, makeService(gen([], gate)));
+
+      const pending = client.send('Runtime.evaluate', {
+        appIdKey: 'PID:1',
+        pageIdKey: '1',
+        expression: '1 + 1',
+      });
+      await new Promise(setImmediate);
+      fail(new Error('Frame exceeds maximum length'));
+
+      await assert.rejects(pending, /Frame exceeds maximum length/);
+      assert.strictEqual(client.isConnected, false);
+      assert.deepStrictEqual(
+        client.messageHandler.eventNames().filter((e: string) => /^\d+$/.test(e)),
+        [],
+      );
+    });
   });
 
   describe('connect', function () {

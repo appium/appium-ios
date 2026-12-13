@@ -1,7 +1,7 @@
 import {setDictionaryEntry} from '../../../../lib/dictionary.js';
 import {getLogger} from '../../../../lib/logger.js';
 import {parseBinaryPlist} from '../../../../lib/plist/index.js';
-import type {ProcessInfo} from '../../../../lib/types.js';
+import type {ProcessInfo} from '../../../types.js';
 import {MessageAux} from '../dtx-message.js';
 import {hasNSErrorIndicators} from '../utils.js';
 import {BaseInstrument} from './base-instrument.js';

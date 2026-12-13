@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [2.2.1](https://github.com/appium/appium-ios/compare/@appium/coresim@2.2.0...@appium/coresim@2.2.1) (2026-12-09)
+
+### Miscellaneous Chores
+
+* check package architecture with @appium/archward ([#296](https://github.com/appium/appium-ios/issues/296)) ([33ed6a6](https://github.com/appium/appium-ios/commit/33ed6a6ad16e69193b4feefa9c38fedb578cba82))
+
+
 ## [2.2.0](https://github.com/appium/appium-ios/compare/@appium/coresim@2.1.1...@appium/coresim@2.2.0) (2026-11-25)
 
 ### Features

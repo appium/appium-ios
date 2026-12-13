@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
+import {createBinaryPlist} from '../../../src/lib/plist/binary-plist-creator.js';
+import {parseBinaryPlist} from '../../../src/lib/plist/binary-plist-parser.js';
+import {createPlist as createXmlPlist} from '../../../src/lib/plist/plist-creator.js';
 import {parsePlist as parseXmlPlist} from '../../../src/lib/plist/plist-parser.js';
 import {
   findFirstReplacementCharacter,
@@ -329,6 +332,81 @@ describe('Plist Parser', function () {
       // Type assertion for empty dictionary
       const emptyDict = result.emptyDict as PlistDictionary;
       assert.strictEqual(Object.keys(emptyDict).length, 0);
+    });
+  });
+
+  describe('Integers', function () {
+    function parseInteger(text: string): PlistDictionary[string] {
+      return parseXmlPlist(`<plist version="1.0"><dict><key>value</key><integer>${text}</integer></dict></plist>`)
+        .value;
+    }
+
+    it('should parse integers a number holds exactly as numbers', function () {
+      for (const [text, value] of [
+        ['0', 0],
+        ['42', 42],
+        ['-42', -42],
+        ['+5', 5],
+        [' 7 ', 7],
+        ['9007199254740991', Number.MAX_SAFE_INTEGER],
+        ['-9007199254740991', Number.MIN_SAFE_INTEGER],
+        ['9007199254740992', 2 ** 53],
+        ['9223372036854775808', 2 ** 63],
+        ['-9223372036854775808', -(2 ** 63)],
+      ] as const) {
+        assert.strictEqual(parseInteger(text), value, text);
+      }
+    });
+
+    it('should parse integers a number cannot hold exactly as bigints', function () {
+      for (const [text, value] of [
+        ['9007199254740993', 2n ** 53n + 1n],
+        ['-9007199254740993', -(2n ** 53n) - 1n],
+        ['9223372036854775807', 2n ** 63n - 1n],
+        ['-9223372036854775807', -(2n ** 63n) + 1n],
+        ['18446744073709551615', 2n ** 64n - 1n],
+      ] as const) {
+        assert.strictEqual(parseInteger(text), value, text);
+      }
+    });
+
+    it('should parse integers the way the binary parser does', function () {
+      const obj = {small: 42, safe: Number.MAX_SAFE_INTEGER, past53: 2n ** 53n + 1n, nearMin: -(2n ** 63n) + 1n};
+      assert.deepStrictEqual(parseXmlPlist(createXmlPlist(obj)), parseBinaryPlist(createBinaryPlist(obj)));
+      assert.deepStrictEqual(parseXmlPlist(createXmlPlist(obj)), obj);
+    });
+
+    it('should parse hexadecimal integers', function () {
+      for (const [text, value] of [
+        ['0x1F', 31],
+        ['0XfF', 255],
+        ['-0x10', -16],
+        ['0xFFFFFFFFFFFFFFFF', 2n ** 64n - 1n],
+      ] as const) {
+        assert.strictEqual(parseInteger(text), value, text);
+      }
+    });
+
+    it('should parse integers too large for a number as bigints', function () {
+      for (const [text, value] of [
+        ['1' + '0'.repeat(309), 10n ** 309n],
+        ['-1' + '0'.repeat(309), -(10n ** 309n)],
+        ['0x' + 'f'.repeat(262), 16n ** 262n - 1n],
+      ] as const) {
+        assert.strictEqual(parseInteger(text), value, text.slice(0, 12));
+      }
+    });
+
+    it('should parse any other text with parseInt, as before', function () {
+      for (const [text, value] of [
+        ['12abc', 12],
+        ['3.7', 3],
+        ['1e3', 1],
+        ['0x', 0],
+      ] as const) {
+        assert.strictEqual(parseInteger(text), value, text);
+      }
+      assert.ok(Number.isNaN(parseInteger('abc')));
     });
   });
 });

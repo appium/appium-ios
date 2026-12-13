@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
 import type {PlistDictionary} from '../../../src/lib/types.js';
-import {InterfaceOrientation, SpringBoardService} from '../../../src/services/ios/springboard-service/index.js';
+import {SpringBoardService} from '../../../src/services/ios/springboard-service/index.js';
+import {InterfaceOrientation} from '../../../src/services/ios/springboard-service/types.js';
 import {
   type FakeShimDaemon,
   type ShimReply,

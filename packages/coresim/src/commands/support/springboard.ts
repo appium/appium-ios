@@ -2,7 +2,7 @@ import {once} from 'node:events';
 
 import {waitForCondition} from 'asyncbox';
 
-import type {NativeSimctl} from '../native-simctl.js';
+import type {NativeSimctl} from '../../native-simctl.js';
 
 const SPRINGBOARD_SERVICE = 'com.apple.SpringBoard';
 const SPRINGBOARD_RESTART_TIMEOUT_MS = 30000;

@@ -1,6 +1,7 @@
 import type {NativeSimctl} from '../native-simctl.js';
 import {SimDeviceState, type SimPermissionService, type SimPermissionStatus} from '../types.js';
-import {BulletinBoardStore, runCatchingAsync, SpringBoard, type NotificationsStatus} from '../utils/index.js';
+import {BulletinBoardStore, runCatchingAsync, type NotificationsStatus} from '../utils/index.js';
+import {SpringBoard} from './support/springboard.js';
 
 const NOTIFICATIONS_SERVICE = 'notifications';
 

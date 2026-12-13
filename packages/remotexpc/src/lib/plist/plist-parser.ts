@@ -3,7 +3,6 @@ import {DOMParser, type Element, Node} from '@xmldom/xmldom';
 import {setDictionaryEntry} from '../dictionary.js';
 import {getLogger} from '../logger.js';
 import type {PlistArray, PlistDictionary, PlistValue} from '../types.js';
-import {PlistService} from './plist-service.js';
 import {
   cleanXmlWithReplacementChar,
   ensureString,
@@ -14,6 +13,7 @@ import {
   removeExtraContentAfterPlist,
   trimBeforeXmlDeclaration,
 } from './utils.js';
+import {isVerboseErrorLoggingEnabled} from './verbose-logging.js';
 
 const errorLog = getLogger('PlistError');
 
@@ -34,7 +34,7 @@ export function parsePlist(xmlData: string | Buffer): PlistDictionary {
   }
 
   if (!isValidXml(xmlStr)) {
-    if (PlistService.isVerboseErrorLoggingEnabled()) {
+    if (isVerboseErrorLoggingEnabled()) {
       errorLog.debug(`Invalid XML: missing root element - XML content: ${xmlStr.substring(0, 200)}...`);
     }
     throw new Error('Invalid XML: missing root element or malformed XML');
@@ -87,7 +87,7 @@ export function parsePlist(xmlData: string | Buffer): PlistDictionary {
       case 'string':
         return node.textContent || '';
       case 'integer':
-        return parseInt(node.textContent || '0', 10);
+        return parseInteger(node.textContent || '0');
       case 'real':
         return parseFloat(node.textContent || '0');
       case 'true':
@@ -160,4 +160,22 @@ export function parsePlist(xmlData: string | Buffer): PlistDictionary {
 
     return result;
   }
+}
+
+/**
+ * Parses the text of an `<integer>` tag: a decimal or `0x` hexadecimal value with an optional
+ * sign, as plistlib and CoreFoundation read it. Like the binary parser, a value that a number
+ * cannot hold exactly, such as a 64-bit identifier past 2^53, is returned as a bigint.
+ * Any other text is parsed with `parseInt`, as before.
+ */
+function parseInteger(text: string): number | bigint {
+  const match = /^\s*([+-]?)(0[xX][\da-fA-F]+|\d+)\s*$/.exec(text);
+  if (!match) {
+    return parseInt(text, 10);
+  }
+  const magnitude = BigInt(match[2]);
+  const value = match[1] === '-' ? -magnitude : magnitude;
+  const numberValue = Number(value);
+  // past ~1.8e308 the number is Infinity, which BigInt() rejects: keep the exact bigint
+  return Number.isFinite(numberValue) && BigInt(numberValue) === value ? numberValue : value;
 }

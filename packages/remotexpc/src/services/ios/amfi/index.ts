@@ -1,8 +1,9 @@
 import {formatValue} from '../../../lib/format-error.js';
 import {LockdownStartServiceError} from '../../../lib/lockdown/index.js';
 import {getLogger} from '../../../lib/logger.js';
-import type {AmfiService as AmfiServiceInterface, PlistDictionary, PlistValue} from '../../../lib/types.js';
+import type {PlistDictionary, PlistValue} from '../../../lib/types.js';
 import type {ServiceConnection} from '../../../service-connection.js';
+import type {AmfiService as AmfiServiceInterface} from '../../types.js';
 import {BaseService} from '../base-service.js';
 import {MobileImageMounterService} from '../mobile-image-mounter/index.js';
 import {AmfiError, DeviceHasPasscodeSetError} from './errors.js';

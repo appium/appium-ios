@@ -1,5 +1,5 @@
 import {getLogger} from '../../../../lib/logger.js';
-import type {ConditionGroup} from '../../../../lib/types.js';
+import type {ConditionGroup} from '../../../types.js';
 import {MessageAux} from '../dtx-message.js';
 import {isPlainObject} from '../utils.js';
 import {BaseInstrument} from './base-instrument.js';

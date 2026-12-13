@@ -1,0 +1,74 @@
+// Component boundaries of packages/webdriveragent, checked by `archward` (see /AGENTS.md).
+// Each component owns the files in `metadata.paths`; each `a -> b` ALLOWS a to import b.
+model {
+  appium-webdriveragent = container 'appium-webdriveragent' {
+    utils = component 'utils' {
+      description 'Helpers for processes, platform, security, xctestrun and module lookup.'
+      metadata { paths 'lib/utils/**' }
+    }
+    check-dependencies = component 'check-dependencies.ts' {
+      description 'Verifies the Xcode/WDA prerequisites.'
+      metadata { paths 'lib/check-dependencies.ts' }
+    }
+    constants = component 'constants.ts' {
+      description 'Shared constants.'
+      metadata { paths 'lib/constants.ts' }
+    }
+    index = component 'index.ts' {
+      description 'Public entry point; re-exports only.'
+      metadata { paths 'lib/index.ts' }
+    }
+    logger = component 'logger.ts' {
+      description 'Package logger.'
+      metadata { paths 'lib/logger.ts' }
+    }
+    no-session-proxy = component 'no-session-proxy.ts' {
+      description 'WebDriver proxy that talks to WDA without a session.'
+      metadata { paths 'lib/no-session-proxy.ts' }
+    }
+    types = component 'types.ts' {
+      description 'Shared types.'
+      metadata { paths 'lib/types.ts' }
+    }
+    wda-strategies = component 'wda-strategies.ts' {
+      description 'Launch strategies per target (simulator, real device via xcodebuild or preinstalled).'
+      metadata { paths 'lib/wda-strategies.ts' }
+    }
+    webdriveragent = component 'webdriveragent.ts' {
+      description 'Main WebDriverAgent class: lifecycle of the WDA process and its proxy.'
+      metadata { paths 'lib/webdriveragent.ts' }
+    }
+    xcodebuild = component 'xcodebuild.ts' {
+      description 'Runs and monitors the xcodebuild process that hosts WDA.'
+      metadata { paths 'lib/xcodebuild.ts' }
+    }
+  }
+
+  appium-webdriveragent.check-dependencies -> appium-webdriveragent.utils
+  appium-webdriveragent.check-dependencies -> appium-webdriveragent.xcodebuild
+  appium-webdriveragent.index -> appium-webdriveragent.check-dependencies
+  appium-webdriveragent.index -> appium-webdriveragent.constants
+  appium-webdriveragent.index -> appium-webdriveragent.no-session-proxy
+  appium-webdriveragent.index -> appium-webdriveragent.types
+  appium-webdriveragent.index -> appium-webdriveragent.utils
+  appium-webdriveragent.index -> appium-webdriveragent.webdriveragent
+  appium-webdriveragent.utils -> appium-webdriveragent.constants
+  appium-webdriveragent.utils -> appium-webdriveragent.logger
+  appium-webdriveragent.utils -> appium-webdriveragent.types
+  appium-webdriveragent.wda-strategies -> appium-webdriveragent.no-session-proxy
+  appium-webdriveragent.wda-strategies -> appium-webdriveragent.types
+  appium-webdriveragent.wda-strategies -> appium-webdriveragent.utils
+  appium-webdriveragent.wda-strategies -> appium-webdriveragent.xcodebuild
+  appium-webdriveragent.webdriveragent -> appium-webdriveragent.constants
+  appium-webdriveragent.webdriveragent -> appium-webdriveragent.logger
+  appium-webdriveragent.webdriveragent -> appium-webdriveragent.no-session-proxy
+  appium-webdriveragent.webdriveragent -> appium-webdriveragent.types
+  appium-webdriveragent.webdriveragent -> appium-webdriveragent.utils
+  appium-webdriveragent.webdriveragent -> appium-webdriveragent.wda-strategies
+  appium-webdriveragent.webdriveragent -> appium-webdriveragent.xcodebuild
+  appium-webdriveragent.xcodebuild -> appium-webdriveragent.constants
+  appium-webdriveragent.xcodebuild -> appium-webdriveragent.logger
+  appium-webdriveragent.xcodebuild -> appium-webdriveragent.no-session-proxy
+  appium-webdriveragent.xcodebuild -> appium-webdriveragent.types
+  appium-webdriveragent.xcodebuild -> appium-webdriveragent.utils
+}

@@ -1,0 +1,480 @@
+// Component boundaries of packages/remotexpc, checked by `archward` (see /AGENTS.md).
+// Each component owns the files in `metadata.paths`; each `a -> b` ALLOWS a to import b.
+// Layers, bottom-up: util/types -> protocol (plist, remote-xpc, usbmux, tunnel, lockdown, ...) -> base-service ->
+// services (svc-*) -> services-registry -> index. `service-types` is the interface hub: services implement its
+// interfaces and it names the data types they define (type-only), so those edges are mutual by design.
+model {
+  appium-ios-remotexpc = container 'appium-ios-remotexpc' {
+    util = component 'util' {
+      description 'Logger, error formatting, dictionary and background-task helpers, shared constants.'
+      metadata { paths ['src/lib/logger.ts', 'src/lib/format-error.ts', 'src/lib/dictionary.ts', 'src/lib/background.ts', 'src/constants.ts'] }
+    }
+    types = component 'types' {
+      description 'Foundation types: plist, XPC, tunnel registry and lockdown info. Depends on nothing.'
+      metadata { paths 'src/lib/types.ts' }
+    }
+    plist = component 'plist' {
+      description 'Plist encoding and decoding (XML and binary) and the length-framed plist transport.'
+      metadata { paths 'src/lib/plist/**' }
+    }
+    pair-record = component 'pair-record' {
+      description 'Reads and processes device pair records.'
+      metadata { paths 'src/lib/pair-record/**' }
+    }
+    tss = component 'tss' {
+      description 'Apple TSS (signing server) client used when mounting images.'
+      metadata { paths 'src/lib/tss/**' }
+    }
+    remote-xpc = component 'remote-xpc' {
+      description 'RemoteXPC and HTTP/2 transport of CoreDevice (RSD) services.'
+      metadata { paths 'src/lib/remote-xpc/**' }
+    }
+    discovery = component 'discovery' {
+      description 'Bonjour/mDNS discovery of devices.'
+      metadata { paths 'src/lib/discovery/**' }
+    }
+    apple-tv = component 'apple-tv' {
+      description 'Apple TV pairing and tunnel establishment.'
+      metadata { paths 'src/lib/apple-tv/**' }
+    }
+    base-socket-service = component 'base-socket-service' {
+      description 'Base class of services that talk over a raw socket.'
+      metadata { paths 'src/base-socket-service.ts' }
+    }
+    base-plist-service = component 'base-plist-service' {
+      description 'Base class of services that talk plist over a socket.'
+      metadata { paths 'src/base-plist-service.ts' }
+    }
+    service-connection = component 'service-connection' {
+      description 'A started service connection (plist send/receive over its socket).'
+      metadata { paths 'src/service-connection.ts' }
+    }
+    usbmux = component 'usbmux' {
+      description 'usbmuxd client: device list, events and connections.'
+      metadata { paths 'src/lib/usbmux/**' }
+    }
+    tunnel = component 'tunnel' {
+      description 'Tunnel creation and the tunnel registry server/client.'
+      metadata { paths 'src/lib/tunnel/**' }
+    }
+    lockdown = component 'lockdown' {
+      description 'lockdownd client: sessions, values and service start.'
+      metadata { paths 'src/lib/lockdown/**' }
+    }
+    service-transport = component 'service-transport' {
+      description 'Picks the transport (usbmux, lockdown or tunnel) to reach a service.'
+      metadata { paths 'src/lib/service-transport/**' }
+    }
+    port-forwarding = component 'port-forwarding' {
+      description 'Forwards local ports to a device service port.'
+      metadata { paths 'src/lib/port-forwarding/**' }
+    }
+    base-service = component 'base-service' {
+      description 'Base class of all device services.'
+      metadata { paths 'src/services/ios/base-service.ts' }
+    }
+    service-types = component 'service-types' {
+      description 'Service-facing interfaces and option types.'
+      metadata { paths 'src/services/types.ts' }
+    }
+    services-registry = component 'services-registry' {
+      description 'Entry points that start services by name.'
+      metadata { paths ['src/services.ts', 'src/services/index.ts'] }
+    }
+    index = component 'index' {
+      description 'Public entry point; re-exports only.'
+      metadata { paths 'src/index.ts' }
+    }
+    xctest-runner = component 'xctest-runner' {
+      description 'XCUITest session runner and attachment handling; starts the services it needs through the registry.'
+      metadata { paths ['src/services/ios/testmanagerd/xcuitest.ts', 'src/services/ios/testmanagerd/xctest-attachment.ts'] }
+    }
+    svc-accessibility-audit = component 'svc-accessibility-audit' {
+      description 'Accessibility audit over the DVT channel.'
+      metadata { paths 'src/services/ios/accessibility-audit/**' }
+    }
+    svc-afc = component 'svc-afc' {
+      description 'Apple File Conduit: file access to the device media and app containers.'
+      metadata { paths 'src/services/ios/afc/**' }
+    }
+    svc-amfi = component 'svc-amfi' {
+      description 'AMFI: developer mode control.'
+      metadata { paths 'src/services/ios/amfi/**' }
+    }
+    svc-app-service = component 'svc-app-service' {
+      description 'CoreDevice app service: launch, list and signal processes.'
+      metadata { paths 'src/services/ios/app-service/**' }
+    }
+    svc-companion-proxy = component 'svc-companion-proxy' {
+      description 'Companion proxy: paired watch events and port forwarding.'
+      metadata { paths 'src/services/ios/companion-proxy/**' }
+    }
+    svc-configuration = component 'svc-configuration' {
+      description 'CoreDevice configuration service.'
+      metadata { paths 'src/services/ios/configuration/**' }
+    }
+    svc-core-device = component 'svc-core-device' {
+      description 'Base of the CoreDevice (RSD/XPC) services.'
+      metadata { paths 'src/services/ios/core-device/**' }
+    }
+    svc-crash-reports = component 'svc-crash-reports' {
+      description 'Pulls, watches and clears crash reports.'
+      metadata { paths 'src/services/ios/crash-reports/**' }
+    }
+    svc-device-control = component 'svc-device-control' {
+      description 'CoreDevice device control (reboot, sleep, ...).'
+      metadata { paths 'src/services/ios/device-control/**' }
+    }
+    svc-device-info = component 'svc-device-info' {
+      description 'CoreDevice device info.'
+      metadata { paths 'src/services/ios/device-info/**' }
+    }
+    svc-diagnostic-service = component 'svc-diagnostic-service' {
+      description 'Diagnostics relay: restart, shutdown and gestalt queries.'
+      metadata { paths 'src/services/ios/diagnostic-service/**' }
+    }
+    svc-display = component 'svc-display' {
+      description 'CoreDevice display service: screenshots and video of the screen.'
+      metadata { paths 'src/services/ios/display/**' }
+    }
+    svc-dvt = component 'svc-dvt' {
+      description 'Developer tools (DVT/DTX) channel and its instruments.'
+      metadata { paths 'src/services/ios/dvt/**' }
+    }
+    svc-file-service = component 'svc-file-service' {
+      description 'CoreDevice file service.'
+      metadata { paths 'src/services/ios/file-service/**' }
+    }
+    svc-hid-indigo = component 'svc-hid-indigo' {
+      description 'HID input events through the Indigo service.'
+      metadata { paths 'src/services/ios/hid-indigo/**' }
+    }
+    svc-house-arrest = component 'svc-house-arrest' {
+      description 'House arrest: access to an app container over AFC.'
+      metadata { paths 'src/services/ios/house-arrest/**' }
+    }
+    svc-installation-proxy = component 'svc-installation-proxy' {
+      description 'Installation proxy: install, list and uninstall apps.'
+      metadata { paths 'src/services/ios/installation-proxy/**' }
+    }
+    svc-misagent = component 'svc-misagent' {
+      description 'Misagent: provisioning profiles.'
+      metadata { paths 'src/services/ios/misagent/**' }
+    }
+    svc-mobile-config = component 'svc-mobile-config' {
+      description 'Mobile config: configuration profiles.'
+      metadata { paths 'src/services/ios/mobile-config/**' }
+    }
+    svc-mobile-image-mounter = component 'svc-mobile-image-mounter' {
+      description 'Mobile image mounter: developer disk images.'
+      metadata { paths 'src/services/ios/mobile-image-mounter/**' }
+    }
+    svc-notification-proxy = component 'svc-notification-proxy' {
+      description 'Notification proxy: posts and observes notifications.'
+      metadata { paths 'src/services/ios/notification-proxy/**' }
+    }
+    svc-pasteboard = component 'svc-pasteboard' {
+      description 'CoreDevice pasteboard.'
+      metadata { paths 'src/services/ios/pasteboard/**' }
+    }
+    svc-power-assertion = component 'svc-power-assertion' {
+      description 'Power assertions that keep the device awake.'
+      metadata { paths 'src/services/ios/power-assertion/**' }
+    }
+    svc-springboard-service = component 'svc-springboard-service' {
+      description 'SpringBoard services: interface orientation and icon state.'
+      metadata { paths 'src/services/ios/springboard-service/**' }
+    }
+    svc-syslog-service = component 'svc-syslog-service' {
+      description 'Syslog relay: streams device logs.'
+      metadata { paths 'src/services/ios/syslog-service/**' }
+    }
+    svc-testmanagerd = component 'svc-testmanagerd' {
+      description 'testmanagerd DTX connection and XCTest configuration building blocks.'
+      metadata { paths 'src/services/ios/testmanagerd/!(xcuitest|xctest-attachment).ts' }
+    }
+    svc-tunnel-service = component 'svc-tunnel-service' {
+      description 'Starts and tracks tunnels for a device.'
+      metadata { paths 'src/services/ios/tunnel-service/**' }
+    }
+    svc-webinspector = component 'svc-webinspector' {
+      description 'Web Inspector service connection.'
+      metadata { paths 'src/services/ios/webinspector/**' }
+    }
+    svc-zipconduit = component 'svc-zipconduit' {
+      description 'Zip conduit: streaming app installation.'
+      metadata { paths 'src/services/ios/zipconduit/**' }
+    }
+  }
+
+  appium-ios-remotexpc.apple-tv -> appium-ios-remotexpc.discovery
+  appium-ios-remotexpc.apple-tv -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.apple-tv -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.base-plist-service -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.base-plist-service -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.base-service -> appium-ios-remotexpc.lockdown
+  appium-ios-remotexpc.base-service -> appium-ios-remotexpc.service-connection
+  appium-ios-remotexpc.base-service -> appium-ios-remotexpc.service-transport
+  appium-ios-remotexpc.base-service -> appium-ios-remotexpc.tunnel
+  appium-ios-remotexpc.base-socket-service -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.discovery -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.apple-tv
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.lockdown
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.port-forwarding
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.remote-xpc
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.service-transport
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.service-types
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.services-registry
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-accessibility-audit
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-afc
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-amfi
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-app-service
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-configuration
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-core-device
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-device-control
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-device-info
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-display
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-dvt
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-file-service
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-hid-indigo
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-installation-proxy
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-pasteboard
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-power-assertion
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-syslog-service
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-testmanagerd
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-tunnel-service
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.svc-zipconduit
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.tunnel
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.usbmux
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.index -> appium-ios-remotexpc.xctest-runner
+  appium-ios-remotexpc.lockdown -> appium-ios-remotexpc.base-plist-service
+  appium-ios-remotexpc.lockdown -> appium-ios-remotexpc.pair-record
+  appium-ios-remotexpc.lockdown -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.lockdown -> appium-ios-remotexpc.service-connection
+  appium-ios-remotexpc.lockdown -> appium-ios-remotexpc.tunnel
+  appium-ios-remotexpc.lockdown -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.lockdown -> appium-ios-remotexpc.usbmux
+  appium-ios-remotexpc.lockdown -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.pair-record -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.plist -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.plist -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.port-forwarding -> appium-ios-remotexpc.tunnel
+  appium-ios-remotexpc.port-forwarding -> appium-ios-remotexpc.usbmux
+  appium-ios-remotexpc.remote-xpc -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.remote-xpc -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.service-connection -> appium-ios-remotexpc.base-plist-service
+  appium-ios-remotexpc.service-connection -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.service-connection -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.service-transport -> appium-ios-remotexpc.lockdown
+  appium-ios-remotexpc.service-transport -> appium-ios-remotexpc.tunnel
+  appium-ios-remotexpc.service-transport -> appium-ios-remotexpc.usbmux
+  appium-ios-remotexpc.service-transport -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.service-types -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.service-types -> appium-ios-remotexpc.service-connection
+  appium-ios-remotexpc.service-types -> appium-ios-remotexpc.svc-afc
+  appium-ios-remotexpc.service-types -> appium-ios-remotexpc.svc-companion-proxy
+  appium-ios-remotexpc.service-types -> appium-ios-remotexpc.svc-dvt
+  appium-ios-remotexpc.service-types -> appium-ios-remotexpc.svc-installation-proxy
+  appium-ios-remotexpc.service-types -> appium-ios-remotexpc.svc-misagent
+  appium-ios-remotexpc.service-types -> appium-ios-remotexpc.svc-mobile-config
+  appium-ios-remotexpc.service-types -> appium-ios-remotexpc.svc-power-assertion
+  appium-ios-remotexpc.service-types -> appium-ios-remotexpc.svc-springboard-service
+  appium-ios-remotexpc.service-types -> appium-ios-remotexpc.svc-syslog-service
+  appium-ios-remotexpc.service-types -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.service-types -> appium-ios-remotexpc.usbmux
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.service-transport
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.service-types
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-accessibility-audit
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-afc
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-amfi
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-app-service
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-companion-proxy
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-configuration
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-crash-reports
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-device-control
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-device-info
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-diagnostic-service
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-display
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-dvt
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-file-service
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-hid-indigo
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-house-arrest
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-installation-proxy
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-misagent
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-mobile-config
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-mobile-image-mounter
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-notification-proxy
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-pasteboard
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-power-assertion
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-springboard-service
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-syslog-service
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-testmanagerd
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-tunnel-service
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-webinspector
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.svc-zipconduit
+  appium-ios-remotexpc.services-registry -> appium-ios-remotexpc.tunnel
+  appium-ios-remotexpc.svc-accessibility-audit -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-accessibility-audit -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.svc-accessibility-audit -> appium-ios-remotexpc.svc-dvt
+  appium-ios-remotexpc.svc-accessibility-audit -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-afc -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-afc -> appium-ios-remotexpc.lockdown
+  appium-ios-remotexpc.svc-afc -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.svc-afc -> appium-ios-remotexpc.service-connection
+  appium-ios-remotexpc.svc-afc -> appium-ios-remotexpc.service-transport
+  appium-ios-remotexpc.svc-afc -> appium-ios-remotexpc.tunnel
+  appium-ios-remotexpc.svc-afc -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-afc -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-amfi -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-amfi -> appium-ios-remotexpc.lockdown
+  appium-ios-remotexpc.svc-amfi -> appium-ios-remotexpc.service-connection
+  appium-ios-remotexpc.svc-amfi -> appium-ios-remotexpc.service-types
+  appium-ios-remotexpc.svc-amfi -> appium-ios-remotexpc.svc-mobile-image-mounter
+  appium-ios-remotexpc.svc-amfi -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-amfi -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-app-service -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.svc-app-service -> appium-ios-remotexpc.remote-xpc
+  appium-ios-remotexpc.svc-app-service -> appium-ios-remotexpc.svc-core-device
+  appium-ios-remotexpc.svc-app-service -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-companion-proxy -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-companion-proxy -> appium-ios-remotexpc.lockdown
+  appium-ios-remotexpc.svc-companion-proxy -> appium-ios-remotexpc.port-forwarding
+  appium-ios-remotexpc.svc-companion-proxy -> appium-ios-remotexpc.service-connection
+  appium-ios-remotexpc.svc-companion-proxy -> appium-ios-remotexpc.service-types
+  appium-ios-remotexpc.svc-companion-proxy -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-companion-proxy -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-configuration -> appium-ios-remotexpc.remote-xpc
+  appium-ios-remotexpc.svc-configuration -> appium-ios-remotexpc.svc-core-device
+  appium-ios-remotexpc.svc-configuration -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-configuration -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-core-device -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-core-device -> appium-ios-remotexpc.remote-xpc
+  appium-ios-remotexpc.svc-core-device -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-core-device -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-crash-reports -> appium-ios-remotexpc.lockdown
+  appium-ios-remotexpc.svc-crash-reports -> appium-ios-remotexpc.service-types
+  appium-ios-remotexpc.svc-crash-reports -> appium-ios-remotexpc.svc-afc
+  appium-ios-remotexpc.svc-crash-reports -> appium-ios-remotexpc.svc-notification-proxy
+  appium-ios-remotexpc.svc-crash-reports -> appium-ios-remotexpc.svc-syslog-service
+  appium-ios-remotexpc.svc-crash-reports -> appium-ios-remotexpc.tunnel
+  appium-ios-remotexpc.svc-crash-reports -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-device-control -> appium-ios-remotexpc.svc-core-device
+  appium-ios-remotexpc.svc-device-control -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-device-info -> appium-ios-remotexpc.remote-xpc
+  appium-ios-remotexpc.svc-device-info -> appium-ios-remotexpc.svc-core-device
+  appium-ios-remotexpc.svc-device-info -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-diagnostic-service -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-diagnostic-service -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.svc-diagnostic-service -> appium-ios-remotexpc.service-connection
+  appium-ios-remotexpc.svc-diagnostic-service -> appium-ios-remotexpc.service-types
+  appium-ios-remotexpc.svc-diagnostic-service -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-diagnostic-service -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-display -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.svc-display -> appium-ios-remotexpc.remote-xpc
+  appium-ios-remotexpc.svc-display -> appium-ios-remotexpc.svc-core-device
+  appium-ios-remotexpc.svc-display -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-display -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-dvt -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-dvt -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.svc-dvt -> appium-ios-remotexpc.service-connection
+  appium-ios-remotexpc.svc-dvt -> appium-ios-remotexpc.service-types
+  appium-ios-remotexpc.svc-dvt -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-dvt -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-file-service -> appium-ios-remotexpc.port-forwarding
+  appium-ios-remotexpc.svc-file-service -> appium-ios-remotexpc.remote-xpc
+  appium-ios-remotexpc.svc-file-service -> appium-ios-remotexpc.svc-core-device
+  appium-ios-remotexpc.svc-file-service -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-file-service -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-hid-indigo -> appium-ios-remotexpc.svc-core-device
+  appium-ios-remotexpc.svc-hid-indigo -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-house-arrest -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-house-arrest -> appium-ios-remotexpc.svc-afc
+  appium-ios-remotexpc.svc-house-arrest -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-installation-proxy -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-installation-proxy -> appium-ios-remotexpc.service-connection
+  appium-ios-remotexpc.svc-installation-proxy -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-installation-proxy -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-misagent -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-misagent -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.svc-misagent -> appium-ios-remotexpc.service-connection
+  appium-ios-remotexpc.svc-misagent -> appium-ios-remotexpc.service-types
+  appium-ios-remotexpc.svc-misagent -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-mobile-config -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-mobile-config -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.svc-mobile-config -> appium-ios-remotexpc.service-connection
+  appium-ios-remotexpc.svc-mobile-config -> appium-ios-remotexpc.service-types
+  appium-ios-remotexpc.svc-mobile-config -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-mobile-config -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-mobile-image-mounter -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-mobile-image-mounter -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.svc-mobile-image-mounter -> appium-ios-remotexpc.service-connection
+  appium-ios-remotexpc.svc-mobile-image-mounter -> appium-ios-remotexpc.service-types
+  appium-ios-remotexpc.svc-mobile-image-mounter -> appium-ios-remotexpc.tss
+  appium-ios-remotexpc.svc-mobile-image-mounter -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-mobile-image-mounter -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-notification-proxy -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-notification-proxy -> appium-ios-remotexpc.service-connection
+  appium-ios-remotexpc.svc-notification-proxy -> appium-ios-remotexpc.service-types
+  appium-ios-remotexpc.svc-notification-proxy -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-notification-proxy -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-pasteboard -> appium-ios-remotexpc.remote-xpc
+  appium-ios-remotexpc.svc-pasteboard -> appium-ios-remotexpc.svc-core-device
+  appium-ios-remotexpc.svc-pasteboard -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-power-assertion -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-power-assertion -> appium-ios-remotexpc.service-connection
+  appium-ios-remotexpc.svc-power-assertion -> appium-ios-remotexpc.service-types
+  appium-ios-remotexpc.svc-power-assertion -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-power-assertion -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-springboard-service -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-springboard-service -> appium-ios-remotexpc.service-connection
+  appium-ios-remotexpc.svc-springboard-service -> appium-ios-remotexpc.service-types
+  appium-ios-remotexpc.svc-springboard-service -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-syslog-service -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-syslog-service -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.svc-syslog-service -> appium-ios-remotexpc.service-types
+  appium-ios-remotexpc.svc-syslog-service -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-syslog-service -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-testmanagerd -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-testmanagerd -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.svc-testmanagerd -> appium-ios-remotexpc.service-connection
+  appium-ios-remotexpc.svc-testmanagerd -> appium-ios-remotexpc.svc-dvt
+  appium-ios-remotexpc.svc-testmanagerd -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-testmanagerd -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-tunnel-service -> appium-ios-remotexpc.lockdown
+  appium-ios-remotexpc.svc-tunnel-service -> appium-ios-remotexpc.usbmux
+  appium-ios-remotexpc.svc-tunnel-service -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-webinspector -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-webinspector -> appium-ios-remotexpc.service-connection
+  appium-ios-remotexpc.svc-webinspector -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-webinspector -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.svc-zipconduit -> appium-ios-remotexpc.base-service
+  appium-ios-remotexpc.svc-zipconduit -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.svc-zipconduit -> appium-ios-remotexpc.service-transport
+  appium-ios-remotexpc.svc-zipconduit -> appium-ios-remotexpc.svc-afc
+  appium-ios-remotexpc.svc-zipconduit -> appium-ios-remotexpc.tunnel
+  appium-ios-remotexpc.svc-zipconduit -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.svc-zipconduit -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.tss -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.tss -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.tss -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.tunnel -> appium-ios-remotexpc.remote-xpc
+  appium-ios-remotexpc.tunnel -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.tunnel -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.usbmux -> appium-ios-remotexpc.base-socket-service
+  appium-ios-remotexpc.usbmux -> appium-ios-remotexpc.pair-record
+  appium-ios-remotexpc.usbmux -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.usbmux -> appium-ios-remotexpc.types
+  appium-ios-remotexpc.usbmux -> appium-ios-remotexpc.util
+  appium-ios-remotexpc.xctest-runner -> appium-ios-remotexpc.plist
+  appium-ios-remotexpc.xctest-runner -> appium-ios-remotexpc.service-types
+  appium-ios-remotexpc.xctest-runner -> appium-ios-remotexpc.services-registry
+  appium-ios-remotexpc.xctest-runner -> appium-ios-remotexpc.svc-dvt
+  appium-ios-remotexpc.xctest-runner -> appium-ios-remotexpc.svc-file-service
+  appium-ios-remotexpc.xctest-runner -> appium-ios-remotexpc.svc-installation-proxy
+  appium-ios-remotexpc.xctest-runner -> appium-ios-remotexpc.svc-testmanagerd
+  appium-ios-remotexpc.xctest-runner -> appium-ios-remotexpc.util
+}

@@ -194,6 +194,7 @@ export class RpcClientRealDevice extends RpcClient {
     const service = this.webInspectorService;
 
     this.messageListenerTask = (async () => {
+      let streamError: Error | undefined;
       try {
         for await (const message of service.listenMessage()) {
           if (this.webInspectorService !== service) {
@@ -209,6 +210,7 @@ export class RpcClientRealDevice extends RpcClient {
       } catch (err: any) {
         if (this.webInspectorService === service) {
           log.error('Error in message listener', err);
+          streamError = err instanceof Error ? err : new Error(String(err));
         }
       } finally {
         // the stream ended on its own: flag the client as disconnected instead of letting commands time out.
@@ -216,7 +218,7 @@ export class RpcClientRealDevice extends RpcClient {
         if (this.webInspectorService === service) {
           log.warn('The WebInspector message stream has ended');
           this.isListening = false;
-          this.isConnected = false;
+          this.failConnection(streamError);
         }
       }
     })();

@@ -3,8 +3,9 @@ import {util} from '@appium/support';
 import {formatError, formatValue} from '../../../lib/format-error.js';
 import {getLogger} from '../../../lib/logger.js';
 import {PlistServiceDecoder} from '../../../lib/plist/plist-decoder.js';
-import type {DiagnosticsService as DiagnosticsServiceInterface, PlistDictionary} from '../../../lib/types.js';
+import type {PlistDictionary} from '../../../lib/types.js';
 import type {ServiceConnection} from '../../../service-connection.js';
+import type {DiagnosticsService as DiagnosticsServiceInterface} from '../../types.js';
 import {BaseService} from '../base-service.js';
 
 const log = getLogger('DiagnosticService');

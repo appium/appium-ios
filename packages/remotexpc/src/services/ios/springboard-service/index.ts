@@ -1,13 +1,8 @@
-import {type PlistDictionary, type SpringboardService as SpringboardInterface} from '../../../lib/types.js';
+import {type PlistDictionary} from '../../../lib/types.js';
 import {type ServiceConnection} from '../../../service-connection.js';
+import {type SpringboardService as SpringboardInterface} from '../../types.js';
 import {BaseService} from '../base-service.js';
-
-enum InterfaceOrientation {
-  PORTRAIT = 1, // 0 degrees (default)
-  PORTRAIT_UPSIDE_DOWN = 2, // 180 degrees
-  LANDSCAPE = 3, // 90 degrees clockwise
-  LANDSCAPE_HOME_TO_LEFT = 4, // 270 degrees clockwise
-}
+import type {InterfaceOrientation} from './types.js';
 
 class SpringBoardService extends BaseService implements SpringboardInterface {
   static readonly RSD_SERVICE_NAME = 'com.apple.springboardservices.shim.remote';
@@ -186,4 +181,4 @@ class SpringBoardService extends BaseService implements SpringboardInterface {
   }
 }
 
-export {SpringBoardService, InterfaceOrientation};
+export {SpringBoardService};

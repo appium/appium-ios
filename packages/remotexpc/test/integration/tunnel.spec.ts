@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {afterEach, before, describe, it} from 'node:test';
 
-import type {SyslogService as ISyslogService} from '../../src/lib/types.js';
 import {startSyslogBinaryService, startSyslogTextService} from '../../src/services.js';
 import type {Service} from '../../src/services/ios/base-service.js';
+import type {SyslogService as ISyslogService} from '../../src/services/types.js';
 import {requireDeviceUdid} from './helpers/device.js';
 
 function registerCommonSyslogTests(

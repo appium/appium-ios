@@ -28,6 +28,7 @@ src/
                     # error conversion, JS<->NSObject value conversion, and a TCC.db (privacy) accessor
   native-simctl.ts # NativeSimctl core (construction, service-context/device lookup)
   commands/        # NativeSimctl's public methods, grouped by topic, mixed into the class
+    support/       # helpers bound to a NativeSimctl client (SpringBoard, display cache), used only by commands
   utils/           # small dependency-free helpers shared by native-simctl.ts and commands/*.ts
   types.ts         # public types + internal shapes describing the native addon's exports
   errors.ts        # typed error classes + mapping from raw addon errors

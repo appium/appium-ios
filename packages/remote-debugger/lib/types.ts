@@ -1,6 +1,28 @@
 import type {StringRecord, AppiumLogger} from '@appium/types';
 
-import type {WebInspectorPageSettings} from './page-overrides.js';
+/** Page settings checked on iPadOS 27.2 Safari and iOS 27.2 Simulator; see docs/web-inspector-settings.md. */
+export type PageSettingName =
+  | 'AuthorAndUserStylesEnabled'
+  | 'ImagesEnabled'
+  | 'ScriptEnabled'
+  | 'WebSecurityEnabled'
+  | 'MediaCaptureRequiresSecureConnection'
+  | 'ICECandidateFilteringEnabled';
+export type PageSettings = Partial<Record<PageSettingName, boolean>>;
+
+export interface UserPreferenceValues {
+  PrefersReducedMotion: 'Reduce' | 'NoPreference';
+  PrefersContrast: 'More' | 'NoPreference';
+  PrefersColorScheme: 'Light' | 'Dark';
+}
+export type UserPreferenceName = keyof UserPreferenceValues;
+export type PageUserPreferences = {[Name in UserPreferenceName]?: UserPreferenceValues[Name]};
+
+export interface WebInspectorPageSettings {
+  pageSettings?: PageSettings;
+  userPreferences?: PageUserPreferences;
+  userAgent?: string;
+}
 
 export interface AppInfo {
   id: string;

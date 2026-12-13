@@ -1,5 +1,7 @@
 import {util} from '@appium/support';
 
+import type {PageSettingName, UserPreferenceName, UserPreferenceValues, WebInspectorPageSettings} from './types.js';
+
 /** Web Inspector methods shared by initial policy construction and runtime updates. */
 export const PAGE_OVERRIDE_METHODS = {
   setting: 'Page.overrideSetting',
@@ -19,29 +21,26 @@ export const PAGE_SETTING_NAMES = [
   'WebSecurityEnabled',
   'MediaCaptureRequiresSecureConnection',
   'ICECandidateFilteringEnabled',
-] as const;
-
-export type PageSettingName = (typeof PAGE_SETTING_NAMES)[number];
-export type PageSettings = Partial<Record<PageSettingName, boolean>>;
+] as const satisfies readonly PageSettingName[];
 
 export const USER_PREFERENCE_VALUES = {
   PrefersReducedMotion: ['Reduce', 'NoPreference'],
   PrefersContrast: ['More', 'NoPreference'],
   PrefersColorScheme: ['Light', 'Dark'],
-} as const;
+} as const satisfies {[Name in UserPreferenceName]: readonly UserPreferenceValues[Name][]};
 
-export type UserPreferenceName = keyof typeof USER_PREFERENCE_VALUES;
-export type PageUserPreferences = {
-  [Name in UserPreferenceName]?: (typeof USER_PREFERENCE_VALUES)[Name][number];
-};
+// Compile-time guards: the lists above must cover every name and value declared in types.ts.
+type AssertTrue<T extends true> = T;
+type _AllSettingsListed = AssertTrue<[PageSettingName] extends [(typeof PAGE_SETTING_NAMES)[number]] ? true : false>;
+type _AllPreferenceValuesListed = AssertTrue<
+  {
+    [Name in UserPreferenceName]: [UserPreferenceValues[Name]] extends [(typeof USER_PREFERENCE_VALUES)[Name][number]]
+      ? true
+      : false;
+  }[UserPreferenceName]
+>;
 
 export const WEB_INSPECTOR_SETTING_KEYS = ['pageSettings', 'userPreferences', 'userAgent'] as const;
-
-export interface WebInspectorPageSettings {
-  pageSettings?: PageSettings;
-  userPreferences?: PageUserPreferences;
-  userAgent?: string;
-}
 
 export interface PageOverride {
   method: (typeof PAGE_OVERRIDE_METHODS)[keyof typeof PAGE_OVERRIDE_METHODS];

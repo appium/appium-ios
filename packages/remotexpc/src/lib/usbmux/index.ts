@@ -13,29 +13,8 @@ import type {PlistDictionary} from '../types.js';
 import {type DecodedUsbmux, UsbmuxDecoder} from '../usbmux/usbmux-decoder.js';
 import {UsbmuxEncoder} from '../usbmux/usbmux-encoder.js';
 import {type UsbmuxDeviceEvent, UsbmuxDeviceEventStream} from './device-event-stream.js';
+import type {Device} from './types.js';
 import {prioritizeUsbOverNetworkForDuplicateUdids} from './utils.js';
-
-/**
- * Interface for device properties
- */
-export interface DeviceProperties {
-  ConnectionSpeed: number;
-  ConnectionType: string;
-  DeviceID: number;
-  LocationID: number;
-  ProductID: number;
-  SerialNumber: string;
-  USBSerialNumber: string;
-}
-
-/**
- * Interface for a device
- */
-export interface Device {
-  DeviceID: number;
-  MessageType: string;
-  Properties: DeviceProperties;
-}
 
 export type {UsbmuxAttachEvent, UsbmuxDetachEvent, UsbmuxDeviceEvent} from './device-event-stream.js';
 

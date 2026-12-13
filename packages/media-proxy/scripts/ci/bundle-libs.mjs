@@ -10,6 +10,7 @@ import {parseArgs} from 'node:util';
 import {run} from './run.mjs';
 
 const PACKAGE_ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const CHECK_VAAPI_DEPS = fileURLToPath(new URL('./check-vaapi-deps.sh', import.meta.url));
 
 // Versioned runtime names only (e.g. libavcodec-appium.62.dylib), not dev symlinks. The -appium suffix
 // (build-ffmpeg.sh) keeps the libs from being mistaken for another FFmpeg loaded in the same process.
@@ -72,12 +73,18 @@ async function bundleLib({name, path}, dest) {
 }
 
 async function main() {
-  const {values} = parseArgs({options: {dest: {type: 'string'}}});
+  const {values} = parseArgs({options: {dest: {type: 'string'}, check: {type: 'boolean'}}});
   const {target, source, dest} = resolvePaths(values);
   if (!(await exists(source))) {
     throw new Error(`No FFmpeg build for ${target} in ${source}; run scripts/ci/build-ffmpeg.sh first.`);
   }
   const libs = await findRuntimeLibs(source);
+  if (process.platform === 'linux' && !values.dest) {
+    await run('bash', [CHECK_VAAPI_DEPS, 'absent', ...libs.map((lib) => lib.path)]);
+  }
+  if (values.check) {
+    return;
+  }
   await mkdir(dest, {recursive: true});
   for (const lib of libs) {
     await bundleLib(lib, dest);

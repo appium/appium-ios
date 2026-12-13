@@ -1,11 +1,7 @@
 import {getLogger} from '../../../lib/logger.js';
-import type {
-  EmptyObject,
-  NotificationProxyService as NotificationProxyServiceInterface,
-  PlistDictionary,
-  PlistMessage,
-} from '../../../lib/types.js';
+import type {EmptyObject, PlistDictionary, PlistMessage} from '../../../lib/types.js';
 import {type ServiceConnection} from '../../../service-connection.js';
+import type {NotificationProxyService as NotificationProxyServiceInterface} from '../../types.js';
 import {BaseService, type BaseServiceOptions} from '../base-service.js';
 
 const log = getLogger('NotificationProxyService');

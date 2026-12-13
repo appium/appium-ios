@@ -1,8 +1,8 @@
 import {LRUCache} from 'lru-cache';
 
-import type {NativeSimctl} from '../native-simctl.js';
-import {SimDeviceState, type DisplayId, type NativeDeviceHandle} from '../types.js';
-import {resolveDisplayPortId} from './display.js';
+import type {NativeSimctl} from '../../native-simctl.js';
+import {SimDeviceState, type DisplayId, type NativeDeviceHandle} from '../../types.js';
+import {resolveDisplayPortId} from '../../utils/index.js';
 
 const MAX_CACHED_DEVICES = 32;
 interface CachedDisplay {

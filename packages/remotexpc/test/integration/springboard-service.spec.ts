@@ -3,9 +3,9 @@ import {after, before, describe, it} from 'node:test';
 
 import {logger} from '@appium/support';
 
-import type {SpringboardService} from '../../src/lib/types.js';
 import * as Services from '../../src/services.js';
-import {InterfaceOrientation} from '../../src/services/ios/springboard-service/index.js';
+import {InterfaceOrientation} from '../../src/services/ios/springboard-service/types.js';
+import type {SpringboardService} from '../../src/services/types.js';
 import {requireDeviceUdid} from './helpers/device.js';
 
 const log = logger.getLogger('SpringBoardService.test');

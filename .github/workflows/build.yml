@@ -66,7 +66,8 @@ jobs:
           # still gets built here. packages/devicectl has no native code and no in-monorepo deps.
           # packages/simctl has no native code; its unit tests mock simctl, its e2e needs a real simulator.
           # packages/webdriveragent's unit tests are TS-only (its Xcode/functional suites have their own CI).
-          install-command: npm ci --workspace=packages/xcode --workspace=packages/uicatalog --workspace=packages/simulator --workspace=packages/devicectl --workspace=packages/simctl --workspace=packages/webdriveragent --include-workspace-root --foreground-scripts
+          # packages/detox-plugin must be installed to be built; otherwise its test run finds no compiled specs.
+          install-command: npm ci --workspace=packages/xcode --workspace=packages/uicatalog --workspace=packages/simulator --workspace=packages/devicectl --workspace=packages/simctl --workspace=packages/webdriveragent --workspace=packages/detox-plugin --include-workspace-root --foreground-scripts
           run-build: 'true'
       - name: Run unit tests
         env:
@@ -89,6 +90,8 @@ jobs:
         # aligned instead of each drifting to whatever "macos-latest" happens to ship by default.
         combo: ${{ fromJSON(needs.xcode_matrix.outputs.matrix) }}
     runs-on: ${{ matrix.combo.image }}
+    # Backstop for a stuck simulator; the slowest runs take ~40 minutes
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - name: Select Xcode ${{ matrix.combo.xcodeVersion }}
@@ -99,13 +102,19 @@ jobs:
         uses: ./.github/actions/setup-build
         with:
           node-version: lts/*
-          # Scoped to skip packages/tuntap's native (node-gyp) install - discover-affected-packages.mjs
-          # never selects it (no real test:e2e script) and it has its own dedicated CI.
-          # packages/simulator pulls in packages/coresim's native addon transitively.
-          # packages/devicectl's own e2e test only ever runs manually (outside CI - see its own
-          # test/e2e spec), so it's harmless in this matrix even when selected.
-          install-command: npm ci --workspace=packages/xcode --workspace=packages/uicatalog --workspace=packages/simulator --workspace=packages/devicectl --workspace=packages/simctl --workspace=packages/webdriveragent --include-workspace-root --foreground-scripts
+          # Only the package under test, plus packages/xcode, which the root build (tsc -b) compiles.
+          # Its workspace dependencies come along: e.g. packages/simulator pulls in packages/coresim's
+          # native addon, but packages/xcode and packages/simctl never build it.
+          install-command: npm ci --workspace=packages/xcode --workspace=packages/${{ matrix.package_dir }} --include-workspace-root --foreground-scripts
           run-build: 'true'
+      # packages/xcode's tests only need the Xcode tools, not a simulator
+      - name: Start simulator
+        id: simulator
+        if: ${{ matrix.package_dir != 'xcode' }}
+        uses: ./.github/actions/simulator-startup
+        with:
+          model: ${{ matrix.combo.deviceName }}
+          version: ${{ matrix.combo.iosVersion }}
       - name: Run E2E tests for ${{ matrix.package_dir }}
         env:
           # Consumed by packages/simulator's functional specs (MOBILE_OS_VERSION/MOBILE_DEVICE_NAME
@@ -114,6 +123,9 @@ jobs:
           MOBILE_OS_VERSION: ${{ matrix.combo.iosVersion }}
           MOBILE_DEVICE_NAME: ${{ matrix.combo.deviceName }}
           XCODE_VERSION: ${{ matrix.combo.xcodeVersion }}
+          # The simulator booted above is shared by the tests: they must not shut it down, erase it or
+          # kill it (see packages/simulator/test/functional/helpers.ts)
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
         run: |
           set -o pipefail
           cd "packages/${{ matrix.package_dir }}"
@@ -134,5 +146,7 @@ jobs:
           run-build: 'false'
       - name: Lint
         run: npm run lint
+      - name: Check architecture
+        run: npm run arch:check
       - name: Format check
         run: npm run format:check

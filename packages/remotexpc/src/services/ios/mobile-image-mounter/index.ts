@@ -6,11 +6,9 @@ import {Readable} from 'node:stream';
 import {getLogger} from '../../../lib/logger.js';
 import {parseXmlPlist} from '../../../lib/plist/index.js';
 import {getManifestFromTSS} from '../../../lib/tss/index.js';
-import type {
-  MobileImageMounterService as MobileImageMounterServiceInterface,
-  PlistDictionary,
-} from '../../../lib/types.js';
+import type {PlistDictionary} from '../../../lib/types.js';
 import {type ServiceConnection} from '../../../service-connection.js';
+import type {MobileImageMounterService as MobileImageMounterServiceInterface} from '../../types.js';
 import {BaseService} from '../base-service.js';
 
 const log = getLogger('MobileImageMounterService');

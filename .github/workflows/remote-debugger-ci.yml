@@ -5,9 +5,9 @@ name: remote-debugger CI
 # functional/atoms e2e suites need a real macOS/Xcode/simulator toolchain the rest of the
 # monorepo's CI doesn't - it stays out of build.yml entirely.
 #
-# Unlike the standalone repo's functional-test.yml/verify-atoms.yml, the e2e job here no longer
-# boots the simulator via futureware-tech/simulator-action + `open Simulator.app` -
-# test/functional/rd-fixture.ts already creates/boots/tears down the simulator itself via
+# Unlike the standalone repo's functional-test.yml/verify-atoms.yml, the e2e job here uses the
+# shared simulator-startup action instead of its own simulator-action + `open Simulator.app`
+# steps - test/functional/rd-fixture.ts creates/boots/tears down its own simulator via
 # @appium/coresim, the same way packages/xcode's and packages/simulator's own e2e suites do. That
 # also lets it share the same Xcode/iOS-runtime/device-name matrix as those two (see
 # ios-xcode-matrix.yml) instead of carrying its own separate copy.
@@ -87,6 +87,8 @@ jobs:
       matrix:
         combo: ${{ fromJSON(needs.xcode_matrix.outputs.matrix) }}
     runs-on: ${{ matrix.combo.image }}
+    # Backstop for a stuck simulator; the slowest runs take ~40 minutes
+    timeout-minutes: 75
     env:
       PLATFORM_VERSION: ${{ matrix.combo.iosVersion }}
       DEVICE_NAME: ${{ matrix.combo.deviceName }}
@@ -103,21 +105,33 @@ jobs:
           node-version: lts/*
       - name: Install and build
         run: npm ci --foreground-scripts
+      - name: Start simulator
+        id: simulator
+        uses: ./.github/actions/simulator-startup
+        with:
+          model: ${{ matrix.combo.deviceName }}
+          version: ${{ matrix.combo.iosVersion }}
       - name: Safari E2E Tests
         uses: nick-fields/retry@v4
         with:
           timeout_minutes: 40
           max_attempts: 2
           command: npm run test:e2e --workspace packages/remote-debugger
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
       - name: Web Inspector Page Settings E2E Tests
         uses: nick-fields/retry@v4
         with:
           timeout_minutes: 40
           max_attempts: 2
           command: npm run test:e2e:web-inspector-settings --workspace packages/remote-debugger
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
       - name: Atoms E2E Tests
         uses: nick-fields/retry@v4
         with:
           timeout_minutes: 40
           max_attempts: 2
           command: npm run test:e2e:atoms --workspace packages/remote-debugger
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
