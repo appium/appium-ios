@@ -430,7 +430,7 @@ static NSString *const FB_KEY_ACTIONS = @"actions";
 // Zero-duration pauses do not separate keys into groups
 static BOOL FBIsZeroPause(FBW3CKeyItem *item)
 {
-  return [item isKindOfClass:FBKeyPauseItem.class] && 0 == ((FBKeyPauseItem *)item).duration;
+  return [item isKindOfClass:FBKeyPauseItem.class] && fabs(((FBKeyPauseItem *)item).duration) < DBL_EPSILON;
 }
 
 @implementation FBKeyUpItem : FBW3CKeyItem
@@ -1025,7 +1025,10 @@ static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
         // The NULL key releases all the pressed modifiers
         for (NSString *value in pressedByValue.allKeys) {
           if ([FBToMetaModifier(value) unsignedIntegerValue] > 0) {
-            [pressedItems removeObject:pressedByValue[value]];
+            FBKeyDownItem *pressed = pressedByValue[value];
+            if (nil != pressed) {
+              [pressedItems removeObject:pressed];
+            }
             [pressedByValue removeObjectForKey:value];
             [releasedByNull addObject:value];
           }
@@ -1239,24 +1242,20 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
 
     XCPointerEventPath *path;
     BOOL begins = NO, ends = NO;
-    switch (action.kind) {
-      case FBKeyActionKindModifiers:
-        path = [self.class modifiersPathWithFlags:action.modifierFlags];
-        begins = 0 == heldFlags;
-        ends = 0 == action.modifierFlags;
-        heldFlags = action.modifierFlags;
-        break;
-      case FBKeyActionKindText:
-        path = [[XCPointerEventPath alloc] initForTextInput];
-        [path typeText:action.value
-              atOffset:0
-           typingSpeed:FBConfiguration.sharedInstance.maxTypingFrequency
-          shouldRedact:YES];
-        break;
-      default:
-        path = [[XCPointerEventPath alloc] initForTextInput];
-        [path typeKey:action.value modifiers:action.modifierFlags atOffset:0];
-        break;
+    if (FBKeyActionKindModifiers == action.kind) {
+      path = [self.class modifiersPathWithFlags:action.modifierFlags];
+      begins = 0 == heldFlags;
+      ends = 0 == action.modifierFlags;
+      heldFlags = action.modifierFlags;
+    } else if (FBKeyActionKindText == action.kind) {
+      path = [[XCPointerEventPath alloc] initForTextInput];
+      [path typeText:action.value
+            atOffset:0
+         typingSpeed:FBConfiguration.sharedInstance.maxTypingFrequency
+        shouldRedact:YES];
+    } else {
+      path = [[XCPointerEventPath alloc] initForTextInput];
+      [path typeKey:action.value modifiers:action.modifierFlags atOffset:0];
     }
     FBKeyActionStep *step = [self keyStepWithPath:path beginsPersistentState:begins endsPersistentState:ends error:error];
     if (nil == step) {

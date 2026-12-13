@@ -108,12 +108,12 @@ const CGFloat FBMaxCompressionQuality = 1.0f;
                                   fixOrientation:(BOOL)fixOrientation
                               desiredOrientation:(nullable NSNumber *)orientation
 {
-  scalingFactor = MAX(FBMinScalingFactor, MIN(FBMaxScalingFactor, scalingFactor));
   @autoreleasepool {
 #if TARGET_OS_WATCH
     // UIGraphicsImageRenderer is unavailable and the watch screen doesn't rotate, so skip both.
     return [uti conformsToType:UTTypePNG] ? FBToPngData(imageData) : FBToJpegData(imageData, compressionQuality);
 #else
+    scalingFactor = MAX(FBMinScalingFactor, MIN(FBMaxScalingFactor, scalingFactor));
     BOOL usesScaling = scalingFactor > 0.0 && scalingFactor < FBMaxScalingFactor;
     if (!usesScaling && !fixOrientation) {
       return [uti conformsToType:UTTypePNG] ? FBToPngData(imageData) : FBToJpegData(imageData, compressionQuality);
