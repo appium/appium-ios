@@ -5,7 +5,7 @@ import * as sinon from 'sinon';
 
 import {TunnelAvailabilityError} from '../../../src/lib/tunnel/errors.js';
 import {TunnelApiClient} from '../../../src/lib/tunnel/tunnel-api-client.js';
-import type {TunnelRegistryEntry} from '../../../src/lib/types.js';
+import type {TunnelRegistry, TunnelRegistryEntry} from '../../../src/lib/types.js';
 
 const BASE_URL = 'http://127.0.0.1:42314/remotexpc/tunnels';
 const UDID = '00008110-001A2B3C4D5E801E';
@@ -23,7 +23,7 @@ const ENTRY: TunnelRegistryEntry = {
   lastUpdated: 1_765_500_000_000,
 };
 
-const REGISTRY = {
+const REGISTRY: TunnelRegistry = {
   tunnels: {[UDID]: ENTRY},
   metadata: {lastUpdated: '2026-12-12T00:00:00.000Z', totalTunnels: 1, activeTunnels: 1},
 };
@@ -37,6 +37,7 @@ function serverResponse(status: number, statusText: string, body: Record<string,
 }
 
 const notFound = () => serverResponse(404, 'Not Found', {error: `Tunnel not found for UDID: ${UDID}`});
+const registryServerError = () => serverResponse(500, 'Internal Server Error', {error: 'Failed to get tunnels'});
 const serverError = () => serverResponse(500, 'Internal Server Error', {error: 'Failed to get tunnel'});
 
 describe('TunnelApiClient', function () {
@@ -172,9 +173,9 @@ describe('TunnelApiClient', function () {
       await assertTimesOutAt(client.getTunnelByUdid(UDID), 2500);
     });
 
-    it('aborts a getTunnelByUdid call with waitMs 0 after the configured timeoutMs', async function () {
-      const client = new TunnelApiClient(BASE_URL, {strict: true, timeoutMs: 2500});
-      await assertTimesOutAt(client.getTunnelByUdid(UDID, {waitMs: 0}), 2500);
+    it('aborts a plain request after 10 seconds when no timeoutMs is given', async function () {
+      const client = new TunnelApiClient(BASE_URL, {strict: true});
+      await assertTimesOutAt(client.getTunnelByUdid(UDID), 10_000);
     });
 
     it('gives a long poll its waitMs plus one second before aborting', async function () {
@@ -185,6 +186,23 @@ describe('TunnelApiClient', function () {
     it('gives refreshServiceCatalog its timeoutMs plus ten seconds before aborting', async function () {
       const client = new TunnelApiClient(BASE_URL, {strict: true, timeoutMs: 2500});
       await assertTimesOutAt(client.refreshServiceCatalog(UDID), 12_500);
+    });
+
+    it('gives refreshServiceCatalog 20 seconds when no timeoutMs is given', async function () {
+      const client = new TunnelApiClient(BASE_URL, {strict: true});
+      await assertTimesOutAt(client.refreshServiceCatalog(UDID), 20_000);
+    });
+
+    it('clears the timeout timer once the response arrives', async function () {
+      fetchStub.resolves(serverResponse(200, 'OK', {...ENTRY}));
+      assert.ok(await new TunnelApiClient(BASE_URL).getTunnelByUdid(UDID));
+      assert.strictEqual(clock.countTimers(), 0);
+    });
+
+    it('clears the timeout timer once fetch fails', async function () {
+      fetchStub.rejects(new TypeError('fetch failed'));
+      assert.strictEqual(await new TunnelApiClient(BASE_URL).getTunnelByUdid(UDID), null);
+      assert.strictEqual(clock.countTimers(), 0);
     });
   });
 
@@ -202,6 +220,14 @@ describe('TunnelApiClient', function () {
       fetchStub.resolves(notFound());
       assert.strictEqual(await new TunnelApiClient(BASE_URL).getTunnelConnection(UDID), null);
     });
+
+    it('throws a TunnelAvailabilityError on 500 when strict', async function () {
+      fetchStub.resolves(serverError());
+      await assert.rejects(
+        new TunnelApiClient(BASE_URL, {strict: true}).getTunnelConnection(UDID),
+        TunnelAvailabilityError,
+      );
+    });
   });
 
   describe('hasTunnel', function () {
@@ -213,6 +239,11 @@ describe('TunnelApiClient', function () {
     it('returns false when the tunnel is not found', async function () {
       fetchStub.resolves(notFound());
       assert.strictEqual(await new TunnelApiClient(BASE_URL).hasTunnel(UDID), false);
+    });
+
+    it('throws a TunnelAvailabilityError on 500 when strict', async function () {
+      fetchStub.resolves(serverError());
+      await assert.rejects(new TunnelApiClient(BASE_URL, {strict: true}).hasTunnel(UDID), TunnelAvailabilityError);
     });
   });
 
@@ -258,21 +289,21 @@ describe('TunnelApiClient', function () {
 
   describe('fetchRegistry', function () {
     it('returns the registry from GET /tunnels', async function () {
-      fetchStub.resolves(serverResponse(200, 'OK', REGISTRY));
+      fetchStub.resolves(serverResponse(200, 'OK', {...REGISTRY}));
       const registry = await new TunnelApiClient(BASE_URL).fetchRegistry();
       assert.partialDeepStrictEqual(registry, REGISTRY);
       assert.strictEqual(requestedUrl(), BASE_URL);
     });
 
     it('returns an empty registry on 500 when not strict', async function () {
-      fetchStub.resolves(serverResponse(500, 'Internal Server Error', {error: 'Failed to get tunnels'}));
+      fetchStub.resolves(registryServerError());
       const registry = await new TunnelApiClient(BASE_URL).fetchRegistry();
       assert.deepStrictEqual(registry.tunnels, {});
       assert.strictEqual(registry.metadata.totalTunnels, 0);
     });
 
     it('throws a TunnelAvailabilityError on 500 when strict', async function () {
-      fetchStub.resolves(serverResponse(500, 'Internal Server Error', {error: 'Failed to get tunnels'}));
+      fetchStub.resolves(registryServerError());
       await assert.rejects(new TunnelApiClient(BASE_URL, {strict: true}).fetchRegistry(), (err: Error) => {
         assert.ok(err instanceof TunnelAvailabilityError);
         assert.ok(err.message.includes('500'));
@@ -283,22 +314,40 @@ describe('TunnelApiClient', function () {
 
   describe('getAllTunnels', function () {
     it('returns the registry entries', async function () {
-      fetchStub.resolves(serverResponse(200, 'OK', REGISTRY));
+      fetchStub.resolves(serverResponse(200, 'OK', {...REGISTRY}));
       assert.deepStrictEqual(await new TunnelApiClient(BASE_URL).getAllTunnels(), [ENTRY]);
+    });
+
+    it('throws a TunnelAvailabilityError on 500 when strict', async function () {
+      fetchStub.resolves(registryServerError());
+      await assert.rejects(new TunnelApiClient(BASE_URL, {strict: true}).getAllTunnels(), TunnelAvailabilityError);
     });
   });
 
   describe('getAvailableDevices', function () {
     it('returns the udids of the registry', async function () {
-      fetchStub.resolves(serverResponse(200, 'OK', REGISTRY));
+      fetchStub.resolves(serverResponse(200, 'OK', {...REGISTRY}));
       assert.deepStrictEqual(await new TunnelApiClient(BASE_URL).getAvailableDevices(), [UDID]);
+    });
+
+    it('throws a TunnelAvailabilityError on 500 when strict', async function () {
+      fetchStub.resolves(registryServerError());
+      await assert.rejects(
+        new TunnelApiClient(BASE_URL, {strict: true}).getAvailableDevices(),
+        TunnelAvailabilityError,
+      );
     });
   });
 
   describe('getMetadata', function () {
     it('returns the registry metadata', async function () {
-      fetchStub.resolves(serverResponse(200, 'OK', REGISTRY));
+      fetchStub.resolves(serverResponse(200, 'OK', {...REGISTRY}));
       assert.deepStrictEqual(await new TunnelApiClient(BASE_URL).getMetadata(), REGISTRY.metadata);
+    });
+
+    it('throws a TunnelAvailabilityError on 500 when strict', async function () {
+      fetchStub.resolves(registryServerError());
+      await assert.rejects(new TunnelApiClient(BASE_URL, {strict: true}).getMetadata(), TunnelAvailabilityError);
     });
   });
 
@@ -313,8 +362,13 @@ describe('TunnelApiClient', function () {
       assert.deepStrictEqual(JSON.parse(init.body), ENTRY);
     });
 
-    it('returns false when the server rejects the entry', async function () {
+    it('returns false when the server rejects the entry, even when strict', async function () {
       fetchStub.resolves(serverResponse(400, 'Bad Request', {error: 'UDID mismatch between path and body'}));
+      assert.strictEqual(await new TunnelApiClient(BASE_URL, {strict: true}).updateTunnel(ENTRY), false);
+    });
+
+    it('returns false when fetch fails and not strict', async function () {
+      fetchStub.rejects(new TypeError('fetch failed'));
       assert.strictEqual(await new TunnelApiClient(BASE_URL).updateTunnel(ENTRY), false);
     });
 
