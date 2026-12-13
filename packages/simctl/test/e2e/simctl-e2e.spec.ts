@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -259,6 +260,123 @@ describe('simctl', function () {
         };
 
         await assert.doesNotReject(simctl.pushNotification(payload));
+      });
+    });
+
+    describe('ui', function () {
+      it('should set and get the appearance', async function () {
+        const initial = await simctl.getAppearance();
+        try {
+          await simctl.setAppearance('dark');
+          assert.strictEqual(await simctl.getAppearance(), 'dark');
+          await simctl.setAppearance('light');
+          assert.strictEqual(await simctl.getAppearance(), 'light');
+        } finally {
+          await simctl.setAppearance(initial);
+        }
+      });
+      it('should set and get increase contrast', async function () {
+        const initial = await simctl.getIncreaseContrast();
+        try {
+          await simctl.setIncreaseContrast('enabled');
+          assert.strictEqual(await simctl.getIncreaseContrast(), 'enabled');
+          await simctl.setIncreaseContrast('disabled');
+          assert.strictEqual(await simctl.getIncreaseContrast(), 'disabled');
+        } finally {
+          await simctl.setIncreaseContrast(initial);
+        }
+      });
+      it('should set and get the content size', async function () {
+        const initial = await simctl.getContentSize();
+        try {
+          await simctl.setContentSize('extra-large');
+          assert.strictEqual(await simctl.getContentSize(), 'extra-large');
+          await simctl.setContentSize('large');
+          assert.strictEqual(await simctl.getContentSize(), 'large');
+        } finally {
+          await simctl.setContentSize(initial);
+        }
+      });
+    });
+
+    describe('privacy', function () {
+      const BUNDLE_ID = 'com.apple.mobilesafari';
+      it('should grant, revoke and reset a permission', async function () {
+        await assert.doesNotReject(simctl.grantPermission(BUNDLE_ID, 'photos'));
+        await assert.doesNotReject(simctl.revokePermission(BUNDLE_ID, 'photos'));
+        await assert.doesNotReject(simctl.resetPermission(BUNDLE_ID, 'photos'));
+      });
+      it('should reject an unknown permission', async function () {
+        await assert.rejects(simctl.grantPermission(BUNDLE_ID, 'not-a-service'));
+      });
+    });
+
+    describe('location', function () {
+      it('should set and clear the location', async function () {
+        await assert.doesNotReject(simctl.setLocation(48.1351, 11.582));
+        await assert.doesNotReject(simctl.clearLocation());
+      });
+    });
+
+    describe('keychain', function () {
+      let certPem: string;
+      before(async function () {
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'simctl-cert-'));
+        try {
+          const certPath = path.join(dir, 'cert.pem');
+          execFileSync(
+            'openssl',
+            [
+              'req',
+              '-x509',
+              '-newkey',
+              'rsa:2048',
+              '-nodes',
+              '-keyout',
+              path.join(dir, 'key.pem'),
+              '-out',
+              certPath,
+            ].concat(['-subj', '/CN=simctl-e2e', '-days', '1']),
+            {stdio: 'ignore'},
+          );
+          certPem = await fs.readFile(certPath, 'utf8');
+        } finally {
+          await fs.rm(dir, {recursive: true, force: true});
+        }
+      });
+      after(async function () {
+        await simctl.resetKeychain();
+      });
+
+      it('should add a root certificate', async function () {
+        await assert.doesNotReject(simctl.addRootCertificate(certPem, {raw: true}));
+      });
+      it('should add a certificate', async function () {
+        await assert.doesNotReject(simctl.addCertificate(certPem, {raw: true}));
+      });
+      it('should reset the keychain', async function () {
+        await assert.doesNotReject(simctl.resetKeychain());
+      });
+    });
+
+    describe('spawn', function () {
+      // paths without a leading slash are resolved against the simulator runtime root
+      it('should run a process inside the simulator', async function () {
+        const {stdout} = await simctl.spawnProcess(['bin/df', '-k']);
+        assert.match(stdout, /^Filesystem/);
+      });
+      it('should start a process and wait for it', async function () {
+        const proc = await simctl.spawnSubProcess(['bin/df', '-k']);
+        await proc.start(0);
+        await proc.join();
+        assert.ok(!proc.isRunning);
+      });
+    });
+
+    describe('getAppContainer', function () {
+      it('should return the container of a system app', async function () {
+        const container = await simctl.getAppContainer('com.apple.mobilesafari');
+        assert.ok(container.endsWith('.app'), container);
       });
     });
   });
