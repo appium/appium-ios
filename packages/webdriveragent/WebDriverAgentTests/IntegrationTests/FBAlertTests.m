@@ -185,6 +185,8 @@
     config.excludeNonModalElements = NO;
     XCTAssertThrowsSpecificNamed([cache searchScopeForUUID:uid], NSException, FBStaleElementException);
     XCTAssertFalse([cache hasElementWithUUID:uid]);
+    XCTAssertThrowsSpecificNamed([cache storeElement:dismiss], NSException, FBStaleElementException);
+    XCTAssertFalse([cache hasElementWithUUID:uid]);
   } @finally {
     config.excludeNonModalElements = NO;
   }

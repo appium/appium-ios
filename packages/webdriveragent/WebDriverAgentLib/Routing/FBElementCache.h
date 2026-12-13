@@ -54,6 +54,9 @@ extern const int ELEMENT_CACHE_SIZE;
  */
 - (XCUIElement *)searchScopeForUUID:(NSString *)uuid;
 
+/// Also validates an already-bound scope when the command requires a live target.
+- (XCUIElement *)searchScopeForUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness;
+
 /**
  Checks element existence in the cache
 

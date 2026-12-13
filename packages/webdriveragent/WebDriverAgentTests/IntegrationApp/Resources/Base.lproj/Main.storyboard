@@ -593,10 +593,20 @@
                             <outlet property="delegate" destination="3ur-D9-8FT" id="saC-SY-CSo"/>
                         </connections>
                     </tableView>
-                    <navigationItem key="navigationItem" id="szz-4K-52y"/>
+                    <navigationItem key="navigationItem" id="szz-4K-52y">
+                        <barButtonItem key="rightBarButtonItem" title="Show Alert" id="9ZA-Bf-s7W">
+                            <connections>
+                                <action selector="showAlert:" destination="TxP-Aa-p9i" id="vWu-0p-9Jd"/>
+                            </connections>
+                        </barButtonItem>
+                    </navigationItem>
                 </tableViewController>
                 <placeholder placeholderIdentifier="IBFirstResponder" id="21y-mk-Cmx" userLabel="First Responder" sceneMemberID="firstResponder"/>
-                <customObject id="TxP-Aa-p9i" customClass="FBTableDataSource"/>
+                <customObject id="TxP-Aa-p9i" customClass="FBTableDataSource">
+                    <connections>
+                        <outlet property="tableController" destination="3ur-D9-8FT" id="NRf-NN-zTf"/>
+                    </connections>
+                </customObject>
             </objects>
             <point key="canvasLocation" x="2302" y="97"/>
         </scene>

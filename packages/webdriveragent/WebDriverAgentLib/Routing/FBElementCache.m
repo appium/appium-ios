@@ -38,6 +38,7 @@ const int ELEMENT_CACHE_SIZE = 1024;
 
 @interface FBElementCache ()
 @property (nonatomic, strong) LRUCache *elementCache;
+- (XCUIElement *)resolveUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness forSearchScope:(BOOL)forSearchScope;
 /// Stores the reference under its WebDriver UUID with the modal policy active at insertion.
 - (void)storeElement:(XCUIElement *)element forUUID:(NSString *)uuid;
 /// Resolves the same identity under the current policy and evicts stale references.
@@ -66,30 +67,39 @@ const int ELEMENT_CACHE_SIZE = 1024;
   return uuid;
 }
 
-- (void)storeElement:(XCUIElement *)element forUUID:(NSString *)uuid
-{
-  BOOL pruning = FBConfiguration.sharedInstance.excludeNonModalElements;
-  BOOL isApplication = [element isKindOfClass:XCUIApplication.class];
-  NSNumber *binding = objc_getAssociatedObject(element, &FBModalBindingKey);
-  if (!pruning && binding && !isApplication) {
-    // Clearing metadata alone would leave the old policy in this instance's XCTest query.
-    element = [self rebindElement:element forUUID:uuid];
-  }
-  @synchronized (self.elementCache) {
-    // A fresh reference needs one application-rooted lookup on its first scoped search.
-    // Re-storing the same rebound instance preserves its verified query chain.
-    binding = pruning && !isApplication ? (binding ?: @(FBModalBindingCachedWhilePruning)) : nil;
-    objc_setAssociatedObject(element, &FBModalBindingKey, binding, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [self.elementCache setObject:element forKey:uuid];
-  }
-}
-
 - (XCUIElement *)elementForUUID:(NSString *)uuid
 {
   return [self elementForUUID:uuid checkStaleness:NO];
 }
 
 - (XCUIElement *)elementForUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness
+{
+  return [self resolveUUID:uuid checkStaleness:checkStaleness forSearchScope:NO];
+}
+
+- (XCUIElement *)searchScopeForUUID:(NSString *)uuid
+{
+  return [self searchScopeForUUID:uuid checkStaleness:NO];
+}
+
+- (XCUIElement *)searchScopeForUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness
+{
+  return [self resolveUUID:uuid checkStaleness:checkStaleness forSearchScope:YES];
+}
+
+- (BOOL)hasElementWithUUID:(NSString *)uuid
+{
+  if (nil == uuid) {
+    return NO;
+  }
+  @synchronized (self.elementCache) {
+    return nil != [self.elementCache objectForKey:(NSString *)uuid];
+  }
+}
+
+#pragma mark - Private
+
+- (XCUIElement *)resolveUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness forSearchScope:(BOOL)forSearchScope
 {
   if (!uuid) {
     NSString *reason = [NSString stringWithFormat:@"Cannot extract cached element for UUID: %@", uuid];
@@ -104,11 +114,19 @@ const int ELEMENT_CACHE_SIZE = 1024;
     NSString *reason = [NSString stringWithFormat:@"The element identified by \"%@\" is either not present or it has expired from the internal cache. Try to find it again", uuid];
     @throw [NSException exceptionWithName:FBStaleElementException reason:reason userInfo:@{}];
   }
-  if (checkStaleness) {
-    BOOL pruned = objc_getAssociatedObject(element, &FBModalBindingKey) != nil;
-    if (FBConfiguration.sharedInstance.excludeNonModalElements != pruned && ![element isKindOfClass:XCUIApplication.class]) {
+  if ((forSearchScope || checkStaleness) && ![element isKindOfClass:XCUIApplication.class]) {
+    FBModalBinding binding = (FBModalBinding)[objc_getAssociatedObject(element, &FBModalBindingKey) unsignedIntegerValue];
+    BOOL pruning = FBConfiguration.sharedInstance.excludeNonModalElements;
+    BOOL policyChanged = pruning != (binding != FBModalBindingDefault);
+    if (policyChanged || (forSearchScope && binding == FBModalBindingCachedWhilePruning)) {
       element = [self rebindElement:element forUUID:uuid];
+      if (forSearchScope) {
+        // The identity lookup already confirmed this scope exists.
+        return element;
+      }
     }
+  }
+  if (checkStaleness) {
     @try {
       [element fb_standardSnapshot];
     } @catch (NSException *exception) {
@@ -118,7 +136,8 @@ const int ELEMENT_CACHE_SIZE = 1024;
         XCUIElement *stable = nil == element.fb_boundAccessibilityElement ? nil : [element fb_stableInstanceWithUid:uuid];
         if (nil != stable && stable != element) {
           [self storeElement:stable forUUID:uuid];
-          return stable;
+          return forSearchScope && FBConfiguration.sharedInstance.excludeNonModalElements
+            ? [self rebindElement:stable forUUID:uuid] : stable;
         }
         @synchronized (self.elementCache) {
           [self.elementCache removeObjectForKey:uuid];
@@ -130,19 +149,23 @@ const int ELEMENT_CACHE_SIZE = 1024;
   return element;
 }
 
-- (XCUIElement *)searchScopeForUUID:(NSString *)uuid
+- (void)storeElement:(XCUIElement *)element forUUID:(NSString *)uuid
 {
-  XCUIElement *scope = [self elementForUUID:uuid];
-  if ([scope isKindOfClass:XCUIApplication.class]) {
-    return scope;
+  BOOL pruning = FBConfiguration.sharedInstance.excludeNonModalElements;
+  BOOL isApplication = [element isKindOfClass:XCUIApplication.class];
+  NSNumber *binding = objc_getAssociatedObject(element, &FBModalBindingKey);
+  if (!pruning && binding && !isApplication) {
+    // Keep stale errors visible to callers: returning a UUID here promises a usable reference.
+    // Clearing the flag would leave the old policy in the query.
+    element = [self rebindElement:element forUUID:uuid];
   }
-  FBModalBinding binding = [objc_getAssociatedObject(scope, &FBModalBindingKey) unsignedIntegerValue];
-  FBModalBinding expected = FBConfiguration.sharedInstance.excludeNonModalElements
-    ? FBModalBindingReboundWhilePruning : FBModalBindingDefault;
-  if (binding != expected) {
-    return [self rebindElement:scope forUUID:uuid];
+  @synchronized (self.elementCache) {
+    // A fresh reference needs one application-rooted lookup on its first scoped search.
+    // Re-storing the same rebound instance preserves its verified query chain.
+    binding = pruning && !isApplication ? (binding ?: @(FBModalBindingCachedWhilePruning)) : nil;
+    objc_setAssociatedObject(element, &FBModalBindingKey, binding, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [self.elementCache setObject:element forKey:uuid];
   }
-  return scope;
 }
 
 - (XCUIElement *)rebindElement:(XCUIElement *)element forUUID:(NSString *)uuid
@@ -168,16 +191,6 @@ const int ELEMENT_CACHE_SIZE = 1024;
     @throw [NSException exceptionWithName:FBStaleElementException reason:reason userInfo:nil];
   }
   return rebound;
-}
-
-- (BOOL)hasElementWithUUID:(NSString *)uuid
-{
-  if (nil == uuid) {
-    return NO;
-  }
-  @synchronized (self.elementCache) {
-    return nil != [self.elementCache objectForKey:(NSString *)uuid];
-  }
 }
 
 @end

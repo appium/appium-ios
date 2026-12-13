@@ -8,7 +8,15 @@
 
 #import <XCTest/XCTest.h>
 
+#import "FBConfiguration.h"
+#import "FBElementCache.h"
+#import "FBExceptions.h"
+#import "FBFindElementCommands.h"
 #import "FBIntegrationTestCase.h"
+#import "FBResponsePayload.h"
+#import "FBRouteRequest-Private.h"
+#import "FBSession.h"
+#import "RouteResponse.h"
 #import "FBTestMacros.h"
 
 #import "FBMacros.h"
@@ -16,6 +24,11 @@
 #import "XCUIElement+FBScrolling.h"
 #import "XCUIElement+FBClassChain.h"
 #import "FBXCodeCompatibility.h"
+
+@interface FBFindElementCommands (FBModalCellTesting)
++ (id<FBResponsePayload>)handleFindVisibleCells:(FBRouteRequest *)request;
++ (id<FBResponsePayload>)handleFindSubElements:(FBRouteRequest *)request;
+@end
 
 @interface FBScrollingTests : FBIntegrationTestCase
 @property (nonatomic, strong) XCUIElement *scrollView;
@@ -46,6 +59,41 @@
   FBAssertInvisibleCell(@"50");
   XCUIElement *cell50 = FBCellElementWithLabel(@"50");
   XCTAssertEqual([cell50 isWDHittable], [cell50 isHittable]);
+}
+
+- (void)testVisibleCellsOnCoveredTable
+{
+  FBSession *session = [FBSession initWithApplication:nil];
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  @try {
+    NSString *uid = [session.elementCache storeElement:self.scrollView];
+    NSDictionary *parameters = @{@"uuid": uid};
+    FBRouteRequest *visible = [FBRouteRequest routeRequestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"/wda/element/%@/getVisibleCells", uid]]
+                                                       parameters:parameters arguments:@{}];
+    visible.session = session;
+    RouteResponse *response = [RouteResponse new];
+    [[FBFindElementCommands handleFindVisibleCells:visible] dispatchWithResponse:response];
+    NSDictionary *json = [NSJSONSerialization JSONObjectWithData:response.responseData options:0 error:nil];
+    XCTAssertGreaterThan([json[@"value"] count], 0u);
+
+    [self.testedApplication.buttons[@"Show Alert"] tap];
+    XCTAssertTrue([self.testedApplication.alerts.firstMatch waitForExistenceWithTimeout:5]);
+    config.excludeNonModalElements = YES;
+    XCTAssertThrowsSpecificNamed([FBFindElementCommands handleFindVisibleCells:visible], NSException, FBStaleElementException);
+
+    // Restore the original reference so both routes start from the same cached table.
+    config.excludeNonModalElements = NO;
+    XCTAssertEqualObjects([session.elementCache storeElement:self.scrollView], uid);
+    config.excludeNonModalElements = YES;
+    FBRouteRequest *find = [FBRouteRequest routeRequestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"/element/%@/elements", uid]]
+                                                    parameters:parameters
+                                                     arguments:@{@"using": @"class name", @"value": @"XCUIElementTypeCell"}];
+    find.session = session;
+    XCTAssertThrowsSpecificNamed([FBFindElementCommands handleFindSubElements:find], NSException, FBStaleElementException);
+  } @finally {
+    config.excludeNonModalElements = NO;
+    [session kill];
+  }
 }
 
 - (void)testSimpleScroll

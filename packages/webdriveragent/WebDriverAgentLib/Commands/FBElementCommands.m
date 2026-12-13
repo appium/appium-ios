@@ -384,18 +384,19 @@ typedef XCUICoordinate * _Nullable (^FBGestureCoordinateResolver)(CGVector offse
   return FBResponseWithOK();
 }
 
-+ (id<FBResponsePayload>)handleScroll:(FBRouteRequest *)request
++ (XCUIElement *)scrollSearchScopeFromRequest:(FBRouteRequest *)request
 {
   NSString *uuid = request.parameters[@"uuid"];
-  BOOL searchesDescendants = request.arguments[@"name"] || (!request.arguments[@"direction"] && request.arguments[@"predicateString"]);
-  XCUIElement *element = [self targetFromRequest:request];
-  if (uuid && searchesDescendants) {
-    element = [request.session.elementCache searchScopeForUUID:uuid];
-  }
+  return uuid ? [request.session.elementCache searchScopeForUUID:uuid checkStaleness:YES] : request.session.activeApplication;
+}
+
++ (id<FBResponsePayload>)handleScroll:(FBRouteRequest *)request
+{
   // Using presence of arguments as a way to convey control flow seems like a pretty bad idea but it's
   // what ios-driver did and sadly, we must copy them.
   NSString *const name = request.arguments[@"name"];
   if (name) {
+    XCUIElement *element = [self scrollSearchScopeFromRequest:request];
     XCUIElement *childElement = [[[[element.fb_query descendantsMatchingType:XCUIElementTypeAny]
                                    matchingIdentifier:name] allElementsBoundByIndex] lastObject];
     if (!childElement) {
@@ -407,6 +408,7 @@ typedef XCUICoordinate * _Nullable (^FBGestureCoordinateResolver)(CGVector offse
 
   NSString *const direction = request.arguments[@"direction"];
   if (direction) {
+    XCUIElement *element = [self targetFromRequest:request];
     NSString *const distanceString = request.arguments[@"distance"] ?: @"1.0";
     CGFloat distance = (CGFloat)distanceString.doubleValue;
     NSString *const directionLower = direction.lowercaseString;
@@ -424,6 +426,7 @@ typedef XCUICoordinate * _Nullable (^FBGestureCoordinateResolver)(CGVector offse
 
   NSString *const predicateString = request.arguments[@"predicateString"];
   if (predicateString) {
+    XCUIElement *element = [self scrollSearchScopeFromRequest:request];
     NSPredicate *formattedPredicate = [NSPredicate fb_snapshotBlockPredicateWithPredicate:[NSPredicate
                                                                                            predicateWithFormat:predicateString]];
     XCUIElement *childElement = [[[[element.fb_query descendantsMatchingType:XCUIElementTypeAny]
@@ -436,7 +439,7 @@ typedef XCUICoordinate * _Nullable (^FBGestureCoordinateResolver)(CGVector offse
   }
 
   if (request.arguments[@"toVisible"]) {
-    return [self.class handleScrollElementToVisible:element withRequest:request];
+    return [self.class handleScrollElementToVisible:[self targetFromRequest:request] withRequest:request];
   }
   return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:@"Unsupported scroll type" traceback:nil]);
 }
