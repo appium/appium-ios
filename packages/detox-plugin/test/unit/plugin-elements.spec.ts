@@ -126,7 +126,29 @@ describe('DetoxXcuitestPlugin elements', () => {
     await assert.rejects(plugin.clear(noNext, driver, button), errors.InvalidElementStateError);
     await plugin.setValue(noNext, driver, 'x', field);
     assert.equal(elements.at(-1)?.text, 'x');
+    // The index counts the text inputs only
+    assert.equal(app.received.filter((m) => m.params?.action === 'typeText').at(-1).params.atIndex, 0);
     assert.equal(elements.at(-2)?.taps ?? 0, 0);
+  });
+
+  it('only lets the action match text inputs, so a view swapped in after the check is never tapped', async () => {
+    const field: FakeElement = {identifier: 'swap', type: 'UITextField', enabled: true, visible: true};
+    const button: FakeElement = {identifier: 'other', type: 'UIButton', enabled: true, visible: true};
+    elements.push(field, button);
+    const target = await find('id', 'swap');
+    // The locator moves from the validated field to the button once the check is done
+    const invoke = plugin._invoke.bind(plugin);
+    plugin._invoke = async (params, opts) => {
+      const res = await invoke(params, opts);
+      if (params.predicate?.type === 'and') {
+        [field.identifier, button.identifier] = ['other', 'swap'];
+      }
+      return res;
+    };
+    await assert.rejects(plugin.clear(noNext, driver, target), errors.StaleElementReferenceError);
+    assert.equal(button.taps ?? 0, 0);
+    const request = app.received.filter((m) => m.params?.action === 'clearText').at(-1);
+    assert.equal(request.params.predicate.type, 'and');
   });
 
   it('translates WebDriver key codes before typing', async () => {

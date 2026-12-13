@@ -179,29 +179,30 @@ function refOf(plugin: DetoxXcuitestPlugin, elementId: string): ElementRef {
   return ref;
 }
 
-/** The element's reference, once it is known to take text: Detox taps the element before it checks that. */
+/**
+ * A reference to the element that only matches text inputs, once it is known to be one: Detox taps the element before it
+ * checks that, and the locator alone could meanwhile match another view (a button).
+ */
 async function editableRef(plugin: DetoxXcuitestPlugin, elementId: string): Promise<ElementRef> {
   const ref = refOf(plugin, elementId);
   const {layer} = await attributesOf(plugin, elementId);
-  // Detox has no handle to compare, so tell the element among the text inputs matching the same locator by its layer
-  const inputs = await plugin
-    ._invoke(
-      matchesInvocation({
-        type: 'and',
-        predicates: [ref.predicate, {type: 'or', predicates: TEXT_INPUT_TYPES.map((value) => ({type: 'type', value}))}],
-      }),
-    )
-    .catch((err): Record<string, any> => {
-      if (err instanceof errors.NoSuchElementError) {
-        return {};
-      }
-      throw err;
-    });
+  const predicate = {
+    type: 'and',
+    predicates: [ref.predicate, {type: 'or', predicates: TEXT_INPUT_TYPES.map((value) => ({type: 'type', value}))}],
+  };
+  const inputs = await plugin._invoke(matchesInvocation(predicate)).catch((err): Record<string, any> => {
+    if (err instanceof errors.NoSuchElementError) {
+      return {};
+    }
+    throw err;
+  });
+  // Detox has no handle to compare, so find the element among the text inputs by its layer
   const found: Record<string, any>[] = Array.isArray(inputs.elements) ? inputs.elements : [inputs];
-  if (typeof layer !== 'string' || !found.some((input) => input.layer === layer)) {
+  const index = typeof layer === 'string' ? found.findIndex((input) => input.layer === layer) : -1;
+  if (index < 0) {
     throw new errors.InvalidElementStateError(`The element '${elementId}' is not a text input`);
   }
-  return ref;
+  return {predicate, index};
 }
 
 /** Joins the input as XCUITest does, then maps WebDriver key codes to what Detox types. */
