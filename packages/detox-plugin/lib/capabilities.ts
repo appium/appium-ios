@@ -38,6 +38,12 @@ export interface ProcessArguments {
   env?: Record<string, string>;
 }
 
+/** Extra process arguments to merge in. */
+export interface ExtraProcessArguments extends ProcessArguments {
+  /** Launch arguments (`flag` → value) added only when the caller's `args` do not mention the flag. */
+  defaultArgs?: Record<string, string>;
+}
+
 type CapsRecord = Record<string, any>;
 
 /** W3C capabilities as `createSession` receives them. */
@@ -137,7 +143,7 @@ export function extractDetoxCaps(w3c: W3CCaps): DetoxCapsExtraction {
 export function mergeProcessArguments(
   caps: W3CCaps,
   source: NonNullable<DetoxCapsExtraction['source']>,
-  extra: ProcessArguments,
+  extra: ExtraProcessArguments,
 ): W3CCaps {
   const result = structuredClone(caps) as LooseW3CCaps;
   const plainCandidates = (result.firstMatch ?? []).filter((e) => util.isPlainObject(e));
@@ -161,9 +167,12 @@ export function mergeProcessArguments(
   }
   for (const target of targets) {
     const current = parseProcessArguments(target[PROCESS_ARGUMENTS_CAP]);
+    const defaults = Object.entries(extra.defaultArgs ?? {})
+      .filter(([flag]) => !current.args?.includes(flag))
+      .flat();
     target[PROCESS_ARGUMENTS_CAP] = {
       ...current,
-      args: [...(current.args ?? []), ...(extra.args ?? [])],
+      args: [...(current.args ?? []), ...(extra.args ?? []), ...defaults],
       env: {...current.env, ...extra.env},
     };
   }

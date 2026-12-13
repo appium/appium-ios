@@ -66,7 +66,8 @@ jobs:
           # still gets built here. packages/devicectl has no native code and no in-monorepo deps.
           # packages/simctl has no native code; its unit tests mock simctl, its e2e needs a real simulator.
           # packages/webdriveragent's unit tests are TS-only (its Xcode/functional suites have their own CI).
-          install-command: npm ci --workspace=packages/xcode --workspace=packages/uicatalog --workspace=packages/simulator --workspace=packages/devicectl --workspace=packages/simctl --workspace=packages/webdriveragent --include-workspace-root --foreground-scripts
+          # packages/detox-plugin must be installed to be built; otherwise its test run finds no compiled specs.
+          install-command: npm ci --workspace=packages/xcode --workspace=packages/uicatalog --workspace=packages/simulator --workspace=packages/devicectl --workspace=packages/simctl --workspace=packages/webdriveragent --workspace=packages/detox-plugin --include-workspace-root --foreground-scripts
           run-build: 'true'
       - name: Run unit tests
         env:
