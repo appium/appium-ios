@@ -78,6 +78,8 @@ describe('DetoxXcuitestPlugin gestures', () => {
   it('treats null like an unset optional argument', async () => {
     await run('detoxLongPress', {duration: null, x: null, y: null});
     assert.deepEqual(lastInvoke('longPress').params, [null, null]);
+    await run('detoxPinch', {scale: 0.8, angle: null});
+    assert.deepEqual(lastInvoke('pinch').params, [0.8, 'fast', 0]);
     await run('detoxSwipe', {direction: 'up', speed: null, offset: null, startX: null, startY: null});
     assert.deepEqual(lastInvoke('swipe').params, ['up', 'fast', 0.75, null, null]);
   });
@@ -122,5 +124,7 @@ describe('DetoxXcuitestPlugin gestures', () => {
   it('is only available in the DETOX context', async () => {
     await plugin.setContext(async () => null, driver, 'NATIVE_APP');
     await assert.rejects(run('detoxSwipe', {direction: 'up'}), errors.InvalidContextError);
+    // An id the DETOX registry does not know (e.g. a native one) is still a context error
+    await assert.rejects(run('detoxMultiTap', {times: 2, elementId: 'native-id'}), errors.InvalidContextError);
   });
 });

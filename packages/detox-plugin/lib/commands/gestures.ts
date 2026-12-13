@@ -2,6 +2,7 @@ import type {Element, ExternalDriver} from '@appium/types';
 import {errors} from 'appium/driver.js';
 import {util} from 'appium/support.js';
 
+import {DETOX_CONTEXT} from '../constants.js';
 import {actionInvocation} from '../elements.js';
 import type {DetoxXcuitestPlugin} from '../plugin.js';
 import type {Next} from '../types.js';
@@ -172,7 +173,7 @@ export async function detoxPinch(
   return await perform(this, elementId, 'pinch', [
     scale,
     oneOf('speed', speed ?? 'fast', SPEEDS),
-    angle === undefined ? 0 : finite('angle', angle),
+    finite('angle', angle ?? 0),
   ]);
 }
 
@@ -182,6 +183,9 @@ async function perform(
   action: string,
   params: unknown[],
 ): Promise<null> {
+  if (!plugin._inDetoxContext) {
+    throw new errors.InvalidContextError(`Switch to the ${DETOX_CONTEXT} context first`);
+  }
   // Validate before anything reaches the app
   const id = util.unwrapElement(elementId);
   if (typeof id !== 'string' || !id) {
