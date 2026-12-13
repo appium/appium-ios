@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.5](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.4...appium-ios-remotexpc@6.2.5) (2026-12-13)
+
+### Bug Fixes
+
+* **remotexpc:** parse XML plist integers past 2^53 and in hex exactly ([#293](https://github.com/appium/appium-ios/issues/293)) ([e204a4b](https://github.com/appium/appium-ios/commit/e204a4b62b4b3ea09ef9caf62b1cb0b2e1892660))
+
+
 ## [6.2.4](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.3...appium-ios-remotexpc@6.2.4) (2026-12-10)
 
 ### Miscellaneous Chores
