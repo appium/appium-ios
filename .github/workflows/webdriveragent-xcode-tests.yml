@@ -24,57 +24,33 @@ jobs:
   xcode_matrix:
     uses: ./.github/workflows/ios-xcode-matrix.yml
 
-  build_matrix:
+  compile_matrix:
     needs: xcode_matrix
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
       - id: set-matrix
+        # One job per platform and Xcode version runs the generic build, the simulator build and the
+        # static analysis back to back, so the runner/Xcode/Ruby setup is paid once instead of per step.
+        # The runner analysis also covers WebDriverAgentLib (a dependency of the runner scheme).
+        env:
+          MIN: ${{ needs.xcode_matrix.outputs.min }}
+          MAX: ${{ needs.xcode_matrix.outputs.max }}
         run: |
-          cat <<'MATRIX_JSON' | jq -c . > matrix.json
-          [
-            {"name": "Generic_iOS_Build_Max_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.max).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).xcodeVersion }}", "action": "build", "target": "runner", "sdk": "sim", "dest": "generic", "code_sign": "no"},
-            {"name": "Generic_iOS_Build_Min_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.min).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).xcodeVersion }}", "action": "build", "target": "runner", "sdk": "sim", "dest": "generic", "code_sign": "no"},
-            {"name": "Generic_tvOS_Build_Max_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.max).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).xcodeVersion }}", "action": "build", "target": "tv_runner", "sdk": "tv_sim", "dest": "tv_generic", "code_sign": "no"},
-            {"name": "Generic_tvOS_Build_Min_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.min).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).xcodeVersion }}", "action": "build", "target": "tv_runner", "sdk": "tv_sim", "dest": "tv_generic", "code_sign": "no"},
-            {"name": "Generic_watchOS_Build_Max_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.max).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).xcodeVersion }}", "action": "build", "target": "watch_runner", "sdk": "watch_sim", "dest": "watch_generic", "code_sign": "no"},
-            {"name": "Generic_watchOS_Build_Min_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.min).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).xcodeVersion }}", "action": "build", "target": "watch_runner", "sdk": "watch_sim", "dest": "watch_generic", "code_sign": "no"},
-            {"name": "iOS_Build_Max_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.max).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).xcodeVersion }}", "action": "build", "target": "runner", "sdk": "sim", "iphone_model": "${{ fromJSON(needs.xcode_matrix.outputs.max).deviceName }}", "ipad_model": "${{ fromJSON(needs.xcode_matrix.outputs.max).ipadDeviceName }}", "ios_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).iosVersion }}"},
-            {"name": "iOS_Build_Min_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.min).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).xcodeVersion }}", "action": "build", "target": "runner", "sdk": "sim", "iphone_model": "${{ fromJSON(needs.xcode_matrix.outputs.min).deviceName }}", "ipad_model": "${{ fromJSON(needs.xcode_matrix.outputs.min).ipadDeviceName }}", "ios_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).iosVersion }}"},
-            {"name": "tvOS_Build_Max_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.max).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).xcodeVersion }}", "action": "build", "target": "tv_runner", "sdk": "tv_sim", "tv_model": "${{ fromJSON(needs.xcode_matrix.outputs.max).tvosDeviceName }}", "tv_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).tvosVersion }}"},
-            {"name": "tvOS_Build_Min_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.min).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).xcodeVersion }}", "action": "build", "target": "tv_runner", "sdk": "tv_sim", "dest": "tv", "tv_model": "${{ fromJSON(needs.xcode_matrix.outputs.min).tvosDeviceName }}", "tv_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).tvosVersion }}"},
-            {"name": "watchOS_Build_Max_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.max).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).xcodeVersion }}", "action": "build", "target": "watch_runner", "sdk": "watch_sim", "dest": "watch", "watch_model": "${{ fromJSON(needs.xcode_matrix.outputs.max).watchosDeviceName }}", "watch_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).watchosVersion }}"},
-            {"name": "watchOS_Build_Min_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.min).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).xcodeVersion }}", "action": "build", "target": "watch_runner", "sdk": "watch_sim", "dest": "watch", "watch_model": "${{ fromJSON(needs.xcode_matrix.outputs.min).watchosDeviceName }}", "watch_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).watchosVersion }}"}
-          ]
-          MATRIX_JSON
-          echo "matrix=$(cat matrix.json)" >> $GITHUB_OUTPUT
-
-  analyze_matrix:
-    needs: xcode_matrix
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.set-matrix.outputs.matrix }}
-    steps:
-      - id: set-matrix
-        run: |
-          cat <<'MATRIX_JSON' | jq -c . > matrix.json
-          [
-            {"name": "iOS_Lib_Analyze_Max_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.max).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).xcodeVersion }}", "target": "lib", "sdk": "sim", "iphone_model": "${{ fromJSON(needs.xcode_matrix.outputs.max).deviceName }}", "ipad_model": "${{ fromJSON(needs.xcode_matrix.outputs.max).ipadDeviceName }}", "ios_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).iosVersion }}"},
-            {"name": "iOS_Lib_Analyze_Min_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.min).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).xcodeVersion }}", "target": "lib", "sdk": "sim", "iphone_model": "${{ fromJSON(needs.xcode_matrix.outputs.min).deviceName }}", "ipad_model": "${{ fromJSON(needs.xcode_matrix.outputs.min).ipadDeviceName }}", "ios_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).iosVersion }}"},
-            {"name": "iOS_Runner_Analyze_Max_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.max).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).xcodeVersion }}", "target": "runner", "sdk": "sim", "iphone_model": "${{ fromJSON(needs.xcode_matrix.outputs.max).deviceName }}", "ipad_model": "${{ fromJSON(needs.xcode_matrix.outputs.max).ipadDeviceName }}", "ios_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).iosVersion }}"},
-            {"name": "iOS_Runner_Analyze_Min_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.min).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).xcodeVersion }}", "target": "runner", "sdk": "sim", "iphone_model": "${{ fromJSON(needs.xcode_matrix.outputs.min).deviceName }}", "ipad_model": "${{ fromJSON(needs.xcode_matrix.outputs.min).ipadDeviceName }}", "ios_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).iosVersion }}"},
-            {"name": "tvOS_Lib_Analyze_Max_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.max).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).xcodeVersion }}", "target": "tv_lib", "sdk": "tv_sim", "tv_model": "${{ fromJSON(needs.xcode_matrix.outputs.max).tvosDeviceName }}", "tv_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).tvosVersion }}"},
-            {"name": "tvOS_Lib_Analyze_Min_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.min).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).xcodeVersion }}", "target": "tv_lib", "sdk": "tv_sim", "tv_model": "${{ fromJSON(needs.xcode_matrix.outputs.min).tvosDeviceName }}", "tv_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).tvosVersion }}"},
-            {"name": "tvOS_Runner_Analyze_Max_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.max).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).xcodeVersion }}", "target": "tv_runner", "sdk": "tv_sim", "tv_model": "${{ fromJSON(needs.xcode_matrix.outputs.max).tvosDeviceName }}", "tv_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).tvosVersion }}"},
-            {"name": "tvOS_Runner_Analyze_Min_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.min).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).xcodeVersion }}", "target": "tv_runner", "sdk": "tv_sim", "tv_model": "${{ fromJSON(needs.xcode_matrix.outputs.min).tvosDeviceName }}", "tv_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).tvosVersion }}"},
-            {"name": "watchOS_Lib_Analyze_Max_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.max).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).xcodeVersion }}", "target": "watch_lib", "sdk": "watch_sim", "watch_model": "${{ fromJSON(needs.xcode_matrix.outputs.max).watchosDeviceName }}", "watch_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).watchosVersion }}"},
-            {"name": "watchOS_Lib_Analyze_Min_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.min).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).xcodeVersion }}", "target": "watch_lib", "sdk": "watch_sim", "watch_model": "${{ fromJSON(needs.xcode_matrix.outputs.min).watchosDeviceName }}", "watch_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).watchosVersion }}"},
-            {"name": "watchOS_Runner_Analyze_Max_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.max).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).xcodeVersion }}", "target": "watch_runner", "sdk": "watch_sim", "watch_model": "${{ fromJSON(needs.xcode_matrix.outputs.max).watchosDeviceName }}", "watch_version": "${{ fromJSON(needs.xcode_matrix.outputs.max).watchosVersion }}"},
-            {"name": "watchOS_Runner_Analyze_Min_Xcode", "vm_image": "${{ fromJSON(needs.xcode_matrix.outputs.min).image }}", "xcode_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).xcodeVersion }}", "target": "watch_runner", "sdk": "watch_sim", "watch_model": "${{ fromJSON(needs.xcode_matrix.outputs.min).watchosDeviceName }}", "watch_version": "${{ fromJSON(needs.xcode_matrix.outputs.min).watchosVersion }}"}
-          ]
-          MATRIX_JSON
-          echo "matrix=$(cat matrix.json)" >> $GITHUB_OUTPUT
+          jq -nc --argjson min "$MIN" --argjson max "$MAX" '
+            def entries($c; $label): [
+              {platform: "iOS", target: "runner", sdk: "sim", generic_dest: "generic", dest: ""},
+              {platform: "tvOS", target: "tv_runner", sdk: "tv_sim", generic_dest: "tv_generic", dest: (if $label == "Min" then "tv" else "" end)},
+              {platform: "watchOS", target: "watch_runner", sdk: "watch_sim", generic_dest: "watch_generic", dest: "watch"}
+            ] | map(. + {
+              name: "\(.platform)_Build_Analyze_\($label)_Xcode", vm_image: $c.image, xcode_version: $c.xcodeVersion,
+              iphone_model: $c.deviceName, ipad_model: $c.ipadDeviceName, ios_version: $c.iosVersion,
+              tv_model: $c.tvosDeviceName, tv_version: $c.tvosVersion,
+              watch_model: $c.watchosDeviceName, watch_version: $c.watchosVersion
+            });
+            entries($max; "Max") + entries($min; "Min")
+          ' | sed 's/^/matrix=/' >> "$GITHUB_OUTPUT"
 
   unit_test_matrix:
     needs: xcode_matrix
@@ -155,17 +131,28 @@ jobs:
           MATRIX_JSON
           echo "matrix=$(cat matrix.json)" >> $GITHUB_OUTPUT
 
-  build:
-    needs: build_matrix
+  compile:
+    needs: compile_matrix
     name: ${{ matrix.config.name }}
     runs-on: ${{ matrix.config.vm_image }}
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: packages/webdriveragent
     strategy:
       fail-fast: false
       matrix:
-        config: ${{ fromJSON(needs.build_matrix.outputs.matrix) }}
+        config: ${{ fromJSON(needs.compile_matrix.outputs.matrix) }}
+    env:
+      TARGET: ${{ matrix.config.target }}
+      SDK: ${{ matrix.config.sdk }}
+      IPHONE_MODEL: ${{ matrix.config.iphone_model }}
+      IPAD_MODEL: ${{ matrix.config.ipad_model }}
+      IOS_VERSION: ${{ matrix.config.ios_version }}
+      TV_MODEL: ${{ matrix.config.tv_model }}
+      TV_VERSION: ${{ matrix.config.tv_version }}
+      WATCH_MODEL: ${{ matrix.config.watch_model }}
+      WATCH_VERSION: ${{ matrix.config.watch_version }}
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/webdriveragent-xcode-setup
@@ -180,57 +167,27 @@ jobs:
           xcrun simctl list runtimes
           xcrun simctl list devices available | grep -A6 'tvOS' || true
           xcodebuild -project WebDriverAgent.xcodeproj -scheme WebDriverAgentRunner_tvOS -showdestinations || true
+      - name: Generic build
+        run: ./Scripts/build.sh
+        env:
+          ACTION: build
+          DEST: ${{ matrix.config.generic_dest }}
+          CODE_SIGN: "no"
       - name: Build
         run: ./Scripts/build.sh
         env:
-          ACTION: ${{ matrix.config.action }}
-          TARGET: ${{ matrix.config.target }}
-          SDK: ${{ matrix.config.sdk }}
+          ACTION: build
           DEST: ${{ matrix.config.dest }}
-          CODE_SIGN: ${{ matrix.config.code_sign }}
-          IPHONE_MODEL: ${{ matrix.config.iphone_model }}
-          IPAD_MODEL: ${{ matrix.config.ipad_model }}
-          IOS_VERSION: ${{ matrix.config.ios_version }}
-          TV_MODEL: ${{ matrix.config.tv_model }}
-          TV_VERSION: ${{ matrix.config.tv_version }}
-          WATCH_MODEL: ${{ matrix.config.watch_model }}
-          WATCH_VERSION: ${{ matrix.config.watch_version }}
+      - name: Analyze
+        run: ./Scripts/build.sh
+        env:
+          ACTION: analyze
       - name: Log tvOS simulators after failure
         if: failure() && matrix.config.dest == 'tv'
         continue-on-error: true
         run: |
           xcrun simctl list devices | grep -A6 'tvOS' || true
           xcodebuild -project WebDriverAgent.xcodeproj -scheme WebDriverAgentRunner_tvOS -showdestinations || true
-
-  analyze:
-    needs: analyze_matrix
-    name: ${{ matrix.config.name }}
-    runs-on: ${{ matrix.config.vm_image }}
-    defaults:
-      run:
-        working-directory: packages/webdriveragent
-    strategy:
-      fail-fast: false
-      matrix:
-        config: ${{ fromJSON(needs.analyze_matrix.outputs.matrix) }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/webdriveragent-xcode-setup
-        with:
-          xcode_version: ${{ matrix.config.xcode_version }}
-      - name: Analyze
-        run: ./Scripts/build.sh
-        env:
-          ACTION: analyze
-          TARGET: ${{ matrix.config.target }}
-          SDK: ${{ matrix.config.sdk }}
-          IPHONE_MODEL: ${{ matrix.config.iphone_model }}
-          IPAD_MODEL: ${{ matrix.config.ipad_model }}
-          IOS_VERSION: ${{ matrix.config.ios_version }}
-          TV_MODEL: ${{ matrix.config.tv_model }}
-          TV_VERSION: ${{ matrix.config.tv_version }}
-          WATCH_MODEL: ${{ matrix.config.watch_model }}
-          WATCH_VERSION: ${{ matrix.config.watch_version }}
 
   unit_test:
     needs: unit_test_matrix
