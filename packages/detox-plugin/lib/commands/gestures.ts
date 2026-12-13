@@ -129,6 +129,8 @@ export async function detoxLongPress(
   x?: number,
   y?: number,
 ): Promise<null> {
+  // A client may send an unset optional as null
+  [x, y, duration] = [x ?? undefined, y ?? undefined, duration ?? undefined];
   if ((x === undefined) !== (y === undefined)) {
     throw new errors.InvalidArgumentError("'x' and 'y' must be given together");
   }
@@ -181,7 +183,11 @@ async function perform(
   params: unknown[],
 ): Promise<null> {
   // Validate before anything reaches the app
-  const ref = plugin._elements.require(util.unwrapElement(elementId));
+  const id = util.unwrapElement(elementId);
+  if (typeof id !== 'string' || !id) {
+    throw new errors.InvalidArgumentError(`'elementId' must be an element or its id, got ${JSON.stringify(elementId)}`);
+  }
+  const ref = plugin._elements.require(id);
   await plugin._invoke(actionInvocation(ref, action, ...params), {element: true});
   return null;
 }

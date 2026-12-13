@@ -4,20 +4,20 @@ Element gestures of the [`DETOX` context](../README.md#usage), run by Detox thro
 `mobile: detox*` so they do not clash with the XCUITest driver's own `mobile: swipe`, `mobile: scroll` and so on, which keep
 going to WebDriverAgent (see [W3C support](w3c-support.md)).
 
-Every command takes the `elementId` of an element found in the `DETOX` context (the element object or its id), and fails with
+Every command takes the required `elementId` of an element found in the `DETOX` context (the element object or its id), and fails with
 `invalid context` outside it. Invalid arguments fail with `invalid argument` before anything reaches the app. Detox failures
 map to W3C errors as for other element commands: see [Elements](elements.md).
 
-| Command | Arguments | Detox action |
+| Command | Arguments (**bold** ones are required) | Detox action |
 |---|---|---|
-| `mobile: detoxSwipe` | `direction` (`left`, `right`, `up`, `down`), `speed` (`fast` default, `slow`), `offset` (0-1, default `0.75`), `startX`, `startY` (0-1) | `swipe` |
-| `mobile: detoxScroll` | `pixels`, `direction` (default `down`), `startX`, `startY` (0-1) | `scroll` |
-| `mobile: detoxScrollTo` | `edge` (`left`, `right`, `top`, `bottom`), `startX`, `startY` (0-1) | `scrollTo` |
+| `mobile: detoxSwipe` | **`direction`** (`left`, `right`, `up`, `down`), `speed` (`fast` default, `slow`), `offset` (0-1, default `0.75`), `startX`, `startY` (0-1) | `swipe` |
+| `mobile: detoxScroll` | **`pixels`**, `direction` (default `down`), `startX`, `startY` (0-1) | `scroll` |
+| `mobile: detoxScrollTo` | **`edge`** (`left`, `right`, `top`, `bottom`), `startX`, `startY` (0-1) | `scrollTo` |
 | `mobile: detoxLongPress` | `duration` (ms), `x` and `y` (a point in the element, given together) | `longPress` |
-| `mobile: detoxMultiTap` | `times` (a positive integer; `2` is a double tap) | `multiTap` |
-| `mobile: detoxPinch` | `scale` (above 0; below 1 zooms out), `speed` (`fast` default, `slow`), `angle` (radians, default `0`) | `pinch` |
+| `mobile: detoxMultiTap` | **`times`** (a positive integer; `2` is a double tap) | `multiTap` |
+| `mobile: detoxPinch` | **`scale`** (above 0; below 1 zooms out), `speed` (`fast` default, `slow`), `angle` (radians, default `0`) | `pinch` |
 
-`offset` and the start points are fractions of the element's size, as in Detox. `scroll` and `scrollTo` are meant for scroll
+`pixels` may be 0 (a no-op) or negative (Detox then scrolls the opposite way). `offset` and the start points are fractions of the element's size, as in Detox. `scroll` and `scrollTo` are meant for scroll
 views (tables, collection views, `ScrollView`); the examples here were run against a `UITableView`.
 
 ## Example

@@ -75,6 +75,13 @@ describe('DetoxXcuitestPlugin gestures', () => {
     assert.deepEqual(lastInvoke('multiTap').params, [3]);
   });
 
+  it('treats null like an unset optional argument', async () => {
+    await run('detoxLongPress', {duration: null, x: null, y: null});
+    assert.deepEqual(lastInvoke('longPress').params, [null, null]);
+    await run('detoxSwipe', {direction: 'up', speed: null, offset: null, startX: null, startY: null});
+    assert.deepEqual(lastInvoke('swipe').params, ['up', 'fast', 0.75, null, null]);
+  });
+
   it('rejects invalid arguments before anything reaches the app', async () => {
     const before = app.received.length;
     const bad: [string, Record<string, unknown>][] = [
@@ -91,6 +98,9 @@ describe('DetoxXcuitestPlugin gestures', () => {
       ['detoxMultiTap', {times: 1.5}],
       ['detoxPinch', {scale: 0}],
       ['detoxPinch', {scale: 1, speed: 'medium'}],
+      ['detoxMultiTap', {times: 2, elementId: {}}],
+      ['detoxMultiTap', {times: 2, elementId: 42}],
+      ['detoxMultiTap', {times: 2, elementId: ''}],
     ];
     for (const [name, args] of bad) {
       await assert.rejects(run(name, args), errors.InvalidArgumentError, `${name} ${JSON.stringify(args)}`);
