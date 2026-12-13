@@ -19,6 +19,27 @@ export class DetoxXcuitestPlugin extends BasePlugin {
   static override executeMethodMap = {
     'mobile: detoxStatus': {command: 'detoxStatus'},
     'mobile: detoxReloadReactNative': {command: 'detoxReloadReactNative'},
+    'mobile: detoxSwipe': {
+      command: 'detoxSwipe',
+      params: {required: ['elementId', 'direction'], optional: ['speed', 'offset', 'startX', 'startY']},
+    },
+    'mobile: detoxScroll': {
+      command: 'detoxScroll',
+      params: {required: ['elementId', 'pixels'], optional: ['direction', 'startX', 'startY']},
+    },
+    'mobile: detoxScrollTo': {
+      command: 'detoxScrollTo',
+      params: {required: ['elementId', 'edge'], optional: ['startX', 'startY']},
+    },
+    'mobile: detoxLongPress': {
+      command: 'detoxLongPress',
+      params: {required: ['elementId'], optional: ['duration', 'x', 'y']},
+    },
+    'mobile: detoxMultiTap': {command: 'detoxMultiTap', params: {required: ['elementId', 'times']}},
+    'mobile: detoxPinch': {
+      command: 'detoxPinch',
+      params: {required: ['elementId', 'scale'], optional: ['speed', 'angle']},
+    },
   } as const satisfies ExecuteMethodMap<DetoxXcuitestPlugin>;
 
   /** @internal Not public API; exposed (not `private`) only for the command mixins in `commands/`. */

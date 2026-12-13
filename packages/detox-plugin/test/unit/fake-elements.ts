@@ -93,6 +93,16 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
             ? ''
             : [...params[0]].reduce((text, ch) => (ch === '\b' ? text.slice(0, -1) : text + ch), target.text ?? '');
         return {type: 'invokeResult', params: {}};
+      case 'swipe':
+      case 'scroll':
+      case 'scrollTo':
+      case 'longPress':
+      case 'multiTap':
+      case 'pinch':
+        if (target.enabled === false) {
+          return {type: 'testFailed', params: {details: 'The view is not hittable'}};
+        }
+        return {type: 'invokeResult', params: {}};
       default:
         return {type: 'error', params: {error: `fake app: unsupported action ${action}`}};
     }

@@ -6,7 +6,7 @@ WebDriverAgent. The `NATIVE_APP` context keeps using XCUITest as usual. See [Whe
 adds (React Native, synchronization, no XCTest snapshot depth limit) and when it does not fit.
 
 > Work in progress. The package is `private` for now and is not published; install it from a local checkout (`appium plugin install --source=local <path>`). Implemented: session wiring, `DETOX` context switching, page source, `mobile: detoxStatus`,
-> `mobile: detoxReloadReactNative`, and basic element commands (see [Elements](docs/elements.md)). Gestures, XPath and nested element search are not implemented yet.
+> `mobile: detoxReloadReactNative`, and basic element commands (see [Elements](docs/elements.md)). Element gestures are in [Gestures](docs/gestures.md). XPath and nested element search are not implemented yet.
 
 ## Usage
 
@@ -45,5 +45,6 @@ fails only the `setContext('DETOX')` call, and the switch can be retried.
 - [W3C support](docs/w3c-support.md): which commands the `DETOX` context handles, refuses or passes through.
 - [Protocol and bridging](docs/protocol.md): the Detox wire protocol and how the plugin connects it to the XCUITest driver.
 - [Elements](docs/elements.md): element commands, locator strategies, element ids and error mapping.
+- [Gestures](docs/gestures.md): `mobile: detoxSwipe`, `detoxScroll`, `detoxLongPress` and the other element gestures.
 - [Detox framework](docs/detox-framework.md): where the injected `Detox.framework` comes from and how it is pinned.
 - [Development](docs/development.md): how the plugin is organised and how to add a command.

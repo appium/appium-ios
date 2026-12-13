@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import {afterEach, beforeEach, describe, it} from 'node:test';
+
+import {errors} from 'appium/driver.js';
+import {util} from 'appium/support.js';
+
+import {defaultReply, FakeApp} from './fake-app.js';
+import {elementsReply, type FakeElement} from './fake-elements.js';
+import {TestPlugin} from './test-plugin.js';
+
+const idOf = (el: any) => util.unwrapElement(el) as string;
+const noNext = async () => {
+  throw new Error('next() must not be called');
+};
+
+describe('DetoxXcuitestPlugin gestures', () => {
+  let plugin: TestPlugin;
+  let elements: FakeElement[];
+  let app: FakeApp;
+  let list: string;
+  const driver: any = {implicitWaitMs: 0};
+  const run = async (name: string, args: Record<string, unknown>) =>
+    await plugin.execute(noNext, driver, `mobile: ${name}`, [{elementId: list, ...args}]);
+  const lastInvoke = (action: string) => app.received.filter((m) => m.params?.action === action).at(-1).params;
+
+  beforeEach(async () => {
+    plugin = new TestPlugin('detox-xcuitest');
+    elements = [
+      {identifier: 'list', type: 'UIScrollView', enabled: true, visible: true},
+      {identifier: 'off', type: 'UIButton', enabled: false, visible: true},
+    ];
+    const args: any = {alwaysMatch: {'appium:detox': {connectTimeout: 500}}};
+    await plugin.createSession(async () => ({value: ['sid', {}, 'W3C']}), driver, args);
+    app = FakeApp.fromArgs(args.alwaysMatch['appium:processArguments'].args, elementsReply(elements, defaultReply));
+    await app.connect();
+    await plugin.setContext(noNext, driver, 'DETOX');
+    list = idOf(await plugin.findElement(noNext, driver, 'id', 'list'));
+  });
+  afterEach(async () => {
+    await plugin.deleteSession(async () => null);
+  });
+
+  it('swipes with Detox defaults, and passes an unset value as null', async () => {
+    assert.equal(await run('detoxSwipe', {direction: 'left'}), null);
+    assert.deepEqual(lastInvoke('swipe').params, ['left', 'fast', 0.75, null, null]);
+    await run('detoxSwipe', {direction: 'up', speed: 'slow', offset: 0.5, startX: 0.1, startY: 0.9});
+    assert.deepEqual(lastInvoke('swipe').params, ['up', 'slow', 0.5, 0.1, 0.9]);
+    assert.equal(lastInvoke('swipe').atIndex, 0);
+  });
+
+  it('scrolls by pixels and to an edge', async () => {
+    await run('detoxScroll', {pixels: 200});
+    assert.deepEqual(lastInvoke('scroll').params, [200, 'down', null, null]);
+    await run('detoxScroll', {pixels: 50, direction: 'right', startX: 0.5, startY: 0.5});
+    assert.deepEqual(lastInvoke('scroll').params, [50, 'right', 0.5, 0.5]);
+    await run('detoxScrollTo', {edge: 'bottom'});
+    assert.deepEqual(lastInvoke('scrollTo').params, ['bottom', null, null]);
+  });
+
+  it('long-presses, multi-taps and pinches', async () => {
+    await run('detoxLongPress', {});
+    assert.deepEqual(lastInvoke('longPress').params, [null, null]);
+    await run('detoxLongPress', {duration: 1500, x: 10, y: 20});
+    assert.deepEqual(lastInvoke('longPress').params, [{x: 10, y: 20}, 1500]);
+    await run('detoxMultiTap', {times: 2});
+    assert.deepEqual(lastInvoke('multiTap').params, [2]);
+    await run('detoxPinch', {scale: 0.5});
+    assert.deepEqual(lastInvoke('pinch').params, [0.5, 'fast', 0]);
+    await run('detoxPinch', {scale: 2, speed: 'slow', angle: 1.5});
+    assert.deepEqual(lastInvoke('pinch').params, [2, 'slow', 1.5]);
+  });
+
+  it('accepts the element as the W3C object, too', async () => {
+    await run('detoxMultiTap', {times: 3, elementId: util.wrapElement(list)});
+    assert.deepEqual(lastInvoke('multiTap').params, [3]);
+  });
+
+  it('rejects invalid arguments before anything reaches the app', async () => {
+    const before = app.received.length;
+    const bad: [string, Record<string, unknown>][] = [
+      ['detoxSwipe', {direction: 'sideways'}],
+      ['detoxSwipe', {direction: 'up', speed: 'warp'}],
+      ['detoxSwipe', {direction: 'up', offset: 1.5}],
+      ['detoxSwipe', {direction: 'up', startX: '0.5'}],
+      ['detoxScroll', {pixels: 'many'}],
+      ['detoxScroll', {pixels: 10, direction: 'top'}],
+      ['detoxScrollTo', {edge: 'up'}],
+      ['detoxLongPress', {x: 1}],
+      ['detoxLongPress', {duration: -1}],
+      ['detoxMultiTap', {times: 0}],
+      ['detoxMultiTap', {times: 1.5}],
+      ['detoxPinch', {scale: 0}],
+      ['detoxPinch', {scale: 1, speed: 'medium'}],
+    ];
+    for (const [name, args] of bad) {
+      await assert.rejects(run(name, args), errors.InvalidArgumentError, `${name} ${JSON.stringify(args)}`);
+    }
+    assert.equal(app.received.length, before);
+  });
+
+  it('refuses an element id that was not issued in DETOX', async () => {
+    await assert.rejects(run('detoxMultiTap', {times: 2, elementId: 'native-id'}), errors.NoSuchElementError);
+  });
+
+  it('maps Detox failures to W3C errors', async () => {
+    const off = idOf(await plugin.findElement(noNext, driver, 'id', 'off'));
+    await assert.rejects(run('detoxMultiTap', {times: 2, elementId: off}), errors.ElementNotInteractableError);
+    elements.shift();
+    await assert.rejects(run('detoxSwipe', {direction: 'up'}), errors.StaleElementReferenceError);
+  });
+
+  it('is only available in the DETOX context', async () => {
+    await plugin.setContext(async () => null, driver, 'NATIVE_APP');
+    await assert.rejects(run('detoxSwipe', {direction: 'up'}), errors.InvalidContextError);
+  });
+});
