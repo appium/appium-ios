@@ -11,6 +11,8 @@ import {retryInterval} from 'asyncbox';
 import {Simctl} from '../../lib/simctl.js';
 
 const BOOT_TIMEOUT_MS = 200000;
+// On CI one simulator is booted by the simulator-startup action and shared by all the tests
+const SHARED_SIMULATOR_UDID = process.env.SIMULATOR_UDID || undefined;
 
 describe('simctl', function () {
   const DEVICE_NAME = process.env.MOBILE_DEVICE_NAME || 'iPhone 17';
@@ -129,21 +131,26 @@ describe('simctl', function () {
     assert.ok(err.message.includes(`Unable to parse version 'baz'`));
   });
 
-  describe('on running Simulator', function () {
+  describe('on running Simulator', {timeout: 600000}, function () {
     before(async function () {
+      if (SHARED_SIMULATOR_UDID) {
+        simctl.udid = SHARED_SIMULATOR_UDID;
+        return;
+      }
       simctl.udid = await simctl.createDevice('runningSimTest', DEVICE_NAME, sdk);
 
       await simctl.bootDevice();
       await simctl.startBootMonitor({timeout: BOOT_TIMEOUT_MS});
     });
     after(async function () {
-      if (simctl.udid) {
+      // the shared simulator must stay booted for the other tests
+      if (simctl.udid && !SHARED_SIMULATOR_UDID) {
         try {
           await simctl.shutdownDevice();
         } catch {}
         await simctl.deleteDevice();
-        simctl.udid = null;
       }
+      simctl.udid = null;
     });
 
     describe('startBootMonitor', function () {
@@ -186,7 +193,9 @@ describe('simctl', function () {
           await fs.rm(picturePath, {recursive: true, force: true});
         }
       });
-      it('should add media files', async function () {
+      // takes minutes on the slimmed simulator shared on CI
+      const skip = SHARED_SIMULATOR_UDID ? 'too slow on the simulator shared on CI' : false;
+      it('should add media files', {skip}, async function () {
         assert.strictEqual((await simctl.addMedia(picturePath!)).code, 0);
       });
     });
