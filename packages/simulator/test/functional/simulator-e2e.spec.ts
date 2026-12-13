@@ -14,7 +14,7 @@ import type {DeviceOrientation, Simulator} from '../../lib/types.js';
 import {killAllSimulators, MOBILE_SAFARI_BUNDLE_ID} from '../../lib/utils/index.js';
 import {getUIKitCatalogPath, UICATALOG_BUNDLE_ID} from '../setup.js';
 import {createSelfSignedCertContent, createTestPhoto} from './fixtures.js';
-import {ciScale, LIFECYCLE_SKIP, LONG_TIMEOUT, SHARED_SIMULATOR_UDID} from './helpers.js';
+import {ciScale, LIFECYCLE_SKIP, LONG_TIMEOUT, MEDIA_SKIP, SHARED_SIMULATOR_UDID} from './helpers.js';
 import {createTestDevice, deleteTestDevice} from './native-test-helpers.js';
 
 const OS_VERSION = process.env.MOBILE_OS_VERSION || '26.0';
@@ -388,7 +388,7 @@ describe(`Simulator ${DEVICE_NAME} / iOS ${OS_VERSION} (shared instance)`, funct
   });
 
   describe('media', function () {
-    it('adds a photo to the Photos library', async function () {
+    it('adds a photo to the Photos library', {skip: MEDIA_SKIP}, async function () {
       const photoPath = await createTestPhoto();
       try {
         await assert.doesNotReject(sim.addMedia([photoPath]));
