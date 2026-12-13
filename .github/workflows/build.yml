@@ -102,12 +102,10 @@ jobs:
         uses: ./.github/actions/setup-build
         with:
           node-version: lts/*
-          # Scoped to skip packages/tuntap's native (node-gyp) install - discover-affected-packages.mjs
-          # never selects it (no real test:e2e script) and it has its own dedicated CI.
-          # packages/simulator pulls in packages/coresim's native addon transitively.
-          # packages/devicectl's own e2e test only ever runs manually (outside CI - see its own
-          # test/e2e spec), so it's harmless in this matrix even when selected.
-          install-command: npm ci --workspace=packages/xcode --workspace=packages/uicatalog --workspace=packages/simulator --workspace=packages/devicectl --workspace=packages/simctl --workspace=packages/webdriveragent --include-workspace-root --foreground-scripts
+          # Only the package under test, plus packages/xcode, which the root build (tsc -b) compiles.
+          # Its workspace dependencies come along: e.g. packages/simulator pulls in packages/coresim's
+          # native addon, but packages/xcode and packages/simctl never build it.
+          install-command: npm ci --workspace=packages/xcode --workspace=packages/${{ matrix.package_dir }} --include-workspace-root --foreground-scripts
           run-build: 'true'
       # packages/xcode's tests only need the Xcode tools, not a simulator
       - name: Start simulator
