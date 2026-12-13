@@ -285,6 +285,20 @@ describe('TunnelApiClient', function () {
       fetchStub.resolves(serverResponse(404, 'Not Found', {error: 'Tunnel not found for device ID: 8'}));
       assert.strictEqual(await new TunnelApiClient(BASE_URL, {strict: true}).getTunnelByDeviceId(8), null);
     });
+
+    it('returns null on 500 when not strict', async function () {
+      fetchStub.resolves(serverError());
+      assert.strictEqual(await new TunnelApiClient(BASE_URL).getTunnelByDeviceId(7), null);
+    });
+
+    it('throws a TunnelAvailabilityError naming the status on 500 when strict', async function () {
+      fetchStub.resolves(serverError());
+      await assert.rejects(new TunnelApiClient(BASE_URL, {strict: true}).getTunnelByDeviceId(7), (err: Error) => {
+        assert.ok(err instanceof TunnelAvailabilityError);
+        assert.ok(err.message.includes('500'));
+        return true;
+      });
+    });
   });
 
   describe('fetchRegistry', function () {
