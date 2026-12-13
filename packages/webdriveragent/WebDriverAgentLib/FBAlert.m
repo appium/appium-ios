@@ -25,7 +25,6 @@
 
 @interface FBAlert ()
 @property (nonatomic, strong) XCUIApplication *application;
-@property (nonatomic) BOOL includingAppSheets;
 @property (nonatomic, nullable) XCUIElement *cachedAlertElement;
 @property (nonatomic) BOOL hasCachedAlertElement;
 @property (nonatomic, nullable) id<FBXCElementSnapshot> cachedAlertSnapshot;
@@ -36,15 +35,8 @@
 
 + (instancetype)alertWithApplication:(XCUIApplication *)application
 {
-  return [self alertWithApplication:application includingAppSheets:YES];
-}
-
-+ (instancetype)alertWithApplication:(XCUIApplication *)application
-                    includingAppSheets:(BOOL)includingAppSheets
-{
   FBAlert *alert = [FBAlert new];
   alert.application = application;
-  alert.includingAppSheets = includingAppSheets;
   return alert;
 }
 
@@ -92,6 +84,12 @@
 - (BOOL)isPresent
 {
   return nil != self.alertElement;
+}
+
+- (BOOL)matchesPredicate:(NSPredicate *)predicate
+{
+  id<FBXCElementSnapshot> snapshot = self.alertSnapshot;
+  return nil != snapshot && [predicate evaluateWithObject:[FBXCElementSnapshotWrapper ensureWrapped:snapshot]];
 }
 
 + (NSArray<id<FBXCElementSnapshot>> *)fb_buttonSnapshotsInSnapshot:(id<FBXCElementSnapshot>)snapshot
@@ -449,8 +447,7 @@
       [candidates addObject:promptApp];
     }
     for (XCUIApplication *candidate in candidates) {
-      BOOL includingSheets = self.includingAppSheets || candidate == systemApp || candidate == promptApp;
-      XCUIElement *element = [candidate fb_alertElementWithSnapshot:snapshotOut includingSheets:includingSheets];
+      XCUIElement *element = [candidate fb_alertElementWithSnapshot:snapshotOut];
       if (nil != element) {
         return element;
       }

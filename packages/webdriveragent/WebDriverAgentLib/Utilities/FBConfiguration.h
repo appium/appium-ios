@@ -267,6 +267,17 @@ typedef NS_ENUM(NSInteger, FBConfigurationKeyboardPreference) {
  */
 @property (atomic, copy, nullable) NSString *autoClickAlertSelector;
 
+/// The original setting and its compiled filter. An empty string disables filtering.
+@property (atomic, copy, readonly) NSString *autoAlertIgnorePredicateString;
+@property (atomic, copy, readonly, nullable) NSPredicate *autoAlertIgnorePredicate;
+
+/**
+ Compiles the filter before replacing the current setting.
+ @param format The predicate string to evaluate against detected alerts.
+ @throws NSException if parsing or attribute validation fails.
+ */
+- (void)configureAutoAlertIgnorePredicate:(NSString *)format;
+
 /**
  * Whether to use HIDEvent for text clear.
  * By default this is enabled and HIDEvent is used for text clear.

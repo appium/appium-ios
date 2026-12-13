@@ -24,6 +24,10 @@ NS_ASSUME_NONNULL_BEGIN
  */
 + (instancetype)fb_formatSearchPredicate:(NSPredicate *)input;
 
+/// Snapshot filters can also compare the native identifier without wdName's label fallback.
++ (instancetype)fb_formatSearchPredicate:(NSPredicate *)input
+              allowingSnapshotIdentifier:(BOOL)allowIdentifier;
+
 /**
  Creates a block predicate expression, which properly evalluates the given raw predicate agains
  xctest hierarchy. Vanilla string predicates don't work on this hierachy because "raw" snapshots

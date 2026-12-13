@@ -36,6 +36,7 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
       FB_SETTING_ACCEPT_ALERT_BUTTON_SELECTOR,
       FB_SETTING_DISMISS_ALERT_BUTTON_SELECTOR,
       FB_SETTING_AUTO_CLICK_ALERT_SELECTOR,
+      FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE,
       FB_SETTING_CURRENT_DISPLAY_ID,
       FB_SETTING_KEYBOARD_WAIT_TIMEOUT,
       nil];
@@ -138,6 +139,19 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
     };
     map[FB_SETTING_AUTO_CLICK_ALERT_SELECTOR] = ^FBCommandStatus *(FBSession *session, id value) {
       return [self configureAutoClickAlertWithSelector:(NSString *)value forSession:session];
+    };
+    map[FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE] = ^FBCommandStatus *(FBSession *session, id value) {
+      if (nil != value && ![value isKindOfClass:NSString.class]) {
+        return [FBCommandStatus invalidArgumentErrorWithMessage:@"autoAlertIgnorePredicate must be a string"
+                                                     traceback:nil];
+      }
+      @try {
+        [FBConfiguration.sharedInstance configureAutoAlertIgnorePredicate:value ?: @""];
+      } @catch (NSException *exception) {
+        return [FBCommandStatus invalidArgumentErrorWithMessage:exception.reason ?: @"Invalid autoAlertIgnorePredicate"
+                                                     traceback:nil];
+      }
+      return nil;
     };
     map[FB_SETTING_WAIT_FOR_IDLE_TIMEOUT] = ^FBCommandStatus *(FBSession *session, id value) {
       FBConfiguration.sharedInstance.waitForIdleTimeout = [value doubleValue];
@@ -318,6 +332,9 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
     };
     map[FB_SETTING_AUTO_CLICK_ALERT_SELECTOR] = ^id(FBSession *session) {
       return FBConfiguration.sharedInstance.autoClickAlertSelector;
+    };
+    map[FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE] = ^id(FBSession *session) {
+      return FBConfiguration.sharedInstance.autoAlertIgnorePredicateString;
     };
     map[FB_SETTING_DEFAULT_ALERT_ACTION] = ^id(FBSession *session) {
       return session.defaultAlertAction ?: @"";

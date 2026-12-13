@@ -25,13 +25,6 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)alertWithApplication:(XCUIApplication *)application;
 
 /**
- Creates an alert helper with optional application action sheet detection.
- System and limited access permission prompts are always considered.
- */
-+ (instancetype)alertWithApplication:(XCUIApplication *)application
-                    includingAppSheets:(BOOL)includingAppSheets;
-
-/**
  Determines whether alert is present.
 
  An FBAlert instance resolves the alert (and, if found, its snapshot) at
@@ -44,6 +37,14 @@ NS_ASSUME_NONNULL_BEGIN
  alertWithApplication:) to observe the current UI state again.
  */
 - (BOOL)isPresent;
+
+/**
+ Evaluates a filter against the cached snapshot of the detected alert.
+
+ @param predicate A formatted predicate for WebDriverAgent snapshot attributes.
+ @return YES if the alert exists and its snapshot matches the predicate.
+ */
+- (BOOL)matchesPredicate:(NSPredicate *)predicate;
 
 /**
  Gets the labels of the buttons visible in the alert.

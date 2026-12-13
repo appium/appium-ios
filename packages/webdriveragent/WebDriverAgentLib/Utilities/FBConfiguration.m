@@ -7,6 +7,7 @@
  */
 
 #import "FBConfiguration.h"
+#import "NSPredicate+FBFormat.h"
 
 #import "AXSettings.h"
 #import "UIKeyboardImpl.h"
@@ -36,6 +37,9 @@ static NSString *const axSettingsClassName = @"AXSettings";
 
 @interface FBConfiguration ()
 
+@property (atomic, copy, readwrite) NSString *autoAlertIgnorePredicateString;
+@property (atomic, copy, readwrite, nullable) NSPredicate *autoAlertIgnorePredicate;
+
 @property (atomic, strong) NSNumber *maxTypingFrequencyOverride;
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
 @property (atomic, assign) UIInterfaceOrientation screenshotOrientationStorage;
@@ -44,6 +48,19 @@ static NSString *const axSettingsClassName = @"AXSettings";
 @end
 
 @implementation FBConfiguration
+
+- (void)configureAutoAlertIgnorePredicate:(NSString *)format
+{
+  NSPredicate *predicate = nil;
+  if (format.length > 0) {
+    NSPredicate *raw = [NSPredicate predicateWithFormat:format argumentArray:@[]];
+    predicate = [NSPredicate fb_formatSearchPredicate:raw allowingSnapshotIdentifier:YES];
+  }
+  @synchronized (self) {
+    self.autoAlertIgnorePredicateString = format;
+    self.autoAlertIgnorePredicate = predicate;
+  }
+}
 
 + (instancetype)sharedInstance
 {
@@ -350,6 +367,7 @@ static NSString *const axSettingsClassName = @"AXSettings";
   self.acceptAlertButtonSelector = @"";
   self.dismissAlertButtonSelector = @"";
   self.autoClickAlertSelector = @"";
+  [self configureAutoAlertIgnorePredicate:@""];
   self.waitForIdleTimeout = 10.;
   self.animationCoolOffTimeout = 2.;
   self.accessibilityDeadline = 0.;

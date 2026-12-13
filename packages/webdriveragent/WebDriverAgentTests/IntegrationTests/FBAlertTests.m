@@ -16,6 +16,8 @@
 #import "FBTestMacros.h"
 #import "FBMacros.h"
 #import "FBSession.h"
+#import "FBSettings.h"
+#import "FBSettingsHandler.h"
 
 @interface FBAlertTests : FBIntegrationTestCase
 @end
@@ -82,33 +84,106 @@
   XCTAssertFalse([FBAlert alertWithApplication:self.testedApplication].isPresent);
   [self showApplicationAlert];
   XCTAssertTrue([FBAlert alertWithApplication:self.testedApplication].isPresent);
-  XCTAssertTrue([FBAlert alertWithApplication:self.testedApplication includingAppSheets:NO].isPresent);
 }
 
-- (void)testApplicationSheetCanBeExcludedFromAlertDetection
+- (void)checkSheetWithIgnorePredicate:(NSString *)predicate
+                    autoClickSelector:(NSString *)selector
+                        expectIgnored:(BOOL)ignored
 {
   XCTSkipIf(UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPhone,
             @"The sheet fixture is a popover on iPad");
   [self showApplicationSheet];
 
-  FBSession *session = [FBSession initWithApplication:nil defaultAlertAction:@"accept"];
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  NSString *oldSelector = config.autoClickAlertSelector;
+  NSString *oldPredicate = config.autoAlertIgnorePredicateString;
+  FBSession *session = [FBSession initWithApplication:nil];
   @try {
-    // The monitor queues its initial poll on the main queue. Queue a
-    // marker behind it so we can check the sheet after that poll.
-    XCTestExpectation *poll = [[XCTestExpectation alloc] initWithDescription:@"Initial alert monitor poll"];
-    dispatch_async(dispatch_get_main_queue(), ^{
-      [poll fulfill];
-    });
-    XCTAssertEqual([XCTWaiter waitForExpectations:@[poll] timeout:10], XCTWaiterResultCompleted);
-    XCTAssertTrue(self.testedApplication.sheets[@"Magic Sheet"].exists);
-    XCTAssertFalse([FBAlert alertWithApplication:self.testedApplication includingAppSheets:NO].isPresent);
-
+    config.autoClickAlertSelector = @"";
+    XCTAssertNil([FBSettingsHandler applySettings:@{FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE: predicate}
+                                       toSession:session]);
     FBAlert *sheet = [FBAlert alertWithApplication:self.testedApplication];
     XCTAssertTrue(sheet.isPresent);
-    [sheet accept];
+    if (predicate.length > 0) {
+      XCTAssertEqual([sheet matchesPredicate:config.autoAlertIgnorePredicate], ignored);
+    }
+    if (selector.length > 0) {
+      // No default action here, so only a successful selector click can close the sheet.
+      XCTAssertNil([FBSettingsHandler applySettings:@{FB_SETTING_AUTO_CLICK_ALERT_SELECTOR: selector}
+                                         toSession:session]);
+    } else {
+      session.defaultAlertAction = @"accept";
+      [session enableAlertsMonitor];
+    }
+
+    if (ignored) {
+      // Start the delay behind the first poll, then allow the next two-second tick to run.
+      XCTestExpectation *poll = [[XCTestExpectation alloc] initWithDescription:@"Second alert monitor poll"];
+      dispatch_async(dispatch_get_main_queue(), ^{
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+          [poll fulfill];
+        });
+      });
+      XCTAssertEqual([XCTWaiter waitForExpectations:@[poll] timeout:15], XCTWaiterResultCompleted);
+      XCTAssertTrue(self.testedApplication.sheets[@"Magic Sheet"].exists);
+      [session disableAlertsMonitor];
+      XCTAssertNoThrow([[FBAlert alertWithApplication:self.testedApplication] accept]);
+    }
     FBAssertWaitTillBecomesTrue(self.testedApplication.sheets.count == 0);
   } @finally {
     [session kill];
+    config.autoClickAlertSelector = oldSelector;
+    [config configureAutoAlertIgnorePredicate:oldPredicate];
+  }
+}
+
+- (void)testMonitorIgnoresMatchingSheet
+{
+  [self checkSheetWithIgnorePredicate:@"type == 'XCUIElementTypeSheet'" autoClickSelector:@"" expectIgnored:YES];
+}
+
+- (void)testMonitorAcceptsSheetWithEmptyPredicate
+{
+  [self checkSheetWithIgnorePredicate:@"" autoClickSelector:@"" expectIgnored:NO];
+}
+
+- (void)testMonitorAcceptsSheetWithNonMatchingPredicate
+{
+  [self checkSheetWithIgnorePredicate:@"type == 'XCUIElementTypeAlert'" autoClickSelector:@"" expectIgnored:NO];
+}
+
+- (void)testMonitorClicksSheetWithSelector
+{
+  [self checkSheetWithIgnorePredicate:@"identifier == 'unrelated'"
+                   autoClickSelector:@"**/XCUIElementTypeButton[`label == 'Confirm'`]"
+                       expectIgnored:NO];
+}
+
+- (void)testIgnorePredicateTakesPrecedenceOverSelector
+{
+  [self checkSheetWithIgnorePredicate:@"label CONTAINS 'Magic'"
+                   autoClickSelector:@"**/XCUIElementTypeButton[1]"
+                       expectIgnored:YES];
+}
+
+- (void)testIgnorePredicateValidationAndReset
+{
+  FBSession *session = [FBSession initWithApplication:nil];
+  NSString *key = FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE;
+  NSString *valid = @"type == 'XCUIElementTypeSheet'";
+  NSString *previous = FBConfiguration.sharedInstance.autoAlertIgnorePredicateString;
+  @try {
+    XCTAssertNil([FBSettingsHandler applySettings:@{key: valid} toSession:session]);
+    for (id invalid in @[@"type ==", @"unknownAttribute == 1", @42]) {
+      XCTAssertNotNil([FBSettingsHandler applySettings:@{key: invalid} toSession:session]);
+      XCTAssertEqualObjects([FBSettingsHandler currentSettingsForSession:session][key], valid);
+    }
+    XCTAssertNil([FBSettingsHandler applySettings:@{key: NSNull.null} toSession:session]);
+    XCTAssertEqualObjects([FBSettingsHandler currentSettingsForSession:session][key], @"");
+    XCTAssertNil(FBConfiguration.sharedInstance.autoAlertIgnorePredicate);
+  } @finally {
+    [session kill];
+    [FBConfiguration.sharedInstance configureAutoAlertIgnorePredicate:previous];
   }
 }
 

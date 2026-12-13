@@ -52,13 +52,11 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
     id<FBAlertsMonitorDelegate> delegate = self.delegate;
     NSArray<XCUIApplication *> *activeApps = XCUIApplication.fb_activeApplications;
     BOOL didDetectAlert = NO;
-    // Default alert actions must not choose an action in an app sheet.
-    // An explicit selector can still target one.
-    BOOL includingAppSheets = FBConfiguration.sharedInstance.autoClickAlertSelector.length > 0;
+    NSPredicate *ignorePredicate = FBConfiguration.sharedInstance.autoAlertIgnorePredicate;
     for (XCUIApplication *activeApp in activeApps) {
       @try {
-        FBAlert *alert = [FBAlert alertWithApplication:activeApp includingAppSheets:includingAppSheets];
-        if (alert.isPresent) {
+        FBAlert *alert = [FBAlert alertWithApplication:activeApp];
+        if (alert.isPresent && (nil == ignorePredicate || ![alert matchesPredicate:ignorePredicate])) {
           [delegate didDetectAlert:alert];
           didDetectAlert = YES;
         }
@@ -75,7 +73,7 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
         XCUIApplication *promptApp = XCUIApplication.fb_limitedAccessPromptApplication;
         if (nil != promptApp) {
           FBAlert *alert = [FBAlert alertWithApplication:promptApp];
-          if (alert.isPresent) {
+          if (alert.isPresent && (nil == ignorePredicate || ![alert matchesPredicate:ignorePredicate])) {
             [delegate didDetectAlert:alert];
           }
         }

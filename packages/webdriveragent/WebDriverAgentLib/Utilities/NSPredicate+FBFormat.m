@@ -37,10 +37,23 @@
 
 + (instancetype)fb_formatSearchPredicate:(NSPredicate *)input
 {
+  return [self fb_formatSearchPredicate:input allowingSnapshotIdentifier:NO];
+}
+
++ (instancetype)fb_formatSearchPredicate:(NSPredicate *)input
+              allowingSnapshotIdentifier:(BOOL)allowIdentifier
+{
+  NSExpression *(^format)(NSExpression *) = ^NSExpression *(NSExpression *expression) {
+    if (allowIdentifier && expression.expressionType == NSKeyPathExpressionType &&
+        [expression.keyPath isEqualToString:@"identifier"]) {
+      return expression;
+    }
+    return [NSExpression fb_wdExpressionWithExpression:expression];
+  };
   return [self.class fb_predicateWithPredicate:input
                             comparisonModifier:^NSPredicate *(NSComparisonPredicate *cp) {
-    NSExpression *left = [NSExpression fb_wdExpressionWithExpression:[cp leftExpression]];
-    NSExpression *right = [NSExpression fb_wdExpressionWithExpression:[cp rightExpression]];
+    NSExpression *left = format(cp.leftExpression);
+    NSExpression *right = format(cp.rightExpression);
     return [NSComparisonPredicate predicateWithLeftExpression:left
                                               rightExpression:right
                                                      modifier:cp.comparisonPredicateModifier
