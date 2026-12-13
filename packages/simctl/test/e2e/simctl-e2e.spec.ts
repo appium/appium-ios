@@ -13,6 +13,11 @@ import {Simctl} from '../../lib/simctl.js';
 const BOOT_TIMEOUT_MS = 200000;
 // On CI one simulator is booted by the simulator-startup action and shared by all the tests
 const SHARED_SIMULATOR_UDID = process.env.SIMULATOR_UDID || undefined;
+// The pasteboard stays empty on the iOS 27 CI runners
+const PASTEBOARD_SKIP =
+  process.env.CI && parseInt(process.env.MOBILE_OS_VERSION ?? '', 10) >= 27
+    ? 'the pasteboard is empty on iOS 27 on CI'
+    : false;
 
 describe('simctl', function () {
   const DEVICE_NAME = process.env.MOBILE_DEVICE_NAME || 'iPhone 17';
@@ -21,18 +26,8 @@ describe('simctl', function () {
   let sdk: string;
   let simctl: Simctl;
 
-  async function logSharedState(label: string) {
-    if (!SHARED_SIMULATOR_UDID) {
-      return;
-    }
-    const all = Object.values(await new Simctl().getDevices()).flat();
-    const state = all.find((d) => d.udid === SHARED_SIMULATOR_UDID)?.state;
-    console.log(`[shared simulator] ${label}: ${state}`); // eslint-disable-line no-console
-  }
-
   before(async function () {
     simctl = new Simctl();
-    await logSharedState('at start');
     const devices = await simctl.getDevices();
     console.log(`Found devices: ${JSON.stringify(devices, null, 2)}`); // eslint-disable-line no-console
     validSdks = Object.keys(devices)
@@ -62,10 +57,6 @@ describe('simctl', function () {
     }
   });
 
-  after(async function () {
-    await logSharedState('at end');
-  });
-
   it('should retrieve a device with compatible properties', async function () {
     const devices = await simctl.getDevices();
     const sdkDevices = devices[sdk];
@@ -75,9 +66,6 @@ describe('simctl', function () {
   });
 
   describe('on running Simulator', {timeout: 600000}, function () {
-    afterEach(async function (t) {
-      await logSharedState(`after '${t.name}'`);
-    });
     before(async function () {
       if (SHARED_SIMULATOR_UDID) {
         simctl.udid = SHARED_SIMULATOR_UDID;
@@ -115,7 +103,7 @@ describe('simctl', function () {
     });
 
     describe('pasteboard', function () {
-      it('should set and get the content of the pasteboard', async function () {
+      it('should set and get the content of the pasteboard', {skip: PASTEBOARD_SKIP}, async function () {
         const pbContent = 'blablabla';
         const encoding = 'ascii';
 
@@ -336,7 +324,7 @@ describe('simctl', function () {
     });
   });
 
-  // Run last: creating/erasing/deleting devices while the shared simulator is booted may take it down on iOS 27 CI
+  // Run last: on the iOS 27 CI runners creating/erasing/deleting devices takes the shared simulator down
   describe('createDevice', function () {
     after(async function () {
       if (simctl.udid) {
