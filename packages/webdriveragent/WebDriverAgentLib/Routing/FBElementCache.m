@@ -69,12 +69,16 @@ const int ELEMENT_CACHE_SIZE = 1024;
 - (void)storeElement:(XCUIElement *)element forUUID:(NSString *)uuid
 {
   BOOL pruning = FBConfiguration.sharedInstance.excludeNonModalElements;
-  if (!pruning && objc_getAssociatedObject(element, &FBModalBindingKey)) {
+  BOOL isApplication = [element isKindOfClass:XCUIApplication.class];
+  NSNumber *binding = objc_getAssociatedObject(element, &FBModalBindingKey);
+  if (!pruning && binding && !isApplication) {
     // Clearing metadata alone would leave the old policy in this instance's XCTest query.
     element = [self rebindElement:element forUUID:uuid];
   }
   @synchronized (self.elementCache) {
-    NSNumber *binding = pruning ? @(FBModalBindingCachedWhilePruning) : nil;
+    // A fresh reference needs one application-rooted lookup on its first scoped search.
+    // Re-storing the same rebound instance preserves its verified query chain.
+    binding = pruning && !isApplication ? (binding ?: @(FBModalBindingCachedWhilePruning)) : nil;
     objc_setAssociatedObject(element, &FBModalBindingKey, binding, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [self.elementCache setObject:element forKey:uuid];
   }

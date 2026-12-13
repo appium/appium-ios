@@ -145,9 +145,16 @@
     config.excludeNonModalElements = YES;
     XCTAssertEqual(findInWindow(uid, FBShowAlertButtonName).count, 0u);
     XCTAssertGreaterThan(findInWindow(uid, @"Will do").count, 0u);
+    XCUIElement *modalScope = [cache searchScopeForUUID:uid];
+    XCTAssertEqualObjects([cache storeElement:modalScope], uid);
+    XCTAssertEqual([cache searchScopeForUUID:uid], modalScope);
+    NSString *appUid = [cache storeElement:app];
+    XCTAssertNotNil(appUid);
     NSString *modalUid = cacheWindow();
     XCTAssertEqualObjects(modalUid, uid);
     config.excludeNonModalElements = NO;
+    XCTAssertEqualObjects([cache storeElement:app], appUid);
+    XCTAssertEqual([cache searchScopeForUUID:appUid], app);
     XCUIElement *pruned = [cache elementForUUID:modalUid];
     XCTAssertGreaterThan(findInWindow(modalUid, FBShowAlertButtonName).count, 0u);
     XCUIElement *rebound = [cache elementForUUID:modalUid];
