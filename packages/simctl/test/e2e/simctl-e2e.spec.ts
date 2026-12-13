@@ -13,6 +13,11 @@ import {Simctl} from '../../lib/simctl.js';
 const BOOT_TIMEOUT_MS = 200000;
 // On CI one simulator is booted by the simulator-startup action and shared by all the tests
 const SHARED_SIMULATOR_UDID = process.env.SIMULATOR_UDID || undefined;
+// The simulator drops to the Shutdown state mid-run on the iOS 27 CI runners; still covered locally and by iOS 26
+const RUNNING_SIM_SKIP =
+  process.env.CI && parseInt(process.env.MOBILE_OS_VERSION ?? '', 10) >= 27
+    ? 'the simulator is unstable on iOS 27 on CI'
+    : false;
 
 describe('simctl', function () {
   const DEVICE_NAME = process.env.MOBILE_DEVICE_NAME || 'iPhone 17';
@@ -131,7 +136,7 @@ describe('simctl', function () {
     assert.ok(err.message.includes(`Unable to parse version 'baz'`));
   });
 
-  describe('on running Simulator', {timeout: 600000}, function () {
+  describe('on running Simulator', {timeout: 600000, skip: RUNNING_SIM_SKIP}, function () {
     before(async function () {
       if (SHARED_SIMULATOR_UDID) {
         simctl.udid = SHARED_SIMULATOR_UDID;
