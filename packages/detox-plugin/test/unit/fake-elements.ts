@@ -7,7 +7,8 @@ export interface FakeElement {
   value?: string;
   enabled?: boolean;
   visible?: boolean;
-  placeholder?: string;
+  /** Superclasses, nearest first; Detox's `type` matcher also matches subclasses. */
+  kinds?: string[];
   /** How many times a tap reached the element (also when Detox taps it to focus). */
   taps?: number;
 }
@@ -21,7 +22,11 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
       case 'label':
         return el.label === p.value;
       case 'type':
-        return el.type === p.value;
+        return el.type === p.value || (el.kinds ?? []).includes(p.value);
+      case 'and':
+        return p.predicates.every((sub: any) => matches(el, sub));
+      case 'or':
+        return p.predicates.some((sub: any) => matches(el, sub));
       default:
         throw new Error(`fake app: unsupported predicate ${JSON.stringify(p)}`);
     }
@@ -64,7 +69,7 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
     }
     switch (action) {
       case 'getAttributes': {
-        const attrs = (el: FakeElement) => ({...el, className: el.type});
+        const attrs = (el: FakeElement) => ({...el, className: el.type, layer: `<CALayer: ${elements.indexOf(el)}>`});
         return {
           type: 'invokeResult',
           params: atIndex === undefined && found.length > 1 ? {elements: found.map(attrs)} : attrs(target),
@@ -80,7 +85,7 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
       case 'clearText':
         // Like Detox: tap to focus first, only then find out the element takes no text
         target.taps = (target.taps ?? 0) + 1;
-        if (!/Text(Field|View|Input)$/.test(target.type ?? '') && target.placeholder === undefined) {
+        if (!['UITextField', 'UITextView'].some((k) => target.type === k || target.kinds?.includes(k))) {
           return {type: 'testFailed', params: {details: 'Element does not support text input'}};
         }
         target.text =

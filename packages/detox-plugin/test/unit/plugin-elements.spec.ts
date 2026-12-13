@@ -100,15 +100,33 @@ describe('DetoxXcuitestPlugin elements', () => {
   });
 
   it('refuses to type into or clear an element that takes no text, without tapping it', async () => {
-    elements.push({identifier: 'submit', label: 'Submit', type: 'UIButton', enabled: true, visible: true});
+    // A name that merely looks like a text input must not fool the check
+    elements.push({identifier: 'submit', type: 'ChooseTextInput', kinds: ['UIButton'], enabled: true, visible: true});
     const submit = await find('id', 'submit');
     await assert.rejects(plugin.clear(noNext, driver, submit), errors.InvalidElementStateError);
     await assert.rejects(plugin.setValue(noNext, driver, 'x', submit), errors.InvalidElementStateError);
     assert.equal(elements.at(-1)?.taps ?? 0, 0);
-    // Anything that reports a placeholder takes text, whatever its class
-    elements.push({identifier: 'custom', type: 'RCTUICustom', placeholder: 'Name', enabled: true, visible: true});
-    await plugin.setValue(noNext, driver, 'x', await find('id', 'custom'));
+  });
+
+  it('accepts a subclass of a text input, whatever its name and placeholder', async () => {
+    elements.push({identifier: 'amount', type: 'AmountEntry', kinds: ['UITextField'], enabled: true, visible: true});
+    const amount = await find('id', 'amount');
+    await plugin.setValue(noNext, driver, '5', amount);
+    assert.equal(elements.at(-1)?.text, '5');
+    await plugin.clear(noNext, driver, amount);
+    assert.equal(elements.at(-1)?.text, '');
+  });
+
+  it('tells the text input from another element with the same locator', async () => {
+    elements.push(
+      {identifier: 'dup', type: 'UIButton', enabled: true, visible: true},
+      {identifier: 'dup', type: 'UITextField', enabled: true, visible: true},
+    );
+    const [button, field] = (await plugin.findElements(noNext, driver, 'id', 'dup')).map(idOf);
+    await assert.rejects(plugin.clear(noNext, driver, button), errors.InvalidElementStateError);
+    await plugin.setValue(noNext, driver, 'x', field);
     assert.equal(elements.at(-1)?.text, 'x');
+    assert.equal(elements.at(-2)?.taps ?? 0, 0);
   });
 
   it('translates WebDriver key codes before typing', async () => {

@@ -14,9 +14,9 @@ In the `DETOX` context these commands go to Detox; in `NATIVE_APP` they pass thr
 | Get attribute | any attribute Detox reports (`label`, `text`, `value`, `enabled`, `frame`, ...); `name` is the `identifier` |
 | Is displayed / enabled | `toBeVisible` expectation / `enabled` attribute |
 
-Send keys and clear first check that the element takes text (it reports a `placeholder`, or its class name ends in `TextField`,
-`TextView` or `TextInput`), because Detox taps the element before it finds out and that tap could trigger a button. Any other element fails
-with `invalid element state` and is not tapped.
+Send keys and clear first check that the element is a `UITextField` or `UITextView` (or a subclass of one), because Detox
+taps the element before it finds out and that tap could trigger a button. Any other element fails with `invalid element state`
+and is not tapped. The check costs two extra requests to the app.
 
 Locator strategies: `id` and `accessibility id` (Detox `id`, i.e. `testID`), `name` (accessibility label) and `class name`
 (native class, such as `UIButton`). Other strategies fail with `invalid selector`. Finding inside another element fails with `unsupported operation`

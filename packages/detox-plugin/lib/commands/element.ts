@@ -1,7 +1,7 @@
 import type {ExternalDriver} from '@appium/types';
 import {errors} from 'appium/driver.js';
 
-import {actionInvocation, expectationInvocation, type ElementRef} from '../elements.js';
+import {actionInvocation, expectationInvocation, matchesInvocation, type ElementRef} from '../elements.js';
 import {isNotVisibleFailure, toW3CError} from '../error-mapping.js';
 import type {DetoxXcuitestPlugin} from '../plugin.js';
 import type {Next} from '../types.js';
@@ -31,8 +31,8 @@ const KEY_TRANSLATIONS: Record<string, string> = {
   '\uE007': '\n',
 };
 
-/** Class names of text inputs that do not report a `placeholder` (e.g. `UITextView`, React Native inputs). */
-const TEXT_INPUT_CLASS = /Text(Field|View|Input)$/;
+/** UIKit classes whose subclasses take text (Detox matches a class and its subclasses). */
+const TEXT_INPUT_TYPES = ['UITextField', 'UITextView'];
 
 /** XCUITest attribute names that Detox reports under another name. */
 const ATTRIBUTE_ALIASES: Record<string, string> = {name: 'identifier'};
@@ -182,8 +182,23 @@ function refOf(plugin: DetoxXcuitestPlugin, elementId: string): ElementRef {
 /** The element's reference, once it is known to take text: Detox taps the element before it checks that. */
 async function editableRef(plugin: DetoxXcuitestPlugin, elementId: string): Promise<ElementRef> {
   const ref = refOf(plugin, elementId);
-  const attrs = await attributesOf(plugin, elementId);
-  if (!('placeholder' in attrs) && !TEXT_INPUT_CLASS.test(String(attrs.className ?? ''))) {
+  const {layer} = await attributesOf(plugin, elementId);
+  // Detox has no handle to compare, so tell the element among the text inputs matching the same locator by its layer
+  const inputs = await plugin
+    ._invoke(
+      matchesInvocation({
+        type: 'and',
+        predicates: [ref.predicate, {type: 'or', predicates: TEXT_INPUT_TYPES.map((value) => ({type: 'type', value}))}],
+      }),
+    )
+    .catch((err): Record<string, any> => {
+      if (err instanceof errors.NoSuchElementError) {
+        return {};
+      }
+      throw err;
+    });
+  const found: Record<string, any>[] = Array.isArray(inputs.elements) ? inputs.elements : [inputs];
+  if (typeof layer !== 'string' || !found.some((input) => input.layer === layer)) {
     throw new errors.InvalidElementStateError(`The element '${elementId}' is not a text input`);
   }
   return ref;
