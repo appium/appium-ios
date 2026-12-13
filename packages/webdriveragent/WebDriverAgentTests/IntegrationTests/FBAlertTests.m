@@ -20,6 +20,16 @@
 #import "XCUIApplication+FBHelpers.h"
 #import "XCUIElement+FBFind.h"
 
+#import "FBElementCommands.h"
+#import "FBRouteRequest-Private.h"
+#import "FBResponsePayload.h"
+#import "FBSession.h"
+#import "RouteResponse.h"
+
+@interface FBElementCommands (FBModalScrollTesting)
++ (id<FBResponsePayload>)handleScroll:(FBRouteRequest *)request;
+@end
+
 @interface FBAlertTests : FBIntegrationTestCase
 @end
 
@@ -143,8 +153,59 @@
     XCUIElement *rebound = [cache elementForUUID:modalUid];
     XCTAssertNotEqual(pruned, rebound);
     XCTAssertEqual([cache searchScopeForUUID:modalUid], rebound);
+
+    // Storing the original, pruned instance again must also honor the current policy.
+    XCTAssertEqualObjects([cache storeElement:pruned], modalUid);
+    XCTAssertGreaterThan(findInWindow(modalUid, FBShowAlertButtonName).count, 0u);
+    XCTAssertEqual([cache searchScopeForUUID:modalUid], [cache elementForUUID:modalUid]);
   } @finally {
     config.excludeNonModalElements = NO;
+  }
+}
+
+- (void)testMissingModalSearchScopeIsEvicted
+{
+  [self showApplicationAlert];
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  config.excludeNonModalElements = YES;
+  @try {
+    XCUIElement *dismiss = [self.testedApplication fb_descendantsMatchingIdentifier:@"Will do"
+                                                         shouldReturnAfterFirstMatch:YES].firstObject;
+    FBElementCache *cache = [FBElementCache new];
+    NSString *uid = [cache storeElement:dismiss];
+    [dismiss tap];
+    FBAssertWaitTillBecomesTrue(self.testedApplication.alerts.count == 0);
+    config.excludeNonModalElements = NO;
+    XCTAssertThrowsSpecificNamed([cache searchScopeForUUID:uid], NSException, FBStaleElementException);
+    XCTAssertFalse([cache hasElementWithUUID:uid]);
+  } @finally {
+    config.excludeNonModalElements = NO;
+  }
+}
+
+- (void)testScopedScrollHonorsModalSetting
+{
+  [self showApplicationAlert];
+  FBSession *session = [FBSession initWithApplication:nil];
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  XCUIElement *window = self.testedApplication.windows.firstMatch;
+  @try {
+    config.excludeNonModalElements = YES;
+    NSString *uid = [session.elementCache storeElement:window];
+    for (NSDictionary *arguments in @[@{@"name": FBShowAlertButtonName},
+                                      @{@"predicateString": @"label == 'Create App Alert'"}]) {
+      FBRouteRequest *request = [FBRouteRequest routeRequestWithURL:[NSURL URLWithString:@"/wda/element/scroll"]
+                                                         parameters:@{@"uuid": uid}
+                                                          arguments:arguments];
+      request.session = session;
+      RouteResponse *response = [RouteResponse new];
+      [[FBElementCommands handleScroll:request] dispatchWithResponse:response];
+      NSDictionary *json = [NSJSONSerialization JSONObjectWithData:response.responseData options:0 error:nil];
+      XCTAssertEqualObjects(json[@"value"][@"error"], @"no such element");
+    }
+  } @finally {
+    config.excludeNonModalElements = NO;
+    [session kill];
   }
 }
 

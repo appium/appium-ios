@@ -24,12 +24,24 @@
 #import "XCUIElement+FBResolve.h"
 #import "XCUIElementQuery.h"
 
-static char FBCachedWithModalPruningKey;
+// A cached element can originate outside a WDA find command. Only a reference rebound
+// from the application is known to carry the current policy in its entire query chain.
+typedef NS_ENUM(NSUInteger, FBModalBinding) {
+  FBModalBindingDefault = 0,
+  FBModalBindingCachedWhilePruning,
+  FBModalBindingReboundWhilePruning,
+};
+
+static char FBModalBindingKey;
 
 const int ELEMENT_CACHE_SIZE = 1024;
 
 @interface FBElementCache ()
 @property (nonatomic, strong) LRUCache *elementCache;
+/// Stores the reference under its WebDriver UUID with the modal policy active at insertion.
+- (void)storeElement:(XCUIElement *)element forUUID:(NSString *)uuid;
+/// Resolves the same identity under the current policy and evicts stale references.
+- (XCUIElement *)rebindElement:(XCUIElement *)element forUUID:(NSString *)uuid;
 @end
 
 @implementation FBElementCache
@@ -56,10 +68,14 @@ const int ELEMENT_CACHE_SIZE = 1024;
 
 - (void)storeElement:(XCUIElement *)element forUUID:(NSString *)uuid
 {
+  BOOL pruning = FBConfiguration.sharedInstance.excludeNonModalElements;
+  if (!pruning && objc_getAssociatedObject(element, &FBModalBindingKey)) {
+    // Clearing metadata alone would leave the old policy in this instance's XCTest query.
+    element = [self rebindElement:element forUUID:uuid];
+  }
   @synchronized (self.elementCache) {
-    if (FBConfiguration.sharedInstance.excludeNonModalElements) {
-      objc_setAssociatedObject(element, &FBCachedWithModalPruningKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
+    NSNumber *binding = pruning ? @(FBModalBindingCachedWhilePruning) : nil;
+    objc_setAssociatedObject(element, &FBModalBindingKey, binding, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [self.elementCache setObject:element forKey:uuid];
   }
 }
@@ -85,11 +101,11 @@ const int ELEMENT_CACHE_SIZE = 1024;
     @throw [NSException exceptionWithName:FBStaleElementException reason:reason userInfo:@{}];
   }
   if (checkStaleness) {
+    BOOL pruned = objc_getAssociatedObject(element, &FBModalBindingKey) != nil;
+    if (FBConfiguration.sharedInstance.excludeNonModalElements != pruned && ![element isKindOfClass:XCUIApplication.class]) {
+      element = [self rebindElement:element forUUID:uuid];
+    }
     @try {
-      BOOL pruned = objc_getAssociatedObject(element, &FBCachedWithModalPruningKey) != nil;
-      if (FBConfiguration.sharedInstance.excludeNonModalElements != pruned && ![element isKindOfClass:XCUIApplication.class]) {
-        element = [self rebindElement:element forUUID:uuid];
-      }
       [element fb_standardSnapshot];
     } @catch (NSException *exception) {
       //  if the snapshot method threw FBStaleElementException (implying the element is stale) we need to explicitly remove it from the cache, PR: https://github.com/appium/WebDriverAgent/pull/985
@@ -116,10 +132,10 @@ const int ELEMENT_CACHE_SIZE = 1024;
   if ([scope isKindOfClass:XCUIApplication.class]) {
     return scope;
   }
-  if (FBConfiguration.sharedInstance.excludeNonModalElements) {
-    return scope.excludingNonModalElements;
-  }
-  if (objc_getAssociatedObject(scope, &FBCachedWithModalPruningKey)) {
+  FBModalBinding binding = [objc_getAssociatedObject(scope, &FBModalBindingKey) unsignedIntegerValue];
+  FBModalBinding expected = FBConfiguration.sharedInstance.excludeNonModalElements
+    ? FBModalBindingReboundWhilePruning : FBModalBindingDefault;
+  if (binding != expected) {
     return [self rebindElement:scope forUUID:uuid];
   }
   return scope;
@@ -132,13 +148,20 @@ const int ELEMENT_CACHE_SIZE = 1024;
   XCUIElementQuery *descendants = [element.application.fb_query descendantsMatchingType:XCUIElementTypeAny];
   XCUIElementQuery *matches = [descendants matchingPredicate:identity];
   XCUIElement *rebound = matches.allElementsBoundByAccessibilityElement.firstObject;
-  if (nil == rebound) {
-    return matches.element;
-  }
   @synchronized (self.elementCache) {
     if ([self.elementCache objectForKey:uuid] == element) {
-      [self storeElement:rebound forUUID:uuid];
+      if (nil == rebound) {
+        [self.elementCache removeObjectForKey:uuid];
+      } else {
+        NSNumber *binding = FBConfiguration.sharedInstance.excludeNonModalElements ? @(FBModalBindingReboundWhilePruning) : nil;
+        objc_setAssociatedObject(rebound, &FBModalBindingKey, binding, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [self.elementCache setObject:rebound forKey:uuid];
+      }
     }
+  }
+  if (nil == rebound) {
+    NSString *reason = [NSString stringWithFormat:@"The element identified by %@ is no longer in the current hierarchy. Find it again.", uuid];
+    @throw [NSException exceptionWithName:FBStaleElementException reason:reason userInfo:nil];
   }
   return rebound;
 }

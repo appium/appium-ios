@@ -386,7 +386,12 @@ typedef XCUICoordinate * _Nullable (^FBGestureCoordinateResolver)(CGVector offse
 
 + (id<FBResponsePayload>)handleScroll:(FBRouteRequest *)request
 {
+  NSString *uuid = request.parameters[@"uuid"];
+  BOOL searchesDescendants = request.arguments[@"name"] || (!request.arguments[@"direction"] && request.arguments[@"predicateString"]);
   XCUIElement *element = [self targetFromRequest:request];
+  if (uuid && searchesDescendants) {
+    element = [request.session.elementCache searchScopeForUUID:uuid];
+  }
   // Using presence of arguments as a way to convey control flow seems like a pretty bad idea but it's
   // what ios-driver did and sadly, we must copy them.
   NSString *const name = request.arguments[@"name"];
