@@ -168,6 +168,24 @@ describe('xcode', function () {
   });
 
   describe('getVersion', function () {
+    it('should read Xcode only once for repeated calls', async function (t) {
+      const {getPath, getVersion} = await importFreshXcode();
+      process.env.DEVELOPER_DIR = await createXcodeApp('Xcode.app', {
+        CFBundleIdentifier: 'com.apple.dt.Xcode',
+        CFBundleShortVersionString: '16.2',
+      });
+      const exists = t.mock.method(fs, 'exists');
+
+      await getPath();
+      await getVersion(false);
+      const callsAfterFirstRead = exists.mock.callCount();
+      assert.ok(callsAfterFirstRead > 0);
+
+      await getPath();
+      await getVersion(false);
+      assert.equal(exists.mock.callCount(), callsAfterFirstRead);
+    });
+
     it('should drop a zero patch version', async function () {
       const {getVersion} = await importFreshXcode();
       process.env.DEVELOPER_DIR = await createXcodeApp('Xcode.app', {
