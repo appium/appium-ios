@@ -216,9 +216,9 @@ describe('TunnelApiClient', function () {
       });
     });
 
-    it('returns null when the tunnel is not found', async function () {
+    it('returns null when the tunnel is not found, even when strict', async function () {
       fetchStub.resolves(notFound());
-      assert.strictEqual(await new TunnelApiClient(BASE_URL).getTunnelConnection(UDID), null);
+      assert.strictEqual(await new TunnelApiClient(BASE_URL, {strict: true}).getTunnelConnection(UDID), null);
     });
 
     it('throws a TunnelAvailabilityError on 500 when strict', async function () {
@@ -236,9 +236,9 @@ describe('TunnelApiClient', function () {
       assert.strictEqual(await new TunnelApiClient(BASE_URL).hasTunnel(UDID), true);
     });
 
-    it('returns false when the tunnel is not found', async function () {
+    it('returns false when the tunnel is not found, even when strict', async function () {
       fetchStub.resolves(notFound());
-      assert.strictEqual(await new TunnelApiClient(BASE_URL).hasTunnel(UDID), false);
+      assert.strictEqual(await new TunnelApiClient(BASE_URL, {strict: true}).hasTunnel(UDID), false);
     });
 
     it('throws a TunnelAvailabilityError on 500 when strict', async function () {
@@ -376,8 +376,8 @@ describe('TunnelApiClient', function () {
       assert.deepStrictEqual(JSON.parse(init.body), ENTRY);
     });
 
-    it('returns false when the server rejects the entry and not strict', async function () {
-      fetchStub.resolves(serverResponse(400, 'Bad Request', {error: 'UDID mismatch between path and body'}));
+    it('returns false when the server fails to update the entry and not strict', async function () {
+      fetchStub.resolves(serverResponse(500, 'Internal Server Error', {error: 'Failed to update tunnel'}));
       assert.strictEqual(await new TunnelApiClient(BASE_URL).updateTunnel(ENTRY), false);
     });
 
