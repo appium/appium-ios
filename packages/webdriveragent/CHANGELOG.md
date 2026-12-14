@@ -3,6 +3,21 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.3.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.2.5...appium-webdriveragent@17.3.0) (2026-12-13)
+
+### Features
+
+* **webdriveragent:** honor accessibility modal views on request ([#306](https://github.com/appium/appium-ios/issues/306)) ([2e78c03](https://github.com/appium/appium-ios/commit/2e78c03213dda3032c791d10a2f40c741751898d))
+
+
+## [17.2.5](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.2.4...appium-webdriveragent@17.2.5) (2026-12-13)
+
+**Note:** Version bump only for package appium-webdriveragent
+
+
+
+
+
 ## [17.2.4](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.2.3...appium-webdriveragent@17.2.4) (2026-12-12)
 
 ### Bug Fixes
