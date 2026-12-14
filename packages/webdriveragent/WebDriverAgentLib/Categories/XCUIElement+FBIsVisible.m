@@ -59,6 +59,12 @@ NSNumber* _Nullable fetchSnapshotVisibility(id<FBXCElementSnapshot> snapshot)
     return YES;
   }
 
+  // iOS AX marks an empty-frame element as being hit-tested and never unmarks it,
+  // which makes a full-screen overlay swallow later visibility checks.
+  if (CGRectIsEmpty(self.frame)) {
+    return NO;
+  }
+
   NSNumber *displayVisibility = FBSpringBoardDisplayVisibility(self.snapshot);
   if (displayVisibility != nil) {
     return displayVisibility.boolValue;

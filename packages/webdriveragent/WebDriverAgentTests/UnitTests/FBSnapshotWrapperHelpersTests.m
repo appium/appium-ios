@@ -11,7 +11,26 @@
 #import "FBSnapshotTreeDouble.h"
 #import "FBXCElementSnapshotWrapper+Helpers.h"
 #import "XCTestPrivateSymbols.h"
+#import "XCUIElement+FBIsVisible.h"
 #import "XCUIElement+FBWebDriverAttributes.h"
+
+
+@interface FBXCElementSnapshotWrapper (UnitTestsInit)
+- (instancetype)initWithSnapshot:(id<FBXCElementSnapshot>)snapshot;
+@end
+
+// Records the live AX attribute lookups instead of performing them
+@interface FBAttributeCountingWrapper : FBXCElementSnapshotWrapper
+@property (nonatomic) NSUInteger attributeLookups;
+@end
+
+@implementation FBAttributeCountingWrapper
+- (id)fb_attributeValue:(NSString *)attribute error:(NSError **)error
+{
+  self.attributeLookups++;
+  return @YES;
+}
+@end
 
 @interface FBSnapshotWrapperHelpersTests : XCTestCase
 // Parent links are weak, so the tree root must be retained by the test
@@ -178,6 +197,34 @@ static FBSnapshotTreeDouble *visibleNode(XCUIElementType type, NSString *identif
   XCTAssertTrue(result == (id)cell);
   // A cell is its own parent cell
   XCTAssertTrue([wrap(cell) fb_parentCellSnapshot] == (id)cell);
+}
+
+- (void)testEmptyFrameElementIsInvisibleWithoutQueryingAX
+{
+  FBSnapshotTreeDouble *zeroSized = node(XCUIElementTypeOther, nil, nil);
+  zeroSized.frame = CGRectMake(0, 0, 0, 0);
+  FBAttributeCountingWrapper *wrapper = [[FBAttributeCountingWrapper alloc] initWithSnapshot:(id<FBXCElementSnapshot>)zeroSized];
+  XCTAssertFalse(wrapper.fb_isVisible);
+  XCTAssertEqual(wrapper.attributeLookups, 0,
+                 @"AX must not hit-test an empty-frame element: it leaves a stale mark behind");
+}
+
+- (void)testNonEmptyFrameElementVisibilityIsReadFromAX
+{
+  FBSnapshotTreeDouble *button = node(XCUIElementTypeButton, @"Alerts", nil);
+  button.frame = CGRectMake(0, 0, 44, 44);
+  FBAttributeCountingWrapper *wrapper = [[FBAttributeCountingWrapper alloc] initWithSnapshot:(id<FBXCElementSnapshot>)button];
+  XCTAssertTrue(wrapper.fb_isVisible);
+  XCTAssertEqual(wrapper.attributeLookups, 1);
+}
+
+- (void)testCachedVisibilityWinsForEmptyFrameElement
+{
+  FBSnapshotTreeDouble *zeroSized = visibleNode(XCUIElementTypeOther, @"cached", YES, nil);
+  zeroSized.frame = CGRectZero;
+  FBAttributeCountingWrapper *wrapper = [[FBAttributeCountingWrapper alloc] initWithSnapshot:(id<FBXCElementSnapshot>)zeroSized];
+  XCTAssertTrue(wrapper.fb_isVisible);
+  XCTAssertEqual(wrapper.attributeLookups, 0);
 }
 
 @end
