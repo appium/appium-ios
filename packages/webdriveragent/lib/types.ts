@@ -24,6 +24,11 @@ export interface WDASettings {
   respectSystemAlerts?: boolean;
   autoClickAlertSelector?: string;
   /**
+   * NSPredicate comparing alert snapshot attributes, e.g. `type == 'XCUIElementTypeSheet'`.
+   * Matches skip automatic handling. An empty string (default) disables filtering.
+   */
+  autoAlertIgnorePredicate?: string;
+  /**
    * Honor each window's accessibility modal boundary in page source and element searches.
    * Defaults to false. Other windows can remain searchable. Some remote controllers (such
    * as Safari, the color picker, and several iPad pickers) may lose their own controls.

@@ -279,14 +279,20 @@ typedef NS_ENUM(NSInteger, FBConfigurationKeyboardPreference) {
  */
 @property (atomic, copy, nullable) NSString *autoClickAlertSelector;
 
-/// The original setting and its compiled filter. An empty string disables filtering.
+/**
+ Original filter string and compiled predicate. Only the enabled alerts monitor uses this
+ filter. Compare WDA attributes such as type, name or label, or the raw identifier.
+ A match skips both autoClickAlertSelector and defaultAlertAction for the current tick.
+ An empty string disables filtering. Manual alert commands are unaffected.
+ */
 @property (atomic, copy, readonly) NSString *autoAlertIgnorePredicateString;
 @property (atomic, copy, readonly, nullable) NSPredicate *autoAlertIgnorePredicate;
 
 /**
  Compiles the filter before replacing the current setting.
  @param format The predicate string to evaluate against detected alerts.
- @throws NSException if parsing or attribute validation fails.
+ @throws NSInvalidArgumentException if parsing, formatting or a trial comparison fails.
+         Validation uses sample values and cannot guarantee every runtime value is compatible.
  */
 - (void)configureAutoAlertIgnorePredicate:(NSString *)format;
 

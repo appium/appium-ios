@@ -56,9 +56,12 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
     for (XCUIApplication *activeApp in activeApps) {
       @try {
         FBAlert *alert = [FBAlert alertWithApplication:activeApp];
-        if (alert.isPresent && (nil == ignorePredicate || ![alert matchesPredicate:ignorePredicate])) {
-          [delegate didDetectAlert:alert];
+        if (alert.isPresent) {
+          // Even an ignored alert ends this tick. Other apps may resolve the same system alert.
           didDetectAlert = YES;
+          if (nil == ignorePredicate || ![alert matchesPredicate:ignorePredicate]) {
+            [delegate didDetectAlert:alert];
+          }
         }
       } @catch (NSException *e) {
         [FBLogger logFmt:@"Got an unexpected exception while monitoring alerts: %@\n%@", e.reason, e.callStackSymbols];

@@ -24,7 +24,15 @@ NS_ASSUME_NONNULL_BEGIN
  */
 + (instancetype)fb_formatSearchPredicate:(NSPredicate *)input;
 
-/// Snapshot filters can also compare the native identifier without wdName's label fallback.
+/**
+ Formats a predicate for evaluation on a wrapped snapshot.
+
+ @param input The original predicate.
+ @param allowIdentifier If YES, leave a bare identifier key path unmapped so it reads
+        the native identifier without wdName's label fallback.
+ @return A predicate with WDA attribute names mapped to their snapshot getters.
+ @throws FBUnknownAttributeException for an unknown attribute in a key path operand.
+ */
 + (instancetype)fb_formatSearchPredicate:(NSPredicate *)input
               allowingSnapshotIdentifier:(BOOL)allowIdentifier;
 

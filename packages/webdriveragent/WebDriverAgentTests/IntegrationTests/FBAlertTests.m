@@ -350,7 +350,7 @@
   NSString *previous = FBConfiguration.sharedInstance.autoAlertIgnorePredicateString;
   @try {
     XCTAssertNil([FBSettingsHandler applySettings:@{key: valid} toSession:session]);
-    for (id invalid in @[@"type ==", @"unknownAttribute == 1", @42]) {
+    for (id invalid in @[@"type ==", @"unknownAttribute == 1", @"label > 5", @42]) {
       XCTAssertNotNil([FBSettingsHandler applySettings:@{key: invalid} toSession:session]);
       XCTAssertEqualObjects([FBSettingsHandler currentSettingsForSession:session][key], valid);
     }

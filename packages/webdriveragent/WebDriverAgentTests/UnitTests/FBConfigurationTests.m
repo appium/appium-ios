@@ -69,6 +69,37 @@
   XCTAssertEqual(FBConfiguration.sharedInstance.httpRequestBodySizeLimit, 1024ull);
 }
 
+- (void)testSessionResetClearsAutoAlertIgnorePredicate
+{
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  [config configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeSheet'"];
+  XCTAssertNotNil(config.autoAlertIgnorePredicate);
+  [config resetSessionSettings];
+  XCTAssertEqualObjects(config.autoAlertIgnorePredicateString, @"");
+  XCTAssertNil(config.autoAlertIgnorePredicate);
+}
+
+- (void)testInvalidAlertComparisonsKeepPreviousFilter
+{
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  NSString *valid = @"identifier == 'choice' OR type IN {'XCUIElementTypeAlert', 'XCUIElementTypeSheet'}";
+  @try {
+    [config configureAutoAlertIgnorePredicate:valid];
+    NSPredicate *previous = config.autoAlertIgnorePredicate;
+    XCTAssertTrue([previous evaluateWithObject:@{@"identifier": @"choice"}]);
+    for (NSString *invalid in @[@"label > 5", @"type == 'XCUIElementTypeAlert' OR label > 5",
+                                @"FUNCTION(unknown, 'lowercaseString') == 'x'",
+                                @"SUBQUERY(unknown, $x, $x == 1).@count > 0"]) {
+      XCTAssertThrowsSpecificNamed([config configureAutoAlertIgnorePredicate:invalid],
+                                   NSException, NSInvalidArgumentException);
+      XCTAssertEqualObjects(config.autoAlertIgnorePredicateString, valid);
+      XCTAssertEqualObjects(config.autoAlertIgnorePredicate, previous);
+    }
+  } @finally {
+    [config configureAutoAlertIgnorePredicate:@""];
+  }
+}
+
 - (void)testSessionResetClearsCurrentDisplay
 {
   FBConfiguration.sharedInstance.currentDisplayId = @1;

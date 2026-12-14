@@ -47,14 +47,59 @@ static NSString *const axSettingsClassName = @"AXSettings";
 
 @end
 
+// Only evaluate direct snapshot comparisons. Nested functions and subqueries bypass
+// the attribute mapping in fb_formatSearchPredicate: and can fail on every monitor tick.
+static void FBValidateAlertOperand(NSExpression *expression)
+{
+  if (expression.expressionType == NSConstantValueExpressionType ||
+      expression.expressionType == NSKeyPathExpressionType) {
+    return;
+  }
+  if (expression.expressionType == NSAggregateExpressionType) {
+    for (NSExpression *item in expression.collection) {
+      if (item.expressionType != NSConstantValueExpressionType) {
+        [NSException raise:NSInvalidArgumentException format:@"Expected a list of constants"];
+      }
+    }
+    return;
+  }
+  [NSException raise:NSInvalidArgumentException format:@"Expected an alert attribute or a constant"];
+}
+
+static void FBValidateAlertPredicate(NSPredicate *predicate)
+{
+  if ([predicate isKindOfClass:NSCompoundPredicate.class]) {
+    // Check each branch independently, even when a trial value would short-circuit it.
+    for (NSPredicate *child in ((NSCompoundPredicate *)predicate).subpredicates) {
+      FBValidateAlertPredicate(child);
+    }
+  } else if ([predicate isKindOfClass:NSComparisonPredicate.class]) {
+    NSComparisonPredicate *comparison = (NSComparisonPredicate *)predicate;
+    FBValidateAlertOperand(comparison.leftExpression);
+    FBValidateAlertOperand(comparison.rightExpression);
+    [comparison evaluateWithObject:@{
+      @"wdType": @"XCUIElementTypeAlert", @"wdLabel": @"Alert", @"wdName": @"Alert",
+      @"identifier": @"alert", @"wdValue": @"value", @"wdTraits": @"", @"wdUID": @"uid",
+      @"wdPlaceholderValue": @"", @"wdCustomActions": @"", @"wdIndex": @0,
+      @"wdMinValue": @0, @"wdMaxValue": @1, @"isWDEnabled": @YES, @"isWDVisible": @YES,
+      @"wdRect": @{@"x": @0, @"y": @0, @"width": @1, @"height": @1},
+    }];
+  }
+}
+
 @implementation FBConfiguration
 
 - (void)configureAutoAlertIgnorePredicate:(NSString *)format
 {
   NSPredicate *predicate = nil;
   if (format.length > 0) {
-    NSPredicate *raw = [NSPredicate predicateWithFormat:format argumentArray:@[]];
-    predicate = [NSPredicate fb_formatSearchPredicate:raw allowingSnapshotIdentifier:YES];
+    @try {
+      NSPredicate *raw = [NSPredicate predicateWithFormat:format argumentArray:@[]];
+      predicate = [NSPredicate fb_formatSearchPredicate:raw allowingSnapshotIdentifier:YES];
+      FBValidateAlertPredicate(predicate);
+    } @catch (NSException *exception) {
+      [NSException raise:NSInvalidArgumentException format:@"Invalid autoAlertIgnorePredicate: %@", exception.reason];
+    }
   }
   @synchronized (self) {
     self.autoAlertIgnorePredicateString = format;
