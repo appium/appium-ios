@@ -59,8 +59,8 @@ NSNumber* _Nullable fetchSnapshotVisibility(id<FBXCElementSnapshot> snapshot)
     return YES;
   }
 
-  // iOS AX marks an empty-frame element as being hit-tested and never unmarks it,
-  // which makes a full-screen overlay swallow later visibility checks.
+  // AX never clears its hit-test mark on an empty (CGRectIsEmpty) frame, which lets a full-screen
+  // overlay swallow later checks. Such an element is not visible for AX either.
   if (CGRectIsEmpty(self.frame)) {
     return NO;
   }

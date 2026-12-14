@@ -41,7 +41,10 @@
 
 static FBSnapshotTreeDouble *node(XCUIElementType type, NSString *label, NSArray<FBSnapshotTreeDouble *> *children)
 {
-  return [FBSnapshotTreeDouble type:type label:label children:children];
+  FBSnapshotTreeDouble *result = [FBSnapshotTreeDouble type:type label:label children:children];
+  // A non-empty frame keeps fb_isVisible on the AX path unless a test sets it otherwise
+  result.frame = CGRectMake(0, 0, 100, 100);
+  return result;
 }
 
 static FBXCElementSnapshotWrapper *wrap(FBSnapshotTreeDouble *snapshot)

@@ -283,7 +283,7 @@
 
 - (BOOL)isWDHittable
 {
-  // See fb_isVisible: hit-testing an empty-frame element poisons AX hit tests.
+  // See fb_isVisible. hitPoint: shares the visible-point code, so this is expected to apply (unverified).
   if (CGRectIsEmpty(self.frame)) {
     return NO;
   }
