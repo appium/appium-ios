@@ -12,10 +12,13 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/// XCTest snapshot parameter that honors accessibility modal views within each window.
+extern NSString *const FBSnapshotHonorModalViewsKey;
 extern NSString *const FBSnapshotMaxChildrenKey;
 extern NSString *const FBSnapshotMaxDepthKey;
 
-void FBSetCustomParameterForElementSnapshot (NSString* name, id value);
+/// Pass nil to remove the override and restore XCTest’s default for this parameter.
+void FBSetCustomParameterForElementSnapshot (NSString* name, id _Nullable value);
 
 id __nullable FBGetCustomParameterForElementSnapshot (NSString *name);
 

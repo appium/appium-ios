@@ -157,6 +157,18 @@ static NSArray<NSDictionary<NSString *, id> *> *KeyActions(NSArray<NSDictionary<
   XCTAssertNil(FBMapToXCUIKeyboardKey(K(0xE003)));
 }
 
+- (void)testNumpadKeysMapLikeTheKeysTheyStandFor
+{
+  // PageUp, PageDown, End, Home and the arrows of the numpad
+  for (unichar offset = 0; offset < 8; ++offset) {
+    XCTAssertEqualObjects(FBMapToXCUIKeyboardKey(K(0xE054 + offset)), FBMapToXCUIKeyboardKey(K(0xE00E + offset)));
+  }
+  // Insert and Delete of the numpad
+  XCTAssertEqualObjects(FBMapIfSpecialCharacter(K(0xE05C)), FBMapIfSpecialCharacter(K(0xE016)));
+  XCTAssertEqualObjects(FBMapIfSpecialCharacter(K(0xE05D)), FBMapIfSpecialCharacter(K(0xE017)));
+  XCTAssertEqualObjects(FBMapIfSpecialCharacter(K(0xE00D)), @" ");
+}
+
 - (void)testRequiresKeyRecordPredicate
 {
   // No text representation
@@ -350,6 +362,12 @@ static NSArray<NSDictionary<NSString *, id> *> *KeyActions(NSArray<NSDictionary<
             equals:@[@"text:ab", [NSString stringWithFormat:@"key:%@@0", K(0x2190)], @"text:\b"]];
 }
 
+- (void)testNumpadKeysArePlannedLikeTheKeysTheyStandFor
+{
+  [self assertPlan:@[Press(@"a"), Press(K(0xE058)), Press(K(0xE05D))]
+            equals:@[@"text:a", [NSString stringWithFormat:@"key:%@@0", K(0x2190)], @"text:\x7F"]];
+}
+
 - (void)testArrowKeyUnderModifier
 {
   NSString *shift = K(0xE008);
@@ -392,6 +410,7 @@ static NSArray<NSDictionary<NSString *, id> *> *KeyActions(NSArray<NSDictionary<
   NSString *shift = K(0xE008);
   [self assertPlanFails:@[Down(shift), Press(K(0xE003)), Up(shift)]];
   [self assertPlanFails:@[Down(shift), Press(K(0xE017)), Up(shift)]];
+  [self assertPlanFails:@[Down(shift), Press(K(0xE05D)), Up(shift)]];
 }
 
 - (void)testInvalidPausesAreRejected

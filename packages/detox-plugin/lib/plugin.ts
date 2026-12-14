@@ -6,6 +6,8 @@ import {DETOX_CAP, extractDetoxCaps, mergeProcessArguments, type DetoxOptions, t
 import {commands} from './commands/index.js';
 import {DETOX_CONTEXT} from './constants.js';
 import {DetoxSession} from './detox-session.js';
+import {ElementRegistry} from './elements.js';
+import {toW3CError} from './error-mapping.js';
 import {DetoxConnectTimeoutError} from './errors.js';
 import {resolveFramework} from './framework.js';
 import {isSimulatorUdid} from './simulator.js';
@@ -23,6 +25,8 @@ export class DetoxXcuitestPlugin extends BasePlugin {
   _detox?: DetoxSession;
   /** @internal See {@link DetoxXcuitestPlugin._detox}. */
   _inDetoxContext = false;
+  /** @internal Ids of the elements found in the `DETOX` context. */
+  readonly _elements = new ElementRegistry();
   private options?: DetoxOptions;
   private readyLogin?: number;
 
@@ -47,6 +51,8 @@ export class DetoxXcuitestPlugin extends BasePlugin {
     try {
       const patched = mergeProcessArguments(strippedCaps, source, {
         args: detox.launchArguments,
+        // Every failed poll of an implicit wait would otherwise dump the view hierarchy to the app's temp dir
+        defaultArgs: {'-detoxDisableHierarchyDump': 'YES'},
         env: {DYLD_INSERT_LIBRARIES: framework, GULGeneratedClassDisposeDisabled: 'YES'},
       });
       // next() reuses this very caps object, so patch it in place to keep the rest of the plugin chain running.
@@ -134,9 +140,24 @@ export class DetoxXcuitestPlugin extends BasePlugin {
     this.readyLogin = detox.loginCount;
   }
 
+  /**
+   * Runs an `invoke` in the app, with Detox failures mapped to W3C errors.
+   * @param opts.element The request targets an already returned element (a missing match means it is stale).
+   * @internal For the command mixins.
+   */
+  async _invoke(params: Record<string, any>, opts: {element?: boolean} = {}): Promise<Record<string, any>> {
+    const detox = await this._activeDetox();
+    try {
+      return await detox.invoke(params);
+    } catch (err) {
+      throw toW3CError(err, opts);
+    }
+  }
+
   private async stopDetox(): Promise<void> {
     const detox = this._detox;
     this._detox = undefined;
+    this._elements.clear();
     this._inDetoxContext = false;
     this.readyLogin = undefined;
     await detox?.stop().catch((err) => this.log.warn(`Could not stop the Detox session cleanly: ${err}`));

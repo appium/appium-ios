@@ -2,10 +2,11 @@
 
 An Appium plugin (`detox-xcuitest`) that adds a `DETOX` context to XCUITest **simulator** sessions. In that context, commands are
 served by [Detox](https://github.com/wix/Detox)'s in-app client (the app is driven from inside its own process) instead of
-WebDriverAgent. The `NATIVE_APP` context keeps using XCUITest as usual.
+WebDriverAgent. The `NATIVE_APP` context keeps using XCUITest as usual. See [When and why to use Detox](docs/why-detox.md) for what it
+adds (React Native, synchronization, no XCTest snapshot depth limit) and when it does not fit.
 
 > Work in progress. The package is `private` for now and is not published; install it from a local checkout (`appium plugin install --source=local <path>`). Implemented: session wiring, `DETOX` context switching, page source, `mobile: detoxStatus`,
-> `mobile: detoxReloadReactNative`. Element finding and interactions are not implemented yet.
+> `mobile: detoxReloadReactNative`, and basic element commands (see [Elements](docs/elements.md)). Gestures, XPath and nested element search are not implemented yet.
 
 ## Usage
 
@@ -37,15 +38,12 @@ framework injected (`DYLD_INSERT_LIBRARIES`) and pointed at that server, and str
 The session fails to start if the target is not a simulator (Detox has no iOS real-device support). A connection problem
 fails only the `setContext('DETOX')` call, and the switch can be retried.
 
-## Detox framework
+## Documentation
 
-The prebuilt `Detox.framework` (MIT, see `vendor/LICENSE.detox`) is fetched from the pinned `detox` npm package (`config.detoxVersion`)
-when the package is packed (repacked as a zip; extracting needs no external tools). The downloaded tarball must match `config.detoxIntegrity` (an npm `sha512-…` string; get it with `npm view detox@<version> dist.integrity`), so a version bump changes both values. In a source checkout, run `npm run fetch-framework`. It is extracted once into
-the strongbox container of `appium-detox-xcuitest` (on macOS `~/Library/Application Support/appium-detox-xcuitest-nodejs/strongbox/framework/<version>`). Only the bundled framework can be used: a client-supplied path would let a session load arbitrary code into the app.
-
-## Adding a command
-
-Commands live in `lib/commands/*.ts` as functions with `this: DetoxXcuitestPlugin`, plus a `declare module '../plugin.js'`
-entry that types them on the class. List each one in `lib/commands/index.ts`; `plugin.ts` assigns that list to the
-plugin prototype. Session lifecycle (`createSession`, `deleteSession`) and the overridable hooks stay in the class.
-`mobile:` commands also need an entry in `executeMethodMap`.
+- [When and why to use Detox](docs/why-detox.md): what it gives you over plain XCUITest, and when it does not fit.
+- [Client examples](docs/clients.md): Python and Java usage.
+- [W3C support](docs/w3c-support.md): which commands the `DETOX` context handles, refuses or passes through.
+- [Protocol and bridging](docs/protocol.md): the Detox wire protocol and how the plugin connects it to the XCUITest driver.
+- [Elements](docs/elements.md): element commands, locator strategies, element ids and error mapping.
+- [Detox framework](docs/detox-framework.md): where the injected `Detox.framework` comes from and how it is pinned.
+- [Development](docs/development.md): how the plugin is organised and how to add a command.

@@ -8,7 +8,20 @@
 
 #import "FBTableDataSource.h"
 
+@interface FBTableDataSource ()
+@property (nonatomic, weak) IBOutlet UITableViewController *tableController;
+@end
+
 @implementation FBTableDataSource
+
+- (IBAction)showAlert:(id)sender
+{
+  UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Table alert"
+                                                                 message:nil
+                                                          preferredStyle:UIAlertControllerStyleAlert];
+  [alert addAction:[UIAlertAction actionWithTitle:@"Dismiss" style:UIAlertActionStyleDefault handler:nil]];
+  [self.tableController presentViewController:alert animated:YES completion:nil];
+}
 
 - (NSUInteger)count
 {

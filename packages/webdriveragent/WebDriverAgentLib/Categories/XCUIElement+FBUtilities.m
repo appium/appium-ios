@@ -95,9 +95,8 @@ static NSArray<XCUIElement *> *FBSortElementsByUidOrder(NSArray<XCUIElement *> *
   NSMutableArray<NSNumber *> *ranks = [NSMutableArray arrayWithCapacity:elements.count];
   for (XCUIElement *element in elements) {
     id<FBXCElementSnapshot> snapshot = element.lastSnapshot;
-    NSNumber *rank = nil == snapshot
-      ? nil
-      : uidRanks[[FBXCElementSnapshotWrapper ensureWrapped:snapshot].fb_uid];
+    NSString *uid = nil == snapshot ? nil : [FBXCElementSnapshotWrapper ensureWrapped:snapshot].fb_uid;
+    NSNumber *rank = nil == uid ? nil : uidRanks[uid];
     if (nil == rank) {
       return elements;
     }
@@ -166,12 +165,15 @@ static NSArray<XCUIElement *> *FBQueryElementsWithUids(XCUIElementQuery *scopeQu
 
 - (id<FBXCElementSnapshot>)fb_nativeSnapshot
 {
+  XCUIElement *target = FBConfiguration.sharedInstance.excludeNonModalElements && [self isKindOfClass:XCUIApplication.class]
+    ? self.excludingNonModalElements
+    : self;
   NSError *error = nil;
-  BOOL isSuccessful = [self resolveOrRaiseTestFailure:NO error:&error];
-  if (nil == self.lastSnapshot || !isSuccessful) {
-    [self fb_raiseStaleElementExceptionWithError:error];
+  BOOL isSuccessful = [target resolveOrRaiseTestFailure:NO error:&error];
+  if (nil == target.lastSnapshot || !isSuccessful) {
+    [target fb_raiseStaleElementExceptionWithError:error];
   }
-  return self.lastSnapshot;
+  return target.lastSnapshot;
 }
 
 - (id<FBXCElementSnapshot>)fb_cachedSnapshot

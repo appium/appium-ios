@@ -117,6 +117,16 @@ describe('mergeProcessArguments', () => {
     assert.deepEqual(base.alwaysMatch['appium:processArguments'], {args: ['-a'], env: {A: '1'}});
   });
 
+  it('adds default arguments only when the caller did not pass the flag', () => {
+    const defaultArgs = {'-detoxDisableHierarchyDump': 'YES'};
+    const argsOf = (caps: any) => caps.alwaysMatch['appium:processArguments'].args;
+    const added = mergeProcessArguments({alwaysMatch: {}}, 'alwaysMatch', {args: ['-x'], defaultArgs});
+    assert.deepEqual(argsOf(added), ['-x', '-detoxDisableHierarchyDump', 'YES']);
+    const base = {alwaysMatch: {'appium:processArguments': {args: ['-detoxDisableHierarchyDump', 'NO']}}};
+    const kept = mergeProcessArguments(base, 'alwaysMatch', {args: ['-x'], defaultArgs});
+    assert.deepEqual(argsOf(kept), ['-detoxDisableHierarchyDump', 'NO', '-x']);
+  });
+
   it('writes into the firstMatch entry that requested Detox', () => {
     const res = mergeProcessArguments({alwaysMatch: {}, firstMatch: [{}, {}]}, 1, extra);
     assert.deepEqual(res.firstMatch?.[1]['appium:processArguments'], extra);

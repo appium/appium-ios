@@ -3,6 +3,35 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.3.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.3.0...appium-webdriveragent@17.3.1) (2026-12-14)
+
+### Bug Fixes
+
+* **webdriveragent:** drop stale USE_IP and MAX_HTTP_REQUEST_BODY_SIZE from a reused xctestrun file ([#298](https://github.com/appium/appium-ios/issues/298)) ([2adab48](https://github.com/appium/appium-ios/commit/2adab4801a4eb1df1e0cc77f96fd8be154ffd46a))
+
+
+## [17.3.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.2.5...appium-webdriveragent@17.3.0) (2026-12-13)
+
+### Features
+
+* **webdriveragent:** honor accessibility modal views on request ([#306](https://github.com/appium/appium-ios/issues/306)) ([2e78c03](https://github.com/appium/appium-ios/commit/2e78c03213dda3032c791d10a2f40c741751898d))
+
+
+## [17.2.5](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.2.4...appium-webdriveragent@17.2.5) (2026-12-13)
+
+**Note:** Version bump only for package appium-webdriveragent
+
+
+
+
+
+## [17.2.4](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.2.3...appium-webdriveragent@17.2.4) (2026-12-12)
+
+### Bug Fixes
+
+* **webdriveragent:** treat the numpad keys of W3C key actions like the keys they stand for ([#303](https://github.com/appium/appium-ios/issues/303)) ([c88e5e5](https://github.com/appium/appium-ios/commit/c88e5e55408d6f4c4e5b703ad7a3c417545347d9))
+
+
 ## [17.2.3](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.2.2...appium-webdriveragent@17.2.3) (2026-12-09)
 
 ### Miscellaneous Chores
