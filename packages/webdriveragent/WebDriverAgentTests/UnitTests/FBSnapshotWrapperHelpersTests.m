@@ -32,6 +32,19 @@
 }
 @end
 
+// Counts the hit point lookups that the wrapper forwards to its snapshot
+@interface FBHitPointCountingSnapshot : FBSnapshotTreeDouble
+@property (nonatomic) NSUInteger hitPointLookups;
+@end
+
+@implementation FBHitPointCountingSnapshot
+- (id)hitPoint:(NSError **)error
+{
+  self.hitPointLookups++;
+  return nil;
+}
+@end
+
 @interface FBSnapshotWrapperHelpersTests : XCTestCase
 // Parent links are weak, so the tree root must be retained by the test
 @property (nonatomic, strong) FBSnapshotTreeDouble *root;
@@ -210,6 +223,40 @@ static FBSnapshotTreeDouble *visibleNode(XCUIElementType type, NSString *identif
   XCTAssertFalse(wrapper.fb_isVisible);
   XCTAssertEqual(wrapper.attributeLookups, 0,
                  @"AX must not hit-test an empty-frame element: it leaves a stale mark behind");
+}
+
+- (void)testEmptyFrameContainerWithVisibleDescendantsStaysVisible
+{
+  // XCTest can report a zero frame for a container that hosts a visible hierarchy
+  FBSnapshotTreeDouble *child = visibleNode(XCUIElementTypeButton, @"child", YES, nil);
+  FBSnapshotTreeDouble *zeroSized = node(XCUIElementTypeOther, nil, @[child]);
+  zeroSized.frame = CGRectZero;
+  self.root = zeroSized;
+  FBAttributeCountingWrapper *wrapper = [[FBAttributeCountingWrapper alloc] initWithSnapshot:(id<FBXCElementSnapshot>)zeroSized];
+  XCTAssertTrue(wrapper.fb_isVisible);
+  XCTAssertEqual(wrapper.attributeLookups, 0);
+}
+
+- (void)testEmptyFrameContainerWithoutVisibleDescendantsIsInvisible
+{
+  FBSnapshotTreeDouble *child = visibleNode(XCUIElementTypeButton, @"child", NO, nil);
+  FBSnapshotTreeDouble *zeroSized = node(XCUIElementTypeOther, nil, @[child]);
+  zeroSized.frame = CGRectZero;
+  self.root = zeroSized;
+  FBAttributeCountingWrapper *wrapper = [[FBAttributeCountingWrapper alloc] initWithSnapshot:(id<FBXCElementSnapshot>)zeroSized];
+  XCTAssertFalse(wrapper.fb_isVisible);
+  XCTAssertEqual(wrapper.attributeLookups, 0);
+}
+
+- (void)testEmptyFrameElementIsNotHittableWithoutAHitPointLookup
+{
+  FBHitPointCountingSnapshot *snapshot = [FBHitPointCountingSnapshot type:XCUIElementTypeOther label:nil children:nil];
+  snapshot.frame = CGRectMake(0, 0, 0, 44);
+  XCTAssertFalse(wrap(snapshot).isWDHittable);
+  XCTAssertEqual(snapshot.hitPointLookups, 0, @"hitPoint: shares the visible-point code that leaks the AX mark");
+  snapshot.frame = CGRectMake(0, 0, 44, 44);
+  XCTAssertFalse(wrap(snapshot).isWDHittable, @"no hit point result means not hittable");
+  XCTAssertEqual(snapshot.hitPointLookups, 1, @"a non-empty frame still asks for the hit point");
 }
 
 - (void)testNonEmptyFrameElementVisibilityIsReadFromAX

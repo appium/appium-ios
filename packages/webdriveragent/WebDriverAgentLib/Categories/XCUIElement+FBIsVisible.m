@@ -59,8 +59,8 @@ NSNumber* _Nullable fetchSnapshotVisibility(id<FBXCElementSnapshot> snapshot)
     return YES;
   }
 
-  // AX never clears its hit-test mark on an empty (CGRectIsEmpty) frame, which lets a full-screen
-  // overlay swallow later checks. Such an element is not visible for AX either.
+  // Kept after the shortcut: a zero-frame container may host a visible hierarchy. AX never clears its
+  // hit-test mark on an empty frame, so querying it can make a full-screen overlay swallow later checks.
   if (CGRectIsEmpty(self.frame)) {
     return NO;
   }
