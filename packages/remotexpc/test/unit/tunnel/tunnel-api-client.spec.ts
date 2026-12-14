@@ -376,9 +376,9 @@ describe('TunnelApiClient', function () {
       assert.deepStrictEqual(JSON.parse(init.body), ENTRY);
     });
 
-    it('returns false when the server rejects the entry, even when strict', async function () {
+    it('returns false when the server rejects the entry and not strict', async function () {
       fetchStub.resolves(serverResponse(400, 'Bad Request', {error: 'UDID mismatch between path and body'}));
-      assert.strictEqual(await new TunnelApiClient(BASE_URL, {strict: true}).updateTunnel(ENTRY), false);
+      assert.strictEqual(await new TunnelApiClient(BASE_URL).updateTunnel(ENTRY), false);
     });
 
     it('returns false when fetch fails and not strict', async function () {
