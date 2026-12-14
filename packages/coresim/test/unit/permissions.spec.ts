@@ -9,8 +9,9 @@ import {afterEach, beforeEach, describe, it, mock} from 'node:test';
 import {fs, plist} from '@appium/support';
 
 import {getPermission, grantPermission, resetPermission, revokePermission} from '../../src/commands/permissions.js';
+import {SpringBoard} from '../../src/commands/support/springboard.js';
 import {SimDeviceState, type SimPermissionService} from '../../src/types.js';
-import {SpringBoard} from '../../src/utils/index.js';
+import {advanceUntilSettled} from '../timers.js';
 
 function createFakeProc() {
   const proc = new EventEmitter() as EventEmitter & {stdout: PassThrough; stderr: PassThrough};
@@ -34,40 +35,6 @@ async function readNotificationSettings(
     allowsNotifications: Boolean(settings.allowsNotifications),
     criticalAlertSetting: Number(settings.criticalAlertSetting),
   };
-}
-
-async function advanceUntilSettled<T>(
-  promise: Promise<T>,
-  advanceStep: () => void,
-  maxIterations = 200,
-): Promise<{status: 'fulfilled'; value: T} | {status: 'rejected'; reason: unknown}> {
-  let outcome: {status: 'fulfilled'; value: T} | {status: 'rejected'; reason: unknown} | undefined;
-  const tracked = promise.then(
-    (value) => {
-      outcome = {status: 'fulfilled', value};
-    },
-    (reason) => {
-      outcome = {status: 'rejected', reason};
-    },
-  );
-  for (let i = 0; i < maxIterations && !outcome; i++) {
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    if (outcome) {
-      break;
-    }
-    advanceStep();
-  }
-  await Promise.race([
-    tracked,
-    new Promise<never>((_, reject) =>
-      setImmediate(() => {
-        if (!outcome) {
-          reject(new Error(`Promise did not settle within ${maxIterations} virtual timer ticks`));
-        }
-      }),
-    ),
-  ]);
-  return outcome!;
 }
 
 describe('coresim permissions commands', () => {
