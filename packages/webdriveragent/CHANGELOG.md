@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.3.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.3.0...appium-webdriveragent@17.3.1) (2026-12-14)
+
+### Bug Fixes
+
+* **webdriveragent:** drop stale USE_IP and MAX_HTTP_REQUEST_BODY_SIZE from a reused xctestrun file ([#298](https://github.com/appium/appium-ios/issues/298)) ([2adab48](https://github.com/appium/appium-ios/commit/2adab4801a4eb1df1e0cc77f96fd8be154ffd46a))
+
+
 ## [17.3.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.2.5...appium-webdriveragent@17.3.0) (2026-12-13)
 
 ### Features
