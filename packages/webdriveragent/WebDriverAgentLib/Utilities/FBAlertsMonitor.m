@@ -33,6 +33,25 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
   return self;
 }
 
+- (void)pollAlerts:(NSArray<FBAlert *> *)alerts limitedAccessAlert:(FBAlert * _Nullable (^)(void))fallback
+{
+  id<FBAlertsMonitorDelegate> delegate = self.delegate;
+  NSPredicate *ignorePredicate = FBConfiguration.sharedInstance.autoAlertIgnorePredicate;
+  // Resolve the limited-access fallback only if no active app notified the delegate.
+  for (NSUInteger index = 0; index <= alerts.count; index++) {
+    @try {
+      FBAlert *alert = index < alerts.count ? alerts[index] : fallback();
+      if (!alert.isPresent || (nil != ignorePredicate && [alert matchesPredicate:ignorePredicate])) {
+        continue;
+      }
+      [delegate didDetectAlert:alert];
+      return;
+    } @catch (NSException *e) {
+      [FBLogger logFmt:@"Got an unexpected exception while monitoring alerts: %@\n%@", e.reason, e.callStackSymbols];
+    }
+  }
+}
+
 - (void)scheduleNextTick
 {
   if (!self.isMonitoring) {
@@ -49,41 +68,15 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
   }
 
   dispatch_async(dispatch_get_main_queue(), ^{
-    id<FBAlertsMonitorDelegate> delegate = self.delegate;
-    NSArray<XCUIApplication *> *activeApps = XCUIApplication.fb_activeApplications;
-    BOOL didDetectAlert = NO;
-    NSPredicate *ignorePredicate = FBConfiguration.sharedInstance.autoAlertIgnorePredicate;
-    for (XCUIApplication *activeApp in activeApps) {
-      @try {
-        FBAlert *alert = [FBAlert alertWithApplication:activeApp];
-        if (alert.isPresent) {
-          // Even an ignored alert ends this tick. Other apps may resolve the same system alert.
-          didDetectAlert = YES;
-          if (nil == ignorePredicate || ![alert matchesPredicate:ignorePredicate]) {
-            [delegate didDetectAlert:alert];
-          }
-        }
-      } @catch (NSException *e) {
-        [FBLogger logFmt:@"Got an unexpected exception while monitoring alerts: %@\n%@", e.reason, e.callStackSymbols];
-      }
-      if (didDetectAlert) {
-        break;
-      }
+    // FBAlert resolves its element lazily, only when isPresent is queried.
+    NSMutableArray<FBAlert *> *alerts = [NSMutableArray array];
+    for (XCUIApplication *app in XCUIApplication.fb_activeApplications) {
+      [alerts addObject:[FBAlert alertWithApplication:app]];
     }
-
-    if (!didDetectAlert) {
-      @try {
-        XCUIApplication *promptApp = XCUIApplication.fb_limitedAccessPromptApplication;
-        if (nil != promptApp) {
-          FBAlert *alert = [FBAlert alertWithApplication:promptApp];
-          if (alert.isPresent && (nil == ignorePredicate || ![alert matchesPredicate:ignorePredicate])) {
-            [delegate didDetectAlert:alert];
-          }
-        }
-      } @catch (NSException *e) {
-        [FBLogger logFmt:@"Got an unexpected exception while monitoring alerts: %@\n%@", e.reason, e.callStackSymbols];
-      }
-    }
+    [self pollAlerts:alerts limitedAccessAlert:^FBAlert *{
+      XCUIApplication *prompt = XCUIApplication.fb_limitedAccessPromptApplication;
+      return nil == prompt ? nil : [FBAlert alertWithApplication:prompt];
+    }];
 
     if (self.isMonitoring) {
       dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delta), dispatch_get_main_queue(), ^{

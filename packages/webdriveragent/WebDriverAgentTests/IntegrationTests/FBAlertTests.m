@@ -49,6 +49,9 @@
 - (void)setUp
 {
   [super setUp];
+  if (self.invocation.selector == @selector(testMonitorHandlesLocationPromptOverIgnoredSheet)) {
+    self.testedApplication.launchEnvironment = @{@"FBRequestLocationOverSheet": @"1"};
+  }
   [self resetPermissions];
   [self launchApplication];
   [self goToAlertsPage];
@@ -306,6 +309,33 @@
       XCTAssertNoThrow([[FBAlert alertWithApplication:self.testedApplication] accept]);
     }
     FBAssertWaitTillBecomesTrue(self.testedApplication.sheets.count == 0);
+  } @finally {
+    [session kill];
+    config.autoClickAlertSelector = oldSelector;
+    [config configureAutoAlertIgnorePredicate:oldPredicate];
+  }
+}
+
+- (void)testMonitorHandlesLocationPromptOverIgnoredSheet
+{
+  XCTSkipIf(UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPhone,
+            @"The sheet fixture is a popover on iPad");
+  [self.testedApplication.buttons[FBShowSheetAlertButtonName] tap];
+  XCUIElement *prompt = self.springboard.alerts.firstMatch;
+  XCTAssertTrue([prompt waitForExistenceWithTimeout:10]);
+  XCTAssertTrue([[FBAlert alertWithApplication:self.testedApplication].text containsString:@"Yo Yo"]);
+
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  NSString *oldSelector = config.autoClickAlertSelector;
+  NSString *oldPredicate = config.autoAlertIgnorePredicateString;
+  FBSession *session = [FBSession initWithApplication:nil];
+  @try {
+    config.autoClickAlertSelector = @"";
+    [config configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeSheet'"];
+    session.defaultAlertAction = @"accept";
+    [session enableAlertsMonitor];
+    FBAssertWaitTillBecomesTrue(!prompt.exists);
+    XCTAssertTrue(self.testedApplication.sheets[@"Magic Sheet"].exists);
   } @finally {
     [session kill];
     config.autoClickAlertSelector = oldSelector;

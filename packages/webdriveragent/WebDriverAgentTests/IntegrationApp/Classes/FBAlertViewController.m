@@ -31,7 +31,12 @@
   [sheet addAction:[UIAlertAction actionWithTitle:@"Confirm" style:UIAlertActionStyleDefault handler:nil]];
   [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
   sheet.popoverPresentationController.sourceView = sender;
-  [self presentViewController:sheet animated:YES completion:nil];
+  [self presentViewController:sheet animated:YES completion:^{
+    if ([NSProcessInfo.processInfo.environment[@"FBRequestLocationOverSheet"] boolValue]) {
+      self.locationManager = [CLLocationManager new];
+      [self.locationManager requestWhenInUseAuthorization];
+    }
+  }];
 }
 
 - (IBAction)createNotificationAlert:(UIButton *)sender

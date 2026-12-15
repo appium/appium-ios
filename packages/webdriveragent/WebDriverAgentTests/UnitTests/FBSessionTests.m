@@ -12,6 +12,7 @@
 #import "FBSession-Private.h"
 #import "FBExceptions.h"
 #import "FBAlert.h"
+#import "FBAlertsMonitor.h"
 #import "FBConfiguration.h"
 #import "FBScreenRecordingContainer.h"
 #import "FBScreenRecordingPromise.h"
@@ -77,8 +78,13 @@ static id (^FBSystemApplicationLookup)(void);
 }
 @end
 
+@interface FBAlertsMonitor (PollingTests)
+- (void)pollAlerts:(NSArray<FBAlert *> *)alerts limitedAccessAlert:(FBAlert * _Nullable (^)(void))fallback;
+@end
+
 // Records the alert actions instead of touching a real alert.
 @interface FBRecordingAlertDouble : FBAlert
+@property (nonatomic, copy) NSString *snapshotType;
 @property (nonatomic) NSUInteger acceptCalls;
 @property (nonatomic) NSUInteger dismissCalls;
 @property (nonatomic) NSMutableArray<NSString *> *classChains;
@@ -86,6 +92,14 @@ static id (^FBSystemApplicationLookup)(void);
 @end
 
 @implementation FBRecordingAlertDouble
+- (BOOL)isPresent
+{
+  return nil != self.snapshotType;
+}
+- (BOOL)matchesPredicate:(NSPredicate *)predicate
+{
+  return [predicate evaluateWithObject:@{@"wdType": self.snapshotType}];
+}
 - (NSMutableArray<NSString *> *)classChains
 {
   if (nil == _classChains) {
@@ -378,6 +392,37 @@ static id (^FBSystemApplicationLookup)(void);
   // No tested application means a stopped app is never reported as crashed
   XCTAssertNil([self.session valueForKey:@"testedApplication"]);
   XCTAssertFalse([[self.session valueForKey:@"isTestedApplicationExpectedToRun"] boolValue]);
+}
+
+- (void)testIgnoredSheetAllowsOtherAppsAndLimitedAccessFallback
+{
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  NSString *previous = config.autoAlertIgnorePredicateString;
+  FBAlertsMonitor *monitor = [FBAlertsMonitor new];
+  monitor.delegate = (id<FBAlertsMonitorDelegate>)self.session;
+  self.session.defaultAlertAction = @"accept";
+  FBRecordingAlertDouble *sheet = [FBRecordingAlertDouble new];
+  sheet.snapshotType = @"XCUIElementTypeSheet";
+  FBRecordingAlertDouble *permission = [FBRecordingAlertDouble new];
+  permission.snapshotType = @"XCUIElementTypeAlert";
+  @try {
+    [config configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeSheet'"];
+    [monitor pollAlerts:@[sheet, permission] limitedAccessAlert:^FBAlert *{
+      XCTFail(@"A handled permission prompt must end the poll");
+      return nil;
+    }];
+    XCTAssertEqual(permission.acceptCalls, 1u);
+    [monitor pollAlerts:@[sheet] limitedAccessAlert:^FBAlert *{
+      return permission;
+    }];
+    XCTAssertEqual(permission.acceptCalls, 2u);
+    [monitor pollAlerts:@[sheet] limitedAccessAlert:^FBAlert *{
+      return sheet;
+    }];
+    XCTAssertEqual(sheet.acceptCalls, 0u);
+  } @finally {
+    [config configureAutoAlertIgnorePredicate:previous];
+  }
 }
 
 - (void)testAutoAcceptsAlert
