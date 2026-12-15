@@ -153,10 +153,6 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
       return [self configureAutoClickAlertWithSelector:(NSString *)value forSession:session];
     };
     map[FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE] = ^FBCommandStatus *(FBSession *session, id value) {
-      if (nil != value && ![value isKindOfClass:NSString.class]) {
-        return [FBCommandStatus invalidArgumentErrorWithMessage:@"autoAlertIgnorePredicate must be a string"
-                                                     traceback:nil];
-      }
       @try {
         [FBConfiguration.sharedInstance configureAutoAlertIgnorePredicate:value ?: @""];
       } @catch (NSException *exception) {

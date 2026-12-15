@@ -70,6 +70,8 @@ export interface WDACapabilities {
   useNativeCachingStrategy?: boolean;
   forceSimulatorSoftwareKeyboardPresence?: boolean;
   defaultAlertAction?: 'accept' | 'dismiss';
+  /** Initial filter applied before app launch and the first automatic alert poll. */
+  autoAlertIgnorePredicate?: string;
   appLaunchStateTimeoutSec?: number;
   accessibilityDeadline?: number;
 }

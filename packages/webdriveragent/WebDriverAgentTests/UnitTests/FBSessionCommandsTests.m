@@ -10,6 +10,8 @@
 #import <objc/runtime.h>
 
 #import "FBCapabilities.h"
+#import "FBConfiguration.h"
+#import "FBSettings.h"
 #import "FBCustomCommands.h"
 #import "FBReflectionUtils.h"
 #import "FBRouteRequest-Private.h"
@@ -334,13 +336,39 @@ static BOOL FBIsBoolean(id value)
     [FBSession.activeSession kill];
   }];
   // Skips the private keyboard API, which this test does not cover
-  NSDictionary *capabilities = @{FB_CAP_FORCE_SIMULATOR_SOFTWARE_KEYBOARD_PRESENCE: @NO};
+  NSString *filter = @"type == 'XCUIElementTypeSheet'";
+  [self addTeardownBlock:^{
+    [FBConfiguration.sharedInstance configureAutoAlertIgnorePredicate:@""];
+  }];
+  NSDictionary *capabilities = @{
+    FB_CAP_FORCE_SIMULATOR_SOFTWARE_KEYBOARD_PRESENCE: @NO,
+    FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE: filter,
+  };
   RouteResponse *response = [self responseOf:@selector(handleCreateSession:)
                                    arguments:@{@"capabilities": @{@"alwaysMatch": capabilities}}
                                      session:nil];
   NSDictionary *value = [self valueOfSuccessfulResponse:response message:@"/session without bundleId"];
+  XCTAssertEqualObjects(FBConfiguration.sharedInstance.autoAlertIgnorePredicateString, filter);
+  XCTAssertNotNil(FBConfiguration.sharedInstance.autoAlertIgnorePredicate);
   XCTAssertNotNil(FBSession.activeSession.identifier);
   XCTAssertEqualObjects(value[@"sessionId"], FBSession.activeSession.identifier);
+}
+
+- (void)testCreateSessionRejectsInvalidInitialAlertFilter
+{
+  for (id invalid in @[@"type ==", @42]) {
+    NSDictionary *caps = @{
+      FB_CAP_FORCE_SIMULATOR_SOFTWARE_KEYBOARD_PRESENCE: @NO,
+      FB_SETTING_DEFAULT_ALERT_ACTION: @"accept",
+      FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE: invalid,
+    };
+    RouteResponse *response = [self responseOf:@selector(handleCreateSession:)
+                                     arguments:@{@"capabilities": @{@"firstMatch": @[caps]}}
+                                       session:nil];
+    XCTAssertEqualObjects([self errorOf:response], @"session not created");
+    XCTAssertNil(FBSession.activeSession);
+    XCTAssertNil(FBConfiguration.sharedInstance.autoAlertIgnorePredicate);
+  }
 }
 
 - (void)testCreateSessionRejectsInvalidBundleIdCapability

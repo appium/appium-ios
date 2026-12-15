@@ -91,6 +91,9 @@ static void FBValidateAlertPredicate(NSPredicate *predicate)
 
 - (void)configureAutoAlertIgnorePredicate:(NSString *)format
 {
+  if (![format isKindOfClass:NSString.class]) {
+    [NSException raise:NSInvalidArgumentException format:@"autoAlertIgnorePredicate must be a string"];
+  }
   NSPredicate *predicate = nil;
   if (format.length > 0) {
     @try {

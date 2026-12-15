@@ -121,6 +121,18 @@ static id<FBResponsePayload> FBRunWithValidBundleId(FBRouteRequest *request,
 
   [self applyConfigurationFromCapabilities:capabilities];
 
+  // The first monitor poll can run before the client's first settings request.
+  // Validate after the session reset and before launching the app or enabling the monitor.
+  id ignorePredicate = capabilities[FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE];
+  if (nil != ignorePredicate && NSNull.null != ignorePredicate) {
+    @try {
+      [FBConfiguration.sharedInstance configureAutoAlertIgnorePredicate:ignorePredicate];
+    } @catch (NSException *exception) {
+      return FBResponseWithStatus([FBCommandStatus sessionNotCreatedError:exception.reason
+                                                                traceback:nil]);
+    }
+  }
+
   NSString *initialUrl = capabilities[FB_CAP_INITIAL_URL];
   XCUIApplication *app = nil;
   errorResponse = [self prepareApplicationForSessionWithBundleID:bundleID
