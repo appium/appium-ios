@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.3.2](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.3.1...appium-webdriveragent@17.3.2) (2026-12-15)
+
+### Bug Fixes
+
+* **webdriveragent:** skip AX visibility and hit tests for empty-frame elements ([#317](https://github.com/appium/appium-ios/issues/317)) ([ab7e986](https://github.com/appium/appium-ios/commit/ab7e9868bf9117843d415ae3ed341ed79295e9a8))
+
+
 ## [17.3.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.3.0...appium-webdriveragent@17.3.1) (2026-12-14)
 
 ### Bug Fixes
