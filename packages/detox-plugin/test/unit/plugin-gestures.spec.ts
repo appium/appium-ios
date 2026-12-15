@@ -92,6 +92,10 @@ describe('DetoxXcuitestPlugin gestures', () => {
     assert.deepEqual(lastInvoke('pinchWithAngle').params, ['outward', 'fast', 0]);
     await run('detoxPinchWithAngle', {direction: 'outward', angle: 0.5});
     assert.deepEqual(lastInvoke('pinchWithAngle').params, ['outward', 'slow', 0.5]);
+    await run('detoxTapKey', {key: 'return'});
+    assert.equal(lastInvoke('tapReturnKey').params, undefined);
+    await run('detoxTapKey', {key: 'backspace'});
+    assert.equal(lastInvoke('tapBackspaceKey').params, undefined);
     await run('detoxReplaceText', {text: 'hello'});
     assert.deepEqual(lastInvoke('replaceText').params, ['hello']);
     await run('detoxReplaceText', {text: ''});
@@ -164,6 +168,8 @@ describe('DetoxXcuitestPlugin gestures', () => {
       ['detoxPinchWithAngle', {direction: 'inward', speed: 'medium'}],
       ['detoxPinchWithAngle', {direction: 'inward', angle: 'x'}],
       ['detoxReplaceText', {text: 5}],
+      ['detoxTapKey', {key: 'enter'}],
+      ['detoxTapKey', {key: 'toString'}],
       ['detoxTap', {x: 1}],
       ['detoxTap', {x: 1, y: 'a'}],
       ['detoxAdjustSlider', {position: 1.1}],

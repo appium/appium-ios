@@ -63,6 +63,7 @@ declare module '../plugin.js' {
       speed?: string,
       angle?: number,
     ): Promise<null>;
+    detoxTapKey(next: Next, driver: ExternalDriver, elementId: ElementArg, key: string): Promise<null>;
     detoxReplaceText(next: Next, driver: ExternalDriver, elementId: ElementArg, text: string): Promise<null>;
     detoxTap(next: Next, driver: ExternalDriver, elementId: ElementArg, x: number, y: number): Promise<null>;
     detoxLongPressAndDrag(
@@ -101,6 +102,7 @@ const EDGES = ['left', 'right', 'top', 'bottom'];
 const SPEEDS = ['fast', 'slow'];
 const DEFAULT_SWIPE_OFFSET = 0.75;
 const DEFAULT_HOLD_DURATION = 1000;
+const KEY_ACTIONS: Record<string, string> = {return: 'tapReturnKey', backspace: 'tapBackspaceKey'};
 
 /** `mobile: detoxSwipe`: swipes across the element; `offset` and the start point are fractions (0-1) of its size. */
 export async function detoxSwipe(
@@ -231,6 +233,17 @@ export async function detoxPinchWithAngle(
     oneOf('speed', speed ?? 'slow', SPEEDS),
     finite('angle', angle ?? 0),
   ]);
+}
+
+/** `mobile: detoxTapKey`: taps the `return` or `backspace` key of the keyboard of the (focused) text input. */
+export async function detoxTapKey(
+  this: DetoxXcuitestPlugin,
+  _next: Next,
+  _driver: ExternalDriver,
+  elementId: ElementArg,
+  key: string,
+): Promise<null> {
+  return await perform(this, elementId, KEY_ACTIONS[oneOf('key', key, Object.keys(KEY_ACTIONS))], []);
 }
 
 /** `mobile: detoxReplaceText`: sets the text of a text input directly, without typing or focusing it. */

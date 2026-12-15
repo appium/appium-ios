@@ -28,6 +28,7 @@ import {
   detoxSetPickerColumn,
   detoxSwipe,
   detoxTap,
+  detoxTapKey,
 } from './gestures.js';
 import {detoxReloadReactNative, detoxStatus} from './mobile.js';
 import {getPageSource} from './source.js';
@@ -73,6 +74,7 @@ export const commands = {
   detoxMultiTap,
   detoxPinch,
   detoxTap,
+  detoxTapKey,
   detoxPinchWithAngle,
   detoxReplaceText,
   detoxLongPressAndDrag,
