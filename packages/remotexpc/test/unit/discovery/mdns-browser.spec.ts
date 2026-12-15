@@ -8,9 +8,6 @@ import timers from 'node:timers';
 
 import type {MdnsServiceInstance} from '../../../src/lib/discovery/mdns-browser.js';
 import {
-  MDNS_MCAST_V4,
-  MDNS_MCAST_V6,
-  MDNS_PORT,
   QTYPE_A,
   QTYPE_AAAA,
   QTYPE_PTR,
@@ -27,6 +24,10 @@ const DNS_HEADER_OCTETS = 12;
 const DNS_RR_FIXED_OCTETS = 10;
 const CLASS_IN = 1;
 const CLASS_IN_FLUSH = 0x8001;
+// RFC 6762 values, written out so that a wrong constant in mdns-protocol.ts fails the tests
+const MDNS_PORT = 5353;
+const MDNS_GROUP_V4 = '224.0.0.251';
+const MDNS_GROUP_V6 = 'ff02::fb';
 
 class FakeUdpSocket extends EventEmitter {
   readonly sent: Array<{packet: Buffer; port: number; address: string}> = [];
@@ -328,13 +329,15 @@ describe('mdns-browser', function () {
       );
     });
 
-    it('returns one entry per distinct SRV port of an instance', async function (t) {
+    it('returns one entry per distinct SRV target and port of an instance', async function (t) {
       const data = response(
         [ptr(SERVICE_FQDN, LIVING_ROOM)],
         [
           srv(LIVING_ROOM, LIVING_ROOM_HOST, 49152),
           srv(LIVING_ROOM, LIVING_ROOM_HOST, 49153),
+          srv(LIVING_ROOM, 'Living-Room-2.local.', 49152),
           a(LIVING_ROOM_HOST, '192.168.1.42'),
+          a('Living-Room-2.local.', '192.168.1.43'),
         ],
       );
       const {instances} = await browseWith(t, [{to: 'udp4', data}]);
@@ -344,6 +347,7 @@ describe('mdns-browser', function () {
         [
           {host: 'Living-Room.local', port: 49152, addresses: ['192.168.1.42']},
           {host: 'Living-Room.local', port: 49153, addresses: ['192.168.1.42']},
+          {host: 'Living-Room-2.local', port: 49152, addresses: ['192.168.1.43']},
         ],
       );
     });
@@ -382,7 +386,7 @@ describe('mdns-browser', function () {
       const {sent} = socketOf('udp4');
       assert.strictEqual(sent.length, 1);
       const [{packet, port, address}] = sent;
-      assert.deepStrictEqual([address, port], [MDNS_MCAST_V4, MDNS_PORT]);
+      assert.deepStrictEqual([address, port], [MDNS_GROUP_V4, MDNS_PORT]);
       assert.strictEqual(packet.readUInt16BE(4), 1);
       const {name, offset} = decodeName(packet, DNS_HEADER_OCTETS);
       assert.strictEqual(name, SERVICE_FQDN);
@@ -392,20 +396,21 @@ describe('mdns-browser', function () {
     it('joins the IPv6 group on every IPv6 interface and skips the ones that refuse', async function (t) {
       const {socketOf} = await browseWith(t, [], {
         interfaces: {
+          utun3: [{address: 'fe80::3', family: 'IPv6', internal: false}],
           en0: [
             {address: '192.168.1.10', family: 'IPv4', internal: false},
             {address: 'fe80::1', family: 'IPv6', internal: false},
           ],
           en1: [{address: 'fe80::2', family: 6, internal: false}],
-          utun3: [{address: 'fe80::3', family: 'IPv6', internal: false}],
         },
+        // the refusing interface comes first, so a loop that stops at the first failure joins none
         failingMemberships: ['fe80::3'],
       });
 
       assert.deepStrictEqual(socketOf('udp6').memberships, [
-        [MDNS_MCAST_V6, 'fe80::1'],
-        [MDNS_MCAST_V6, 'fe80::2'],
-        [MDNS_MCAST_V6, undefined],
+        [MDNS_GROUP_V6, 'fe80::1'],
+        [MDNS_GROUP_V6, 'fe80::2'],
+        [MDNS_GROUP_V6, undefined],
       ]);
     });
 
