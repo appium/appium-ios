@@ -14,6 +14,7 @@ import {
   setValue,
 } from './element.js';
 import {findElement, findElementFromElement, findElements, findElementsFromElement} from './find.js';
+import {detoxLongPress, detoxMultiTap, detoxPinch, detoxScroll, detoxScrollTo, detoxSwipe} from './gestures.js';
 import {detoxReloadReactNative, detoxStatus} from './mobile.js';
 import {getPageSource} from './source.js';
 
@@ -50,4 +51,11 @@ export const commands = {
   // mobile: extensions
   detoxStatus,
   detoxReloadReactNative,
+  // mobile: gestures on elements
+  detoxSwipe,
+  detoxScroll,
+  detoxScrollTo,
+  detoxLongPress,
+  detoxMultiTap,
+  detoxPinch,
 };

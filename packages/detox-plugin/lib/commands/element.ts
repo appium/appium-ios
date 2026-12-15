@@ -172,11 +172,7 @@ function ownValue(obj: Record<string, any>, key: string): any {
 }
 
 function refOf(plugin: DetoxXcuitestPlugin, elementId: string): ElementRef {
-  const ref = plugin._elements.get(elementId);
-  if (!ref) {
-    throw new errors.NoSuchElementError(`The element '${elementId}' was not found in the DETOX context`);
-  }
-  return ref;
+  return plugin._elements.require(elementId);
 }
 
 /**

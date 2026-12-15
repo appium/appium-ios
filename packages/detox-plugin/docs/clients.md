@@ -40,6 +40,9 @@ try:
     rows = driver.find_elements(AppiumBy.CLASS_NAME, 'UITableViewCell')
     print(len(rows), rows[0].is_displayed())
 
+    table = driver.find_element(AppiumBy.CLASS_NAME, 'UITableView')
+    driver.execute_script('mobile: detoxScroll', {'elementId': table, 'pixels': 300, 'direction': 'down'})
+
     print(driver.execute_script('mobile: detoxStatus', {}))    # what Detox is waiting on
     print(driver.page_source[:200])                              # Detox view hierarchy
 

@@ -56,6 +56,15 @@ export class ElementRegistry {
     return this.refs.get(id);
   }
 
+  /** The reference behind an id, or `no such element` for an id this registry did not issue. */
+  require(id: string): ElementRef {
+    const ref = this.refs.get(id);
+    if (!ref) {
+      throw new errors.NoSuchElementError(`The element '${id}' was not found in the DETOX context`);
+    }
+    return ref;
+  }
+
   /** Forgets every id. */
   clear(): void {
     this.refs.clear();

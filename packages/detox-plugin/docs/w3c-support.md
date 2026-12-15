@@ -17,7 +17,7 @@ XCUITest driver. Element ids from one context are not valid in the other.
 | Is Element Displayed | `toBeVisible` expectation (Detox's 75 % visibility threshold) |
 | Is Element Enabled | `enabled` attribute |
 | Get Page Source | Detox's view hierarchy XML |
-| Execute Script | `mobile: detoxStatus`, `mobile: detoxReloadReactNative` |
+| Execute Script | `mobile: detoxStatus`, `mobile: detoxReloadReactNative`, and the element gestures `mobile: detoxSwipe`, `detoxScroll`, `detoxScrollTo`, `detoxLongPress`, `detoxMultiTap`, `detoxPinch` ([Gestures](gestures.md)) |
 
 Details and error mapping: [Elements](elements.md).
 
@@ -44,4 +44,4 @@ plugin's element id means nothing to WebDriverAgent, so the action fails. For an
 
 ## Not implemented yet
 
-Detox gestures (swipe, scroll, long press, ...), XPath over the Detox hierarchy, and element rects.
+XPath over the Detox hierarchy, element rects, drag-and-drop and the other Detox gestures listed in [Gestures](gestures.md#not-covered).
