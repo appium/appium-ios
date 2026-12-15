@@ -83,7 +83,19 @@ void calculateMaxTreeDepth(NSDictionary *tree, NSNumber *currentDepth, NSNumber*
   NSNumber *maxDepth;
   calculateMaxTreeDepth(tree, @0, &maxDepth);
   XCTAssertGreaterThan(maxDepth.integerValue, 3);
-  XCTAssertNotNil(self.testedApplication.fb_accessibilityTree);
+
+  NSDictionary *accessibleTree = self.testedApplication.fb_accessibilityTree;
+  XCTAssertNotNil(accessibleTree);
+  XCTAssertNil(accessibleTree[@"rect"]);
+
+  NSDictionary *accessibleTreeWithRect = [self.testedApplication fb_accessibilityTreeWithRect:YES];
+  XCTAssertNotNil(accessibleTreeWithRect);
+  NSDictionary *rootRect = accessibleTreeWithRect[@"rect"];
+  XCTAssertNotNil(rootRect);
+  XCTAssertNotNil(rootRect[@"x"]);
+  XCTAssertNotNil(rootRect[@"y"]);
+  XCTAssertNotNil(rootRect[@"width"]);
+  XCTAssertNotNil(rootRect[@"height"]);
 }
 
 - (void)testDeactivateApplication

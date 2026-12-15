@@ -211,8 +211,13 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
 
 - (NSDictionary *)fb_accessibilityTree
 {
+  return [self fb_accessibilityTreeWithRect:NO];
+}
+
+- (NSDictionary *)fb_accessibilityTreeWithRect:(BOOL)includeRect
+{
   id<FBXCElementSnapshot> snapshot = [self fb_standardSnapshot];
-  return [self.class accessibilityInfoForElement:snapshot];
+  return [self.class accessibilityInfoForElement:snapshot includeRect:includeRect];
 }
 
 + (NSDictionary *)dictionaryForElement:(id<FBXCElementSnapshot>)snapshot
@@ -333,6 +338,12 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
 
 + (NSDictionary *)accessibilityInfoForElement:(id<FBXCElementSnapshot>)snapshot
 {
+  return [self accessibilityInfoForElement:snapshot includeRect:NO];
+}
+
++ (NSDictionary *)accessibilityInfoForElement:(id<FBXCElementSnapshot>)snapshot
+                                  includeRect:(BOOL)includeRect
+{
   FBXCElementSnapshotWrapper *wrappedSnapshot = [FBXCElementSnapshotWrapper ensureWrapped:snapshot];
   BOOL isAccessible = [wrappedSnapshot isWDAccessible];
   BOOL isVisible = [wrappedSnapshot isWDVisible];
@@ -348,7 +359,7 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
     NSMutableArray *children = [[NSMutableArray alloc] init];
     for (id<FBXCElementSnapshot> childSnapshot in snapshot.children) {
       @autoreleasepool {
-        NSDictionary *childInfo = [self accessibilityInfoForElement:childSnapshot];
+        NSDictionary *childInfo = [self accessibilityInfoForElement:childSnapshot includeRect:includeRect];
         if ([childInfo count]) {
           [children addObject: childInfo];
         }
@@ -362,6 +373,9 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
     info[@"type"] = [FBElementTypeTransformer shortStringWithElementType:snapshot.elementType];
     info[@"rawIdentifier"] = FBValueOrNull([snapshot.identifier isEqual:@""] ? nil : snapshot.identifier);
     info[@"name"] = FBValueOrNull(wrappedSnapshot.wdName);
+    if (includeRect) {
+      info[@"rect"] = wrappedSnapshot.wdRect;
+    }
   } else {
     return nil;
   }

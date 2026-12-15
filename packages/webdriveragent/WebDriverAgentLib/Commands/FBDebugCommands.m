@@ -75,7 +75,11 @@ static NSString *const SOURCE_FORMAT_DESCRIPTION = @"description";
 {
   // This method might be called without session
   XCUIApplication *application = request.session.activeApplication ?: XCUIApplication.fb_activeApplication;
-  return FBResponseWithObject(application.fb_accessibilityTree ?: @{});
+  NSString *includeRectParam = request.parameters[@"include_rect"];
+  BOOL includeRect = [includeRectParam isKindOfClass:NSString.class] &&
+    ([includeRectParam caseInsensitiveCompare:@"true"] == NSOrderedSame ||
+     [includeRectParam isEqualToString:@"1"]);
+  return FBResponseWithObject([application fb_accessibilityTreeWithRect:includeRect] ?: @{});
 }
 
 @end
