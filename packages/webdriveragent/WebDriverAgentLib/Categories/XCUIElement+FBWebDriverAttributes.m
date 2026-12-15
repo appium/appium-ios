@@ -283,6 +283,10 @@
 
 - (BOOL)isWDHittable
 {
+  // See fb_isVisible. hitPoint: shares the visible-point code, so this is expected to apply (unverified).
+  if (CGRectIsEmpty(self.frame)) {
+    return NO;
+  }
   XCUIHitPointResult *result = [self hitPoint:nil];
   return nil == result ? NO : result.hittable;
 }

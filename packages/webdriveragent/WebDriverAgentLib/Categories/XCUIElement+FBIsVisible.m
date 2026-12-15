@@ -59,6 +59,12 @@ NSNumber* _Nullable fetchSnapshotVisibility(id<FBXCElementSnapshot> snapshot)
     return YES;
   }
 
+  // Kept after the shortcut: a zero-frame container may host a visible hierarchy. AX never clears its
+  // hit-test mark on an empty frame, so querying it can make a full-screen overlay swallow later checks.
+  if (CGRectIsEmpty(self.frame)) {
+    return NO;
+  }
+
   NSNumber *displayVisibility = FBSpringBoardDisplayVisibility(self.snapshot);
   if (displayVisibility != nil) {
     return displayVisibility.boolValue;
