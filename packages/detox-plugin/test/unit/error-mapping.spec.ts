@@ -57,6 +57,11 @@ describe('toW3CError', () => {
     ]) {
       assert.ok(map(details) instanceof errors.InvalidArgumentError, details);
     }
+    // The caller's value may look like a not-interactable failure
+    assert.ok(
+      map('Picker view “<UIPickerView: 0x1>” does not contain value “not enabled” for component “0”') instanceof
+        errors.InvalidArgumentError,
+    );
     // A label with the same words inside a matcher is not one of these failures
     assert.ok(
       map('No elements found for “MATCHER(label == “Invalid component “7””)”') instanceof

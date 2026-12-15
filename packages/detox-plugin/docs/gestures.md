@@ -22,9 +22,10 @@ map to W3C errors as for other element commands: see [Elements](elements.md).
 | `mobile: detoxSetPickerColumn` | **`column`** (from 0), **`value`** (the title shown in the wheel) | `setColumnToValue` |
 | `mobile: detoxSetDatePicker` | **`date`**, **`format`** (`ISO8601`, or a date format such as `yyyy/MM/dd HH:mm`) | `setDatePickerDate` |
 
-Plain taps are Element Click. `startX`/`endX` and the other positions are fractions of the dragged and the target element.
+Plain taps are Element Click. `detoxTap`'s `x` and `y` are a point in the element's own coordinates, not fractions. In
+`detoxLongPressAndDrag`, `startX`, `startY`, `endX` and `endY` are fractions (0-1) of the dragged and the target element.
 `detoxLongPressAndDrag` finds the target by its locator only, so that locator must match exactly one element (Detox fails with
-`Multiple elements found` otherwise). `detoxAdjustSlider` needs a `UISlider`, `detoxSetPickerColumn` a `UIPickerView` and
+`Multiple elements found` otherwise, and a target found as the second or later match of `find_elements` is refused with `invalid argument`). `detoxAdjustSlider` needs a `UISlider`, `detoxSetPickerColumn` a `UIPickerView` and
 `detoxSetDatePicker` a `UIDatePicker`; another view fails with `invalid element state`, and a column, value or date the picker rejects
 with `invalid argument`.
 

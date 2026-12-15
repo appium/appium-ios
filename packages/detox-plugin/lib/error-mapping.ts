@@ -30,9 +30,7 @@ export function toW3CError(err: unknown, opts: {element?: boolean} = {}): unknow
         ? new errors.StaleElementReferenceError(`The element is gone from the app: ${err.details}`)
         : new errors.NoSuchElementError(err.details);
     }
-    if (NOT_INTERACTABLE.test(err.details)) {
-      return new errors.ElementNotInteractableError(err.details);
-    }
+    // Before the looser checks below: these messages echo the caller's value
     // A slider, picker or date picker action sent to another kind of view
     if (WRONG_VIEW_TYPE.test(err.details)) {
       return new errors.InvalidElementStateError(err.details);
@@ -40,6 +38,9 @@ export function toW3CError(err: unknown, opts: {element?: boolean} = {}): unknow
     // A column, value or date the picker rejects
     if (BAD_PICKER_OR_DATE.test(err.details)) {
       return new errors.InvalidArgumentError(err.details);
+    }
+    if (NOT_INTERACTABLE.test(err.details)) {
+      return new errors.ElementNotInteractableError(err.details);
     }
     return new errors.UnknownError(err.details);
   }

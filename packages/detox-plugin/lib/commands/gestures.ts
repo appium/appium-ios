@@ -310,7 +310,7 @@ export async function detoxSetDatePicker(
     }
   }
   // Detox drops the milliseconds from an ISO 8601 date, which the picker does not parse
-  const dateString = format === 'ISO8601' ? date.replace(/(T\d\d:\d\d:\d\d)(\.\d\d\d)/, '$1') : date;
+  const dateString = format === 'ISO8601' ? date.replace(/(T\d\d:\d\d:\d\d)\.\d+/, '$1') : date;
   return await perform(this, elementId, 'setDatePickerDate', [dateString, format]);
 }
 
@@ -330,6 +330,11 @@ async function perform(
   if (targetElementId !== undefined) {
     // Detox matches the target by predicate only, so it cannot be pinned to an index
     const target = plugin._elements.require(idOf('targetElementId', targetElementId));
+    if (target.index > 0) {
+      throw new errors.InvalidArgumentError(
+        "'targetElementId' must be the only match of its locator: Detox cannot pick one of several drop targets",
+      );
+    }
     invocation.targetElement = {predicate: target.predicate};
   }
   await plugin._invoke(invocation, {element: true});

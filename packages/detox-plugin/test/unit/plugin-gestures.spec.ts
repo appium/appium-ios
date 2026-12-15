@@ -79,6 +79,8 @@ describe('DetoxXcuitestPlugin gestures', () => {
     assert.deepEqual(lastInvoke('setColumnToValue').params, [1, 'Blue']);
     await run('detoxSetDatePicker', {date: '2019-02-01T09:00:00.000Z', format: 'ISO8601'});
     assert.deepEqual(lastInvoke('setDatePickerDate').params, ['2019-02-01T09:00:00Z', 'ISO8601']);
+    await run('detoxSetDatePicker', {date: '2019-02-01T09:00:00.123456Z', format: 'ISO8601'});
+    assert.deepEqual(lastInvoke('setDatePickerDate').params, ['2019-02-01T09:00:00Z', 'ISO8601']);
     await run('detoxSetDatePicker', {date: '2019/02/01 09:00', format: 'yyyy/MM/dd HH:mm'});
     assert.deepEqual(lastInvoke('setDatePickerDate').params, ['2019/02/01 09:00', 'yyyy/MM/dd HH:mm']);
   });
@@ -100,6 +102,19 @@ describe('DetoxXcuitestPlugin gestures', () => {
       holdDuration: 0,
     });
     assert.deepEqual(lastInvoke('longPress').params, [0, 0.1, 0.2, 0.9, 0.8, 'slow', 0]);
+  });
+
+  it('refuses a drop target that is not the only match of its locator', async () => {
+    elements.push(
+      {identifier: 'row', type: 'UIButton', enabled: true, visible: true},
+      {identifier: 'row', type: 'UIButton', enabled: true, visible: true},
+    );
+    const rows = (await plugin.findElements(noNext, driver, 'id', 'row')).map(idOf);
+    assert.equal(rows.length, 2);
+    await assert.rejects(
+      run('detoxLongPressAndDrag', {targetElementId: rows[1], duration: 100}),
+      errors.InvalidArgumentError,
+    );
   });
 
   it('accepts the element as the W3C object, too', async () => {
