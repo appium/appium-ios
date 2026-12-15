@@ -6,57 +6,60 @@ import {describe, it} from 'node:test';
 import type {TestContext} from 'node:test';
 import timers from 'node:timers';
 
+import type * as MdnsBrowserModule from '../../../src/lib/discovery/mdns-browser.js';
 import type {MdnsServiceInstance} from '../../../src/lib/discovery/mdns-browser.js';
-import {
-  QTYPE_A,
-  QTYPE_AAAA,
-  QTYPE_PTR,
-  QTYPE_SRV,
-  QTYPE_TXT,
-  decodeName,
-} from '../../../src/lib/discovery/mdns-protocol.js';
+import {QTYPE_PTR, decodeName} from '../../../src/lib/discovery/mdns-protocol.js';
+// Load the logger (and @appium/support behind it) before any module mock is installed,
+// so that it is not first evaluated against the fake node:os/node:timers/node:dgram.
+import '../../../src/lib/logger.js';
+import {CLASS_IN, DNS_HEADER_OCTETS, a, aaaa, ptr, response, srv, txt} from '../../helpers/mdns-packet-writer.js';
 import {mockImport} from '../../helpers/mock-module.js';
 
 const SERVICE_TYPE = '_remotepairing._tcp';
 const SERVICE_FQDN = '_remotepairing._tcp.local.';
 const BROWSE_TIMEOUT_MS = 3000;
-const DNS_HEADER_OCTETS = 12;
-const DNS_RR_FIXED_OCTETS = 10;
-const CLASS_IN = 1;
-const CLASS_IN_FLUSH = 0x8001;
 // RFC 6762 values, written out so that a wrong constant in mdns-protocol.ts fails the tests
 const MDNS_PORT = 5353;
 const MDNS_GROUP_V4 = '224.0.0.251';
 const MDNS_GROUP_V6 = 'ff02::fb';
 
+/** Strips a `%scope` suffix, so the tests check which interface is joined and not how its scope is spelled. */
+const unscoped = (iface: string | undefined) => iface?.split('%')[0];
+
 class FakeUdpSocket extends EventEmitter {
+  readonly type: 'udp4' | 'udp6';
   readonly sent: Array<{packet: Buffer; port: number; address: string}> = [];
   readonly memberships: Array<[string, string | undefined]> = [];
+  bound: {port: number; address: string} | undefined;
   closed = false;
 
   constructor(
-    readonly type: 'udp4' | 'udp6',
+    readonly options: dgram.SocketOptions,
     private readonly bindError: Error | undefined,
     private readonly failingMemberships: Set<string | undefined>,
+    private readonly sendError: Error | undefined,
   ) {
     super();
+    this.type = options.type as 'udp4' | 'udp6';
   }
 
-  bind(port: number, _address: string, callback: () => void): void {
-    assert.strictEqual(port, MDNS_PORT);
+  bind(port: number, address: string, callback: () => void): void {
+    this.bound = {port, address};
     const err = this.bindError;
     process.nextTick(() => (err ? this.emit('error', err) : callback()));
   }
 
   addMembership(group: string, iface?: string): void {
-    if (this.failingMemberships.has(iface)) {
+    if (this.failingMemberships.has(unscoped(iface))) {
       throw new Error(`addMembership EINVAL ${iface}`);
     }
     this.memberships.push([group, iface]);
   }
 
-  send(packet: Buffer, port: number, address: string): void {
+  send(packet: Buffer, port: number, address: string, callback?: (err: Error | null) => void): void {
     this.sent.push({packet, port, address});
+    const err = this.sendError ?? null;
+    process.nextTick(() => callback?.(err));
   }
 
   close(): void {
@@ -71,97 +74,9 @@ class FakeUdpSocket extends EventEmitter {
 interface FakeNetworkOptions {
   udp4BindError?: Error;
   udp6BindError?: Error;
-  interfaces?: Record<string, Array<{address: string; family: string | number; internal: boolean}>>;
+  sendError?: Error;
+  interfaces?: Record<string, Array<{address: string; family: string | number; internal: boolean; scopeid?: number}>>;
   failingMemberships?: string[];
-}
-
-/**
- * Writes a DNS response the way mDNSResponder does: names are compressed with 0xc0
- * pointers to earlier copies of the same suffix.
- */
-class DnsPacketWriter {
-  private readonly parts: Buffer[] = [];
-  private size = DNS_HEADER_OCTETS;
-  private readonly suffixOffsets = new Map<string, number>();
-
-  /** Encodes `fqdn` for placement at packet offset `at`. */
-  name(fqdn: string, at: number): Buffer {
-    const labels = fqdn.replace(/\.$/, '').split('.');
-    const out: Buffer[] = [];
-    for (let i = 0; i < labels.length; i++) {
-      const suffix = labels.slice(i).join('.');
-      const known = this.suffixOffsets.get(suffix);
-      if (known !== undefined) {
-        out.push(Buffer.from([0xc0 | (known >> 8), known & 0xff]));
-        return Buffer.concat(out);
-      }
-      this.suffixOffsets.set(suffix, at + Buffer.concat(out).length);
-      const bytes = Buffer.from(labels[i], 'utf8');
-      out.push(Buffer.from([bytes.length]), bytes);
-    }
-    out.push(Buffer.from([0]));
-    return Buffer.concat(out);
-  }
-
-  record(rr: Rr): void {
-    const name = this.name(rr.name, this.size);
-    const rdata = rr.rdata(this, this.size + name.length + DNS_RR_FIXED_OCTETS);
-    const fixed = Buffer.alloc(DNS_RR_FIXED_OCTETS);
-    fixed.writeUInt16BE(rr.type, 0);
-    fixed.writeUInt16BE(rr.type === QTYPE_PTR ? CLASS_IN : CLASS_IN_FLUSH, 2);
-    fixed.writeUInt32BE(rr.type === QTYPE_PTR || rr.type === QTYPE_TXT ? 4500 : 120, 4);
-    fixed.writeUInt16BE(rdata.length, 8);
-    this.parts.push(name, fixed, rdata);
-    this.size += name.length + fixed.length + rdata.length;
-  }
-
-  finish(ancount: number, arcount: number): Buffer {
-    const header = Buffer.alloc(DNS_HEADER_OCTETS);
-    header.writeUInt16BE(0x8400, 2);
-    header.writeUInt16BE(ancount, 6);
-    header.writeUInt16BE(arcount, 10);
-    return Buffer.concat([header, ...this.parts]);
-  }
-}
-
-interface Rr {
-  name: string;
-  type: number;
-  rdata: (writer: DnsPacketWriter, at: number) => Buffer;
-}
-
-function ptr(name: string, target: string): Rr {
-  return {name, type: QTYPE_PTR, rdata: (writer, at) => writer.name(target, at)};
-}
-
-function srv(name: string, target: string, port: number): Rr {
-  const head = Buffer.alloc(6);
-  head.writeUInt16BE(port, 4);
-  return {name, type: QTYPE_SRV, rdata: (writer, at) => Buffer.concat([head, writer.name(target, at + 6)])};
-}
-
-function txt(name: string, entries: string[]): Rr {
-  const data = Buffer.concat(entries.flatMap((e) => [Buffer.from([Buffer.byteLength(e)]), Buffer.from(e)]));
-  return {name, type: QTYPE_TXT, rdata: () => data};
-}
-
-function a(name: string, ip: string): Rr {
-  return {name, type: QTYPE_A, rdata: () => Buffer.from(ip.split('.').map(Number))};
-}
-
-function aaaa(name: string, groups: number[]): Rr {
-  const data = Buffer.alloc(16);
-  groups.forEach((group, index) => data.writeUInt16BE(group, index * 2));
-  return {name, type: QTYPE_AAAA, rdata: () => data};
-}
-
-/** A response with `answers` in the answer section and `additionals` in the additional section. */
-function response(answers: Rr[], additionals: Rr[] = []): Buffer {
-  const writer = new DnsPacketWriter();
-  for (const rr of [...answers, ...additionals]) {
-    writer.record(rr);
-  }
-  return writer.finish(answers.length, additionals.length);
 }
 
 const LIVING_ROOM = `Living Room.${SERVICE_FQDN}`;
@@ -171,28 +86,28 @@ const KITCHEN = `Kitchen.${SERVICE_FQDN}`;
 async function loadBrowser(t: TestContext, options: FakeNetworkOptions = {}) {
   const sockets: FakeUdpSocket[] = [];
   const failingMemberships = new Set<string | undefined>(options.failingMemberships ?? []);
-  const createSocket = ({type}: {type: 'udp4' | 'udp6'}) => {
-    const bindError = type === 'udp4' ? options.udp4BindError : options.udp6BindError;
-    const socket = new FakeUdpSocket(type, bindError, failingMemberships);
+  const createSocket = (socketOptions: dgram.SocketOptions) => {
+    const bindError = socketOptions.type === 'udp4' ? options.udp4BindError : options.udp6BindError;
+    const socket = new FakeUdpSocket(socketOptions, bindError, failingMemberships, options.sendError);
     sockets.push(socket);
     return socket;
   };
   const networkInterfaces = () => options.interfaces ?? {};
   const globalSetTimeout = (callback: () => void, ms: number) => globalThis.setTimeout(callback, ms);
   // node:test module mocks apply to every importer, so keep the rest of each builtin intact
-  const mod = await mockImport(t, '../../../src/lib/discovery/mdns-browser.js', import.meta.url, {
-    'node:dgram': {...dgram, createSocket, default: {...dgram, createSocket}},
-    'node:os': {...os, networkInterfaces, default: {...os, networkInterfaces}},
-    // On Node 24.14, t.mock.timers only replaces a named `setTimeout` import of node:timers
-    // when that ESM namespace is first loaded after enable(), which holds for the first test
-    // of this file only. Route the browser's timer through the global setTimeout instead.
-    'node:timers': {...timers, setTimeout: globalSetTimeout, default: {...timers, setTimeout: globalSetTimeout}},
-  });
-  const browseMdnsService = mod.browseMdnsService as (
-    serviceType: string,
-    domain: string,
-    timeoutMs: number,
-  ) => Promise<MdnsServiceInstance[]>;
+  const {browseMdnsService} = await mockImport<typeof MdnsBrowserModule>(
+    t,
+    '../../../src/lib/discovery/mdns-browser.js',
+    import.meta.url,
+    {
+      'node:dgram': {...dgram, createSocket, default: {...dgram, createSocket}},
+      'node:os': {...os, networkInterfaces, default: {...os, networkInterfaces}},
+      // The node:timers namespace is already loaded when t.mock.timers.enable() runs (this spec
+      // imports it above), so t.mock.timers does not patch the browser's named setTimeout
+      // import. Route that import through globalThis.setTimeout, which t.mock.timers does patch.
+      'node:timers': {...timers, setTimeout: globalSetTimeout, default: {...timers, setTimeout: globalSetTimeout}},
+    },
+  );
   const socketOf = (type: 'udp4' | 'udp6'): FakeUdpSocket => {
     const socket = sockets.find((s) => s.type === type);
     assert.ok(socket, `no ${type} socket was created`);
@@ -206,7 +121,15 @@ async function startBrowse(t: TestContext, options: FakeNetworkOptions = {}) {
   t.mock.timers.enable({apis: ['setTimeout']});
   const fake = await loadBrowser(t, options);
   const pending = fake.browseMdnsService(SERVICE_TYPE, 'local', BROWSE_TIMEOUT_MS);
+  // Surface an early rejection as the failure, instead of "no query was sent" plus an unhandled rejection
+  let rejection: {reason: unknown} | undefined;
+  pending.catch((reason: unknown) => {
+    rejection = {reason};
+  });
   for (let turn = 0; !fake.sockets.some((s) => s.sent.length > 0); turn++) {
+    if (rejection) {
+      throw rejection.reason;
+    }
     assert.ok(turn < 100, 'no query was sent');
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
@@ -302,8 +225,14 @@ describe('mdns-browser', function () {
       assert.deepStrictEqual(summary(instances), [{instance: LIVING_ROOM, port: 49152}]);
     });
 
-    it('skips a malformed packet and keeps the answers of a healthy one', async function (t) {
-      const truncated = response([srv(KITCHEN, 'Kitchen.local.', 49153)]).subarray(0, 40);
+    it('drops every record of a truncated packet and keeps the answers of a healthy one', async function (t) {
+      // A complete PTR and SRV for KITCHEN come first and the packet is cut inside the A record after
+      // them, so applying the records parsed before the cut would add a KITCHEN instance.
+      const complete = response(
+        [ptr(SERVICE_FQDN, KITCHEN)],
+        [srv(KITCHEN, 'Kitchen.local.', 49153), a('Kitchen.local.', '192.168.1.43')],
+      );
+      const truncated = complete.subarray(0, complete.length - 2);
       const healthy = response([ptr(SERVICE_FQDN, LIVING_ROOM)], [srv(LIVING_ROOM, LIVING_ROOM_HOST, 49152)]);
       const {instances} = await browseWith(t, [
         {to: 'udp4', data: truncated},
@@ -380,7 +309,7 @@ describe('mdns-browser', function () {
       );
     });
 
-    it('sends one PTR question for the service type to the IPv4 multicast group', async function (t) {
+    it('sends one PTR question for the service type to the IPv4 multicast group only', async function (t) {
       const {socketOf} = await browseWith(t, []);
 
       const {sent} = socketOf('udp4');
@@ -391,27 +320,71 @@ describe('mdns-browser', function () {
       const {name, offset} = decodeName(packet, DNS_HEADER_OCTETS);
       assert.strictEqual(name, SERVICE_FQDN);
       assert.deepStrictEqual([packet.readUInt16BE(offset), packet.readUInt16BE(offset + 2)], [QTYPE_PTR, CLASS_IN]);
+      assert.strictEqual(socketOf('udp6').sent.length, 0);
     });
 
-    it('joins the IPv6 group on every IPv6 interface and skips the ones that refuse', async function (t) {
+    it('keeps browsing when the query cannot be sent', async function (t) {
+      const {instances, socketOf} = await browseWith(
+        t,
+        [{to: 'udp4', data: response([ptr(SERVICE_FQDN, LIVING_ROOM)])}],
+        {sendError: Object.assign(new Error('send EHOSTUNREACH 224.0.0.251:5353'), {code: 'EHOSTUNREACH'})},
+      );
+
+      assert.strictEqual(socketOf('udp4').sent.length, 1);
+      assert.deepStrictEqual(names(instances), [LIVING_ROOM]);
+    });
+
+    it('binds both sockets to port 5353 on the wildcard address with reuseAddr', async function (t) {
+      const {sockets} = await browseWith(t, []);
+
+      assert.deepStrictEqual(
+        sockets.map((s) => [s.type, s.options.reuseAddr, s.bound]),
+        [
+          ['udp4', true, {port: MDNS_PORT, address: '0.0.0.0'}],
+          ['udp6', true, {port: MDNS_PORT, address: '::'}],
+        ],
+      );
+    });
+
+    it('joins the IPv4 group on 0.0.0.0', async function (t) {
+      const {socketOf} = await browseWith(t, []);
+
+      assert.deepStrictEqual(socketOf('udp4').memberships, [[MDNS_GROUP_V4, '0.0.0.0']]);
+    });
+
+    it('keeps browsing on IPv4 when the IPv4 group membership is refused', async function (t) {
+      const {instances, socketOf} = await browseWith(
+        t,
+        [{to: 'udp4', data: response([ptr(SERVICE_FQDN, LIVING_ROOM)])}],
+        {failingMemberships: ['0.0.0.0']},
+      );
+
+      assert.deepStrictEqual(socketOf('udp4').memberships, []);
+      assert.deepStrictEqual(names(instances), [LIVING_ROOM]);
+    });
+
+    it('requests the IPv6 group for every IPv6 interface address and skips the ones that refuse', async function (t) {
       const {socketOf} = await browseWith(t, [], {
         interfaces: {
-          utun3: [{address: 'fe80::3', family: 'IPv6', internal: false}],
+          utun3: [{address: 'fe80::3', family: 'IPv6', internal: false, scopeid: 14}],
           en0: [
             {address: '192.168.1.10', family: 'IPv4', internal: false},
-            {address: 'fe80::1', family: 'IPv6', internal: false},
+            {address: 'fe80::1', family: 'IPv6', internal: false, scopeid: 4},
           ],
-          en1: [{address: 'fe80::2', family: 6, internal: false}],
+          en1: [{address: 'fe80::2', family: 6, internal: false, scopeid: 5}],
         },
         // the refusing interface comes first, so a loop that stops at the first failure joins none
         failingMemberships: ['fe80::3'],
       });
 
-      assert.deepStrictEqual(socketOf('udp6').memberships, [
-        [MDNS_GROUP_V6, 'fe80::1'],
-        [MDNS_GROUP_V6, 'fe80::2'],
-        [MDNS_GROUP_V6, undefined],
-      ]);
+      assert.deepStrictEqual(
+        socketOf('udp6').memberships.map(([group, iface]) => [group, unscoped(iface)]),
+        [
+          [MDNS_GROUP_V6, 'fe80::1'],
+          [MDNS_GROUP_V6, 'fe80::2'],
+          [MDNS_GROUP_V6, undefined],
+        ],
+      );
     });
 
     it('keeps browsing on IPv4 and closes the IPv6 socket when IPv6 cannot bind', async function (t) {

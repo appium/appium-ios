@@ -12,6 +12,7 @@ import {
   encodeName,
   parseMdnsMessage,
 } from '../../../src/lib/discovery/mdns-protocol.js';
+import {DNS_HEADER_OCTETS, ptr, response} from '../../helpers/mdns-packet-writer.js';
 
 describe('mdns-protocol', function () {
   describe('encodeName / decodeName', function () {
@@ -27,6 +28,18 @@ describe('mdns-protocol', function () {
       const encoded = encodeName(fqdn);
       const {name} = decodeName(encoded, 0);
       assert.strictEqual(name, fqdn);
+    });
+
+    it('follows a compression pointer and returns the offset just past the pointer', function () {
+      const serviceType = '_remotepairing._tcp.local.';
+      // The PTR target is written as the label "Living Room" plus a 0xc0 pointer to the owner name at offset 12
+      const packet = response([ptr(serviceType, `Living Room.${serviceType}`)]);
+      const rdataStart = DNS_HEADER_OCTETS + encodeName(serviceType).length + 10;
+      assert.deepStrictEqual([...packet.subarray(packet.length - 2)], [0xc0, DNS_HEADER_OCTETS]);
+
+      const {name, offset} = decodeName(packet, rdataStart);
+      assert.strictEqual(name, `Living Room.${serviceType}`);
+      assert.strictEqual(offset, packet.length);
     });
 
     it('reports which label exceeds the 63-octet limit', function () {
