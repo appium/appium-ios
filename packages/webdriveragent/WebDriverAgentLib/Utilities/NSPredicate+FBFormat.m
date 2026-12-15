@@ -8,8 +8,64 @@
 
 #import "NSPredicate+FBFormat.h"
 
+#import "FBElementUtils.h"
 #import "NSExpression+FBFormat.h"
 #import "FBXCElementSnapshotWrapper+Helpers.h"
+
+static NSDictionary *FBAlertSampleAttributes(void)
+{
+  static NSDictionary *attributes;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    // Aliases and full names resolve to the same snapshot getter.
+    NSMutableDictionary *samples = [NSMutableDictionary dictionary];
+    for (NSString *getter in FBElementUtils.wdAttributeNamesMapping.allValues) {
+      samples[getter] = [getter hasPrefix:@"isWD"] ? (id)@YES : @"value";
+    }
+    samples[@"identifier"] = @"alert";
+    samples[@"wdIndex"] = @0;
+    samples[@"wdMinValue"] = @0;
+    samples[@"wdMaxValue"] = @1;
+    samples[@"wdRect"] = @{@"x": @0, @"y": @0, @"width": @1, @"height": @1};
+    samples[@"wdFrame"] = samples[@"wdNativeFrame"] = [NSValue valueWithCGRect:CGRectZero];
+    attributes = samples.copy;
+  });
+  return attributes;
+}
+
+// Only evaluate direct snapshot comparisons. Nested functions and subqueries bypass
+// the attribute mapping in fb_formatSearchPredicate: and can fail on every monitor tick.
+static void FBValidateAlertOperand(NSExpression *expression)
+{
+  if (expression.expressionType == NSConstantValueExpressionType ||
+      expression.expressionType == NSKeyPathExpressionType) {
+    return;
+  }
+  if (expression.expressionType == NSAggregateExpressionType) {
+    for (NSExpression *item in expression.collection) {
+      if (item.expressionType != NSConstantValueExpressionType) {
+        [NSException raise:NSInvalidArgumentException format:@"Expected a list of constants"];
+      }
+    }
+    return;
+  }
+  [NSException raise:NSInvalidArgumentException format:@"Expected an alert attribute or a constant"];
+}
+
+static void FBValidateAlertPredicate(NSPredicate *predicate)
+{
+  if ([predicate isKindOfClass:NSCompoundPredicate.class]) {
+    // Check each branch independently, even when a trial value would short-circuit it.
+    for (NSPredicate *child in ((NSCompoundPredicate *)predicate).subpredicates) {
+      FBValidateAlertPredicate(child);
+    }
+  } else if ([predicate isKindOfClass:NSComparisonPredicate.class]) {
+    NSComparisonPredicate *comparison = (NSComparisonPredicate *)predicate;
+    FBValidateAlertOperand(comparison.leftExpression);
+    FBValidateAlertOperand(comparison.rightExpression);
+    [comparison evaluateWithObject:FBAlertSampleAttributes()];
+  }
+}
 
 @implementation NSPredicate (FBFormat)
 
@@ -60,6 +116,22 @@
                                                          type:cp.predicateOperatorType
                                                       options:cp.options];
   }];
+}
+
++ (nullable NSPredicate *)fb_alertPredicateWithFormat:(NSString *)format
+{
+  if (format.length == 0) {
+    return nil;
+  }
+  @try {
+    NSPredicate *raw = [NSPredicate predicateWithFormat:format argumentArray:@[]];
+    NSPredicate *predicate = [self fb_formatSearchPredicate:raw allowingSnapshotIdentifier:YES];
+    FBValidateAlertPredicate(predicate);
+    return predicate;
+  } @catch (NSException *exception) {
+    [NSException raise:NSInvalidArgumentException format:@"Invalid autoAlertIgnorePredicate: %@", exception.reason];
+    return nil;
+  }
 }
 
 + (instancetype)fb_snapshotBlockPredicateWithPredicate:(NSPredicate *)input

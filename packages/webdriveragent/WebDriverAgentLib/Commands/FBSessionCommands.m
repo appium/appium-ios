@@ -125,11 +125,9 @@ static id<FBResponsePayload> FBRunWithValidBundleId(FBRouteRequest *request,
   // Validate after the session reset and before launching the app or enabling the monitor.
   id ignorePredicate = capabilities[FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE];
   if (nil != ignorePredicate && NSNull.null != ignorePredicate) {
-    @try {
-      [FBConfiguration.sharedInstance configureAutoAlertIgnorePredicate:ignorePredicate];
-    } @catch (NSException *exception) {
-      return FBResponseWithStatus([FBCommandStatus sessionNotCreatedError:exception.reason
-                                                                traceback:nil]);
+    FBCommandStatus *status = [FBSettingsHandler configureAutoAlertIgnorePredicate:ignorePredicate creatingSession:YES];
+    if (nil != status) {
+      return FBResponseWithStatus(status);
     }
   }
 

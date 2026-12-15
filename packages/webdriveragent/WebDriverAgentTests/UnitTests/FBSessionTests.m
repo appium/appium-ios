@@ -14,7 +14,7 @@
 #import "FBSession-Private.h"
 #import "FBExceptions.h"
 #import "FBAlert.h"
-#import "FBAlertsMonitor.h"
+#import "FBAlertsMonitor-Private.h"
 #import "FBConfiguration.h"
 #import "FBScreenRecordingContainer.h"
 #import "FBScreenRecordingPromise.h"
@@ -80,10 +80,6 @@ static id (^FBSystemApplicationLookup)(void);
 }
 @end
 
-@interface FBAlertsMonitor (PollingTests)
-- (void)pollAlerts:(NSArray<FBAlert *> *)alerts limitedAccessAlert:(FBAlert * _Nullable (^)(void))fallback;
-@end
-
 // Records the alert actions instead of touching a real alert.
 @interface FBRecordingAlertDouble : FBAlert
 @property (nonatomic, copy) NSString *snapshotType;
@@ -91,6 +87,7 @@ static id (^FBSystemApplicationLookup)(void);
 @property (nonatomic) NSUInteger dismissCalls;
 @property (nonatomic) NSMutableArray<NSString *> *classChains;
 @property (nonatomic) BOOL shouldThrow;
+@property (nonatomic) BOOL shouldThrowOnMatch;
 @end
 
 @implementation FBRecordingAlertDouble
@@ -100,6 +97,9 @@ static id (^FBSystemApplicationLookup)(void);
 }
 - (BOOL)matchesPredicate:(NSPredicate *)predicate
 {
+  if (self.shouldThrowOnMatch) {
+    [NSException raise:NSInvalidArgumentException format:@"Unexpected snapshot value"];
+  }
   return [predicate evaluateWithObject:@{@"wdType": self.snapshotType, @"wdLabel": @"Magic", @"identifier": @"choice"}];
 }
 - (NSMutableArray<NSString *> *)classChains
@@ -445,6 +445,31 @@ static id (^FBSystemApplicationLookup)(void);
   poll();
   XCTAssertEqualObjects(sheet.classChains, @[selector]);
   XCTAssertEqual(sheet.acceptCalls, 2u);
+}
+
+- (void)testPredicateFailurePreservesAutomaticHandlingAndRetriesNextPoll
+{
+  FBAlertsMonitor *monitor = [FBAlertsMonitor new];
+  monitor.delegate = (id<FBAlertsMonitorDelegate>)self.session;
+  self.session.defaultAlertAction = @"accept";
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  [config configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeSheet'"];
+  FBRecordingAlertDouble *sheet = [FBRecordingAlertDouble new];
+  sheet.snapshotType = @"XCUIElementTypeSheet";
+  sheet.shouldThrowOnMatch = YES;
+  void (^poll)(void) = ^{
+    [monitor pollAlerts:@[sheet] limitedAccessAlert:^FBAlert *{ return nil; }];
+  };
+  poll();
+  XCTAssertEqual(sheet.acceptCalls, 1u);
+  NSString *selector = @"**/XCUIElementTypeButton[1]";
+  config.autoClickAlertSelector = selector;
+  poll();
+  XCTAssertEqualObjects(sheet.classChains, @[selector]);
+  sheet.shouldThrowOnMatch = NO;
+  poll();
+  XCTAssertEqualObjects(sheet.classChains, @[selector]);
+  XCTAssertEqual(sheet.acceptCalls, 1u);
 }
 
 - (void)testIgnoredSheetAllowsOtherAppsAndLimitedAccessFallback

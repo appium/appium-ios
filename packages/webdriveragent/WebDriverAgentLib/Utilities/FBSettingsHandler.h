@@ -15,6 +15,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface FBSettingsHandler : NSObject
 
+/** Applies the filter and returns a validation error appropriate to the calling endpoint. */
++ (nullable FBCommandStatus *)configureAutoAlertIgnorePredicate:(nullable id)value
+                                               creatingSession:(BOOL)creatingSession;
+
 /**
  * Applies the given settings dictionary to FBConfiguration and the active session.
  * JSON null values are normalized to nil. Nil is applied only for settings that

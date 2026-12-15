@@ -48,6 +48,20 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
 
 @implementation FBSettingsHandler
 
++ (nullable FBCommandStatus *)configureAutoAlertIgnorePredicate:(nullable id)value
+                                               creatingSession:(BOOL)creatingSession
+{
+  @try {
+    [FBConfiguration.sharedInstance configureAutoAlertIgnorePredicate:value ?: @""];
+    return nil;
+  } @catch (NSException *exception) {
+    NSString *message = exception.reason ?: @"Invalid autoAlertIgnorePredicate";
+    return creatingSession
+      ? [FBCommandStatus sessionNotCreatedError:message traceback:nil]
+      : [FBCommandStatus invalidArgumentErrorWithMessage:message traceback:nil];
+  }
+}
+
 + (NSDictionary<NSString *, FBSettingApplyBlock> *)settersMap
 {
   static NSDictionary<NSString *, FBSettingApplyBlock> *settersMap;
@@ -153,13 +167,7 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
       return [self configureAutoClickAlertWithSelector:(NSString *)value forSession:session];
     };
     map[FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE] = ^FBCommandStatus *(FBSession *session, id value) {
-      @try {
-        [FBConfiguration.sharedInstance configureAutoAlertIgnorePredicate:value ?: @""];
-      } @catch (NSException *exception) {
-        return [FBCommandStatus invalidArgumentErrorWithMessage:exception.reason ?: @"Invalid autoAlertIgnorePredicate"
-                                                     traceback:nil];
-      }
-      return nil;
+      return [self configureAutoAlertIgnorePredicate:value creatingSession:NO];
     };
     map[FB_SETTING_WAIT_FOR_IDLE_TIMEOUT] = ^FBCommandStatus *(FBSession *session, id value) {
       FBConfiguration.sharedInstance.waitForIdleTimeout = [value doubleValue];

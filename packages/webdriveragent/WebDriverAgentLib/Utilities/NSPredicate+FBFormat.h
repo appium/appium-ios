@@ -37,6 +37,13 @@ NS_ASSUME_NONNULL_BEGIN
               allowingSnapshotIdentifier:(BOOL)allowIdentifier;
 
 /**
+ Compiles and validates an automatic alert filter against snapshot attributes.
+ @return The formatted predicate, or nil for an empty filter.
+ @throws NSInvalidArgumentException if the filter is invalid.
+ */
++ (nullable NSPredicate *)fb_alertPredicateWithFormat:(NSString *)format;
+
+/**
  Creates a block predicate expression, which properly evalluates the given raw predicate agains
  xctest hierarchy. Vanilla string predicates don't work on this hierachy because "raw" snapshots
  don't have any of the custom properties declared in FBElement protocol.

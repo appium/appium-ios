@@ -35,57 +35,33 @@ static NSString *const FBKeyboardAutocorrectionKey = @"KeyboardAutocorrection";
 static NSString *const FBKeyboardPredictionKey = @"KeyboardPrediction";
 static NSString *const axSettingsClassName = @"AXSettings";
 
+// Publish the setting and its compiled predicate in a single atomic assignment.
+@interface FBAlertFilter : NSObject
+@property (nonatomic, copy, readonly) NSString *format;
+@property (nonatomic, copy, readonly, nullable) NSPredicate *predicate;
+- (instancetype)initWithFormat:(NSString *)format;
+@end
+
+@implementation FBAlertFilter
+- (instancetype)initWithFormat:(NSString *)format
+{
+  if ((self = [super init])) {
+    _format = [format copy];
+    _predicate = [NSPredicate fb_alertPredicateWithFormat:_format];
+  }
+  return self;
+}
+@end
+
 @interface FBConfiguration ()
 
-@property (atomic, copy, readwrite) NSString *autoAlertIgnorePredicateString;
-@property (atomic, copy, readwrite, nullable) NSPredicate *autoAlertIgnorePredicate;
-
+@property (atomic, strong) FBAlertFilter *alertFilter;
 @property (atomic, strong) NSNumber *maxTypingFrequencyOverride;
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
 @property (atomic, assign) UIInterfaceOrientation screenshotOrientationStorage;
 #endif
 
 @end
-
-// Only evaluate direct snapshot comparisons. Nested functions and subqueries bypass
-// the attribute mapping in fb_formatSearchPredicate: and can fail on every monitor tick.
-static void FBValidateAlertOperand(NSExpression *expression)
-{
-  if (expression.expressionType == NSConstantValueExpressionType ||
-      expression.expressionType == NSKeyPathExpressionType) {
-    return;
-  }
-  if (expression.expressionType == NSAggregateExpressionType) {
-    for (NSExpression *item in expression.collection) {
-      if (item.expressionType != NSConstantValueExpressionType) {
-        [NSException raise:NSInvalidArgumentException format:@"Expected a list of constants"];
-      }
-    }
-    return;
-  }
-  [NSException raise:NSInvalidArgumentException format:@"Expected an alert attribute or a constant"];
-}
-
-static void FBValidateAlertPredicate(NSPredicate *predicate)
-{
-  if ([predicate isKindOfClass:NSCompoundPredicate.class]) {
-    // Check each branch independently, even when a trial value would short-circuit it.
-    for (NSPredicate *child in ((NSCompoundPredicate *)predicate).subpredicates) {
-      FBValidateAlertPredicate(child);
-    }
-  } else if ([predicate isKindOfClass:NSComparisonPredicate.class]) {
-    NSComparisonPredicate *comparison = (NSComparisonPredicate *)predicate;
-    FBValidateAlertOperand(comparison.leftExpression);
-    FBValidateAlertOperand(comparison.rightExpression);
-    [comparison evaluateWithObject:@{
-      @"wdType": @"XCUIElementTypeAlert", @"wdLabel": @"Alert", @"wdName": @"Alert",
-      @"identifier": @"alert", @"wdValue": @"value", @"wdTraits": @"", @"wdUID": @"uid",
-      @"wdPlaceholderValue": @"", @"wdCustomActions": @"", @"wdIndex": @0,
-      @"wdMinValue": @0, @"wdMaxValue": @1, @"isWDEnabled": @YES, @"isWDVisible": @YES,
-      @"wdRect": @{@"x": @0, @"y": @0, @"width": @1, @"height": @1},
-    }];
-  }
-}
 
 @implementation FBConfiguration
 
@@ -94,20 +70,17 @@ static void FBValidateAlertPredicate(NSPredicate *predicate)
   if (![format isKindOfClass:NSString.class]) {
     [NSException raise:NSInvalidArgumentException format:@"autoAlertIgnorePredicate must be a string"];
   }
-  NSPredicate *predicate = nil;
-  if (format.length > 0) {
-    @try {
-      NSPredicate *raw = [NSPredicate predicateWithFormat:format argumentArray:@[]];
-      predicate = [NSPredicate fb_formatSearchPredicate:raw allowingSnapshotIdentifier:YES];
-      FBValidateAlertPredicate(predicate);
-    } @catch (NSException *exception) {
-      [NSException raise:NSInvalidArgumentException format:@"Invalid autoAlertIgnorePredicate: %@", exception.reason];
-    }
-  }
-  @synchronized (self) {
-    self.autoAlertIgnorePredicateString = format;
-    self.autoAlertIgnorePredicate = predicate;
-  }
+  self.alertFilter = [[FBAlertFilter alloc] initWithFormat:format];
+}
+
+- (NSString *)autoAlertIgnorePredicateString
+{
+  return self.alertFilter.format;
+}
+
+- (NSPredicate *)autoAlertIgnorePredicate
+{
+  return self.alertFilter.predicate;
 }
 
 + (instancetype)sharedInstance

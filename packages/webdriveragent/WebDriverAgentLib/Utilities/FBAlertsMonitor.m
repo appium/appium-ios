@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-#import "FBAlertsMonitor.h"
+#import "FBAlertsMonitor-Private.h"
 
 #import "FBAlert.h"
 #import "FBConfiguration.h"
@@ -19,6 +19,7 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
 @interface FBAlertsMonitor()
 
 @property (atomic) BOOL isMonitoring;
+@property (nonatomic, weak) NSPredicate *lastFailedPredicate;
 
 @end
 
@@ -33,6 +34,39 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
   return self;
 }
 
+- (void)enable
+{
+  if (self.isMonitoring) {
+    return;
+  }
+
+  self.isMonitoring = YES;
+  [self scheduleNextTick];
+}
+
+- (void)disable
+{
+  if (!self.isMonitoring) {
+    return;
+  }
+
+  self.isMonitoring = NO;
+}
+
+- (BOOL)shouldIgnoreAlert:(FBAlert *)alert predicate:(NSPredicate *)predicate
+{
+  @try {
+    return [alert matchesPredicate:predicate];
+  } @catch (NSException *exception) {
+    if (self.lastFailedPredicate != predicate) {
+      self.lastFailedPredicate = predicate;
+      [FBLogger logFmt:@"Cannot evaluate autoAlertIgnorePredicate, continuing automatic alert handling: %@",
+                       exception.reason];
+    }
+    return NO;
+  }
+}
+
 - (void)pollAlerts:(NSArray<FBAlert *> *)alerts limitedAccessAlert:(FBAlert * _Nullable (^)(void))fallback
 {
   id<FBAlertsMonitorDelegate> delegate = self.delegate;
@@ -41,7 +75,7 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
   for (NSUInteger index = 0; index <= alerts.count; index++) {
     @try {
       FBAlert *alert = index < alerts.count ? alerts[index] : fallback();
-      if (!alert.isPresent || (nil != ignorePredicate && [alert matchesPredicate:ignorePredicate])) {
+      if (!alert.isPresent || (nil != ignorePredicate && [self shouldIgnoreAlert:alert predicate:ignorePredicate])) {
         continue;
       }
       [delegate didDetectAlert:alert];
@@ -84,25 +118,6 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
       });
     }
   });
-}
-
-- (void)enable
-{
-  if (self.isMonitoring) {
-    return;
-  }
-
-  self.isMonitoring = YES;
-  [self scheduleNextTick];
-}
-
-- (void)disable
-{
-  if (!self.isMonitoring) {
-    return;
-  }
-
-  self.isMonitoring = NO;
 }
 
 @end
