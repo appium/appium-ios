@@ -14,7 +14,19 @@ import {
   setValue,
 } from './element.js';
 import {findElement, findElementFromElement, findElements, findElementsFromElement} from './find.js';
-import {detoxLongPress, detoxMultiTap, detoxPinch, detoxScroll, detoxScrollTo, detoxSwipe} from './gestures.js';
+import {
+  detoxAdjustSlider,
+  detoxLongPress,
+  detoxLongPressAndDrag,
+  detoxMultiTap,
+  detoxPinch,
+  detoxScroll,
+  detoxScrollTo,
+  detoxSetDatePicker,
+  detoxSetPickerColumn,
+  detoxSwipe,
+  detoxTap,
+} from './gestures.js';
 import {detoxReloadReactNative, detoxStatus} from './mobile.js';
 import {getPageSource} from './source.js';
 
@@ -58,4 +70,9 @@ export const commands = {
   detoxLongPress,
   detoxMultiTap,
   detoxPinch,
+  detoxTap,
+  detoxLongPressAndDrag,
+  detoxAdjustSlider,
+  detoxSetPickerColumn,
+  detoxSetDatePicker,
 };

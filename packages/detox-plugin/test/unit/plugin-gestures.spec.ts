@@ -70,6 +70,38 @@ describe('DetoxXcuitestPlugin gestures', () => {
     assert.deepEqual(lastInvoke('pinch').params, [2, 'slow', 1.5]);
   });
 
+  it('taps at a point, adjusts sliders and sets pickers', async () => {
+    await run('detoxTap', {x: 10, y: 20});
+    assert.deepEqual(lastInvoke('tap').params, [{x: 10, y: 20}]);
+    await run('detoxAdjustSlider', {position: 0.25});
+    assert.deepEqual(lastInvoke('adjustSliderToPosition').params, [0.25]);
+    await run('detoxSetPickerColumn', {column: 1, value: 'Blue'});
+    assert.deepEqual(lastInvoke('setColumnToValue').params, [1, 'Blue']);
+    await run('detoxSetDatePicker', {date: '2019-02-01T09:00:00.000Z', format: 'ISO8601'});
+    assert.deepEqual(lastInvoke('setDatePickerDate').params, ['2019-02-01T09:00:00Z', 'ISO8601']);
+    await run('detoxSetDatePicker', {date: '2019/02/01 09:00', format: 'yyyy/MM/dd HH:mm'});
+    assert.deepEqual(lastInvoke('setDatePickerDate').params, ['2019/02/01 09:00', 'yyyy/MM/dd HH:mm']);
+  });
+
+  it('long-presses and drags onto a target element', async () => {
+    const off = idOf(await plugin.findElement(noNext, driver, 'id', 'off'));
+    await run('detoxLongPressAndDrag', {targetElementId: off, duration: 800});
+    const sent = lastInvoke('longPress');
+    assert.deepEqual(sent.params, [800, null, null, null, null, 'fast', 1000]);
+    assert.deepEqual(sent.targetElement, {predicate: {type: 'id', value: 'off', isRegex: false}});
+    await run('detoxLongPressAndDrag', {
+      targetElementId: util.wrapElement(off),
+      duration: 0,
+      startX: 0.1,
+      startY: 0.2,
+      endX: 0.9,
+      endY: 0.8,
+      speed: 'slow',
+      holdDuration: 0,
+    });
+    assert.deepEqual(lastInvoke('longPress').params, [0, 0.1, 0.2, 0.9, 0.8, 'slow', 0]);
+  });
+
   it('accepts the element as the W3C object, too', async () => {
     await run('detoxMultiTap', {times: 3, elementId: util.wrapElement(list)});
     assert.deepEqual(lastInvoke('multiTap').params, [3]);
@@ -100,6 +132,18 @@ describe('DetoxXcuitestPlugin gestures', () => {
       ['detoxMultiTap', {times: 1.5}],
       ['detoxPinch', {scale: 0}],
       ['detoxPinch', {scale: 1, speed: 'medium'}],
+      ['detoxTap', {x: 1}],
+      ['detoxTap', {x: 1, y: 'a'}],
+      ['detoxAdjustSlider', {position: 1.1}],
+      ['detoxAdjustSlider', {position: '0.5'}],
+      ['detoxSetPickerColumn', {column: -1, value: 'a'}],
+      ['detoxSetPickerColumn', {column: 0, value: 5}],
+      ['detoxSetDatePicker', {date: '', format: 'ISO8601'}],
+      ['detoxSetDatePicker', {date: '2019-02-01', format: 1}],
+      ['detoxLongPressAndDrag', {targetElementId: list, duration: -1}],
+      ['detoxLongPressAndDrag', {targetElementId: list, duration: 100, speed: 'warp'}],
+      ['detoxLongPressAndDrag', {targetElementId: list, duration: 100, endX: 2}],
+      ['detoxLongPressAndDrag', {targetElementId: {}, duration: 100}],
       ['detoxMultiTap', {times: 2, elementId: {}}],
       ['detoxMultiTap', {times: 2, elementId: 42}],
       ['detoxMultiTap', {times: 2, elementId: ''}],

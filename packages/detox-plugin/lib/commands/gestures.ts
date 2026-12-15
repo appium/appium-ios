@@ -55,6 +55,35 @@ declare module '../plugin.js' {
       speed?: string,
       angle?: number,
     ): Promise<null>;
+    detoxTap(next: Next, driver: ExternalDriver, elementId: ElementArg, x: number, y: number): Promise<null>;
+    detoxLongPressAndDrag(
+      next: Next,
+      driver: ExternalDriver,
+      elementId: ElementArg,
+      targetElementId: ElementArg,
+      duration: number,
+      startX?: number,
+      startY?: number,
+      endX?: number,
+      endY?: number,
+      speed?: string,
+      holdDuration?: number,
+    ): Promise<null>;
+    detoxAdjustSlider(next: Next, driver: ExternalDriver, elementId: ElementArg, position: number): Promise<null>;
+    detoxSetPickerColumn(
+      next: Next,
+      driver: ExternalDriver,
+      elementId: ElementArg,
+      column: number,
+      value: string,
+    ): Promise<null>;
+    detoxSetDatePicker(
+      next: Next,
+      driver: ExternalDriver,
+      elementId: ElementArg,
+      date: string,
+      format: string,
+    ): Promise<null>;
   }
 }
 
@@ -62,6 +91,7 @@ const DIRECTIONS = ['left', 'right', 'up', 'down'];
 const EDGES = ['left', 'right', 'top', 'bottom'];
 const SPEEDS = ['fast', 'slow'];
 const DEFAULT_SWIPE_OFFSET = 0.75;
+const DEFAULT_HOLD_DURATION = 1000;
 
 /** `mobile: detoxSwipe`: swipes across the element; `offset` and the start point are fractions (0-1) of its size. */
 export async function detoxSwipe(
@@ -177,23 +207,141 @@ export async function detoxPinch(
   ]);
 }
 
+/** `mobile: detoxTap`: taps the element at `x`/`y` in its coordinates (a plain tap is Element Click). */
+export async function detoxTap(
+  this: DetoxXcuitestPlugin,
+  _next: Next,
+  _driver: ExternalDriver,
+  elementId: ElementArg,
+  x: number,
+  y: number,
+): Promise<null> {
+  return await perform(this, elementId, 'tap', [{x: finite('x', x), y: finite('y', y)}]);
+}
+
+/**
+ * `mobile: detoxLongPressAndDrag`: long-presses the element for `duration` ms, drags it onto the target element
+ * and drops it after `holdDuration` ms. Positions are fractions of each element; unset means its center.
+ */
+export async function detoxLongPressAndDrag(
+  this: DetoxXcuitestPlugin,
+  _next: Next,
+  _driver: ExternalDriver,
+  elementId: ElementArg,
+  targetElementId: ElementArg,
+  duration: number,
+  startX?: number,
+  startY?: number,
+  endX?: number,
+  endY?: number,
+  speed?: string,
+  holdDuration?: number,
+): Promise<null> {
+  const ms = finite('duration', duration);
+  const hold = finite('holdDuration', holdDuration ?? DEFAULT_HOLD_DURATION);
+  if (ms < 0 || hold < 0) {
+    throw new errors.InvalidArgumentError("'duration' and 'holdDuration' must not be negative");
+  }
+  return await perform(
+    this,
+    elementId,
+    'longPress',
+    [
+      ms,
+      fraction('startX', startX),
+      fraction('startY', startY),
+      fraction('endX', endX),
+      fraction('endY', endY),
+      oneOf('speed', speed ?? 'fast', SPEEDS),
+      hold,
+    ],
+    targetElementId,
+  );
+}
+
+/** `mobile: detoxAdjustSlider`: moves a `UISlider` to `position` (0 is the minimum, 1 the maximum). */
+export async function detoxAdjustSlider(
+  this: DetoxXcuitestPlugin,
+  _next: Next,
+  _driver: ExternalDriver,
+  elementId: ElementArg,
+  position: number,
+): Promise<null> {
+  const n = finite('position', position);
+  if (n < 0 || n > 1) {
+    throw new errors.InvalidArgumentError(`'position' must be between 0 and 1, got ${n}`);
+  }
+  return await perform(this, elementId, 'adjustSliderToPosition', [n]);
+}
+
+/** `mobile: detoxSetPickerColumn`: selects `value` (its title) in the picker wheel `column` (from 0). */
+export async function detoxSetPickerColumn(
+  this: DetoxXcuitestPlugin,
+  _next: Next,
+  _driver: ExternalDriver,
+  elementId: ElementArg,
+  column: number,
+  value: string,
+): Promise<null> {
+  if (!Number.isInteger(column) || column < 0) {
+    throw new errors.InvalidArgumentError(`'column' must be a non-negative integer, got ${JSON.stringify(column)}`);
+  }
+  if (typeof value !== 'string') {
+    throw new errors.InvalidArgumentError(`'value' must be a string, got ${JSON.stringify(value)}`);
+  }
+  return await perform(this, elementId, 'setColumnToValue', [column, value]);
+}
+
+/** `mobile: detoxSetDatePicker`: sets a `UIDatePicker` to `date`, written in `format` (`ISO8601` or a date format). */
+export async function detoxSetDatePicker(
+  this: DetoxXcuitestPlugin,
+  _next: Next,
+  _driver: ExternalDriver,
+  elementId: ElementArg,
+  date: string,
+  format: string,
+): Promise<null> {
+  for (const [name, value] of [
+    ['date', date],
+    ['format', format],
+  ]) {
+    if (typeof value !== 'string' || !value) {
+      throw new errors.InvalidArgumentError(`'${name}' must be a non-empty string, got ${JSON.stringify(value)}`);
+    }
+  }
+  // Detox drops the milliseconds from an ISO 8601 date, which the picker does not parse
+  const dateString = format === 'ISO8601' ? date.replace(/(T\d\d:\d\d:\d\d)(\.\d\d\d)/, '$1') : date;
+  return await perform(this, elementId, 'setDatePickerDate', [dateString, format]);
+}
+
 async function perform(
   plugin: DetoxXcuitestPlugin,
   elementId: ElementArg,
   action: string,
   params: unknown[],
+  targetElementId?: ElementArg,
 ): Promise<null> {
   if (!plugin._inDetoxContext) {
     throw new errors.InvalidContextError(`Switch to the ${DETOX_CONTEXT} context first`);
   }
   // Validate before anything reaches the app
-  const id = util.unwrapElement(elementId);
-  if (typeof id !== 'string' || !id) {
-    throw new errors.InvalidArgumentError(`'elementId' must be an element or its id, got ${JSON.stringify(elementId)}`);
+  const ref = plugin._elements.require(idOf('elementId', elementId));
+  const invocation = actionInvocation(ref, action, ...params);
+  if (targetElementId !== undefined) {
+    // Detox matches the target by predicate only, so it cannot be pinned to an index
+    const target = plugin._elements.require(idOf('targetElementId', targetElementId));
+    invocation.targetElement = {predicate: target.predicate};
   }
-  const ref = plugin._elements.require(id);
-  await plugin._invoke(actionInvocation(ref, action, ...params), {element: true});
+  await plugin._invoke(invocation, {element: true});
   return null;
+}
+
+function idOf(name: string, element: unknown): string {
+  const id = util.unwrapElement(element as ElementArg);
+  if (typeof id !== 'string' || !id) {
+    throw new errors.InvalidArgumentError(`'${name}' must be an element or its id, got ${JSON.stringify(element)}`);
+  }
+  return id;
 }
 
 function oneOf(name: string, value: unknown, allowed: string[]): string {

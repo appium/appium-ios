@@ -7,6 +7,9 @@ const NO_ELEMENTS = /^No elements? found\b/i;
 const UNKNOWN_CLASS = /^Unknown class “/;
 const INDEX_OUT_OF_BOUNDS = /^Index \d+ beyond bounds \[/i;
 const NOT_VISIBLE = /^Failed expectation: TOBEVISIBLE\b[\s\S]*\), View “<[^>]*>” is not visible:/;
+const WRONG_VIEW_TYPE = /^View <[^>]*> is not instance of “/;
+const BAD_PICKER_OR_DATE =
+  /^(Invalid component “|Picker view “<[^>]*>” does not contain value “|Incorrect date format “)/;
 const NOT_INTERACTABLE = /not (hittable|visible|interactable|enabled)/i;
 
 /** Whether Detox reports a failed visibility expectation (the element exists but is not visible). */
@@ -29,6 +32,14 @@ export function toW3CError(err: unknown, opts: {element?: boolean} = {}): unknow
     }
     if (NOT_INTERACTABLE.test(err.details)) {
       return new errors.ElementNotInteractableError(err.details);
+    }
+    // A slider, picker or date picker action sent to another kind of view
+    if (WRONG_VIEW_TYPE.test(err.details)) {
+      return new errors.InvalidElementStateError(err.details);
+    }
+    // A column, value or date the picker rejects
+    if (BAD_PICKER_OR_DATE.test(err.details)) {
+      return new errors.InvalidArgumentError(err.details);
     }
     return new errors.UnknownError(err.details);
   }

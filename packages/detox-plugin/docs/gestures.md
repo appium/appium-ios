@@ -16,6 +16,17 @@ map to W3C errors as for other element commands: see [Elements](elements.md).
 | `mobile: detoxLongPress` | `duration` (ms), `x` and `y` (a point in the element, given together) | `longPress` |
 | `mobile: detoxMultiTap` | **`times`** (a positive integer; `2` is a double tap) | `multiTap` |
 | `mobile: detoxPinch` | **`scale`** (above 0; below 1 zooms out), `speed` (`fast` default, `slow`), `angle` (radians, default `0`) | `pinch` |
+| `mobile: detoxTap` | **`x`**, **`y`** (a point in the element) | `tap` |
+| `mobile: detoxLongPressAndDrag` | **`targetElementId`**, **`duration`** (ms), `startX`, `startY`, `endX`, `endY` (0-1, default the center), `speed` (`fast` default, `slow`), `holdDuration` (ms, default `1000`) | `longPress` with a target |
+| `mobile: detoxAdjustSlider` | **`position`** (0-1) | `adjustSliderToPosition` |
+| `mobile: detoxSetPickerColumn` | **`column`** (from 0), **`value`** (the title shown in the wheel) | `setColumnToValue` |
+| `mobile: detoxSetDatePicker` | **`date`**, **`format`** (`ISO8601`, or a date format such as `yyyy/MM/dd HH:mm`) | `setDatePickerDate` |
+
+Plain taps are Element Click. `startX`/`endX` and the other positions are fractions of the dragged and the target element.
+`detoxLongPressAndDrag` finds the target by its locator only, so that locator must match exactly one element (Detox fails with
+`Multiple elements found` otherwise). `detoxAdjustSlider` needs a `UISlider`, `detoxSetPickerColumn` a `UIPickerView` and
+`detoxSetDatePicker` a `UIDatePicker`; another view fails with `invalid element state`, and a column, value or date the picker rejects
+with `invalid argument`.
 
 `pixels` may be 0 (a no-op) or negative (Detox then scrolls the opposite way). `offset` and the start points are fractions of the element's size, as in Detox. `scroll` and `scrollTo` are meant for scroll
 views (tables, collection views, `ScrollView`); the examples here were run against a `UITableView`.
@@ -28,11 +39,20 @@ driver.execute_script('mobile: detoxScroll', {'elementId': table, 'pixels': 300,
 driver.execute_script('mobile: detoxScrollTo', {'elementId': table, 'edge': 'top'})
 driver.execute_script('mobile: detoxSwipe', {'elementId': table, 'direction': 'left', 'speed': 'slow', 'offset': 0.5})
 driver.execute_script('mobile: detoxMultiTap', {'elementId': table, 'times': 2})
+
+slider = driver.find_element(AppiumBy.CLASS_NAME, 'UISlider')
+driver.execute_script('mobile: detoxAdjustSlider', {'elementId': slider, 'position': 0.25})
+
+picker = driver.find_element(AppiumBy.CLASS_NAME, 'UIPickerView')
+driver.execute_script('mobile: detoxSetPickerColumn', {'elementId': picker, 'column': 0, 'value': '100'})
+
+date = driver.find_element(AppiumBy.CLASS_NAME, 'UIDatePicker')
+driver.execute_script('mobile: detoxSetDatePicker', {'elementId': date, 'date': '2026-12-24T09:30:00Z', 'format': 'ISO8601'})
 ```
 
 Detox synchronizes with the app around each action, so a sleep between gestures should not be needed.
 
 ## Not covered
 
-Drag-and-drop (`longPressAndDrag`), picker wheels and date pickers, sliders, and tapping at a point (`tap` with a point) are not
-mapped yet. W3C Actions are not translated to Detox gestures: they keep going to WebDriverAgent.
+`pinchWithAngle`, `replaceText`, and the keyboard keys (`tapReturnKey`, `tapBackspaceKey`) are not mapped. W3C Actions are not
+translated to Detox gestures: they keep going to WebDriverAgent.
