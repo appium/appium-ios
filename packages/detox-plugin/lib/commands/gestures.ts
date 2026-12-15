@@ -55,6 +55,15 @@ declare module '../plugin.js' {
       speed?: string,
       angle?: number,
     ): Promise<null>;
+    detoxPinchWithAngle(
+      next: Next,
+      driver: ExternalDriver,
+      elementId: ElementArg,
+      direction: string,
+      speed?: string,
+      angle?: number,
+    ): Promise<null>;
+    detoxReplaceText(next: Next, driver: ExternalDriver, elementId: ElementArg, text: string): Promise<null>;
     detoxTap(next: Next, driver: ExternalDriver, elementId: ElementArg, x: number, y: number): Promise<null>;
     detoxLongPressAndDrag(
       next: Next,
@@ -205,6 +214,37 @@ export async function detoxPinch(
     oneOf('speed', speed ?? 'fast', SPEEDS),
     finite('angle', angle ?? 0),
   ]);
+}
+
+/** `mobile: detoxPinchWithAngle`: pinches `inward` or `outward`; `speed` defaults to `slow` here, as in Detox. */
+export async function detoxPinchWithAngle(
+  this: DetoxXcuitestPlugin,
+  _next: Next,
+  _driver: ExternalDriver,
+  elementId: ElementArg,
+  direction: string,
+  speed?: string,
+  angle?: number,
+): Promise<null> {
+  return await perform(this, elementId, 'pinchWithAngle', [
+    oneOf('direction', direction, ['inward', 'outward']),
+    oneOf('speed', speed ?? 'slow', SPEEDS),
+    finite('angle', angle ?? 0),
+  ]);
+}
+
+/** `mobile: detoxReplaceText`: sets the text of a text input directly, without typing or focusing it. */
+export async function detoxReplaceText(
+  this: DetoxXcuitestPlugin,
+  _next: Next,
+  _driver: ExternalDriver,
+  elementId: ElementArg,
+  text: string,
+): Promise<null> {
+  if (typeof text !== 'string') {
+    throw new errors.InvalidArgumentError(`'text' must be a string, got ${JSON.stringify(text)}`);
+  }
+  return await perform(this, elementId, 'replaceText', [text]);
 }
 
 /** `mobile: detoxTap`: taps the element at `x`/`y` in its coordinates (a plain tap is Element Click). */

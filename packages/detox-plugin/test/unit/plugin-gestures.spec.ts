@@ -85,6 +85,19 @@ describe('DetoxXcuitestPlugin gestures', () => {
     assert.deepEqual(lastInvoke('setDatePickerDate').params, ['2019/02/01 09:00', 'yyyy/MM/dd HH:mm']);
   });
 
+  it('pinches with an angle and replaces text', async () => {
+    await run('detoxPinchWithAngle', {direction: 'inward'});
+    assert.deepEqual(lastInvoke('pinchWithAngle').params, ['inward', 'slow', 0]);
+    await run('detoxPinchWithAngle', {direction: 'outward', speed: 'fast', angle: null});
+    assert.deepEqual(lastInvoke('pinchWithAngle').params, ['outward', 'fast', 0]);
+    await run('detoxPinchWithAngle', {direction: 'outward', angle: 0.5});
+    assert.deepEqual(lastInvoke('pinchWithAngle').params, ['outward', 'slow', 0.5]);
+    await run('detoxReplaceText', {text: 'hello'});
+    assert.deepEqual(lastInvoke('replaceText').params, ['hello']);
+    await run('detoxReplaceText', {text: ''});
+    assert.deepEqual(lastInvoke('replaceText').params, ['']);
+  });
+
   it('long-presses and drags onto a target element', async () => {
     const off = idOf(await plugin.findElement(noNext, driver, 'id', 'off'));
     await run('detoxLongPressAndDrag', {targetElementId: off, duration: 800});
@@ -147,6 +160,10 @@ describe('DetoxXcuitestPlugin gestures', () => {
       ['detoxMultiTap', {times: 1.5}],
       ['detoxPinch', {scale: 0}],
       ['detoxPinch', {scale: 1, speed: 'medium'}],
+      ['detoxPinchWithAngle', {direction: 'sideways'}],
+      ['detoxPinchWithAngle', {direction: 'inward', speed: 'medium'}],
+      ['detoxPinchWithAngle', {direction: 'inward', angle: 'x'}],
+      ['detoxReplaceText', {text: 5}],
       ['detoxTap', {x: 1}],
       ['detoxTap', {x: 1, y: 'a'}],
       ['detoxAdjustSlider', {position: 1.1}],

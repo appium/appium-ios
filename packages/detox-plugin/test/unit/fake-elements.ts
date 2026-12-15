@@ -99,6 +99,8 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
       case 'longPress':
       case 'multiTap':
       case 'pinch':
+      case 'pinchWithAngle':
+      case 'replaceText':
       case 'adjustSliderToPosition':
       case 'setColumnToValue':
       case 'setDatePickerDate':

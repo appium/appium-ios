@@ -40,6 +40,11 @@ export class DetoxXcuitestPlugin extends BasePlugin {
       command: 'detoxPinch',
       params: {required: ['elementId', 'scale'], optional: ['speed', 'angle']},
     },
+    'mobile: detoxPinchWithAngle': {
+      command: 'detoxPinchWithAngle',
+      params: {required: ['elementId', 'direction'], optional: ['speed', 'angle']},
+    },
+    'mobile: detoxReplaceText': {command: 'detoxReplaceText', params: {required: ['elementId', 'text']}},
     'mobile: detoxTap': {command: 'detoxTap', params: {required: ['elementId', 'x', 'y']}},
     'mobile: detoxLongPressAndDrag': {
       command: 'detoxLongPressAndDrag',
