@@ -24,8 +24,6 @@
 #import "FBRouteRequest-Private.h"
 #import "FBResponsePayload.h"
 #import "FBSession.h"
-#import "FBSettings.h"
-#import "FBSettingsHandler.h"
 #import "RouteResponse.h"
 
 @interface FBElementCommands (FBModalScrollTesting)
@@ -49,9 +47,6 @@
 - (void)setUp
 {
   [super setUp];
-  if (self.invocation.selector == @selector(testMonitorHandlesLocationPromptOverIgnoredSheet)) {
-    self.testedApplication.launchEnvironment = @{@"FBRequestLocationOverSheet": @"1"};
-  }
   [self resetPermissions];
   [self launchApplication];
   [self goToAlertsPage];
@@ -265,131 +260,21 @@
   XCTAssertTrue([FBAlert alertWithApplication:self.testedApplication].isPresent);
 }
 
-- (void)checkSheetWithIgnorePredicate:(NSString *)predicate
-                    autoClickSelector:(NSString *)selector
-                        expectIgnored:(BOOL)ignored
+- (void)testMatchingSheetCanStillBeAcceptedManually
 {
   XCTSkipIf(UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPhone,
             @"The sheet fixture is a popover on iPad");
   [self showApplicationSheet];
-
   FBConfiguration *config = FBConfiguration.sharedInstance;
-  NSString *oldSelector = config.autoClickAlertSelector;
-  NSString *oldPredicate = config.autoAlertIgnorePredicateString;
-  FBSession *session = [FBSession initWithApplication:nil];
+  NSString *previous = config.autoAlertIgnorePredicateString;
   @try {
-    config.autoClickAlertSelector = @"";
-    XCTAssertNil([FBSettingsHandler applySettings:@{FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE: predicate}
-                                       toSession:session]);
+    [config configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeSheet'"];
     FBAlert *sheet = [FBAlert alertWithApplication:self.testedApplication];
-    XCTAssertTrue(sheet.isPresent);
-    if (predicate.length > 0) {
-      XCTAssertEqual([sheet matchesPredicate:config.autoAlertIgnorePredicate], ignored);
-    }
-    if (selector.length > 0) {
-      // No default action here, so only a successful selector click can close the sheet.
-      XCTAssertNil([FBSettingsHandler applySettings:@{FB_SETTING_AUTO_CLICK_ALERT_SELECTOR: selector}
-                                         toSession:session]);
-    } else {
-      session.defaultAlertAction = @"accept";
-      [session enableAlertsMonitor];
-    }
-
-    if (ignored) {
-      // Start the delay behind the first poll, then allow the next two-second tick to run.
-      XCTestExpectation *poll = [[XCTestExpectation alloc] initWithDescription:@"Second alert monitor poll"];
-      dispatch_async(dispatch_get_main_queue(), ^{
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-          [poll fulfill];
-        });
-      });
-      XCTAssertEqual([XCTWaiter waitForExpectations:@[poll] timeout:15], XCTWaiterResultCompleted);
-      XCTAssertTrue(self.testedApplication.sheets[@"Magic Sheet"].exists);
-      [session disableAlertsMonitor];
-      XCTAssertNoThrow([[FBAlert alertWithApplication:self.testedApplication] accept]);
-    }
+    XCTAssertTrue([sheet matchesPredicate:config.autoAlertIgnorePredicate]);
+    XCTAssertNoThrow([sheet accept]);
     FBAssertWaitTillBecomesTrue(self.testedApplication.sheets.count == 0);
   } @finally {
-    [session kill];
-    config.autoClickAlertSelector = oldSelector;
-    [config configureAutoAlertIgnorePredicate:oldPredicate];
-  }
-}
-
-- (void)testMonitorHandlesLocationPromptOverIgnoredSheet
-{
-  XCTSkipIf(UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPhone,
-            @"The sheet fixture is a popover on iPad");
-  [self.testedApplication.buttons[FBShowSheetAlertButtonName] tap];
-  XCUIElement *prompt = self.springboard.alerts.firstMatch;
-  XCTAssertTrue([prompt waitForExistenceWithTimeout:10]);
-  XCTAssertTrue([[FBAlert alertWithApplication:self.testedApplication].text containsString:@"Yo Yo"]);
-
-  FBConfiguration *config = FBConfiguration.sharedInstance;
-  NSString *oldSelector = config.autoClickAlertSelector;
-  NSString *oldPredicate = config.autoAlertIgnorePredicateString;
-  FBSession *session = [FBSession initWithApplication:nil];
-  @try {
-    config.autoClickAlertSelector = @"";
-    [config configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeSheet'"];
-    session.defaultAlertAction = @"accept";
-    [session enableAlertsMonitor];
-    FBAssertWaitTillBecomesTrue(!prompt.exists);
-    XCTAssertTrue(self.testedApplication.sheets[@"Magic Sheet"].exists);
-  } @finally {
-    [session kill];
-    config.autoClickAlertSelector = oldSelector;
-    [config configureAutoAlertIgnorePredicate:oldPredicate];
-  }
-}
-
-- (void)testMonitorIgnoresMatchingSheet
-{
-  [self checkSheetWithIgnorePredicate:@"type == 'XCUIElementTypeSheet'" autoClickSelector:@"" expectIgnored:YES];
-}
-
-- (void)testMonitorAcceptsSheetWithEmptyPredicate
-{
-  [self checkSheetWithIgnorePredicate:@"" autoClickSelector:@"" expectIgnored:NO];
-}
-
-- (void)testMonitorAcceptsSheetWithNonMatchingPredicate
-{
-  [self checkSheetWithIgnorePredicate:@"type == 'XCUIElementTypeAlert'" autoClickSelector:@"" expectIgnored:NO];
-}
-
-- (void)testMonitorClicksSheetWithSelector
-{
-  [self checkSheetWithIgnorePredicate:@"identifier == 'unrelated'"
-                   autoClickSelector:@"**/XCUIElementTypeButton[`label == 'Confirm'`]"
-                       expectIgnored:NO];
-}
-
-- (void)testIgnorePredicateTakesPrecedenceOverSelector
-{
-  [self checkSheetWithIgnorePredicate:@"label CONTAINS 'Magic'"
-                   autoClickSelector:@"**/XCUIElementTypeButton[1]"
-                       expectIgnored:YES];
-}
-
-- (void)testIgnorePredicateValidationAndReset
-{
-  FBSession *session = [FBSession initWithApplication:nil];
-  NSString *key = FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE;
-  NSString *valid = @"type == 'XCUIElementTypeSheet'";
-  NSString *previous = FBConfiguration.sharedInstance.autoAlertIgnorePredicateString;
-  @try {
-    XCTAssertNil([FBSettingsHandler applySettings:@{key: valid} toSession:session]);
-    for (id invalid in @[@"type ==", @"unknownAttribute == 1", @"label > 5", @42]) {
-      XCTAssertNotNil([FBSettingsHandler applySettings:@{key: invalid} toSession:session]);
-      XCTAssertEqualObjects([FBSettingsHandler currentSettingsForSession:session][key], valid);
-    }
-    XCTAssertNil([FBSettingsHandler applySettings:@{key: NSNull.null} toSession:session]);
-    XCTAssertEqualObjects([FBSettingsHandler currentSettingsForSession:session][key], @"");
-    XCTAssertNil(FBConfiguration.sharedInstance.autoAlertIgnorePredicate);
-  } @finally {
-    [session kill];
-    [FBConfiguration.sharedInstance configureAutoAlertIgnorePredicate:previous];
+    [config configureAutoAlertIgnorePredicate:previous];
   }
 }
 

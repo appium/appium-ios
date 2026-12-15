@@ -9,6 +9,8 @@
 #import <XCTest/XCTest.h>
 
 #import "FBSession.h"
+#import "FBSettings.h"
+#import "FBSettingsHandler.h"
 #import "FBSession-Private.h"
 #import "FBExceptions.h"
 #import "FBAlert.h"
@@ -98,7 +100,7 @@ static id (^FBSystemApplicationLookup)(void);
 }
 - (BOOL)matchesPredicate:(NSPredicate *)predicate
 {
-  return [predicate evaluateWithObject:@{@"wdType": self.snapshotType}];
+  return [predicate evaluateWithObject:@{@"wdType": self.snapshotType, @"wdLabel": @"Magic", @"identifier": @"choice"}];
 }
 - (NSMutableArray<NSString *> *)classChains
 {
@@ -169,6 +171,7 @@ static id (^FBSystemApplicationLookup)(void);
 @property (nonatomic) BOOL shouldTerminateAppValue;
 @property (nonatomic) BOOL shouldRespectSystemAlertsValue;
 @property (nonatomic, copy) NSString *autoClickAlertSelectorValue;
+@property (nonatomic, copy) NSString *previousIgnorePredicate;
 @end
 
 @implementation FBSessionTests
@@ -181,6 +184,7 @@ static id (^FBSystemApplicationLookup)(void);
   FBConfiguration.sharedInstance.shouldTerminateApp = NO;
   self.shouldRespectSystemAlertsValue = FBConfiguration.sharedInstance.shouldRespectSystemAlerts;
   self.autoClickAlertSelectorValue = FBConfiguration.sharedInstance.autoClickAlertSelector;
+  self.previousIgnorePredicate = FBConfiguration.sharedInstance.autoAlertIgnorePredicateString;
   // Keeps -activeApplication from querying the real system application
   FBConfiguration.sharedInstance.shouldRespectSystemAlerts = NO;
   FBConfiguration.sharedInstance.autoClickAlertSelector = nil;
@@ -198,6 +202,7 @@ static id (^FBSystemApplicationLookup)(void);
   FBConfiguration.sharedInstance.shouldTerminateApp = self.shouldTerminateAppValue;
   FBConfiguration.sharedInstance.shouldRespectSystemAlerts = self.shouldRespectSystemAlertsValue;
   FBConfiguration.sharedInstance.autoClickAlertSelector = self.autoClickAlertSelectorValue;
+  [FBConfiguration.sharedInstance configureAutoAlertIgnorePredicate:self.previousIgnorePredicate];
   [super tearDown];
 }
 
@@ -394,10 +399,56 @@ static id (^FBSystemApplicationLookup)(void);
   XCTAssertFalse([[self.session valueForKey:@"isTestedApplicationExpectedToRun"] boolValue]);
 }
 
+- (void)testIgnorePredicateValidationAndClearing
+{
+  NSString *key = FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE;
+  NSString *valid = @"type == 'XCUIElementTypeSheet'";
+  XCTAssertNil([FBSettingsHandler applySettings:@{key: valid} toSession:self.session]);
+  for (id invalid in @[@"type ==", @"unknownAttribute == 1", @"label > 5", @42]) {
+    XCTAssertNotNil([FBSettingsHandler applySettings:@{key: invalid} toSession:self.session]);
+    XCTAssertEqualObjects([FBSettingsHandler currentSettingsForSession:self.session][key], valid);
+  }
+  XCTAssertNil([FBSettingsHandler applySettings:@{key: NSNull.null} toSession:self.session]);
+  XCTAssertEqualObjects([FBSettingsHandler currentSettingsForSession:self.session][key], @"");
+  XCTAssertNil(FBConfiguration.sharedInstance.autoAlertIgnorePredicate);
+}
+
+- (void)testSheetFilterAcrossMonitorPolls
+{
+  FBAlertsMonitor *monitor = [FBAlertsMonitor new];
+  monitor.delegate = (id<FBAlertsMonitorDelegate>)self.session;
+  self.session.defaultAlertAction = @"accept";
+  FBRecordingAlertDouble *sheet = [FBRecordingAlertDouble new];
+  sheet.snapshotType = @"XCUIElementTypeSheet";
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  void (^poll)(void) = ^{
+    [monitor pollAlerts:@[sheet] limitedAccessAlert:^FBAlert *{ return nil; }];
+  };
+
+  [config configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeSheet'"];
+  poll();
+  poll();
+  XCTAssertEqual(sheet.acceptCalls, 0u);
+  [config configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeAlert'"];
+  poll();
+  XCTAssertEqual(sheet.acceptCalls, 1u);
+  [config configureAutoAlertIgnorePredicate:@""];
+  poll();
+  XCTAssertEqual(sheet.acceptCalls, 2u);
+
+  NSString *selector = @"**/XCUIElementTypeButton[1]";
+  config.autoClickAlertSelector = selector;
+  [config configureAutoAlertIgnorePredicate:@"label CONTAINS 'Magic'"];
+  poll();
+  XCTAssertEqual(sheet.classChains.count, 0u);
+  [config configureAutoAlertIgnorePredicate:@"identifier == 'unrelated'"];
+  poll();
+  XCTAssertEqualObjects(sheet.classChains, @[selector]);
+  XCTAssertEqual(sheet.acceptCalls, 2u);
+}
+
 - (void)testIgnoredSheetAllowsOtherAppsAndLimitedAccessFallback
 {
-  FBConfiguration *config = FBConfiguration.sharedInstance;
-  NSString *previous = config.autoAlertIgnorePredicateString;
   FBAlertsMonitor *monitor = [FBAlertsMonitor new];
   monitor.delegate = (id<FBAlertsMonitorDelegate>)self.session;
   self.session.defaultAlertAction = @"accept";
@@ -405,24 +456,20 @@ static id (^FBSystemApplicationLookup)(void);
   sheet.snapshotType = @"XCUIElementTypeSheet";
   FBRecordingAlertDouble *permission = [FBRecordingAlertDouble new];
   permission.snapshotType = @"XCUIElementTypeAlert";
-  @try {
-    [config configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeSheet'"];
-    [monitor pollAlerts:@[sheet, permission] limitedAccessAlert:^FBAlert *{
-      XCTFail(@"A handled permission prompt must end the poll");
-      return nil;
-    }];
-    XCTAssertEqual(permission.acceptCalls, 1u);
-    [monitor pollAlerts:@[sheet] limitedAccessAlert:^FBAlert *{
-      return permission;
-    }];
-    XCTAssertEqual(permission.acceptCalls, 2u);
-    [monitor pollAlerts:@[sheet] limitedAccessAlert:^FBAlert *{
-      return sheet;
-    }];
-    XCTAssertEqual(sheet.acceptCalls, 0u);
-  } @finally {
-    [config configureAutoAlertIgnorePredicate:previous];
-  }
+  [FBConfiguration.sharedInstance configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeSheet'"];
+  [monitor pollAlerts:@[sheet, permission] limitedAccessAlert:^FBAlert *{
+    XCTFail(@"A handled permission prompt must end the poll");
+    return nil;
+  }];
+  XCTAssertEqual(permission.acceptCalls, 1u);
+  [monitor pollAlerts:@[sheet] limitedAccessAlert:^FBAlert *{
+    return permission;
+  }];
+  XCTAssertEqual(permission.acceptCalls, 2u);
+  [monitor pollAlerts:@[sheet] limitedAccessAlert:^FBAlert *{
+    return sheet;
+  }];
+  XCTAssertEqual(sheet.acceptCalls, 0u);
 }
 
 - (void)testAutoAcceptsAlert
