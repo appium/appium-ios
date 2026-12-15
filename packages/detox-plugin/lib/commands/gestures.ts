@@ -87,13 +87,7 @@ declare module '../plugin.js' {
       column: number,
       value: string,
     ): Promise<null>;
-    detoxSetDatePicker(
-      next: Next,
-      driver: ExternalDriver,
-      elementId: ElementArg,
-      date: string,
-      format: string,
-    ): Promise<null>;
+    detoxSetDatePicker(next: Next, driver: ExternalDriver, elementId: ElementArg, date: string): Promise<null>;
   }
 }
 
@@ -345,26 +339,19 @@ export async function detoxSetPickerColumn(
   return await perform(this, elementId, 'setColumnToValue', [column, value]);
 }
 
-/** `mobile: detoxSetDatePicker`: sets a `UIDatePicker` to `date`, written in `format` (`ISO8601` or a date format). */
+/** `mobile: detoxSetDatePicker`: sets a `UIDatePicker` to `date`, an ISO 8601 string such as `2026-12-24T09:30:00Z`. */
 export async function detoxSetDatePicker(
   this: DetoxXcuitestPlugin,
   _next: Next,
   _driver: ExternalDriver,
   elementId: ElementArg,
   date: string,
-  format: string,
 ): Promise<null> {
-  for (const [name, value] of [
-    ['date', date],
-    ['format', format],
-  ]) {
-    if (typeof value !== 'string' || !value) {
-      throw new errors.InvalidArgumentError(`'${name}' must be a non-empty string, got ${JSON.stringify(value)}`);
-    }
+  if (typeof date !== 'string' || !date) {
+    throw new errors.InvalidArgumentError(`'date' must be a non-empty string, got ${JSON.stringify(date)}`);
   }
-  // Detox drops the milliseconds from an ISO 8601 date, which the picker does not parse
-  const dateString = format === 'ISO8601' ? date.replace(/(T\d\d:\d\d:\d\d)\.\d+/, '$1') : date;
-  return await perform(this, elementId, 'setDatePickerDate', [dateString, format]);
+  // Detox drops the fraction of a second from an ISO 8601 date, which the picker does not parse
+  return await perform(this, elementId, 'setDatePickerDate', [date.replace(/(T\d\d:\d\d:\d\d)\.\d+/, '$1'), 'ISO8601']);
 }
 
 async function perform(

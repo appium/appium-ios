@@ -59,10 +59,7 @@ export class DetoxXcuitestPlugin extends BasePlugin {
       command: 'detoxSetPickerColumn',
       params: {required: ['elementId', 'column', 'value']},
     },
-    'mobile: detoxSetDatePicker': {
-      command: 'detoxSetDatePicker',
-      params: {required: ['elementId', 'date', 'format']},
-    },
+    'mobile: detoxSetDatePicker': {command: 'detoxSetDatePicker', params: {required: ['elementId', 'date']}},
   } as const satisfies ExecuteMethodMap<DetoxXcuitestPlugin>;
 
   /** @internal Not public API; exposed (not `private`) only for the command mixins in `commands/`. */

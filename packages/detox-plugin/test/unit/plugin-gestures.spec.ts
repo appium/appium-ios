@@ -77,12 +77,12 @@ describe('DetoxXcuitestPlugin gestures', () => {
     assert.deepEqual(lastInvoke('adjustSliderToPosition').params, [0.25]);
     await run('detoxSetPickerColumn', {column: 1, value: 'Blue'});
     assert.deepEqual(lastInvoke('setColumnToValue').params, [1, 'Blue']);
-    await run('detoxSetDatePicker', {date: '2019-02-01T09:00:00.000Z', format: 'ISO8601'});
+    await run('detoxSetDatePicker', {date: '2019-02-01T09:00:00.000Z'});
     assert.deepEqual(lastInvoke('setDatePickerDate').params, ['2019-02-01T09:00:00Z', 'ISO8601']);
-    await run('detoxSetDatePicker', {date: '2019-02-01T09:00:00.123456Z', format: 'ISO8601'});
+    await run('detoxSetDatePicker', {date: '2019-02-01T09:00:00.123456Z'});
     assert.deepEqual(lastInvoke('setDatePickerDate').params, ['2019-02-01T09:00:00Z', 'ISO8601']);
-    await run('detoxSetDatePicker', {date: '2019/02/01 09:00', format: 'yyyy/MM/dd HH:mm'});
-    assert.deepEqual(lastInvoke('setDatePickerDate').params, ['2019/02/01 09:00', 'yyyy/MM/dd HH:mm']);
+    await run('detoxSetDatePicker', {date: '2019-02-01T09:00:00+02:00'});
+    assert.deepEqual(lastInvoke('setDatePickerDate').params, ['2019-02-01T09:00:00+02:00', 'ISO8601']);
   });
 
   it('pinches with an angle and replaces text', async () => {
@@ -176,8 +176,8 @@ describe('DetoxXcuitestPlugin gestures', () => {
       ['detoxAdjustSlider', {position: '0.5'}],
       ['detoxSetPickerColumn', {column: -1, value: 'a'}],
       ['detoxSetPickerColumn', {column: 0, value: 5}],
-      ['detoxSetDatePicker', {date: '', format: 'ISO8601'}],
-      ['detoxSetDatePicker', {date: '2019-02-01', format: 1}],
+      ['detoxSetDatePicker', {date: ''}],
+      ['detoxSetDatePicker', {date: 20190201}],
       ['detoxLongPressAndDrag', {targetElementId: list, duration: -1}],
       ['detoxLongPressAndDrag', {targetElementId: list, duration: 100, speed: 'warp'}],
       ['detoxLongPressAndDrag', {targetElementId: list, duration: 100, endX: 2}],

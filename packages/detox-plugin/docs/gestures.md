@@ -23,7 +23,7 @@ map to W3C errors as for other element commands: see [Elements](elements.md).
 | `mobile: detoxLongPressAndDrag` | **`targetElementId`**, **`duration`** (ms), `startX`, `startY`, `endX`, `endY` (0-1, default the center), `speed` (`fast` default, `slow`), `holdDuration` (ms, default `1000`) | `longPress` with a target |
 | `mobile: detoxAdjustSlider` | **`position`** (0-1) | `adjustSliderToPosition` |
 | `mobile: detoxSetPickerColumn` | **`column`** (from 0), **`value`** (the title shown in the wheel) | `setColumnToValue` |
-| `mobile: detoxSetDatePicker` | **`date`**, **`format`** (`ISO8601`, or a date format such as `yyyy/MM/dd HH:mm`) | `setDatePickerDate` |
+| `mobile: detoxSetDatePicker` | **`date`** (ISO 8601 with seconds and a zone, such as `2026-12-24T09:30:00Z` or `…+02:00`) | `setDatePickerDate` |
 
 Plain taps are Element Click. `detoxReplaceText` sets the text without typing, so unlike Element Send Keys it does not focus the field first. `detoxTap`'s `x` and `y` are a point in the element's own coordinates, not fractions. In
 `detoxLongPressAndDrag`, `startX`, `startY`, `endX` and `endY` are fractions (0-1) of the dragged and the target element.
@@ -51,7 +51,7 @@ picker = driver.find_element(AppiumBy.CLASS_NAME, 'UIPickerView')
 driver.execute_script('mobile: detoxSetPickerColumn', {'elementId': picker, 'column': 0, 'value': '100'})
 
 date = driver.find_element(AppiumBy.CLASS_NAME, 'UIDatePicker')
-driver.execute_script('mobile: detoxSetDatePicker', {'elementId': date, 'date': '2026-12-24T09:30:00Z', 'format': 'ISO8601'})
+driver.execute_script('mobile: detoxSetDatePicker', {'elementId': date, 'date': '2026-12-24T09:30:00Z'})
 ```
 
 Detox synchronizes with the app around each action, so a sleep between gestures should not be needed.
