@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.6](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.5...appium-ios-remotexpc@6.2.6) (2026-12-15)
+
+### Miscellaneous Chores
+
+* **remotexpc:** replace minimatch with picomatch in AFC pull filtering ([#320](https://github.com/appium/appium-ios/issues/320)) ([10aba20](https://github.com/appium/appium-ios/commit/10aba202a80b9741ba66317d3bc3cebc54433954))
+
+
 ## [6.2.5](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.4...appium-ios-remotexpc@6.2.5) (2026-12-13)
 
 ### Bug Fixes
