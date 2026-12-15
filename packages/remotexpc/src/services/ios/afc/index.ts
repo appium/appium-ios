@@ -5,7 +5,7 @@ import path from 'node:path';
 import {type Readable, type Writable} from 'node:stream';
 import {pipeline} from 'node:stream/promises';
 
-import {minimatch} from 'minimatch';
+import picomatch from 'picomatch';
 
 import {getLogger} from '../../../lib/logger.js';
 import {type ServiceTransport, TUNNEL_TRANSPORT, UsbmuxServiceTransport} from '../../../lib/service-transport/index.js';
@@ -362,7 +362,7 @@ export class AfcService {
     if (!isDir) {
       const remoteBaseName = path.posix.basename(remoteSrc);
 
-      if (match && !minimatch(remoteBaseName, match)) {
+      if (match && !picomatch.isMatch(remoteBaseName, match)) {
         return;
       }
 
@@ -662,7 +662,7 @@ export class AfcService {
           entryRelativePath,
         );
       } else {
-        if (match && !minimatch(entryRelativePath, match)) {
+        if (match && !picomatch.isMatch(entryRelativePath, match)) {
           continue;
         }
 
