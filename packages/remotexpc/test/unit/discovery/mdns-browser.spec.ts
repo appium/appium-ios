@@ -8,23 +8,41 @@ import timers from 'node:timers';
 
 import type * as MdnsBrowserModule from '../../../src/lib/discovery/mdns-browser.js';
 import type {MdnsServiceInstance} from '../../../src/lib/discovery/mdns-browser.js';
-import {QTYPE_PTR, decodeName} from '../../../src/lib/discovery/mdns-protocol.js';
+import {decodeName} from '../../../src/lib/discovery/mdns-protocol.js';
 // Load the logger (and @appium/support behind it) before any module mock is installed,
 // so that it is not first evaluated against the fake node:os/node:timers/node:dgram.
 import '../../../src/lib/logger.js';
-import {CLASS_IN, DNS_HEADER_OCTETS, a, aaaa, ptr, response, srv, txt} from '../../helpers/mdns-packet-writer.js';
+import {
+  CLASS_IN,
+  DNS_HEADER_OCTETS,
+  RR_TYPE,
+  a,
+  aaaa,
+  ptr,
+  response,
+  srv,
+  txt,
+} from '../../helpers/mdns-packet-writer.js';
 import {mockImport} from '../../helpers/mock-module.js';
 
 const SERVICE_TYPE = '_remotepairing._tcp';
 const SERVICE_FQDN = '_remotepairing._tcp.local.';
 const BROWSE_TIMEOUT_MS = 3000;
 // RFC 6762 values, written out so that a wrong constant in mdns-protocol.ts fails the tests
+// (the record types are written out in mdns-packet-writer.ts for the same reason)
 const MDNS_PORT = 5353;
 const MDNS_GROUP_V4 = '224.0.0.251';
 const MDNS_GROUP_V6 = 'ff02::fb';
 
 /** Strips a `%scope` suffix, so the tests check which interface is joined and not how its scope is spelled. */
 const unscoped = (iface: string | undefined) => iface?.split('%')[0];
+
+/** How a fake socket misbehaves; all faults are off when a field is not set. */
+interface SocketFaults {
+  bindError?: Error;
+  failingMemberships?: ReadonlySet<string | undefined>;
+  sendError?: Error;
+}
 
 class FakeUdpSocket extends EventEmitter {
   readonly type: 'udp4' | 'udp6';
@@ -35,9 +53,7 @@ class FakeUdpSocket extends EventEmitter {
 
   constructor(
     readonly options: dgram.SocketOptions,
-    private readonly bindError: Error | undefined,
-    private readonly failingMemberships: Set<string | undefined>,
-    private readonly sendError: Error | undefined,
+    private readonly faults: SocketFaults,
   ) {
     super();
     this.type = options.type as 'udp4' | 'udp6';
@@ -45,12 +61,12 @@ class FakeUdpSocket extends EventEmitter {
 
   bind(port: number, address: string, callback: () => void): void {
     this.bound = {port, address};
-    const err = this.bindError;
+    const err = this.faults.bindError;
     process.nextTick(() => (err ? this.emit('error', err) : callback()));
   }
 
   addMembership(group: string, iface?: string): void {
-    if (this.failingMemberships.has(unscoped(iface))) {
+    if (this.faults.failingMemberships?.has(unscoped(iface))) {
       throw new Error(`addMembership EINVAL ${iface}`);
     }
     this.memberships.push([group, iface]);
@@ -58,7 +74,7 @@ class FakeUdpSocket extends EventEmitter {
 
   send(packet: Buffer, port: number, address: string, callback?: (err: Error | null) => void): void {
     this.sent.push({packet, port, address});
-    const err = this.sendError ?? null;
+    const err = this.faults.sendError ?? null;
     process.nextTick(() => callback?.(err));
   }
 
@@ -88,7 +104,7 @@ async function loadBrowser(t: TestContext, options: FakeNetworkOptions = {}) {
   const failingMemberships = new Set<string | undefined>(options.failingMemberships ?? []);
   const createSocket = (socketOptions: dgram.SocketOptions) => {
     const bindError = socketOptions.type === 'udp4' ? options.udp4BindError : options.udp6BindError;
-    const socket = new FakeUdpSocket(socketOptions, bindError, failingMemberships, options.sendError);
+    const socket = new FakeUdpSocket(socketOptions, {bindError, failingMemberships, sendError: options.sendError});
     sockets.push(socket);
     return socket;
   };
@@ -116,23 +132,28 @@ async function loadBrowser(t: TestContext, options: FakeNetworkOptions = {}) {
   return {browseMdnsService, sockets, socketOf};
 }
 
+/** Lets a started browse run until `ready()` holds, failing with `failure` if it never does. */
+async function runUntil(pending: Promise<unknown>, ready: () => boolean, failure: string) {
+  // Surface an early rejection as the failure, instead of `failure` plus an unhandled rejection
+  let rejection: {reason: unknown} | undefined;
+  pending.catch((reason: unknown) => {
+    rejection = {reason};
+  });
+  for (let turn = 0; !ready(); turn++) {
+    if (rejection) {
+      throw rejection.reason;
+    }
+    assert.ok(turn < 100, failure);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+}
+
 /** Starts a browse on mocked timers and waits until it has sent its query (it listens from then on). */
 async function startBrowse(t: TestContext, options: FakeNetworkOptions = {}) {
   t.mock.timers.enable({apis: ['setTimeout']});
   const fake = await loadBrowser(t, options);
   const pending = fake.browseMdnsService(SERVICE_TYPE, 'local', BROWSE_TIMEOUT_MS);
-  // Surface an early rejection as the failure, instead of "no query was sent" plus an unhandled rejection
-  let rejection: {reason: unknown} | undefined;
-  pending.catch((reason: unknown) => {
-    rejection = {reason};
-  });
-  for (let turn = 0; !fake.sockets.some((s) => s.sent.length > 0); turn++) {
-    if (rejection) {
-      throw rejection.reason;
-    }
-    assert.ok(turn < 100, 'no query was sent');
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  }
+  await runUntil(pending, () => fake.sockets.some((s) => s.sent.length > 0), 'no query was sent');
   return {...fake, pending};
 }
 
@@ -319,7 +340,7 @@ describe('mdns-browser', function () {
       assert.strictEqual(packet.readUInt16BE(4), 1);
       const {name, offset} = decodeName(packet, DNS_HEADER_OCTETS);
       assert.strictEqual(name, SERVICE_FQDN);
-      assert.deepStrictEqual([packet.readUInt16BE(offset), packet.readUInt16BE(offset + 2)], [QTYPE_PTR, CLASS_IN]);
+      assert.deepStrictEqual([packet.readUInt16BE(offset), packet.readUInt16BE(offset + 2)], [RR_TYPE.PTR, CLASS_IN]);
       assert.strictEqual(socketOf('udp6').sent.length, 0);
     });
 
@@ -397,6 +418,32 @@ describe('mdns-browser', function () {
       );
 
       assert.deepStrictEqual(names(instances), [LIVING_ROOM]);
+      assert.strictEqual(socketOf('udp6').closed, true);
+    });
+
+    it('keeps listening on IPv6 without sending a query when IPv4 cannot bind', async function (t) {
+      t.mock.timers.enable({apis: ['setTimeout']});
+      const {browseMdnsService, sockets, socketOf} = await loadBrowser(t, {
+        udp4BindError: Object.assign(new Error('bind EADDRINUSE 0.0.0.0:5353'), {code: 'EADDRINUSE'}),
+      });
+      const pending = browseMdnsService(SERVICE_TYPE, 'local', BROWSE_TIMEOUT_MS);
+      // The query only goes out over IPv4, so wait for the browse to listen on the IPv6 socket instead
+      await runUntil(
+        pending,
+        () => sockets.some((s) => s.type === 'udp6' && s.listenerCount('message') > 0),
+        'the browse did not listen on the IPv6 socket',
+      );
+      socketOf('udp6').receive(response([ptr(SERVICE_FQDN, LIVING_ROOM)]));
+      t.mock.timers.tick(BROWSE_TIMEOUT_MS);
+
+      assert.deepStrictEqual(names(await pending), [LIVING_ROOM]);
+      assert.deepStrictEqual(
+        sockets.map((s) => [s.type, s.sent.length]),
+        [
+          ['udp4', 0],
+          ['udp6', 0],
+        ],
+      );
       assert.strictEqual(socketOf('udp6').closed, true);
     });
 

@@ -2,9 +2,6 @@ import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
 import {
-  QTYPE_PTR,
-  QTYPE_SRV,
-  QTYPE_TXT,
   buildQuery,
   buildServiceTypeFqdn,
   decodeDnsSdInstanceName,
@@ -12,7 +9,7 @@ import {
   encodeName,
   parseMdnsMessage,
 } from '../../../src/lib/discovery/mdns-protocol.js';
-import {DNS_HEADER_OCTETS, ptr, response} from '../../helpers/mdns-packet-writer.js';
+import {DNS_HEADER_OCTETS, RR_TYPE, ptr, response} from '../../helpers/mdns-packet-writer.js';
 
 describe('mdns-protocol', function () {
   describe('encodeName / decodeName', function () {
@@ -76,11 +73,11 @@ describe('mdns-protocol', function () {
 
   describe('buildQuery', function () {
     it('encodes a PTR question for the service type', function () {
-      const query = buildQuery('_remotepairing._tcp.local.', QTYPE_PTR);
+      const query = buildQuery('_remotepairing._tcp.local.', RR_TYPE.PTR);
       assert.strictEqual(query.readUInt16BE(4), 1);
       const {name, offset} = decodeName(query, 12);
       assert.strictEqual(name, '_remotepairing._tcp.local.');
-      assert.strictEqual(query.readUInt16BE(offset), QTYPE_PTR);
+      assert.strictEqual(query.readUInt16BE(offset), RR_TYPE.PTR);
     });
   });
 
@@ -98,7 +95,7 @@ describe('mdns-protocol', function () {
       const ptrRdata = encodeName(instance);
       const ptrRR = Buffer.concat([
         encodeName(serviceType),
-        uint16(QTYPE_PTR),
+        uint16(RR_TYPE.PTR),
         uint16(1),
         uint32(120),
         uint16(ptrRdata.length),
@@ -112,7 +109,7 @@ describe('mdns-protocol', function () {
       const srvRdata = Buffer.concat([srvRdataStart, encodeName(target)]);
       const srvRR = Buffer.concat([
         encodeName(instance),
-        uint16(QTYPE_SRV),
+        uint16(RR_TYPE.SRV),
         uint16(1),
         uint32(120),
         uint16(srvRdata.length),
@@ -123,7 +120,7 @@ describe('mdns-protocol', function () {
       const txtPayload = Buffer.concat([Buffer.from([txtSegment.length]), txtSegment]);
       const txtRR = Buffer.concat([
         encodeName(instance),
-        uint16(QTYPE_TXT),
+        uint16(RR_TYPE.TXT),
         uint16(1),
         uint32(120),
         uint16(txtPayload.length),
@@ -165,7 +162,7 @@ describe('mDNS TXT record keys', function () {
     const txtPayload = Buffer.concat(segments);
     const txtRR = Buffer.concat([
       encodeName('Bedroom._remotepairing._tcp.local.'),
-      uint16(QTYPE_TXT),
+      uint16(RR_TYPE.TXT),
       uint16(1),
       uint32(120),
       uint16(txtPayload.length),
