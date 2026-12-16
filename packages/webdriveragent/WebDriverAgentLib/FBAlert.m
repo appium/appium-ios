@@ -6,9 +6,10 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-#import "FBAlert.h"
+#import "FBAlertFilter-Private.h"
 
 #import "FBConfiguration.h"
+#import "FBElementTypeTransformer.h"
 #import "FBExceptions.h"
 #import "FBLogger.h"
 #import "FBXCElementSnapshotWrapper+Helpers.h"
@@ -84,6 +85,14 @@
 - (BOOL)isPresent
 {
   return nil != self.alertElement;
+}
+
+- (nullable NSString *)fb_nativeAlertType
+{
+  XCUIElementType type = self.alertElement.elementType;
+  return type == XCUIElementTypeAlert || type == XCUIElementTypeSheet
+    ? [FBElementTypeTransformer stringWithElementType:type]
+    : nil;
 }
 
 - (BOOL)matchesPredicate:(NSPredicate *)predicate

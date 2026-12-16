@@ -7,7 +7,7 @@
  */
 
 #import "FBConfiguration.h"
-#import "NSPredicate+FBFormat.h"
+#import "FBAlertFilter-Private.h"
 
 #import "AXSettings.h"
 #import "UIKeyboardImpl.h"

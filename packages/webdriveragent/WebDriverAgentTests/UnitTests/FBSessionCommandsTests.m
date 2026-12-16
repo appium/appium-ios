@@ -356,7 +356,7 @@ static BOOL FBIsBoolean(id value)
 
 - (void)testCreateSessionRejectsInvalidInitialAlertFilter
 {
-  for (id invalid in @[@"type ==", @42]) {
+  for (id invalid in @[@"type ==", @42, @"label performSelector: 'x'", @"label.length == 3"]) {
     NSDictionary *caps = @{
       FB_CAP_FORCE_SIMULATOR_SOFTWARE_KEYBOARD_PRESENCE: @NO,
       FB_SETTING_DEFAULT_ALERT_ACTION: @"accept",

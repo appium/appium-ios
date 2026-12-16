@@ -79,6 +79,22 @@
   XCTAssertNil(config.autoAlertIgnorePredicate);
 }
 
+- (void)testAlertFilterUsesDocumentedStringAndBooleanComparisons
+{
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  NSString *previous = config.autoAlertIgnorePredicateString;
+  @try {
+    [config configureAutoAlertIgnorePredicate:@"enabled == true AND value BEGINSWITH '5'"];
+    NSDictionary *snapshot = @{@"isWDEnabled": @YES, @"wdValue": @"50"};
+    XCTAssertTrue([config.autoAlertIgnorePredicate evaluateWithObject:snapshot]);
+    XCTAssertThrows([config configureAutoAlertIgnorePredicate:@"value > 5"]);
+    XCTAssertThrows([config configureAutoAlertIgnorePredicate:@"enabled CONTAINS 'yes'"]);
+    XCTAssertThrows([config configureAutoAlertIgnorePredicate:@"label == name.length"]);
+  } @finally {
+    [config configureAutoAlertIgnorePredicate:previous];
+  }
+}
+
 - (void)testInvalidAlertComparisonsKeepPreviousFilter
 {
   FBConfiguration *config = FBConfiguration.sharedInstance;

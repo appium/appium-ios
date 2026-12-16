@@ -13,8 +13,9 @@
 #import "FBSettingsHandler.h"
 #import "FBSession-Private.h"
 #import "FBExceptions.h"
-#import "FBAlert.h"
+#import "FBAlertFilter-Private.h"
 #import "FBAlertsMonitor-Private.h"
+#import "FBCommandStatus.h"
 #import "FBConfiguration.h"
 #import "FBScreenRecordingContainer.h"
 #import "FBScreenRecordingPromise.h"
@@ -88,6 +89,7 @@ static id (^FBSystemApplicationLookup)(void);
 @property (nonatomic) NSMutableArray<NSString *> *classChains;
 @property (nonatomic) BOOL shouldThrow;
 @property (nonatomic) BOOL shouldThrowOnMatch;
+@property (nonatomic) NSUInteger matchCalls;
 @end
 
 @implementation FBRecordingAlertDouble
@@ -95,8 +97,13 @@ static id (^FBSystemApplicationLookup)(void);
 {
   return nil != self.snapshotType;
 }
+- (NSString *)fb_nativeAlertType
+{
+  return self.snapshotType;
+}
 - (BOOL)matchesPredicate:(NSPredicate *)predicate
 {
+  self.matchCalls++;
   if (self.shouldThrowOnMatch) {
     [NSException raise:NSInvalidArgumentException format:@"Unexpected snapshot value"];
   }
@@ -404,8 +411,11 @@ static id (^FBSystemApplicationLookup)(void);
   NSString *key = FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE;
   NSString *valid = @"type == 'XCUIElementTypeSheet'";
   XCTAssertNil([FBSettingsHandler applySettings:@{key: valid} toSession:self.session]);
-  for (id invalid in @[@"type ==", @"unknownAttribute == 1", @"label > 5", @42]) {
-    XCTAssertNotNil([FBSettingsHandler applySettings:@{key: invalid} toSession:self.session]);
+  for (id invalid in @[@"type ==", @"unknownAttribute == 1", @"label > 5", @42,
+                       @"label performSelector: 'x'", @"label.length == 3", @"label MATCHES '.*'",
+                       @"type == 'XCUIElementTypeSheet' OR label.class.description == 'x'"]) {
+    FBCommandStatus *status = [FBSettingsHandler applySettings:@{key: invalid} toSession:self.session];
+    XCTAssertEqualObjects(status.error, @"invalid argument");
     XCTAssertEqualObjects([FBSettingsHandler currentSettingsForSession:self.session][key], valid);
   }
   XCTAssertNil([FBSettingsHandler applySettings:@{key: NSNull.null} toSession:self.session]);
@@ -429,6 +439,7 @@ static id (^FBSystemApplicationLookup)(void);
   poll();
   poll();
   XCTAssertEqual(sheet.acceptCalls, 0u);
+  XCTAssertEqual(sheet.matchCalls, 1u);
   [config configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeAlert'"];
   poll();
   XCTAssertEqual(sheet.acceptCalls, 1u);
@@ -445,6 +456,32 @@ static id (^FBSystemApplicationLookup)(void);
   poll();
   XCTAssertEqualObjects(sheet.classChains, @[selector]);
   XCTAssertEqual(sheet.acceptCalls, 2u);
+}
+
+- (void)testTypeCacheRechecksChangedTypesAndMutableFilters
+{
+  FBAlertsMonitor *monitor = [FBAlertsMonitor new];
+  monitor.delegate = (id<FBAlertsMonitorDelegate>)self.session;
+  self.session.defaultAlertAction = @"accept";
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  [config configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeSheet'"];
+  FBRecordingAlertDouble *sheet = [FBRecordingAlertDouble new];
+  sheet.snapshotType = @"XCUIElementTypeSheet";
+  [monitor pollAlerts:@[sheet] limitedAccessAlert:^FBAlert *{ return nil; }];
+  FBRecordingAlertDouble *next = [FBRecordingAlertDouble new];
+  next.snapshotType = sheet.snapshotType;
+  [monitor pollAlerts:@[next] limitedAccessAlert:^FBAlert *{ return nil; }];
+  XCTAssertEqual(next.matchCalls, 0u);
+  XCTAssertEqual(next.acceptCalls, 0u);
+  next.snapshotType = @"XCUIElementTypeAlert";
+  [monitor pollAlerts:@[next] limitedAccessAlert:^FBAlert *{ return nil; }];
+  XCTAssertEqual(next.acceptCalls, 1u);
+  [config configureAutoAlertIgnorePredicate:@"label == 'Magic'"];
+  for (NSUInteger index = 0; index < 2; index++) {
+    [monitor pollAlerts:@[next] limitedAccessAlert:^FBAlert *{ return nil; }];
+  }
+  XCTAssertEqual(next.matchCalls, 3u);
+  XCTAssertEqual(next.acceptCalls, 1u);
 }
 
 - (void)testPredicateFailurePreservesAutomaticHandlingAndRetriesNextPoll

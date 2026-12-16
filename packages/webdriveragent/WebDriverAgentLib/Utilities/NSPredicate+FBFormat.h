@@ -25,25 +25,6 @@ NS_ASSUME_NONNULL_BEGIN
 + (instancetype)fb_formatSearchPredicate:(NSPredicate *)input;
 
 /**
- Formats a predicate for evaluation on a wrapped snapshot.
-
- @param input The original predicate.
- @param allowIdentifier If YES, leave a bare identifier key path unmapped so it reads
-        the native identifier without wdName's label fallback.
- @return A predicate with WDA attribute names mapped to their snapshot getters.
- @throws FBUnknownAttributeException for an unknown attribute in a key path operand.
- */
-+ (instancetype)fb_formatSearchPredicate:(NSPredicate *)input
-              allowingSnapshotIdentifier:(BOOL)allowIdentifier;
-
-/**
- Compiles and validates an automatic alert filter against snapshot attributes.
- @return The formatted predicate, or nil for an empty filter.
- @throws NSInvalidArgumentException if the filter is invalid.
- */
-+ (nullable NSPredicate *)fb_alertPredicateWithFormat:(NSString *)format;
-
-/**
  Creates a block predicate expression, which properly evalluates the given raw predicate agains
  xctest hierarchy. Vanilla string predicates don't work on this hierachy because "raw" snapshots
  don't have any of the custom properties declared in FBElement protocol.

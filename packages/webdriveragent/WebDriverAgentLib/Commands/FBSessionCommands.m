@@ -20,7 +20,7 @@
 #import "FBRouteRequest.h"
 #import "FBSession.h"
 #import "FBSettings.h"
-#import "FBSettingsHandler.h"
+#import "FBAlertFilter-Private.h"
 #import "FBRuntimeUtils.h"
 #import "FBXCAXClientProxy.h"
 #import "FBXCodeCompatibility.h"
@@ -125,9 +125,9 @@ static id<FBResponsePayload> FBRunWithValidBundleId(FBRouteRequest *request,
   // Validate after the session reset and before launching the app or enabling the monitor.
   id ignorePredicate = capabilities[FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE];
   if (nil != ignorePredicate && NSNull.null != ignorePredicate) {
-    FBCommandStatus *status = [FBSettingsHandler configureAutoAlertIgnorePredicate:ignorePredicate creatingSession:YES];
-    if (nil != status) {
-      return FBResponseWithStatus(status);
+    NSString *error = [FBSettingsHandler configureAutoAlertIgnorePredicate:ignorePredicate];
+    if (nil != error) {
+      return FBResponseWithStatus([FBCommandStatus sessionNotCreatedError:error traceback:nil]);
     }
   }
 

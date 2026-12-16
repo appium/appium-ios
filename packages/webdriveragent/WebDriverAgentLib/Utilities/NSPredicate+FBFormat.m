@@ -6,65 +6,45 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-#import "NSPredicate+FBFormat.h"
+#import "FBAlertFilter-Private.h"
 
-#import "FBElementUtils.h"
 #import "NSExpression+FBFormat.h"
 #import "FBXCElementSnapshotWrapper+Helpers.h"
 
-static NSDictionary *FBAlertSampleAttributes(void)
+// Validate the expression tree without executing user input against sample values.
+static BOOL FBIsSupportedAlertComparison(NSComparisonPredicate *comparison)
 {
-  static NSDictionary *attributes;
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    // Aliases and full names resolve to the same snapshot getter.
-    NSMutableDictionary *samples = [NSMutableDictionary dictionary];
-    for (NSString *getter in FBElementUtils.wdAttributeNamesMapping.allValues) {
-      samples[getter] = [getter hasPrefix:@"isWD"] ? (id)@YES : @"value";
-    }
-    samples[@"identifier"] = @"alert";
-    samples[@"wdIndex"] = @0;
-    samples[@"wdMinValue"] = @0;
-    samples[@"wdMaxValue"] = @1;
-    samples[@"wdRect"] = @{@"x": @0, @"y": @0, @"width": @1, @"height": @1};
-    samples[@"wdFrame"] = samples[@"wdNativeFrame"] = [NSValue valueWithCGRect:CGRectZero];
-    attributes = samples.copy;
-  });
-  return attributes;
-}
-
-// Only evaluate direct snapshot comparisons. Nested functions and subqueries bypass
-// the attribute mapping in fb_formatSearchPredicate: and can fail on every monitor tick.
-static void FBValidateAlertOperand(NSExpression *expression)
-{
-  if (expression.expressionType == NSConstantValueExpressionType ||
-      expression.expressionType == NSKeyPathExpressionType) {
-    return;
+  if (comparison.comparisonPredicateModifier != NSDirectPredicateModifier ||
+      comparison.leftExpression.expressionType != NSKeyPathExpressionType) {
+    return NO;
   }
-  if (expression.expressionType == NSAggregateExpressionType) {
-    for (NSExpression *item in expression.collection) {
-      if (item.expressionType != NSConstantValueExpressionType) {
-        [NSException raise:NSInvalidArgumentException format:@"Expected a list of constants"];
+  NSString *key = comparison.leftExpression.keyPath;
+  if ([key containsString:@"."]) {
+    return NO;
+  }
+  NSExpression *right = comparison.rightExpression;
+  NSPredicateOperatorType op = comparison.predicateOperatorType;
+  BOOL equality = op == NSEqualToPredicateOperatorType || op == NSNotEqualToPredicateOperatorType;
+  if ([key hasPrefix:@"isWD"]) {
+    return equality && right.expressionType == NSConstantValueExpressionType &&
+      [right.constantValue isKindOfClass:NSNumber.class] &&
+      ([@YES isEqual:right.constantValue] || [@NO isEqual:right.constantValue]);
+  }
+  if (![@[@"wdType", @"wdName", @"wdLabel", @"wdValue", @"identifier"] containsObject:key]) {
+    return NO;
+  }
+  if (op == NSInPredicateOperatorType && right.expressionType == NSAggregateExpressionType) {
+    for (NSExpression *item in right.collection) {
+      if (item.expressionType != NSConstantValueExpressionType ||
+          ![item.constantValue isKindOfClass:NSString.class]) {
+        return NO;
       }
     }
-    return;
+    return YES;
   }
-  [NSException raise:NSInvalidArgumentException format:@"Expected an alert attribute or a constant"];
-}
-
-static void FBValidateAlertPredicate(NSPredicate *predicate)
-{
-  if ([predicate isKindOfClass:NSCompoundPredicate.class]) {
-    // Check each branch independently, even when a trial value would short-circuit it.
-    for (NSPredicate *child in ((NSCompoundPredicate *)predicate).subpredicates) {
-      FBValidateAlertPredicate(child);
-    }
-  } else if ([predicate isKindOfClass:NSComparisonPredicate.class]) {
-    NSComparisonPredicate *comparison = (NSComparisonPredicate *)predicate;
-    FBValidateAlertOperand(comparison.leftExpression);
-    FBValidateAlertOperand(comparison.rightExpression);
-    [comparison evaluateWithObject:FBAlertSampleAttributes()];
-  }
+  return (equality || op == NSBeginsWithPredicateOperatorType || op == NSEndsWithPredicateOperatorType ||
+          op == NSContainsPredicateOperatorType) && right.expressionType == NSConstantValueExpressionType &&
+    [right.constantValue isKindOfClass:NSString.class];
 }
 
 @implementation NSPredicate (FBFormat)
@@ -93,14 +73,14 @@ static void FBValidateAlertPredicate(NSPredicate *predicate)
 
 + (instancetype)fb_formatSearchPredicate:(NSPredicate *)input
 {
-  return [self fb_formatSearchPredicate:input allowingSnapshotIdentifier:NO];
+  return [self fb_formatSearchPredicate:input forAlertFilter:NO];
 }
 
 + (instancetype)fb_formatSearchPredicate:(NSPredicate *)input
-              allowingSnapshotIdentifier:(BOOL)allowIdentifier
+                          forAlertFilter:(BOOL)forAlertFilter
 {
   NSExpression *(^format)(NSExpression *) = ^NSExpression *(NSExpression *expression) {
-    if (allowIdentifier && expression.expressionType == NSKeyPathExpressionType &&
+    if (forAlertFilter && expression.expressionType == NSKeyPathExpressionType &&
         [expression.keyPath isEqualToString:@"identifier"]) {
       return expression;
     }
@@ -110,11 +90,19 @@ static void FBValidateAlertPredicate(NSPredicate *predicate)
                             comparisonModifier:^NSPredicate *(NSComparisonPredicate *cp) {
     NSExpression *left = format(cp.leftExpression);
     NSExpression *right = format(cp.rightExpression);
-    return [NSComparisonPredicate predicateWithLeftExpression:left
-                                              rightExpression:right
-                                                     modifier:cp.comparisonPredicateModifier
-                                                         type:cp.predicateOperatorType
-                                                      options:cp.options];
+    if (forAlertFilter && cp.predicateOperatorType == NSCustomSelectorPredicateOperatorType) {
+      [NSException raise:NSInvalidArgumentException format:@"Custom operators are unsupported in alert filters"];
+    }
+    NSComparisonPredicate *result =
+      [NSComparisonPredicate predicateWithLeftExpression:left
+                                         rightExpression:right
+                                                modifier:cp.comparisonPredicateModifier
+                                                    type:cp.predicateOperatorType
+                                                 options:cp.options];
+    if (forAlertFilter && !FBIsSupportedAlertComparison(result)) {
+      [NSException raise:NSInvalidArgumentException format:@"Expected a direct alert attribute comparison"];
+    }
+    return result;
   }];
 }
 
@@ -125,9 +113,7 @@ static void FBValidateAlertPredicate(NSPredicate *predicate)
   }
   @try {
     NSPredicate *raw = [NSPredicate predicateWithFormat:format argumentArray:@[]];
-    NSPredicate *predicate = [self fb_formatSearchPredicate:raw allowingSnapshotIdentifier:YES];
-    FBValidateAlertPredicate(predicate);
-    return predicate;
+    return [self fb_formatSearchPredicate:raw forAlertFilter:YES];
   } @catch (NSException *exception) {
     [NSException raise:NSInvalidArgumentException format:@"Invalid autoAlertIgnorePredicate: %@", exception.reason];
     return nil;

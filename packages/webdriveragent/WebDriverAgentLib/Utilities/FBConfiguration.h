@@ -281,7 +281,9 @@ typedef NS_ENUM(NSInteger, FBConfigurationKeyboardPreference) {
 
 /**
  Original filter string and compiled predicate. Only the enabled alerts monitor uses this
- filter. Compare WDA attributes such as type, name or label, or the raw identifier.
+ filter. Compare type, name, label, value or raw identifier with strings using ==, !=,
+ BEGINSWITH, ENDSWITH, CONTAINS or IN with a string list. Boolean attributes support
+ == and != with true or false. Only direct attributes are supported.
  A match skips both autoClickAlertSelector and defaultAlertAction for the current tick.
  An empty string disables filtering. Manual alert commands are unaffected.
  */
@@ -291,8 +293,7 @@ typedef NS_ENUM(NSInteger, FBConfigurationKeyboardPreference) {
 /**
  Compiles the filter before replacing the current setting.
  @param format The predicate string to evaluate against detected alerts.
- @throws NSInvalidArgumentException if parsing, formatting or a trial comparison fails.
-         Validation uses sample values and cannot guarantee every runtime value is compatible.
+ @throws NSInvalidArgumentException if parsing, attribute mapping or comparison validation fails.
  */
 - (void)configureAutoAlertIgnorePredicate:(NSString *)format;
 

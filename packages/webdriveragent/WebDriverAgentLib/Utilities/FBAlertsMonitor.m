@@ -8,7 +8,7 @@
 
 #import "FBAlertsMonitor-Private.h"
 
-#import "FBAlert.h"
+#import "FBAlertFilter-Private.h"
 #import "FBConfiguration.h"
 #import "FBLogger.h"
 #import "XCUIApplication+FBAlert.h"
@@ -20,6 +20,8 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
 
 @property (atomic) BOOL isMonitoring;
 @property (nonatomic, weak) NSPredicate *lastFailedPredicate;
+@property (nonatomic, weak) NSPredicate *matchedPredicate;
+@property (nonatomic, copy) NSString *matchedNativeType;
 
 @end
 
@@ -51,12 +53,29 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
   }
 
   self.isMonitoring = NO;
+  self.matchedPredicate = nil;
+  self.matchedNativeType = nil;
 }
 
 - (BOOL)shouldIgnoreAlert:(FBAlert *)alert predicate:(NSPredicate *)predicate
 {
   @try {
-    return [alert matchesPredicate:predicate];
+    // A validated type comparison depends only on the native type seen during detection.
+    // Other attributes may change in place. Safari dialogs use an inner snapshot.
+    NSString *nativeType = nil;
+    if ([predicate isKindOfClass:NSComparisonPredicate.class] &&
+        [((NSComparisonPredicate *)predicate).leftExpression.keyPath isEqualToString:@"wdType"]) {
+      nativeType = alert.fb_nativeAlertType;
+      if (self.matchedPredicate == predicate && [nativeType isEqualToString:self.matchedNativeType]) {
+        return YES;
+      }
+    }
+    BOOL matches = [alert matchesPredicate:predicate];
+    if (matches && nil != nativeType) {
+      self.matchedPredicate = predicate;
+      self.matchedNativeType = nativeType;
+    }
+    return matches;
   } @catch (NSException *exception) {
     if (self.lastFailedPredicate != predicate) {
       self.lastFailedPredicate = predicate;

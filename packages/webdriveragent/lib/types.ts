@@ -25,6 +25,10 @@ export interface WDASettings {
   autoClickAlertSelector?: string;
   /**
    * NSPredicate comparing alert snapshot attributes, e.g. `type == 'XCUIElementTypeSheet'`.
+   * Compare type, name, label, value (text) or raw identifier with a string using
+   * ==, !=, BEGINSWITH, ENDSWITH, CONTAINS or IN with a list of strings.
+   * Boolean attributes such as enabled support == and != with true or false.
+   * Combine direct comparisons with AND, OR and NOT. Nested paths and MATCHES are unsupported.
    * Matches skip automatic handling. An empty string (default) disables filtering.
    */
   autoAlertIgnorePredicate?: string;
@@ -70,7 +74,7 @@ export interface WDACapabilities {
   useNativeCachingStrategy?: boolean;
   forceSimulatorSoftwareKeyboardPresence?: boolean;
   defaultAlertAction?: 'accept' | 'dismiss';
-  /** Initial filter applied before app launch and the first automatic alert poll. */
+  /** Applied before app launch when forwarded in the WDA session request. */
   autoAlertIgnorePredicate?: string;
   appLaunchStateTimeoutSec?: number;
   accessibilityDeadline?: number;

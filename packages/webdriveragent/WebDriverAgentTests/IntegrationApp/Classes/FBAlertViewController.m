@@ -75,6 +75,7 @@
   [UIAlertController alertControllerWithTitle:@"Magic"
                                       message:@"Should read"
                                preferredStyle:UIAlertControllerStyleAlert];
+  alerController.view.accessibilityIdentifier = @"integration-alert";
   [alerController addAction:[UIAlertAction actionWithTitle:@"Will do" style:UIAlertActionStyleDefault handler:nil]];
   [self presentViewController:alerController animated:YES completion:nil];
 }

@@ -260,6 +260,23 @@
   XCTAssertTrue([FBAlert alertWithApplication:self.testedApplication].isPresent);
 }
 
+- (void)testAlertFilterMatchesRawIdentifier
+{
+  [self showApplicationAlert];
+  FBConfiguration *config = FBConfiguration.sharedInstance;
+  NSString *previous = config.autoAlertIgnorePredicateString;
+  @try {
+    FBAlert *alert = [FBAlert alertWithApplication:self.testedApplication];
+    [config configureAutoAlertIgnorePredicate:@"identifier == 'Magic'"];
+    XCTAssertFalse([alert matchesPredicate:config.autoAlertIgnorePredicate]);
+    [config configureAutoAlertIgnorePredicate:@"identifier == 'integration-alert'"];
+    XCTAssertTrue([alert matchesPredicate:config.autoAlertIgnorePredicate]);
+    XCTAssertNoThrow([alert accept]);
+  } @finally {
+    [config configureAutoAlertIgnorePredicate:previous];
+  }
+}
+
 - (void)testMatchingSheetCanStillBeAcceptedManually
 {
   XCTSkipIf(UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPhone,
