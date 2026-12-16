@@ -178,23 +178,35 @@
                                              children:@[container]];
   root.additionalAttributes[FB_XCAXAIsElementAttribute] = @NO;
 
+  NSDictionary *rawTree = [XCUIApplication accessibilityInfoForElement:root
+                                                      displaySnapshots:nil];
+  XCTAssertNotNil(rawTree);
+  XCTAssertNil([self findNodeNamed:@"Hidden" inTree:rawTree]);
+  XCTAssertEqualObjects(rawTree[@"rect"], (@{@"x": @0, @"y": @0, @"width": @390, @"height": @844}));
+  XCTAssertEqualObjects([self findNodeNamed:@"Container" inTree:rawTree][@"rect"],
+                        (@{@"x": @0, @"y": @10, @"width": @200, @"height": @200}));
+  XCTAssertEqualObjects([self findNodeNamed:@"Button" inTree:rawTree][@"rect"],
+                        (@{@"x": @10, @"y": @20, @"width": @100, @"height": @40}));
+  XCTAssertEqualObjects([self findNodeNamed:@"Label" inTree:rawTree][@"rect"],
+                        (@{@"x": @10, @"y": @80, @"width": @100, @"height": @20}));
+
   FBSnapshotTreeDouble *containerCounterpart = [self snapshotWithType:XCUIElementTypeOther label:@"Container"
                                                                 frame:CGRectMake(400, 10, 200, 200)
                                                              children:nil];
   FBDisplaySnapshotMap *displaySnapshots = [NSMapTable strongToStrongObjectsMapTable];
   [displaySnapshots setObject:containerCounterpart forKey:container];
 
-  NSDictionary *treeWithRect = [XCUIApplication accessibilityInfoForElement:root
-                                                           displaySnapshots:displaySnapshots];
+  NSDictionary *displayTree = [XCUIApplication accessibilityInfoForElement:root
+                                                          displaySnapshots:displaySnapshots];
   NSDictionary *sourceTree = [XCUIApplication dictionaryForElement:root
                                                   displaySnapshots:displaySnapshots
                                                          recursive:YES
                                                 excludedAttributes:nil];
-  XCTAssertNotNil(treeWithRect);
-  XCTAssertNil([self findNodeNamed:@"Hidden" inTree:treeWithRect]);
-  XCTAssertEqualObjects([self findNodeNamed:@"Container" inTree:treeWithRect][@"rect"],
+  XCTAssertNotNil(displayTree);
+  XCTAssertNil([self findNodeNamed:@"Hidden" inTree:displayTree]);
+  XCTAssertEqualObjects([self findNodeNamed:@"Container" inTree:displayTree][@"rect"],
                         (@{@"x": @400, @"y": @10, @"width": @200, @"height": @200}));
-  [self visitNodes:treeWithRect block:^(NSDictionary *node) {
+  [self visitNodes:displayTree block:^(NSDictionary *node) {
     XCTAssertNotNil(node[@"rect"], @"'rect' must be present");
     NSDictionary *sourceNode = [self findNodeNamed:node[@"name"] inTree:sourceTree];
     XCTAssertEqualObjects(node[@"rect"], sourceNode[@"rect"],
@@ -211,13 +223,12 @@
   FBDisplaySnapshotMap *matches = [NSMapTable strongToStrongObjectsMapTable];
   [matches setObject:window forKey:button];
 
-  NSDictionary *sourceNode = [XCUIApplication dictionaryForElement:button
-                                                  displaySnapshots:matches
-                                                         recursive:NO
-                                                excludedAttributes:nil];
+  NSDictionary *rawNode = [XCUIApplication accessibilityInfoForElement:button
+                                                      displaySnapshots:nil];
+  XCTAssertEqualObjects(rawNode[@"rect"], (@{@"x": @10, @"y": @20, @"width": @100, @"height": @40}));
+
   NSDictionary *accessibleNode = [XCUIApplication accessibilityInfoForElement:button
                                                              displaySnapshots:matches];
-  XCTAssertEqualObjects(accessibleNode[@"rect"], sourceNode[@"rect"]);
   XCTAssertEqualObjects(accessibleNode[@"rect"], (@{@"x": @0, @"y": @0, @"width": @390, @"height": @844}));
 }
 

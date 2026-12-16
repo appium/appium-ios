@@ -9,7 +9,6 @@
 #import "XCUIApplication+FBHelpers.h"
 
 #import "FBActiveAppDetectionPoint.h"
-#import "FBConfiguration.h"
 #import "FBDisplayGeometry.h"
 #import "FBElementTypeTransformer.h"
 #import "FBKeyboard.h"
@@ -213,11 +212,8 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
 - (NSDictionary *)fb_accessibilityTree
 {
   id<FBXCElementSnapshot> snapshot = [self fb_standardSnapshot];
-  FBDisplaySnapshotMap *displaySnapshots = FBConfiguration.sharedInstance.currentDisplayId != nil
-    ? FBDisplaySnapshotsForTree(snapshot, NO)
-    : nil;
   return [self.class accessibilityInfoForElement:snapshot
-                                displaySnapshots:displaySnapshots];
+                                displaySnapshots:FBDisplaySnapshotsForTree(snapshot, NO)];
 }
 
 + (FBXCElementSnapshotWrapper *)fb_geometrySnapshotForElement:(id<FBXCElementSnapshot>)snapshot
