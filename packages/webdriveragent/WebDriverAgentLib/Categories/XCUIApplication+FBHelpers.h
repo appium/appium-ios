@@ -50,15 +50,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSDictionary *)fb_accessibilityTree;
 
 /**
- Return application elements accessibility tree in form of nested dictionaries.
- Only `rect` is display-corrected (when a display is selected on SpringBoard);
- accessibility and visibility filtering use the raw snapshot.
-
- @param includeRect Whether to include each element's `rect` dictionary (`x`, `y`, `width`, `height`) in the output.
- */
-- (NSDictionary *)fb_accessibilityTreeWithRect:(BOOL)includeRect;
-
-/**
  Return application elements tree in a form of xml string
  with default options.
 

@@ -8,13 +8,9 @@
 
 #import <XCTest/XCTest.h>
 
-#import "FBDebugCommands.h"
 #import "FBDisplayGeometry.h"
-#import "FBResponsePayload.h"
-#import "FBRouteRequest-Private.h"
 #import "FBSnapshotTreeDouble.h"
 #import "FBXCElementSnapshotWrapper.h"
-#import "RouteResponse.h"
 #import "XCTestPrivateSymbols.h"
 #import "XCUIApplication+FBHelpers.h"
 #import "XCUIElement+FBWebDriverAttributes.h"
@@ -25,34 +21,7 @@
                              recursive:(BOOL)recursive
                     excludedAttributes:(NSSet<NSString *> *)excludedAttributes;
 + (NSDictionary *)accessibilityInfoForElement:(id<FBXCElementSnapshot>)snapshot
-                             displaySnapshots:(FBDisplaySnapshotMap *)displaySnapshots
-                                  includeRect:(BOOL)includeRect;
-@end
-
-@interface FBDebugCommands (FBDebugCommandsUnitTests)
-+ (id<FBResponsePayload>)handleGetAccessibleSourceCommand:(FBRouteRequest *)request;
-@end
-
-@interface FBTestAccessibleSourceApplication : NSObject
-@property (nonatomic, assign) NSUInteger callCount;
-@property (nonatomic, assign) BOOL lastIncludeRect;
-- (NSDictionary *)fb_accessibilityTreeWithRect:(BOOL)includeRect;
-@end
-
-@implementation FBTestAccessibleSourceApplication
-- (NSDictionary *)fb_accessibilityTreeWithRect:(BOOL)includeRect
-{
-  self.callCount++;
-  self.lastIncludeRect = includeRect;
-  return @{@"includeRect": @(includeRect)};
-}
-@end
-
-@interface FBTestAccessibleSourceSession : NSObject
-@property (nonatomic, strong) id activeApplication;
-@end
-
-@implementation FBTestAccessibleSourceSession
+                             displaySnapshots:(FBDisplaySnapshotMap *)displaySnapshots;
 @end
 
 @interface XCUIApplicationHelpersTests : XCTestCase
@@ -215,18 +184,8 @@
   FBDisplaySnapshotMap *displaySnapshots = [NSMapTable strongToStrongObjectsMapTable];
   [displaySnapshots setObject:containerCounterpart forKey:container];
 
-  NSDictionary *treeWithoutRect = [XCUIApplication accessibilityInfoForElement:root
-                                                              displaySnapshots:displaySnapshots
-                                                                   includeRect:NO];
-  XCTAssertNotNil(treeWithoutRect);
-  XCTAssertNil([self findNodeNamed:@"Hidden" inTree:treeWithoutRect]);
-  [self visitNodes:treeWithoutRect block:^(NSDictionary *node) {
-    XCTAssertNil(node[@"rect"], @"'rect' must be omitted when includeRect is NO");
-  }];
-
   NSDictionary *treeWithRect = [XCUIApplication accessibilityInfoForElement:root
-                                                           displaySnapshots:displaySnapshots
-                                                                includeRect:YES];
+                                                           displaySnapshots:displaySnapshots];
   NSDictionary *sourceTree = [XCUIApplication dictionaryForElement:root
                                                   displaySnapshots:displaySnapshots
                                                          recursive:YES
@@ -236,7 +195,7 @@
   XCTAssertEqualObjects([self findNodeNamed:@"Container" inTree:treeWithRect][@"rect"],
                         (@{@"x": @400, @"y": @10, @"width": @200, @"height": @200}));
   [self visitNodes:treeWithRect block:^(NSDictionary *node) {
-    XCTAssertNotNil(node[@"rect"], @"'rect' must be present when includeRect is YES");
+    XCTAssertNotNil(node[@"rect"], @"'rect' must be present");
     NSDictionary *sourceNode = [self findNodeNamed:node[@"name"] inTree:sourceTree];
     XCTAssertEqualObjects(node[@"rect"], sourceNode[@"rect"],
                           @"'rect' must match /source for '%@'", node[@"name"]);
@@ -257,55 +216,9 @@
                                                          recursive:NO
                                                 excludedAttributes:nil];
   NSDictionary *accessibleNode = [XCUIApplication accessibilityInfoForElement:button
-                                                             displaySnapshots:matches
-                                                                  includeRect:YES];
+                                                             displaySnapshots:matches];
   XCTAssertEqualObjects(accessibleNode[@"rect"], sourceNode[@"rect"]);
   XCTAssertEqualObjects(accessibleNode[@"rect"], (@{@"x": @0, @"y": @0, @"width": @390, @"height": @844}));
-
-  NSDictionary *withoutRect = [XCUIApplication accessibilityInfoForElement:button
-                                                          displaySnapshots:matches
-                                                               includeRect:NO];
-  XCTAssertNil(withoutRect[@"rect"]);
-}
-
-- (NSDictionary *)accessibleSourceResponseWithParameters:(NSDictionary *)parameters
-                                             application:(FBTestAccessibleSourceApplication *)app
-{
-  FBTestAccessibleSourceSession *session = [FBTestAccessibleSourceSession new];
-  session.activeApplication = app;
-  FBRouteRequest *request = [FBRouteRequest routeRequestWithURL:[NSURL URLWithString:@"http://localhost:8100/wda/accessibleSource"]
-                                                     parameters:parameters
-                                                      arguments:@{}];
-  request.session = (FBSession *)session;
-  RouteResponse *response = [RouteResponse new];
-  [[FBDebugCommands handleGetAccessibleSourceCommand:request] dispatchWithResponse:response];
-  return [NSJSONSerialization JSONObjectWithData:response.responseData options:0 error:nil];
-}
-
-- (void)testAccessibleSourceCommandIncludeRectParsing
-{
-  for (NSDictionary *params in @[@{}, @{@"include_rect": @"true"}, @{@"include_rect": @"TRUE"}, @{@"include_rect": @"1"}]) {
-    FBTestAccessibleSourceApplication *app = [FBTestAccessibleSourceApplication new];
-    NSDictionary *body = [self accessibleSourceResponseWithParameters:params application:app];
-    XCTAssertEqual(app.callCount, 1u);
-    XCTAssertTrue(app.lastIncludeRect);
-    XCTAssertEqualObjects(body[@"value"], @{@"includeRect": @YES});
-  }
-
-  for (NSDictionary *params in @[@{@"include_rect": @"false"}, @{@"include_rect": @"FALSE"}, @{@"include_rect": @"0"}]) {
-    FBTestAccessibleSourceApplication *app = [FBTestAccessibleSourceApplication new];
-    NSDictionary *body = [self accessibleSourceResponseWithParameters:params application:app];
-    XCTAssertEqual(app.callCount, 1u);
-    XCTAssertFalse(app.lastIncludeRect);
-    XCTAssertEqualObjects(body[@"value"], @{@"includeRect": @NO});
-  }
-
-  for (NSString *invalid in @[@"", @"yes", @"True ", @"2"]) {
-    FBTestAccessibleSourceApplication *app = [FBTestAccessibleSourceApplication new];
-    NSDictionary *body = [self accessibleSourceResponseWithParameters:@{@"include_rect": invalid} application:app];
-    XCTAssertEqual(app.callCount, 0u);
-    XCTAssertEqualObjects(body[@"value"][@"error"], @"invalid argument");
-  }
 }
 
 @end

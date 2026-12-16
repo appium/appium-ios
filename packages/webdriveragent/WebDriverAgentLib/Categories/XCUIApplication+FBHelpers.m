@@ -212,18 +212,12 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
 
 - (NSDictionary *)fb_accessibilityTree
 {
-  return [self fb_accessibilityTreeWithRect:YES];
-}
-
-- (NSDictionary *)fb_accessibilityTreeWithRect:(BOOL)includeRect
-{
   id<FBXCElementSnapshot> snapshot = [self fb_standardSnapshot];
-  FBDisplaySnapshotMap *displaySnapshots = (includeRect && FBConfiguration.sharedInstance.currentDisplayId != nil)
+  FBDisplaySnapshotMap *displaySnapshots = FBConfiguration.sharedInstance.currentDisplayId != nil
     ? FBDisplaySnapshotsForTree(snapshot, NO)
     : nil;
   return [self.class accessibilityInfoForElement:snapshot
-                                displaySnapshots:displaySnapshots
-                                     includeRect:includeRect];
+                                displaySnapshots:displaySnapshots];
 }
 
 + (FBXCElementSnapshotWrapper *)fb_geometrySnapshotForElement:(id<FBXCElementSnapshot>)snapshot
@@ -353,7 +347,6 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
 
 + (NSDictionary *)accessibilityInfoForElement:(id<FBXCElementSnapshot>)snapshot
                              displaySnapshots:(nullable FBDisplaySnapshotMap *)displaySnapshots
-                                  includeRect:(BOOL)includeRect
 {
   FBXCElementSnapshotWrapper *wrappedSnapshot = [FBXCElementSnapshotWrapper ensureWrapped:snapshot];
   BOOL isAccessible = [wrappedSnapshot isWDAccessible];
@@ -371,8 +364,7 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
     for (id<FBXCElementSnapshot> childSnapshot in snapshot.children) {
       @autoreleasepool {
         NSDictionary *childInfo = [self accessibilityInfoForElement:childSnapshot
-                                                   displaySnapshots:displaySnapshots
-                                                        includeRect:includeRect];
+                                                   displaySnapshots:displaySnapshots];
         if ([childInfo count]) {
           [children addObject: childInfo];
         }
@@ -386,12 +378,10 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
     info[@"type"] = [FBElementTypeTransformer shortStringWithElementType:snapshot.elementType];
     info[@"rawIdentifier"] = FBValueOrNull([snapshot.identifier isEqual:@""] ? nil : snapshot.identifier);
     info[@"name"] = FBValueOrNull(wrappedSnapshot.wdName);
-    if (includeRect) {
-      FBXCElementSnapshotWrapper *geometry = [self fb_geometrySnapshotForElement:snapshot
-                                                                 wrappedSnapshot:wrappedSnapshot
-                                                                displaySnapshots:displaySnapshots];
-      info[@"rect"] = geometry.wdRect;
-    }
+    FBXCElementSnapshotWrapper *geometry = [self fb_geometrySnapshotForElement:snapshot
+                                                               wrappedSnapshot:wrappedSnapshot
+                                                              displaySnapshots:displaySnapshots];
+    info[@"rect"] = geometry.wdRect;
   } else {
     return nil;
   }

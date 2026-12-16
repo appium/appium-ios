@@ -74,22 +74,8 @@ static NSString *const SOURCE_FORMAT_DESCRIPTION = @"description";
 + (id<FBResponsePayload>)handleGetAccessibleSourceCommand:(FBRouteRequest *)request
 {
   // This method might be called without session
-  NSString *includeRectParam = request.parameters[@"include_rect"];
-  BOOL includeRect = YES;
-  if (nil != includeRectParam) {
-    if ([includeRectParam caseInsensitiveCompare:@"true"] == NSOrderedSame ||
-        [includeRectParam isEqualToString:@"1"]) {
-      includeRect = YES;
-    } else if ([includeRectParam caseInsensitiveCompare:@"false"] == NSOrderedSame ||
-               [includeRectParam isEqualToString:@"0"]) {
-      includeRect = NO;
-    } else {
-      return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:[NSString stringWithFormat:@"Invalid 'include_rect' value '%@'. Only 'true', 'false', '1', and '0' are supported.", includeRectParam]
-                                                                         traceback:nil]);
-    }
-  }
   XCUIApplication *application = request.session.activeApplication ?: XCUIApplication.fb_activeApplication;
-  return FBResponseWithObject([application fb_accessibilityTreeWithRect:includeRect] ?: @{});
+  return FBResponseWithObject(application.fb_accessibilityTree ?: @{});
 }
 
 @end
