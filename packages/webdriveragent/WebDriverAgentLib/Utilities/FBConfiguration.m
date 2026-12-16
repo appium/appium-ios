@@ -7,7 +7,6 @@
  */
 
 #import "FBConfiguration.h"
-#import "FBAlertFilter-Private.h"
 
 #import "AXSettings.h"
 #import "UIKeyboardImpl.h"
@@ -35,27 +34,8 @@ static NSString *const FBKeyboardAutocorrectionKey = @"KeyboardAutocorrection";
 static NSString *const FBKeyboardPredictionKey = @"KeyboardPrediction";
 static NSString *const axSettingsClassName = @"AXSettings";
 
-// Publish the setting and its compiled predicate in a single atomic assignment.
-@interface FBAlertFilter : NSObject
-@property (nonatomic, copy, readonly) NSString *format;
-@property (nonatomic, copy, readonly, nullable) NSPredicate *predicate;
-- (instancetype)initWithFormat:(NSString *)format;
-@end
-
-@implementation FBAlertFilter
-- (instancetype)initWithFormat:(NSString *)format
-{
-  if ((self = [super init])) {
-    _format = [format copy];
-    _predicate = [NSPredicate fb_alertPredicateWithFormat:_format];
-  }
-  return self;
-}
-@end
-
 @interface FBConfiguration ()
 
-@property (atomic, strong) FBAlertFilter *alertFilter;
 @property (atomic, strong) NSNumber *maxTypingFrequencyOverride;
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
 @property (atomic, assign) UIInterfaceOrientation screenshotOrientationStorage;
@@ -64,24 +44,6 @@ static NSString *const axSettingsClassName = @"AXSettings";
 @end
 
 @implementation FBConfiguration
-
-- (void)configureAutoAlertIgnorePredicate:(NSString *)format
-{
-  if (![format isKindOfClass:NSString.class]) {
-    [NSException raise:NSInvalidArgumentException format:@"autoAlertIgnorePredicate must be a string"];
-  }
-  self.alertFilter = [[FBAlertFilter alloc] initWithFormat:format];
-}
-
-- (NSString *)autoAlertIgnorePredicateString
-{
-  return self.alertFilter.format;
-}
-
-- (NSPredicate *)autoAlertIgnorePredicate
-{
-  return self.alertFilter.predicate;
-}
 
 + (instancetype)sharedInstance
 {
@@ -398,7 +360,6 @@ static NSString *const axSettingsClassName = @"AXSettings";
   self.acceptAlertButtonSelector = @"";
   self.dismissAlertButtonSelector = @"";
   self.autoClickAlertSelector = @"";
-  [self configureAutoAlertIgnorePredicate:@""];
   self.waitForIdleTimeout = 10.;
   self.animationCoolOffTimeout = 2.;
   self.accessibilityDeadline = 0.;

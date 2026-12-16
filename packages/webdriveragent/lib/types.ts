@@ -27,7 +27,7 @@ export interface WDASettings {
    * NSPredicate comparing alert snapshot attributes, e.g. `type == 'XCUIElementTypeSheet'`.
    * Compare type, name, label, value (text) or raw identifier with a string using
    * ==, !=, BEGINSWITH, ENDSWITH, CONTAINS or IN with a list of strings.
-   * Boolean attributes such as enabled support == and != with true or false.
+   * Only enabled and selected support == and != with true or false.
    * Combine direct comparisons with AND, OR and NOT. Nested paths and MATCHES are unsupported.
    * Matches skip automatic handling. An empty string (default) disables filtering.
    */

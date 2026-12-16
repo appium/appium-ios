@@ -8,11 +8,12 @@
 
 #import <WebDriverAgentLib/FBSession.h>
 
-@class FBElementCache;
+@class FBElementCache, FBAlertFilter;
 
 NS_ASSUME_NONNULL_BEGIN
 
 @interface FBSession ()
+@property (atomic, strong, nullable) FBAlertFilter *alertFilter;
 @property (nonatomic, copy, readwrite) NSString *identifier;
 @property (nonatomic, strong, readwrite) FBElementCache *elementCache;
 

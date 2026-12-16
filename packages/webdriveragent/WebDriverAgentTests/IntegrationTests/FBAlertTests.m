@@ -11,6 +11,7 @@
 #import <WebDriverAgentLib/FBAlert.h>
 #import <XCTest/XCTest.h>
 
+#import "FBAlertFilter.h"
 #import "FBConfiguration.h"
 #import "FBElementCache.h"
 #import "FBExceptions.h"
@@ -263,18 +264,13 @@
 - (void)testAlertFilterMatchesRawIdentifier
 {
   [self showApplicationAlert];
-  FBConfiguration *config = FBConfiguration.sharedInstance;
-  NSString *previous = config.autoAlertIgnorePredicateString;
-  @try {
-    FBAlert *alert = [FBAlert alertWithApplication:self.testedApplication];
-    [config configureAutoAlertIgnorePredicate:@"identifier == 'Magic'"];
-    XCTAssertFalse([alert matchesPredicate:config.autoAlertIgnorePredicate]);
-    [config configureAutoAlertIgnorePredicate:@"identifier == 'integration-alert'"];
-    XCTAssertTrue([alert matchesPredicate:config.autoAlertIgnorePredicate]);
-    XCTAssertNoThrow([alert accept]);
-  } @finally {
-    [config configureAutoAlertIgnorePredicate:previous];
-  }
+  FBAlert *alert = [FBAlert alertWithApplication:self.testedApplication];
+  FBAlertFilter *title = [FBAlertFilter filterWithFormat:@"identifier == 'Magic'" error:NULL];
+  FBAlertFilter *identifier = [FBAlertFilter filterWithFormat:@"identifier == 'integration-alert'" error:NULL];
+  XCTAssertNotNil(title);
+  XCTAssertFalse([title shouldIgnoreAlert:alert]);
+  XCTAssertTrue([identifier shouldIgnoreAlert:alert]);
+  XCTAssertNoThrow([alert accept]);
 }
 
 - (void)testMatchingSheetCanStillBeAcceptedManually
@@ -282,17 +278,11 @@
   XCTSkipIf(UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPhone,
             @"The sheet fixture is a popover on iPad");
   [self showApplicationSheet];
-  FBConfiguration *config = FBConfiguration.sharedInstance;
-  NSString *previous = config.autoAlertIgnorePredicateString;
-  @try {
-    [config configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeSheet'"];
-    FBAlert *sheet = [FBAlert alertWithApplication:self.testedApplication];
-    XCTAssertTrue([sheet matchesPredicate:config.autoAlertIgnorePredicate]);
-    XCTAssertNoThrow([sheet accept]);
-    FBAssertWaitTillBecomesTrue(self.testedApplication.sheets.count == 0);
-  } @finally {
-    [config configureAutoAlertIgnorePredicate:previous];
-  }
+  FBAlertFilter *filter = [FBAlertFilter filterWithFormat:@"type == 'XCUIElementTypeSheet'" error:NULL];
+  FBAlert *sheet = [FBAlert alertWithApplication:self.testedApplication];
+  XCTAssertTrue([filter shouldIgnoreAlert:sheet]);
+  XCTAssertNoThrow([sheet accept]);
+  FBAssertWaitTillBecomesTrue(self.testedApplication.sheets.count == 0);
 }
 
 - (void)testAlertText

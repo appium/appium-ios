@@ -10,9 +10,13 @@
 
 #import "FBAlert.h"
 
+@class FBAlertFilter;
+
 NS_ASSUME_NONNULL_BEGIN
 
 @interface FBAlertsMonitor ()
+
+@property (nonatomic, copy, nullable) FBAlertFilter * _Nullable (^filterProvider)(void);
 
 - (void)pollAlerts:(NSArray<FBAlert *> *)alerts limitedAccessAlert:(FBAlert * _Nullable (^)(void))fallback;
 

@@ -69,53 +69,6 @@
   XCTAssertEqual(FBConfiguration.sharedInstance.httpRequestBodySizeLimit, 1024ull);
 }
 
-- (void)testSessionResetClearsAutoAlertIgnorePredicate
-{
-  FBConfiguration *config = FBConfiguration.sharedInstance;
-  [config configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeSheet'"];
-  XCTAssertNotNil(config.autoAlertIgnorePredicate);
-  [config resetSessionSettings];
-  XCTAssertEqualObjects(config.autoAlertIgnorePredicateString, @"");
-  XCTAssertNil(config.autoAlertIgnorePredicate);
-}
-
-- (void)testAlertFilterUsesDocumentedStringAndBooleanComparisons
-{
-  FBConfiguration *config = FBConfiguration.sharedInstance;
-  NSString *previous = config.autoAlertIgnorePredicateString;
-  @try {
-    [config configureAutoAlertIgnorePredicate:@"enabled == true AND value BEGINSWITH '5'"];
-    NSDictionary *snapshot = @{@"isWDEnabled": @YES, @"wdValue": @"50"};
-    XCTAssertTrue([config.autoAlertIgnorePredicate evaluateWithObject:snapshot]);
-    XCTAssertThrows([config configureAutoAlertIgnorePredicate:@"value > 5"]);
-    XCTAssertThrows([config configureAutoAlertIgnorePredicate:@"enabled CONTAINS 'yes'"]);
-    XCTAssertThrows([config configureAutoAlertIgnorePredicate:@"label == name.length"]);
-  } @finally {
-    [config configureAutoAlertIgnorePredicate:previous];
-  }
-}
-
-- (void)testInvalidAlertComparisonsKeepPreviousFilter
-{
-  FBConfiguration *config = FBConfiguration.sharedInstance;
-  NSString *valid = @"identifier == 'choice' OR type IN {'XCUIElementTypeAlert', 'XCUIElementTypeSheet'}";
-  @try {
-    [config configureAutoAlertIgnorePredicate:valid];
-    NSPredicate *previous = config.autoAlertIgnorePredicate;
-    XCTAssertTrue([previous evaluateWithObject:@{@"identifier": @"choice"}]);
-    for (NSString *invalid in @[@"label > 5", @"type == 'XCUIElementTypeAlert' OR label > 5",
-                                @"FUNCTION(unknown, 'lowercaseString') == 'x'",
-                                @"SUBQUERY(unknown, $x, $x == 1).@count > 0"]) {
-      XCTAssertThrowsSpecificNamed([config configureAutoAlertIgnorePredicate:invalid],
-                                   NSException, NSInvalidArgumentException);
-      XCTAssertEqualObjects(config.autoAlertIgnorePredicateString, valid);
-      XCTAssertEqualObjects(config.autoAlertIgnorePredicate, previous);
-    }
-  } @finally {
-    [config configureAutoAlertIgnorePredicate:@""];
-  }
-}
-
 - (void)testSessionResetClearsCurrentDisplay
 {
   FBConfiguration.sharedInstance.currentDisplayId = @1;

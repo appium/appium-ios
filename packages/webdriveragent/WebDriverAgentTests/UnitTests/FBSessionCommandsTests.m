@@ -10,7 +10,8 @@
 #import <objc/runtime.h>
 
 #import "FBCapabilities.h"
-#import "FBConfiguration.h"
+#import "FBAlertFilter.h"
+#import "FBSession-Private.h"
 #import "FBSettings.h"
 #import "FBCustomCommands.h"
 #import "FBReflectionUtils.h"
@@ -337,9 +338,6 @@ static BOOL FBIsBoolean(id value)
   }];
   // Skips the private keyboard API, which this test does not cover
   NSString *filter = @"type == 'XCUIElementTypeSheet'";
-  [self addTeardownBlock:^{
-    [FBConfiguration.sharedInstance configureAutoAlertIgnorePredicate:@""];
-  }];
   NSDictionary *capabilities = @{
     FB_CAP_FORCE_SIMULATOR_SOFTWARE_KEYBOARD_PRESENCE: @NO,
     FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE: filter,
@@ -348,15 +346,15 @@ static BOOL FBIsBoolean(id value)
                                    arguments:@{@"capabilities": @{@"alwaysMatch": capabilities}}
                                      session:nil];
   NSDictionary *value = [self valueOfSuccessfulResponse:response message:@"/session without bundleId"];
-  XCTAssertEqualObjects(FBConfiguration.sharedInstance.autoAlertIgnorePredicateString, filter);
-  XCTAssertNotNil(FBConfiguration.sharedInstance.autoAlertIgnorePredicate);
+  XCTAssertEqualObjects(FBSession.activeSession.alertFilter.format, filter);
   XCTAssertNotNil(FBSession.activeSession.identifier);
   XCTAssertEqualObjects(value[@"sessionId"], FBSession.activeSession.identifier);
 }
 
 - (void)testCreateSessionRejectsInvalidInitialAlertFilter
 {
-  for (id invalid in @[@"type ==", @42, @"label performSelector: 'x'", @"label.length == 3"]) {
+  for (id invalid in @[@"type ==", @42, @"label performSelector: 'x'", @"label.length == 3",
+                       @"TRUEPREDICATE", @"FALSEPREDICATE", @"label == 'a' AND TRUEPREDICATE"]) {
     NSDictionary *caps = @{
       FB_CAP_FORCE_SIMULATOR_SOFTWARE_KEYBOARD_PRESENCE: @NO,
       FB_SETTING_DEFAULT_ALERT_ACTION: @"accept",
@@ -367,7 +365,6 @@ static BOOL FBIsBoolean(id value)
                                        session:nil];
     XCTAssertEqualObjects([self errorOf:response], @"session not created");
     XCTAssertNil(FBSession.activeSession);
-    XCTAssertNil(FBConfiguration.sharedInstance.autoAlertIgnorePredicate);
   }
 }
 

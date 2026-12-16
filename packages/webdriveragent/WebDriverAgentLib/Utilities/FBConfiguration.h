@@ -280,24 +280,6 @@ typedef NS_ENUM(NSInteger, FBConfigurationKeyboardPreference) {
 @property (atomic, copy, nullable) NSString *autoClickAlertSelector;
 
 /**
- Original filter string and compiled predicate. Only the enabled alerts monitor uses this
- filter. Compare type, name, label, value or raw identifier with strings using ==, !=,
- BEGINSWITH, ENDSWITH, CONTAINS or IN with a string list. Boolean attributes support
- == and != with true or false. Only direct attributes are supported.
- A match skips both autoClickAlertSelector and defaultAlertAction for the current tick.
- An empty string disables filtering. Manual alert commands are unaffected.
- */
-@property (atomic, copy, readonly) NSString *autoAlertIgnorePredicateString;
-@property (atomic, copy, readonly, nullable) NSPredicate *autoAlertIgnorePredicate;
-
-/**
- Compiles the filter before replacing the current setting.
- @param format The predicate string to evaluate against detected alerts.
- @throws NSInvalidArgumentException if parsing, attribute mapping or comparison validation fails.
- */
-- (void)configureAutoAlertIgnorePredicate:(NSString *)format;
-
-/**
  * Whether to use HIDEvent for text clear.
  * By default this is enabled and HIDEvent is used for text clear.
  */

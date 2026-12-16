@@ -133,6 +133,7 @@
 		2441D42EAC1D00FBB870B129 /* LRUCache.m in Sources */ = {isa = PBXBuildFile; fileRef = 71414ED22670A1ED003A8C5D /* LRUCache.m */; };
 		2454D9F21CF469B983946C79 /* FBXCElementSnapshotWrapper+Helpers.h in Headers */ = {isa = PBXBuildFile; fileRef = 13DE7A59287CA444003243C6 /* FBXCElementSnapshotWrapper+Helpers.h */; };
 		24ACBA685BA25B69FB1591F2 /* FBAlertsMonitor.m in Sources */ = {isa = PBXBuildFile; fileRef = 719CD8F72126C78F00C7D0C2 /* FBAlertsMonitor.m */; };
+		2277E1673CBB438FB3585167 /* FBAlertFilter.m in Sources */ = {isa = PBXBuildFile; fileRef = 3FD7D185884E46A988231034 /* FBAlertFilter.m */; };
 		24BB9F6DBFBCEB5839984180 /* XCTElementSnapshotProvider-Protocol.h in Headers */ = {isa = PBXBuildFile; fileRef = EC8B17452E38AA1AE03AE251 /* XCTElementSnapshotProvider-Protocol.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		2591714E3B2C31C6DF08CBAB /* XCUIRemoteDeviceRunner-Protocol.h in Headers */ = {isa = PBXBuildFile; fileRef = F2034DFA5DEC7D26F32590EF /* XCUIRemoteDeviceRunner-Protocol.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		2596817CFC1D72E8558555DF /* FBExceptions.h in Headers */ = {isa = PBXBuildFile; fileRef = 71F5BE4D252F14EB00EE9EBA /* FBExceptions.h */; };
@@ -214,6 +215,7 @@
 		45C57D95F5661023AD97D831 /* FBAlertsMonitor.h in Headers */ = {isa = PBXBuildFile; fileRef = 719CD8F62126C78F00C7D0C2 /* FBAlertsMonitor.h */; };
 		B03BAD792B86459F99E92C3A /* FBAlertsMonitor-Private.h in Headers */ = {isa = PBXBuildFile; fileRef = 591730EBE9FB4D38AAFFD6C0 /* FBAlertsMonitor-Private.h */; };
 		DAC61FB42A224013A491E784 /* FBAlertFilter-Private.h in Headers */ = {isa = PBXBuildFile; fileRef = E3AEF03D575246B1B283A182 /* FBAlertFilter-Private.h */; };
+		F96BA52175114BFC9C092925 /* FBAlertFilter.h in Headers */ = {isa = PBXBuildFile; fileRef = 9B0A268D3A3545648817DF99 /* FBAlertFilter.h */; };
 		462DA317CCA9DBE4F249516B /* FBAlert.h in Headers */ = {isa = PBXBuildFile; fileRef = AD6C26921CF2379700F8B5FF /* FBAlert.h */; };
 		46AEB32485B508AF1D9B8CE2 /* XCUIApplication+FBTouchAction.h in Headers */ = {isa = PBXBuildFile; fileRef = 71BD20711F86116100B36EC2 /* XCUIApplication+FBTouchAction.h */; };
 		46C54343FB83AD3AFC6CFCD4 /* FBTCPSocket.m in Sources */ = {isa = PBXBuildFile; fileRef = 715557D2211DBCE700613B26 /* FBTCPSocket.m */; };
@@ -310,6 +312,7 @@
 		641EE5EE2240C5CA00173FCB /* NSString+FBVisualLength.m in Sources */ = {isa = PBXBuildFile; fileRef = EE0D1F601EBCDCF7006A3123 /* NSString+FBVisualLength.m */; };
 		641EE5EF2240C5CA00173FCB /* FBRunLoopSpinner.m in Sources */ = {isa = PBXBuildFile; fileRef = EEE9B4711CD02B88009D2030 /* FBRunLoopSpinner.m */; };
 		641EE5F02240C5CA00173FCB /* FBAlertsMonitor.m in Sources */ = {isa = PBXBuildFile; fileRef = 719CD8F72126C78F00C7D0C2 /* FBAlertsMonitor.m */; };
+		A5B881BB24044A1EB97418AA /* FBAlertFilter.m in Sources */ = {isa = PBXBuildFile; fileRef = 3FD7D185884E46A988231034 /* FBAlertFilter.m */; };
 		641EE5F12240C5CA00173FCB /* FBClassChainQueryParser.m in Sources */ = {isa = PBXBuildFile; fileRef = 71A7EAF81E224648001DA4F2 /* FBClassChainQueryParser.m */; };
 		641EE5F22240C5CA00173FCB /* NSPredicate+FBFormat.m in Sources */ = {isa = PBXBuildFile; fileRef = 71A224E41DE2F56600844D55 /* NSPredicate+FBFormat.m */; };
 		641EE5F42240C5CA00173FCB /* XCUIDevice+FBRotation.m in Sources */ = {isa = PBXBuildFile; fileRef = EEE3763E1D59F81400ED88DD /* XCUIDevice+FBRotation.m */; };
@@ -380,6 +383,7 @@
 		641EE63B2240C5CA00173FCB /* FBAlertsMonitor.h in Headers */ = {isa = PBXBuildFile; fileRef = 719CD8F62126C78F00C7D0C2 /* FBAlertsMonitor.h */; };
 		EF6E56B549BE4F54BB825E23 /* FBAlertsMonitor-Private.h in Headers */ = {isa = PBXBuildFile; fileRef = 591730EBE9FB4D38AAFFD6C0 /* FBAlertsMonitor-Private.h */; };
 		45BEFA73B365464183110224 /* FBAlertFilter-Private.h in Headers */ = {isa = PBXBuildFile; fileRef = E3AEF03D575246B1B283A182 /* FBAlertFilter-Private.h */; };
+		3F1FC5862A4743318921A38D /* FBAlertFilter.h in Headers */ = {isa = PBXBuildFile; fileRef = 9B0A268D3A3545648817DF99 /* FBAlertFilter.h */; };
 		641EE63D2240C5CA00173FCB /* FBSession.h in Headers */ = {isa = PBXBuildFile; fileRef = EE9AB78A1CAEDF0C008C271F /* FBSession.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		641EE63F2240C5CA00173FCB /* FBTouchActionCommands.h in Headers */ = {isa = PBXBuildFile; fileRef = 71241D791FAE3D2500B9559F /* FBTouchActionCommands.h */; };
 		641EE6402240C5CA00173FCB /* FBTouchIDCommands.h in Headers */ = {isa = PBXBuildFile; fileRef = EE9AB7621CAEDF0C008C271F /* FBTouchIDCommands.h */; };
@@ -669,7 +673,9 @@
 		719CD8F82126C78F00C7D0C2 /* FBAlertsMonitor.h in Headers */ = {isa = PBXBuildFile; fileRef = 719CD8F62126C78F00C7D0C2 /* FBAlertsMonitor.h */; };
 		E1D606F3D7F74104B6C79F0A /* FBAlertsMonitor-Private.h in Headers */ = {isa = PBXBuildFile; fileRef = 591730EBE9FB4D38AAFFD6C0 /* FBAlertsMonitor-Private.h */; };
 		C8ACD1D76668445FA7A39BB9 /* FBAlertFilter-Private.h in Headers */ = {isa = PBXBuildFile; fileRef = E3AEF03D575246B1B283A182 /* FBAlertFilter-Private.h */; };
+		258DE5C532094971B8868988 /* FBAlertFilter.h in Headers */ = {isa = PBXBuildFile; fileRef = 9B0A268D3A3545648817DF99 /* FBAlertFilter.h */; };
 		719CD8F92126C78F00C7D0C2 /* FBAlertsMonitor.m in Sources */ = {isa = PBXBuildFile; fileRef = 719CD8F72126C78F00C7D0C2 /* FBAlertsMonitor.m */; };
+		2691BA697D944E229CBEB5CD /* FBAlertFilter.m in Sources */ = {isa = PBXBuildFile; fileRef = 3FD7D185884E46A988231034 /* FBAlertFilter.m */; };
 		719CD8FC2126C88B00C7D0C2 /* XCUIApplication+FBAlert.h in Headers */ = {isa = PBXBuildFile; fileRef = 719CD8FA2126C88B00C7D0C2 /* XCUIApplication+FBAlert.h */; };
 		719CD8FD2126C88B00C7D0C2 /* XCUIApplication+FBAlert.m in Sources */ = {isa = PBXBuildFile; fileRef = 719CD8FB2126C88B00C7D0C2 /* XCUIApplication+FBAlert.m */; };
 		719CD8FF2126C90200C7D0C2 /* FBAutoAlertsHandlerTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 719CD8FE2126C90200C7D0C2 /* FBAutoAlertsHandlerTests.m */; };
@@ -1746,7 +1752,9 @@
 		719CD8F62126C78F00C7D0C2 /* FBAlertsMonitor.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FBAlertsMonitor.h; sourceTree = "<group>"; };
 		591730EBE9FB4D38AAFFD6C0 /* FBAlertsMonitor-Private.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "FBAlertsMonitor-Private.h"; sourceTree = "<group>"; };
 		E3AEF03D575246B1B283A182 /* FBAlertFilter-Private.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "FBAlertFilter-Private.h"; sourceTree = "<group>"; };
+		9B0A268D3A3545648817DF99 /* FBAlertFilter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "FBAlertFilter.h"; sourceTree = "<group>"; };
 		719CD8F72126C78F00C7D0C2 /* FBAlertsMonitor.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FBAlertsMonitor.m; sourceTree = "<group>"; };
+		3FD7D185884E46A988231034 /* FBAlertFilter.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FBAlertFilter.m; sourceTree = "<group>"; };
 		719CD8FA2126C88B00C7D0C2 /* XCUIApplication+FBAlert.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "XCUIApplication+FBAlert.h"; sourceTree = "<group>"; };
 		719CD8FB2126C88B00C7D0C2 /* XCUIApplication+FBAlert.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "XCUIApplication+FBAlert.m"; sourceTree = "<group>"; };
 		719CD8FE2126C90200C7D0C2 /* FBAutoAlertsHandlerTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FBAutoAlertsHandlerTests.m; sourceTree = "<group>"; };
@@ -2684,7 +2692,9 @@
 				719CD8F62126C78F00C7D0C2 /* FBAlertsMonitor.h */,
 				591730EBE9FB4D38AAFFD6C0 /* FBAlertsMonitor-Private.h */,
 				E3AEF03D575246B1B283A182 /* FBAlertFilter-Private.h */,
+				9B0A268D3A3545648817DF99 /* FBAlertFilter.h */,
 				719CD8F72126C78F00C7D0C2 /* FBAlertsMonitor.m */,
+				3FD7D185884E46A988231034 /* FBAlertFilter.m */,
 				714097411FAE1B0B008FB2C5 /* FBBaseActionsSynthesizer.h */,
 				7140974D1FAE20EE008FB2C5 /* FBBaseActionsSynthesizer.m */,
 				714EAA0B2673FDFE005C5B47 /* FBCapabilities.h */,
@@ -3227,6 +3237,7 @@
 				641EE63B2240C5CA00173FCB /* FBAlertsMonitor.h in Headers */,
 				EF6E56B549BE4F54BB825E23 /* FBAlertsMonitor-Private.h in Headers */,
 				45BEFA73B365464183110224 /* FBAlertFilter-Private.h in Headers */,
+				3F1FC5862A4743318921A38D /* FBAlertFilter.h in Headers */,
 				641EE63D2240C5CA00173FCB /* FBSession.h in Headers */,
 				641EE63F2240C5CA00173FCB /* FBTouchActionCommands.h in Headers */,
 				641EE6402240C5CA00173FCB /* FBTouchIDCommands.h in Headers */,
@@ -3548,6 +3559,7 @@
 				45C57D95F5661023AD97D831 /* FBAlertsMonitor.h in Headers */,
 				B03BAD792B86459F99E92C3A /* FBAlertsMonitor-Private.h in Headers */,
 				DAC61FB42A224013A491E784 /* FBAlertFilter-Private.h in Headers */,
+				F96BA52175114BFC9C092925 /* FBAlertFilter.h in Headers */,
 				FEB143DBE613795D4F8693B4 /* FBSession.h in Headers */,
 				4EEFC2F7BDC3CA343F73E71A /* FBTouchActionCommands.h in Headers */,
 				5E8ECB85C540038310F7827E /* FBTouchIDCommands.h in Headers */,
@@ -3821,6 +3833,7 @@
 				719CD8F82126C78F00C7D0C2 /* FBAlertsMonitor.h in Headers */,
 				E1D606F3D7F74104B6C79F0A /* FBAlertsMonitor-Private.h in Headers */,
 				C8ACD1D76668445FA7A39BB9 /* FBAlertFilter-Private.h in Headers */,
+				258DE5C532094971B8868988 /* FBAlertFilter.h in Headers */,
 				EE158AE41CBD456F00A3E3F0 /* FBSession.h in Headers */,
 				13DE7A55287CA1EC003243C6 /* FBXCElementSnapshotWrapper.h in Headers */,
 				F59CD6D42EF16E5E00F91287 /* XCUIElement+FBCustomActions.h in Headers */,
@@ -4653,6 +4666,7 @@
 				641EE5EE2240C5CA00173FCB /* NSString+FBVisualLength.m in Sources */,
 				641EE5EF2240C5CA00173FCB /* FBRunLoopSpinner.m in Sources */,
 				641EE5F02240C5CA00173FCB /* FBAlertsMonitor.m in Sources */,
+				A5B881BB24044A1EB97418AA /* FBAlertFilter.m in Sources */,
 				641EE5F12240C5CA00173FCB /* FBClassChainQueryParser.m in Sources */,
 				641EE5F22240C5CA00173FCB /* NSPredicate+FBFormat.m in Sources */,
 				718F49CA23087AD30045FE8B /* FBProtocolHelpers.m in Sources */,
@@ -4816,6 +4830,7 @@
 				168FCC9CDC7728709037351F /* NSString+FBVisualLength.m in Sources */,
 				BC91C1F00C54FE2115DE983F /* FBRunLoopSpinner.m in Sources */,
 				24ACBA685BA25B69FB1591F2 /* FBAlertsMonitor.m in Sources */,
+				2277E1673CBB438FB3585167 /* FBAlertFilter.m in Sources */,
 				9624FBB23087B3E9C5489888 /* FBClassChainQueryParser.m in Sources */,
 				44A9308980F99E72907DD327 /* NSPredicate+FBFormat.m in Sources */,
 				3FBA39A4D511311DB7C779F4 /* FBProtocolHelpers.m in Sources */,
@@ -4939,6 +4954,7 @@
 				EE0D1F621EBCDCF7006A3123 /* NSString+FBVisualLength.m in Sources */,
 				EEE9B4731CD02B88009D2030 /* FBRunLoopSpinner.m in Sources */,
 				719CD8F92126C78F00C7D0C2 /* FBAlertsMonitor.m in Sources */,
+				2691BA697D944E229CBEB5CD /* FBAlertFilter.m in Sources */,
 				71A7EAFA1E224648001DA4F2 /* FBClassChainQueryParser.m in Sources */,
 				13DE7A51287C46BB003243C6 /* FBXCElementSnapshot.m in Sources */,
 				71A224E61DE2F56600844D55 /* NSPredicate+FBFormat.m in Sources */,

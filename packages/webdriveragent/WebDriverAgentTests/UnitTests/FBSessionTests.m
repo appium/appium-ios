@@ -13,6 +13,7 @@
 #import "FBSettingsHandler.h"
 #import "FBSession-Private.h"
 #import "FBExceptions.h"
+#import "FBAlertFilter.h"
 #import "FBAlertFilter-Private.h"
 #import "FBAlertsMonitor-Private.h"
 #import "FBCommandStatus.h"
@@ -107,7 +108,8 @@ static id (^FBSystemApplicationLookup)(void);
   if (self.shouldThrowOnMatch) {
     [NSException raise:NSInvalidArgumentException format:@"Unexpected snapshot value"];
   }
-  return [predicate evaluateWithObject:@{@"wdType": self.snapshotType, @"wdLabel": @"Magic", @"identifier": @"choice"}];
+  return [predicate evaluateWithObject:@{@"wdType": self.snapshotType, @"wdLabel": @"Magic", @"identifier": @"choice",
+                                         @"isWDEnabled": @YES, @"isWDSelected": @NO, @"wdValue": @"50"}];
 }
 - (NSMutableArray<NSString *> *)classChains
 {
@@ -178,7 +180,6 @@ static id (^FBSystemApplicationLookup)(void);
 @property (nonatomic) BOOL shouldTerminateAppValue;
 @property (nonatomic) BOOL shouldRespectSystemAlertsValue;
 @property (nonatomic, copy) NSString *autoClickAlertSelectorValue;
-@property (nonatomic, copy) NSString *previousIgnorePredicate;
 @end
 
 @implementation FBSessionTests
@@ -191,7 +192,6 @@ static id (^FBSystemApplicationLookup)(void);
   FBConfiguration.sharedInstance.shouldTerminateApp = NO;
   self.shouldRespectSystemAlertsValue = FBConfiguration.sharedInstance.shouldRespectSystemAlerts;
   self.autoClickAlertSelectorValue = FBConfiguration.sharedInstance.autoClickAlertSelector;
-  self.previousIgnorePredicate = FBConfiguration.sharedInstance.autoAlertIgnorePredicateString;
   // Keeps -activeApplication from querying the real system application
   FBConfiguration.sharedInstance.shouldRespectSystemAlerts = NO;
   FBConfiguration.sharedInstance.autoClickAlertSelector = nil;
@@ -209,7 +209,6 @@ static id (^FBSystemApplicationLookup)(void);
   FBConfiguration.sharedInstance.shouldTerminateApp = self.shouldTerminateAppValue;
   FBConfiguration.sharedInstance.shouldRespectSystemAlerts = self.shouldRespectSystemAlertsValue;
   FBConfiguration.sharedInstance.autoClickAlertSelector = self.autoClickAlertSelectorValue;
-  [FBConfiguration.sharedInstance configureAutoAlertIgnorePredicate:self.previousIgnorePredicate];
   [super tearDown];
 }
 
@@ -406,6 +405,46 @@ static id (^FBSystemApplicationLookup)(void);
   XCTAssertFalse([[self.session valueForKey:@"isTestedApplicationExpectedToRun"] boolValue]);
 }
 
+- (FBAlertsMonitor *)alertMonitor
+{
+  FBAlertsMonitor *monitor = [FBAlertsMonitor new];
+  monitor.delegate = (id<FBAlertsMonitorDelegate>)self.session;
+  monitor.filterProvider = ^{ return self.session.alertFilter; };
+  return monitor;
+}
+
+- (void)testAlertFilterSupportsDirectSnapshotAttributes
+{
+  FBRecordingAlertDouble *alert = [FBRecordingAlertDouble new];
+  alert.snapshotType = @"XCUIElementTypeSheet";
+  for (NSString *format in @[@"enabled == true AND selected == false AND value BEGINSWITH '5'",
+                             @"identifier == 'choice' OR type IN {'XCUIElementTypeAlert', 'XCUIElementTypeSheet'}"]) {
+    FBAlertFilter *filter = [FBAlertFilter filterWithFormat:format error:NULL];
+    XCTAssertTrue([filter shouldIgnoreAlert:alert]);
+  }
+}
+
+- (void)testAlertFilterRejectsConstantLeavesAndExpensiveAttributes
+{
+  for (NSString *format in @[@"TRUEPREDICATE", @"FALSEPREDICATE", @"label == 'a' AND TRUEPREDICATE",
+                             @"NOT (FALSEPREDICATE OR enabled == true)", @"visible == true",
+                             @"hittable == true", @"accessible == true", @"wdVisible == true"]) {
+    NSString *error = nil;
+    XCTAssertNil([FBAlertFilter filterWithFormat:format error:&error], @"%@", format);
+    XCTAssertNotNil(error, @"%@", format);
+  }
+}
+
+- (void)testAlertFilterIsScopedToOneSession
+{
+  self.session.alertFilter = [FBAlertFilter filterWithFormat:@"type == 'XCUIElementTypeSheet'" error:NULL];
+  XCTAssertNotNil(self.session.alertFilter);
+  [self.session kill];
+  self.session = [FBSession initWithApplication:self.testedApplication];
+  XCTAssertNil(self.session.alertFilter);
+  XCTAssertEqualObjects([FBSettingsHandler currentSettingsForSession:self.session][FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE], @"");
+}
+
 - (void)testIgnorePredicateValidationAndClearing
 {
   NSString *key = FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE;
@@ -413,20 +452,25 @@ static id (^FBSystemApplicationLookup)(void);
   XCTAssertNil([FBSettingsHandler applySettings:@{key: valid} toSession:self.session]);
   for (id invalid in @[@"type ==", @"unknownAttribute == 1", @"label > 5", @42,
                        @"label performSelector: 'x'", @"label.length == 3", @"label MATCHES '.*'",
-                       @"type == 'XCUIElementTypeSheet' OR label.class.description == 'x'"]) {
+                       @"type == 'XCUIElementTypeSheet' OR label.class.description == 'x'",
+                       @"TRUEPREDICATE", @"FALSEPREDICATE", @"label == 'a' AND TRUEPREDICATE",
+                       @"visible == true", @"hittable == true", @"accessible == true",
+                       @"value > 5", @"enabled CONTAINS 'yes'", @"label == name.length",
+                       @"type == 'XCUIElementTypeAlert' OR label > 5",
+                       @"FUNCTION(unknown, 'lowercaseString') == 'x'",
+                       @"SUBQUERY(unknown, $x, $x == 1).@count > 0"]) {
     FBCommandStatus *status = [FBSettingsHandler applySettings:@{key: invalid} toSession:self.session];
     XCTAssertEqualObjects(status.error, @"invalid argument");
     XCTAssertEqualObjects([FBSettingsHandler currentSettingsForSession:self.session][key], valid);
   }
   XCTAssertNil([FBSettingsHandler applySettings:@{key: NSNull.null} toSession:self.session]);
   XCTAssertEqualObjects([FBSettingsHandler currentSettingsForSession:self.session][key], @"");
-  XCTAssertNil(FBConfiguration.sharedInstance.autoAlertIgnorePredicate);
+  XCTAssertNil(self.session.alertFilter);
 }
 
 - (void)testSheetFilterAcrossMonitorPolls
 {
-  FBAlertsMonitor *monitor = [FBAlertsMonitor new];
-  monitor.delegate = (id<FBAlertsMonitorDelegate>)self.session;
+  FBAlertsMonitor *monitor = [self alertMonitor];
   self.session.defaultAlertAction = @"accept";
   FBRecordingAlertDouble *sheet = [FBRecordingAlertDouble new];
   sheet.snapshotType = @"XCUIElementTypeSheet";
@@ -435,24 +479,24 @@ static id (^FBSystemApplicationLookup)(void);
     [monitor pollAlerts:@[sheet] limitedAccessAlert:^FBAlert *{ return nil; }];
   };
 
-  [config configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeSheet'"];
+  self.session.alertFilter = [FBAlertFilter filterWithFormat:@"type == 'XCUIElementTypeSheet'" error:NULL];
   poll();
   poll();
   XCTAssertEqual(sheet.acceptCalls, 0u);
   XCTAssertEqual(sheet.matchCalls, 1u);
-  [config configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeAlert'"];
+  self.session.alertFilter = [FBAlertFilter filterWithFormat:@"type == 'XCUIElementTypeAlert'" error:NULL];
   poll();
   XCTAssertEqual(sheet.acceptCalls, 1u);
-  [config configureAutoAlertIgnorePredicate:@""];
+  self.session.alertFilter = nil;
   poll();
   XCTAssertEqual(sheet.acceptCalls, 2u);
 
   NSString *selector = @"**/XCUIElementTypeButton[1]";
   config.autoClickAlertSelector = selector;
-  [config configureAutoAlertIgnorePredicate:@"label CONTAINS 'Magic'"];
+  self.session.alertFilter = [FBAlertFilter filterWithFormat:@"label CONTAINS 'Magic'" error:NULL];
   poll();
   XCTAssertEqual(sheet.classChains.count, 0u);
-  [config configureAutoAlertIgnorePredicate:@"identifier == 'unrelated'"];
+  self.session.alertFilter = [FBAlertFilter filterWithFormat:@"identifier == 'unrelated'" error:NULL];
   poll();
   XCTAssertEqualObjects(sheet.classChains, @[selector]);
   XCTAssertEqual(sheet.acceptCalls, 2u);
@@ -460,11 +504,9 @@ static id (^FBSystemApplicationLookup)(void);
 
 - (void)testTypeCacheRechecksChangedTypesAndMutableFilters
 {
-  FBAlertsMonitor *monitor = [FBAlertsMonitor new];
-  monitor.delegate = (id<FBAlertsMonitorDelegate>)self.session;
+  FBAlertsMonitor *monitor = [self alertMonitor];
   self.session.defaultAlertAction = @"accept";
-  FBConfiguration *config = FBConfiguration.sharedInstance;
-  [config configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeSheet'"];
+  self.session.alertFilter = [FBAlertFilter filterWithFormat:@"type == 'XCUIElementTypeSheet'" error:NULL];
   FBRecordingAlertDouble *sheet = [FBRecordingAlertDouble new];
   sheet.snapshotType = @"XCUIElementTypeSheet";
   [monitor pollAlerts:@[sheet] limitedAccessAlert:^FBAlert *{ return nil; }];
@@ -476,7 +518,7 @@ static id (^FBSystemApplicationLookup)(void);
   next.snapshotType = @"XCUIElementTypeAlert";
   [monitor pollAlerts:@[next] limitedAccessAlert:^FBAlert *{ return nil; }];
   XCTAssertEqual(next.acceptCalls, 1u);
-  [config configureAutoAlertIgnorePredicate:@"label == 'Magic'"];
+  self.session.alertFilter = [FBAlertFilter filterWithFormat:@"label == 'Magic'" error:NULL];
   for (NSUInteger index = 0; index < 2; index++) {
     [monitor pollAlerts:@[next] limitedAccessAlert:^FBAlert *{ return nil; }];
   }
@@ -486,11 +528,10 @@ static id (^FBSystemApplicationLookup)(void);
 
 - (void)testPredicateFailurePreservesAutomaticHandlingAndRetriesNextPoll
 {
-  FBAlertsMonitor *monitor = [FBAlertsMonitor new];
-  monitor.delegate = (id<FBAlertsMonitorDelegate>)self.session;
+  FBAlertsMonitor *monitor = [self alertMonitor];
   self.session.defaultAlertAction = @"accept";
   FBConfiguration *config = FBConfiguration.sharedInstance;
-  [config configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeSheet'"];
+  self.session.alertFilter = [FBAlertFilter filterWithFormat:@"type == 'XCUIElementTypeSheet'" error:NULL];
   FBRecordingAlertDouble *sheet = [FBRecordingAlertDouble new];
   sheet.snapshotType = @"XCUIElementTypeSheet";
   sheet.shouldThrowOnMatch = YES;
@@ -511,14 +552,13 @@ static id (^FBSystemApplicationLookup)(void);
 
 - (void)testIgnoredSheetAllowsOtherAppsAndLimitedAccessFallback
 {
-  FBAlertsMonitor *monitor = [FBAlertsMonitor new];
-  monitor.delegate = (id<FBAlertsMonitorDelegate>)self.session;
+  FBAlertsMonitor *monitor = [self alertMonitor];
   self.session.defaultAlertAction = @"accept";
   FBRecordingAlertDouble *sheet = [FBRecordingAlertDouble new];
   sheet.snapshotType = @"XCUIElementTypeSheet";
   FBRecordingAlertDouble *permission = [FBRecordingAlertDouble new];
   permission.snapshotType = @"XCUIElementTypeAlert";
-  [FBConfiguration.sharedInstance configureAutoAlertIgnorePredicate:@"type == 'XCUIElementTypeSheet'"];
+  self.session.alertFilter = [FBAlertFilter filterWithFormat:@"type == 'XCUIElementTypeSheet'" error:NULL];
   [monitor pollAlerts:@[sheet, permission] limitedAccessAlert:^FBAlert *{
     XCTFail(@"A handled permission prompt must end the poll");
     return nil;

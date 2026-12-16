@@ -39,14 +39,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (BOOL)isPresent;
 
 /**
- Evaluates a filter against the cached snapshot of the detected alert.
-
- @param predicate A formatted predicate for WebDriverAgent snapshot attributes.
- @return YES if the alert exists and its snapshot matches the predicate.
- */
-- (BOOL)matchesPredicate:(NSPredicate *)predicate;
-
-/**
  Gets the labels of the buttons visible in the alert.
  See isPresent for how presence is resolved.
  */

@@ -7,29 +7,16 @@
  */
 
 #import "FBAlert.h"
-#import "FBSettingsHandler.h"
-#import "NSPredicate+FBFormat.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface NSPredicate (FBAlertFilter)
-
-/** Compiles a validated direct snapshot comparison. An empty filter returns nil. */
-+ (nullable NSPredicate *)fb_alertPredicateWithFormat:(NSString *)format;
-
-@end
-
-@interface FBSettingsHandler (FBAlertFilter)
-
-/** Returns a validation message on failure, or nil after applying the filter. */
-+ (nullable NSString *)configureAutoAlertIgnorePredicate:(nullable id)value;
-
-@end
-
 @interface FBAlert (FBAlertFilter)
 
-/** Native alert or sheet type from detection. Safari uses an inner snapshot instead. */
+/** Safari dialogs use an inner snapshot and have no native alert type. */
 - (nullable NSString *)fb_nativeAlertType;
+
+/** Evaluates the formatted predicate against the detected alert's cached snapshot. */
+- (BOOL)matchesPredicate:(NSPredicate *)predicate;
 
 @end
 

@@ -6,7 +6,8 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-#import "FBAlertFilter-Private.h"
+#import "FBSettingsHandler.h"
+#import "FBAlertFilter.h"
 
 #import <math.h>
 
@@ -15,7 +16,7 @@
 #import "FBCommandStatus.h"
 #import "FBConfiguration.h"
 #import "FBScreen.h"
-#import "FBSession.h"
+#import "FBSession-Private.h"
 #import "FBSettings.h"
 #import "XCUIElement.h"
 #import "XCUIElementQuery.h"
@@ -47,16 +48,6 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
 }
 
 @implementation FBSettingsHandler
-
-+ (nullable NSString *)configureAutoAlertIgnorePredicate:(nullable id)value
-{
-  @try {
-    [FBConfiguration.sharedInstance configureAutoAlertIgnorePredicate:value ?: @""];
-    return nil;
-  } @catch (NSException *exception) {
-    return exception.reason ?: @"Invalid autoAlertIgnorePredicate";
-  }
-}
 
 + (NSDictionary<NSString *, FBSettingApplyBlock> *)settersMap
 {
@@ -163,8 +154,13 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
       return [self configureAutoClickAlertWithSelector:(NSString *)value forSession:session];
     };
     map[FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE] = ^FBCommandStatus *(FBSession *session, id value) {
-      NSString *error = [self configureAutoAlertIgnorePredicate:value];
-      return nil == error ? nil : [FBCommandStatus invalidArgumentErrorWithMessage:error traceback:nil];
+      NSString *error = nil;
+      FBAlertFilter *filter = [FBAlertFilter filterWithFormat:value ?: @"" error:&error];
+      if (nil != error) {
+        return [FBCommandStatus invalidArgumentErrorWithMessage:error traceback:nil];
+      }
+      session.alertFilter = filter;
+      return nil;
     };
     map[FB_SETTING_WAIT_FOR_IDLE_TIMEOUT] = ^FBCommandStatus *(FBSession *session, id value) {
       FBConfiguration.sharedInstance.waitForIdleTimeout = [value doubleValue];
@@ -350,7 +346,7 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
       return FBConfiguration.sharedInstance.autoClickAlertSelector;
     };
     map[FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE] = ^id(FBSession *session) {
-      return FBConfiguration.sharedInstance.autoAlertIgnorePredicateString;
+      return session.alertFilter.format ?: @"";
     };
     map[FB_SETTING_DEFAULT_ALERT_ACTION] = ^id(FBSession *session) {
       return session.defaultAlertAction ?: @"";

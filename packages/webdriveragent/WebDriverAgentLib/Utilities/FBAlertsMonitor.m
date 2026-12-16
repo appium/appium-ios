@@ -8,8 +8,7 @@
 
 #import "FBAlertsMonitor-Private.h"
 
-#import "FBAlertFilter-Private.h"
-#import "FBConfiguration.h"
+#import "FBAlertFilter.h"
 #import "FBLogger.h"
 #import "XCUIApplication+FBAlert.h"
 #import "XCUIApplication+FBHelpers.h"
@@ -19,9 +18,6 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
 @interface FBAlertsMonitor()
 
 @property (atomic) BOOL isMonitoring;
-@property (nonatomic, weak) NSPredicate *lastFailedPredicate;
-@property (nonatomic, weak) NSPredicate *matchedPredicate;
-@property (nonatomic, copy) NSString *matchedNativeType;
 
 @end
 
@@ -53,48 +49,17 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
   }
 
   self.isMonitoring = NO;
-  self.matchedPredicate = nil;
-  self.matchedNativeType = nil;
-}
-
-- (BOOL)shouldIgnoreAlert:(FBAlert *)alert predicate:(NSPredicate *)predicate
-{
-  @try {
-    // A validated type comparison depends only on the native type seen during detection.
-    // Other attributes may change in place. Safari dialogs use an inner snapshot.
-    NSString *nativeType = nil;
-    if ([predicate isKindOfClass:NSComparisonPredicate.class] &&
-        [((NSComparisonPredicate *)predicate).leftExpression.keyPath isEqualToString:@"wdType"]) {
-      nativeType = alert.fb_nativeAlertType;
-      if (self.matchedPredicate == predicate && [nativeType isEqualToString:self.matchedNativeType]) {
-        return YES;
-      }
-    }
-    BOOL matches = [alert matchesPredicate:predicate];
-    if (matches && nil != nativeType) {
-      self.matchedPredicate = predicate;
-      self.matchedNativeType = nativeType;
-    }
-    return matches;
-  } @catch (NSException *exception) {
-    if (self.lastFailedPredicate != predicate) {
-      self.lastFailedPredicate = predicate;
-      [FBLogger logFmt:@"Cannot evaluate autoAlertIgnorePredicate, continuing automatic alert handling: %@",
-                       exception.reason];
-    }
-    return NO;
-  }
 }
 
 - (void)pollAlerts:(NSArray<FBAlert *> *)alerts limitedAccessAlert:(FBAlert * _Nullable (^)(void))fallback
 {
   id<FBAlertsMonitorDelegate> delegate = self.delegate;
-  NSPredicate *ignorePredicate = FBConfiguration.sharedInstance.autoAlertIgnorePredicate;
+  FBAlertFilter *filter = self.filterProvider ? self.filterProvider() : nil;
   // Resolve the limited-access fallback only if no active app notified the delegate.
   for (NSUInteger index = 0; index <= alerts.count; index++) {
     @try {
       FBAlert *alert = index < alerts.count ? alerts[index] : fallback();
-      if (!alert.isPresent || (nil != ignorePredicate && [self shouldIgnoreAlert:alert predicate:ignorePredicate])) {
+      if (!alert.isPresent || [filter shouldIgnoreAlert:alert]) {
         continue;
       }
       [delegate didDetectAlert:alert];
