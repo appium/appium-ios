@@ -50,6 +50,13 @@ describe('toW3CError', () => {
       map('View <UINavigationBar: 0x1022ced00> is not instance of “UISlider”') instanceof
         errors.InvalidElementStateError,
     );
+    for (const view of ['UIPickerView', 'UIDatePicker']) {
+      assert.ok(
+        map(`View “<UINavigationBar: 0x123>” is not an instance of “${view}”`) instanceof
+          errors.InvalidElementStateError,
+        view,
+      );
+    }
     assert.ok(
       map('First responder “(null)” does not conform to “UITextInput” protocol') instanceof
         errors.InvalidElementStateError,

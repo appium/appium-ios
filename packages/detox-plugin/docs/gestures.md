@@ -23,13 +23,12 @@ map to W3C errors as for other element commands: see [Elements](elements.md).
 | `mobile: detoxLongPressAndDrag` | **`targetElementId`**, **`duration`** (ms), `startX`, `startY`, `endX`, `endY` (0-1, default the center), `speed` (`fast` default, `slow`), `holdDuration` (ms, default `1000`) | `longPress` with a target |
 | `mobile: detoxAdjustSlider` | **`position`** (0-1) | `adjustSliderToPosition` |
 | `mobile: detoxSetPickerColumn` | **`column`** (from 0), **`value`** (the title shown in the wheel) | `setColumnToValue` |
-| `mobile: detoxSetDatePicker` | **`date`** (ISO 8601 with seconds and a zone, such as `2026-12-24T09:30:00Z` or `…+02:00`) | `setDatePickerDate` |
+| `mobile: detoxSetDatePicker` | **`date`** (a real calendar date in ISO 8601 with seconds and a zone, such as `2026-12-24T09:30:00Z` or `…+02:00`) | `setDatePickerDate` |
 
-Plain taps are Element Click. `detoxReplaceText` sets the text without typing, so unlike Element Send Keys it does not focus the field first. `detoxTap`'s `x` and `y` are a point in the element's own coordinates, not fractions. In
+Plain taps are Element Click. `detoxReplaceText` replaces the whole text directly instead of typing it (Detox may tap an unfocused field to focus it). `detoxTap`'s `x` and `y` are a point in the element's own coordinates, not fractions. In
 `detoxLongPressAndDrag`, `startX`, `startY`, `endX` and `endY` are fractions (0-1) of the dragged and the target element.
-`detoxLongPressAndDrag` finds the target by its locator only, so that locator must match exactly one element (Detox fails with
-`Multiple elements found` otherwise, and a target found as the second or later match of `find_elements` is refused with `invalid argument`). `detoxAdjustSlider` needs a `UISlider`, `detoxSetPickerColumn` a `UIPickerView` and
-`detoxSetDatePicker` a `UIDatePicker` and `detoxReplaceText` and `detoxTapKey` a text input (Detox focuses it first for the key); another view fails with `invalid element state`, and a column, value or date the picker rejects
+`detoxLongPressAndDrag` accepts any element returned by `find_elements` as the target, including the second match of a locator. `detoxAdjustSlider` needs a `UISlider`, `detoxSetPickerColumn` a `UIPickerView` and
+`detoxSetDatePicker` a `UIDatePicker` and `detoxReplaceText` and `detoxTapKey` a text input (Detox may tap it to focus it first); another view fails with `invalid element state`, and a column, value or date the picker rejects
 with `invalid argument`.
 
 `pixels` may be 0 (a no-op) or negative (Detox then scrolls the opposite way). `offset` and the start points are fractions of the element's size, as in Detox. `scroll` and `scrollTo` are meant for scroll

@@ -7,8 +7,9 @@ const NO_ELEMENTS = /^No elements? found\b/i;
 const UNKNOWN_CLASS = /^Unknown class “/;
 const INDEX_OUT_OF_BOUNDS = /^Index \d+ beyond bounds \[/i;
 const NOT_VISIBLE = /^Failed expectation: TOBEVISIBLE\b[\s\S]*\), View “<[^>]*>” is not visible:/;
+// The slider says `View <UISlider…> is not instance of`, the pickers `View “<UIPickerView…>” is not an instance of`
 const WRONG_VIEW_TYPE =
-  /^(View <[^>]*> is not instance of “|First responder “[^”]*” does not conform to “UITextInput” protocol)/;
+  /^(View (“<[^>]*>”|<[^>]*>) is not (an )?instance of “|First responder “[^”]*” does not conform to “UITextInput” protocol)/;
 const BAD_PICKER_OR_DATE =
   /^(Invalid component “|Picker view “<[^>]*>” does not contain value “|Incorrect date format “)/;
 const NOT_INTERACTABLE = /not (hittable|visible|interactable|enabled)/i;

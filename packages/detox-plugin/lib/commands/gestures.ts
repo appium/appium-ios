@@ -240,7 +240,7 @@ export async function detoxTapKey(
   return await perform(this, elementId, KEY_ACTIONS[oneOf('key', key, Object.keys(KEY_ACTIONS))], []);
 }
 
-/** `mobile: detoxReplaceText`: sets the text of a text input directly, without typing or focusing it. */
+/** `mobile: detoxReplaceText`: replaces the whole text of a text input directly (Detox may tap the field to focus it). */
 export async function detoxReplaceText(
   this: DetoxXcuitestPlugin,
   _next: Next,
@@ -330,7 +330,7 @@ export async function detoxSetPickerColumn(
   column: number,
   value: string,
 ): Promise<null> {
-  if (!Number.isInteger(column) || column < 0) {
+  if (!Number.isSafeInteger(column) || column < 0) {
     throw new errors.InvalidArgumentError(`'column' must be a non-negative integer, got ${JSON.stringify(column)}`);
   }
   if (typeof value !== 'string') {
@@ -347,11 +347,39 @@ export async function detoxSetDatePicker(
   elementId: ElementArg,
   date: string,
 ): Promise<null> {
-  if (typeof date !== 'string' || !date) {
-    throw new errors.InvalidArgumentError(`'date' must be a non-empty string, got ${JSON.stringify(date)}`);
+  if (!isIso8601(date)) {
+    throw new errors.InvalidArgumentError(
+      `'date' must be a valid ISO 8601 date with seconds and a zone, such as 2026-12-24T09:30:00Z, got ${JSON.stringify(date)}`,
+    );
   }
   // Detox drops the fraction of a second from an ISO 8601 date, which the picker does not parse
   return await perform(this, elementId, 'setDatePickerDate', [date.replace(/(T\d\d:\d\d:\d\d)\.\d+/, '$1'), 'ISO8601']);
+}
+
+const ISO_8601 = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.\d+)?(?:Z|[+-](\d\d):(\d\d))$/;
+
+/** Whether `date` is a real calendar date and time: Detox's date parser ignores trailing text and rolls 30 February over. */
+function isIso8601(date: unknown): boolean {
+  const m = typeof date === 'string' ? ISO_8601.exec(date) : null;
+  if (!m) {
+    return false;
+  }
+  const [year, month, day, hour, minute, second, offsetHour, offsetMinute] = m
+    .slice(1)
+    .map((part) => Number(part ?? 0));
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+  return (
+    month >= 1 &&
+    month <= 12 &&
+    day >= 1 &&
+    day <= daysInMonth &&
+    hour <= 23 &&
+    minute <= 59 &&
+    second <= 59 &&
+    offsetHour <= 23 &&
+    offsetMinute <= 59
+  );
 }
 
 async function perform(
@@ -368,14 +396,9 @@ async function perform(
   const ref = plugin._elements.require(idOf('elementId', elementId));
   const invocation = actionInvocation(ref, action, ...params);
   if (targetElementId !== undefined) {
-    // Detox matches the target by predicate only, so it cannot be pinned to an index
+    // Detox reads `atIndex` of the target (its own client omits it), so any match of a locator can be the target
     const target = plugin._elements.require(idOf('targetElementId', targetElementId));
-    if (target.index > 0) {
-      throw new errors.InvalidArgumentError(
-        "'targetElementId' must be the only match of its locator: Detox cannot pick one of several drop targets",
-      );
-    }
-    invocation.targetElement = {predicate: target.predicate};
+    invocation.targetElement = {predicate: target.predicate, atIndex: target.index};
   }
   await plugin._invoke(invocation, {element: true});
   return null;
