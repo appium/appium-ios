@@ -188,15 +188,55 @@ describe('DetoxXcuitestPlugin elements', () => {
     assert.equal(await plugin.getText(noNext, driver, await find('id', 'empty')), '');
   });
 
-  it('refuses element commands that are not mapped, in DETOX only', async () => {
-    const id = await find('id', 'title');
-    await assert.rejects(plugin.getElementRect(noNext, driver, id), errors.UnsupportedOperationError);
-    await assert.rejects(plugin.elementSelected(noNext, driver, id), errors.UnsupportedOperationError);
-    await assert.rejects(plugin.getName(noNext, driver, id), errors.UnsupportedOperationError);
-    await assert.rejects(plugin.getProperty(noNext, driver, 'x', id), errors.UnsupportedOperationError);
-    await assert.rejects(plugin.getElementScreenshot(noNext, driver, id), errors.UnsupportedOperationError);
+  it('reads the frame as the element rect, the class as the name, and a property like an attribute', async () => {
+    elements.push({identifier: 'box', type: 'UIButton', frame: {x: 20.5, y: 209, width: 59.25, height: 20}});
+    const box = await find('id', 'box');
+    assert.deepEqual(await plugin.getElementRect(noNext, driver, box), {x: 20.5, y: 209, width: 59.25, height: 20});
+    assert.equal(await plugin.getName(noNext, driver, box), 'UIButton');
+    assert.equal(await plugin.getProperty(noNext, driver, 'label', await find('id', 'input')), 'Name');
+    assert.equal(await plugin.getProperty(noNext, driver, 'nope', box), null);
+    // No frame reported
+    await assert.rejects(plugin.getElementRect(noNext, driver, await find('id', 'title')), errors.UnknownError);
+  });
+
+  it('reports the state of a switch, or a subclass of one, as selected', async () => {
+    elements.push(
+      {identifier: 'on', type: 'UISwitch', value: '1'},
+      {identifier: 'off-switch', type: 'RCTSwitch', kinds: ['UISwitch'], value: '0'},
+    );
+    assert.equal(await plugin.elementSelected(noNext, driver, await find('id', 'on')), true);
+    assert.equal(await plugin.elementSelected(noNext, driver, await find('id', 'off-switch')), false);
+    await assert.rejects(
+      plugin.elementSelected(noNext, driver, await find('id', 'title')),
+      errors.UnsupportedOperationError,
+    );
+  });
+
+  it('reads the switch it was asked about when its locator matches several views', async () => {
+    elements.push(
+      {identifier: 'dup', type: 'UIButton'},
+      {identifier: 'dup', type: 'UISwitch', value: '1'},
+      {identifier: 'dup', type: 'UISwitch', value: '0'},
+    );
+    const [, second, third] = (await plugin.findElements(noNext, driver, 'id', 'dup')).map(idOf);
+    assert.equal(await plugin.elementSelected(noNext, driver, second), true);
+    assert.equal(await plugin.elementSelected(noNext, driver, third), false);
+  });
+
+  it('refuses the element screenshot, and passes the element state commands through outside DETOX', async () => {
+    await assert.rejects(
+      plugin.getElementScreenshot(noNext, driver, await find('id', 'title')),
+      errors.UnsupportedOperationError,
+    );
     await plugin.setContext(async () => null, driver, 'NATIVE_APP');
-    assert.equal(await plugin.getElementRect(async () => 'native', driver, 'x'), 'native');
+    for (const call of [
+      plugin.getElementRect(async () => 'native', driver, 'x'),
+      plugin.elementSelected(async () => 'native', driver, 'x'),
+      plugin.getName(async () => 'native', driver, 'x'),
+      plugin.getProperty(async () => 'native', driver, 'n', 'x'),
+    ]) {
+      assert.equal(await call, 'native');
+    }
   });
 
   it('does not report an app failure as not displayed', async () => {

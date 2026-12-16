@@ -13,6 +13,10 @@ In the `DETOX` context these commands go to Detox; in `NATIVE_APP` they pass thr
 | Get text | `text` when Detox reports one (even an empty one), else `label`, else `value` |
 | Get attribute | any attribute Detox reports (`label`, `text`, `value`, `enabled`, `frame`, ...); `name` is the `identifier` |
 | Is displayed / enabled | `toBeVisible` expectation / `enabled` attribute |
+| Get rect | the `frame` attribute: `x`, `y`, `width` and `height` in screen points, not rounded as XCUITest does |
+| Get tag name | the native class (`className`), such as `UIButton`, where XCUITest reports `XCUIElementTypeButton` |
+| Get property | the same as Get attribute |
+| Is selected | the on/off state of a `UISwitch` (or a subclass such as React Native's switch); any other element fails with `unsupported operation`, because Detox reports no selection state |
 
 Send keys and clear first check that the element is a `UITextField` or `UITextView` (or a subclass of one), because Detox
 taps the element before it finds out and that tap could trigger a button. Any other element fails with `invalid element state`
@@ -28,5 +32,4 @@ same locator can silently take its place, and the index shifts when the matches 
 finding (polled every 200 ms). Detox failures map to W3C errors: no match, an index past the remaining matches, or a class the app does not have (so an implicit wait applies and `findElements` returns an empty list), to `no such element` / `stale element reference`,
 a view that is not hittable to `element not interactable`, anything else to `unknown error`.
 
-Element commands that are not mapped yet (`getElementRect`, `elementSelected`, `getName`, `getProperty`,
-`getElementScreenshot`) fail with `unsupported operation` in `DETOX` instead of reaching XCUITest with a Detox element id.
+Take Element Screenshot is not mapped yet: it fails with `unsupported operation` in `DETOX` instead of reaching XCUITest with a Detox element id.

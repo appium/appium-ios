@@ -6,6 +6,8 @@ export interface FakeElement {
   text?: string;
   value?: string;
   enabled?: boolean;
+  /** Screen frame, as in Detox's attributes. */
+  frame?: {x: number; y: number; width: number; height: number};
   visible?: boolean;
   /** Superclasses, nearest first; Detox's `type` matcher also matches subclasses. */
   kinds?: string[];

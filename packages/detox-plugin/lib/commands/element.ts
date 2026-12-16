@@ -1,4 +1,4 @@
-import type {ExternalDriver} from '@appium/types';
+import type {ExternalDriver, Rect} from '@appium/types';
 import {errors} from 'appium/driver.js';
 
 import {actionInvocation, expectationInvocation, matchesInvocation, type ElementRef} from '../elements.js';
@@ -15,10 +15,10 @@ declare module '../plugin.js' {
     getAttribute(next: Next, driver: ExternalDriver, name: string, elementId: string): Promise<string | null>;
     elementDisplayed(next: Next, driver: ExternalDriver, elementId: string): Promise<boolean>;
     elementEnabled(next: Next, driver: ExternalDriver, elementId: string): Promise<boolean>;
-    getElementRect(next: Next, driver: ExternalDriver, elementId: string): Promise<unknown>;
-    elementSelected(next: Next, driver: ExternalDriver, elementId: string): Promise<unknown>;
-    getName(next: Next, driver: ExternalDriver, elementId: string): Promise<unknown>;
-    getProperty(next: Next, driver: ExternalDriver, name: string, elementId: string): Promise<unknown>;
+    getElementRect(next: Next, driver: ExternalDriver, elementId: string): Promise<Rect>;
+    elementSelected(next: Next, driver: ExternalDriver, elementId: string): Promise<boolean>;
+    getName(next: Next, driver: ExternalDriver, elementId: string): Promise<string>;
+    getProperty(next: Next, driver: ExternalDriver, name: string, elementId: string): Promise<string | null>;
     getElementScreenshot(next: Next, driver: ExternalDriver, elementId: string): Promise<unknown>;
   }
 }
@@ -33,6 +33,7 @@ const KEY_TRANSLATIONS: Record<string, string> = {
 
 /** UIKit classes whose subclasses take text (Detox matches a class and its subclasses). */
 const TEXT_INPUT_TYPES = ['UITextField', 'UITextView'];
+const SWITCH_TYPES = ['UISwitch'];
 
 /** XCUITest attribute names that Detox reports under another name. */
 const ATTRIBUTE_ALIASES: Record<string, string> = {name: 'identifier'};
@@ -150,6 +151,63 @@ export async function elementEnabled(
   return (await attributesOf(this, elementId)).enabled !== false;
 }
 
+/** In `DETOX`, the element's frame in screen points. */
+export async function getElementRect(
+  this: DetoxXcuitestPlugin,
+  next: Next,
+  _driver: ExternalDriver,
+  elementId: string,
+): Promise<Rect> {
+  if (!this._inDetoxContext) {
+    return await next();
+  }
+  const {frame} = await attributesOf(this, elementId);
+  const rect = {x: frame?.x, y: frame?.y, width: frame?.width, height: frame?.height};
+  if (!Object.values(rect).every((n) => typeof n === 'number' && Number.isFinite(n))) {
+    throw new errors.UnknownError(`Detox did not report a frame for the element '${elementId}'`);
+  }
+  return rect as Rect;
+}
+
+/** In `DETOX`, whether a switch is on; Detox reports no selection state for any other element. */
+export async function elementSelected(
+  this: DetoxXcuitestPlugin,
+  next: Next,
+  _driver: ExternalDriver,
+  elementId: string,
+): Promise<boolean> {
+  if (!this._inDetoxContext) {
+    return await next();
+  }
+  const found = await refAmong(this, elementId, SWITCH_TYPES);
+  if (!found) {
+    throw new errors.UnsupportedOperationError(
+      `Detox reports no selection state for the element '${elementId}', only the state of a switch (UISwitch)`,
+    );
+  }
+  return found.attrs.value === '1';
+}
+
+/** In `DETOX`, the element's native class, such as `UIButton` (XCUITest reports its own element type here). */
+export async function getName(
+  this: DetoxXcuitestPlugin,
+  next: Next,
+  _driver: ExternalDriver,
+  elementId: string,
+): Promise<string> {
+  if (!this._inDetoxContext) {
+    return await next();
+  }
+  const {className} = await attributesOf(this, elementId);
+  if (typeof className !== 'string') {
+    throw new errors.UnknownError(`Detox did not report a class for the element '${elementId}'`);
+  }
+  return className;
+}
+
+/** In `DETOX`, the same as Get Element Attribute, as in the XCUITest driver. */
+export const getProperty = getAttribute;
+
 /** Element commands not mapped to Detox yet: refuse them in `DETOX` rather than let XCUITest reject the unknown id. */
 function unsupported(command: string) {
   return async function (this: DetoxXcuitestPlugin, next: Next): Promise<unknown> {
@@ -160,10 +218,6 @@ function unsupported(command: string) {
   };
 }
 
-export const getElementRect = unsupported('getElementRect');
-export const elementSelected = unsupported('elementSelected');
-export const getName = unsupported('getName');
-export const getProperty = unsupported('getProperty');
 export const getElementScreenshot = unsupported('getElementScreenshot');
 
 /** Own property only, so names like `constructor` do not resolve to `Object.prototype` members. */
@@ -180,25 +234,37 @@ function refOf(plugin: DetoxXcuitestPlugin, elementId: string): ElementRef {
  * checks that, and the locator alone could meanwhile match another view (a button).
  */
 async function editableRef(plugin: DetoxXcuitestPlugin, elementId: string): Promise<ElementRef> {
+  const found = await refAmong(plugin, elementId, TEXT_INPUT_TYPES);
+  if (!found) {
+    throw new errors.InvalidElementStateError(`The element '${elementId}' is not a text input`);
+  }
+  return found.ref;
+}
+
+/**
+ * The element as a reference that only matches views of `types` (or their subclasses) and its attributes, or `null` when it
+ * is not one. Detox has no handle to compare, so the element is told from the others by its layer.
+ */
+async function refAmong(
+  plugin: DetoxXcuitestPlugin,
+  elementId: string,
+  types: string[],
+): Promise<{ref: ElementRef; attrs: Record<string, any>} | null> {
   const ref = refOf(plugin, elementId);
   const {layer} = await attributesOf(plugin, elementId);
   const predicate = {
     type: 'and',
-    predicates: [ref.predicate, {type: 'or', predicates: TEXT_INPUT_TYPES.map((value) => ({type: 'type', value}))}],
+    predicates: [ref.predicate, {type: 'or', predicates: types.map((value) => ({type: 'type', value}))}],
   };
-  const inputs = await plugin._invoke(matchesInvocation(predicate)).catch((err): Record<string, any> => {
+  const matches = await plugin._invoke(matchesInvocation(predicate)).catch((err): Record<string, any> => {
     if (err instanceof errors.NoSuchElementError) {
       return {};
     }
     throw err;
   });
-  // Detox has no handle to compare, so find the element among the text inputs by its layer
-  const found: Record<string, any>[] = Array.isArray(inputs.elements) ? inputs.elements : [inputs];
-  const index = typeof layer === 'string' ? found.findIndex((input) => input.layer === layer) : -1;
-  if (index < 0) {
-    throw new errors.InvalidElementStateError(`The element '${elementId}' is not a text input`);
-  }
-  return {predicate, index};
+  const found: Record<string, any>[] = Array.isArray(matches.elements) ? matches.elements : [matches];
+  const index = typeof layer === 'string' ? found.findIndex((match) => match.layer === layer) : -1;
+  return index < 0 ? null : {ref: {predicate, index}, attrs: found[index]};
 }
 
 /** Joins the input as XCUITest does, then maps WebDriver key codes to what Detox types. */
