@@ -40,6 +40,26 @@ export class DetoxXcuitestPlugin extends BasePlugin {
       command: 'detoxPinch',
       params: {required: ['elementId', 'scale'], optional: ['speed', 'angle']},
     },
+    'mobile: detoxPinchWithAngle': {
+      command: 'detoxPinchWithAngle',
+      params: {required: ['elementId', 'direction'], optional: ['speed', 'angle']},
+    },
+    'mobile: detoxTapKey': {command: 'detoxTapKey', params: {required: ['elementId', 'key']}},
+    'mobile: detoxReplaceText': {command: 'detoxReplaceText', params: {required: ['elementId', 'text']}},
+    'mobile: detoxTap': {command: 'detoxTap', params: {required: ['elementId', 'x', 'y']}},
+    'mobile: detoxLongPressAndDrag': {
+      command: 'detoxLongPressAndDrag',
+      params: {
+        required: ['elementId', 'targetElementId', 'duration'],
+        optional: ['startX', 'startY', 'endX', 'endY', 'speed', 'holdDuration'],
+      },
+    },
+    'mobile: detoxAdjustSlider': {command: 'detoxAdjustSlider', params: {required: ['elementId', 'position']}},
+    'mobile: detoxSetPickerColumn': {
+      command: 'detoxSetPickerColumn',
+      params: {required: ['elementId', 'column', 'value']},
+    },
+    'mobile: detoxSetDatePicker': {command: 'detoxSetDatePicker', params: {required: ['elementId', 'date']}},
   } as const satisfies ExecuteMethodMap<DetoxXcuitestPlugin>;
 
   /** @internal Not public API; exposed (not `private`) only for the command mixins in `commands/`. */

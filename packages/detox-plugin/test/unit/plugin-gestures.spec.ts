@@ -70,6 +70,71 @@ describe('DetoxXcuitestPlugin gestures', () => {
     assert.deepEqual(lastInvoke('pinch').params, [2, 'slow', 1.5]);
   });
 
+  it('taps at a point, adjusts sliders and sets pickers', async () => {
+    await run('detoxTap', {x: 10, y: 20});
+    assert.deepEqual(lastInvoke('tap').params, [{x: 10, y: 20}]);
+    await run('detoxAdjustSlider', {position: 0.25});
+    assert.deepEqual(lastInvoke('adjustSliderToPosition').params, [0.25]);
+    await run('detoxSetPickerColumn', {column: 1, value: 'Blue'});
+    assert.deepEqual(lastInvoke('setColumnToValue').params, [1, 'Blue']);
+    await run('detoxSetDatePicker', {date: '2019-02-01T09:00:00.000Z'});
+    assert.deepEqual(lastInvoke('setDatePickerDate').params, ['2019-02-01T09:00:00Z', 'ISO8601']);
+    await run('detoxSetDatePicker', {date: '2019-02-01T09:00:00.123456Z'});
+    assert.deepEqual(lastInvoke('setDatePickerDate').params, ['2019-02-01T09:00:00Z', 'ISO8601']);
+    await run('detoxSetDatePicker', {date: '2024-02-29T09:00:00+02:00'});
+    assert.deepEqual(lastInvoke('setDatePickerDate').params, ['2024-02-29T09:00:00+02:00', 'ISO8601']);
+  });
+
+  it('pinches with an angle and replaces text', async () => {
+    await run('detoxPinchWithAngle', {direction: 'inward'});
+    assert.deepEqual(lastInvoke('pinchWithAngle').params, ['inward', 'slow', 0]);
+    await run('detoxPinchWithAngle', {direction: 'outward', speed: 'fast', angle: null});
+    assert.deepEqual(lastInvoke('pinchWithAngle').params, ['outward', 'fast', 0]);
+    await run('detoxPinchWithAngle', {direction: 'outward', angle: 0.5});
+    assert.deepEqual(lastInvoke('pinchWithAngle').params, ['outward', 'slow', 0.5]);
+    await run('detoxTapKey', {key: 'return'});
+    assert.equal(lastInvoke('tapReturnKey').params, undefined);
+    await run('detoxTapKey', {key: 'backspace'});
+    assert.equal(lastInvoke('tapBackspaceKey').params, undefined);
+    await run('detoxReplaceText', {text: 'hello'});
+    assert.deepEqual(lastInvoke('replaceText').params, ['hello']);
+    await run('detoxReplaceText', {text: ''});
+    assert.deepEqual(lastInvoke('replaceText').params, ['']);
+  });
+
+  it('long-presses and drags onto a target element', async () => {
+    const off = idOf(await plugin.findElement(noNext, driver, 'id', 'off'));
+    await run('detoxLongPressAndDrag', {targetElementId: off, duration: 800});
+    const sent = lastInvoke('longPress');
+    assert.deepEqual(sent.params, [800, null, null, null, null, 'fast', 1000]);
+    assert.deepEqual(sent.targetElement, {predicate: {type: 'id', value: 'off', isRegex: false}, atIndex: 0});
+    await run('detoxLongPressAndDrag', {
+      targetElementId: util.wrapElement(off),
+      duration: 0,
+      startX: 0.1,
+      startY: 0.2,
+      endX: 0.9,
+      endY: 0.8,
+      speed: 'slow',
+      holdDuration: 0,
+    });
+    assert.deepEqual(lastInvoke('longPress').params, [0, 0.1, 0.2, 0.9, 0.8, 'slow', 0]);
+  });
+
+  it('drops onto the match of the target locator the id stands for', async () => {
+    elements.push(
+      {identifier: 'row', type: 'UIButton', enabled: true, visible: true},
+      {identifier: 'row', type: 'UIButton', enabled: true, visible: true},
+    );
+    const rows = (await plugin.findElements(noNext, driver, 'id', 'row')).map(idOf);
+    assert.equal(rows.length, 2);
+    await run('detoxLongPressAndDrag', {targetElementId: rows[1], duration: 100});
+    assert.deepEqual(lastInvoke('longPress').targetElement, {
+      predicate: {type: 'id', value: 'row', isRegex: false},
+      atIndex: 1,
+    });
+  });
+
   it('accepts the element as the W3C object, too', async () => {
     await run('detoxMultiTap', {times: 3, elementId: util.wrapElement(list)});
     assert.deepEqual(lastInvoke('multiTap').params, [3]);
@@ -100,6 +165,32 @@ describe('DetoxXcuitestPlugin gestures', () => {
       ['detoxMultiTap', {times: 1.5}],
       ['detoxPinch', {scale: 0}],
       ['detoxPinch', {scale: 1, speed: 'medium'}],
+      ['detoxPinchWithAngle', {direction: 'sideways'}],
+      ['detoxPinchWithAngle', {direction: 'inward', speed: 'medium'}],
+      ['detoxPinchWithAngle', {direction: 'inward', angle: 'x'}],
+      ['detoxReplaceText', {text: 5}],
+      ['detoxTapKey', {key: 'enter'}],
+      ['detoxTapKey', {key: 'toString'}],
+      ['detoxTap', {x: 1}],
+      ['detoxTap', {x: 1, y: 'a'}],
+      ['detoxAdjustSlider', {position: 1.1}],
+      ['detoxAdjustSlider', {position: '0.5'}],
+      ['detoxSetPickerColumn', {column: -1, value: 'a'}],
+      ['detoxSetPickerColumn', {column: 0, value: 5}],
+      ['detoxSetDatePicker', {date: ''}],
+      ['detoxSetDatePicker', {date: '2026-12-24T09:30:00Zxyz'}],
+      ['detoxSetDatePicker', {date: '2026-02-30T09:30:00Z'}],
+      ['detoxSetDatePicker', {date: '2027-02-29T09:30:00Z'}],
+      ['detoxSetDatePicker', {date: '2026-12-24T24:00:00Z'}],
+      ['detoxSetDatePicker', {date: '2026-12-24T09:30Z'}],
+      ['detoxSetDatePicker', {date: '2026-12-24T09:30:00'}],
+      ['detoxSetPickerColumn', {column: 1e30, value: 'a'}],
+      ['detoxSetPickerColumn', {column: 1.5, value: 'a'}],
+      ['detoxSetDatePicker', {date: 20190201}],
+      ['detoxLongPressAndDrag', {targetElementId: list, duration: -1}],
+      ['detoxLongPressAndDrag', {targetElementId: list, duration: 100, speed: 'warp'}],
+      ['detoxLongPressAndDrag', {targetElementId: list, duration: 100, endX: 2}],
+      ['detoxLongPressAndDrag', {targetElementId: {}, duration: 100}],
       ['detoxMultiTap', {times: 2, elementId: {}}],
       ['detoxMultiTap', {times: 2, elementId: 42}],
       ['detoxMultiTap', {times: 2, elementId: ''}],
