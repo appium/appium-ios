@@ -42,7 +42,7 @@ well and switch to Detox where the app runs inside its own process and XCTest ge
 - **UI outside the app.** Detox sees only the app's own views. System dialogs, Springboard and other apps need `NATIVE_APP`.
 - **Apps Detox cannot synchronize with.** An endless animation or a timer that never stops keeps the app "busy", so commands
   time out. Disable or tune it with `syncSettings`.
-- **Commands that are not implemented yet.** XPath, searching inside an element, element rects and W3C Actions are not available in
+- **Commands that are not implemented yet.** XPath, searching inside an element and element rects are not available in
   `DETOX`; see [W3C support](w3c-support.md).
 - **Stable element identity.** Detox has no element handles, so an element id is re-matched by its locator on every command;
   see [Elements](elements.md).
