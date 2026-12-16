@@ -42,7 +42,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSDictionary *)fb_tree:(nullable NSSet<NSString *> *) excludedAttributes;
 
 /**
- Return application elements accessibility tree in form of nested dictionaries
+ Return application elements accessibility tree in form of nested dictionaries,
+ including each element's `rect` dictionary (`x`, `y`, `width`, `height`).
  */
 - (NSDictionary *)fb_accessibilityTree;
 
