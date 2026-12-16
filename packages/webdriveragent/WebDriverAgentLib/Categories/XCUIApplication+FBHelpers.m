@@ -9,6 +9,7 @@
 #import "XCUIApplication+FBHelpers.h"
 
 #import "FBActiveAppDetectionPoint.h"
+#import "FBConfiguration.h"
 #import "FBDisplayGeometry.h"
 #import "FBElementTypeTransformer.h"
 #import "FBKeyboard.h"
@@ -217,10 +218,20 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
 - (NSDictionary *)fb_accessibilityTreeWithRect:(BOOL)includeRect
 {
   id<FBXCElementSnapshot> snapshot = [self fb_standardSnapshot];
-  FBDisplaySnapshotMap *displaySnapshots = includeRect ? FBDisplaySnapshotsForTree(snapshot, NO) : nil;
+  FBDisplaySnapshotMap *displaySnapshots = (includeRect && FBConfiguration.sharedInstance.currentDisplayId != nil)
+    ? FBDisplaySnapshotsForTree(snapshot, NO)
+    : nil;
   return [self.class accessibilityInfoForElement:snapshot
                                 displaySnapshots:displaySnapshots
                                      includeRect:includeRect];
+}
+
++ (FBXCElementSnapshotWrapper *)fb_geometrySnapshotForElement:(id<FBXCElementSnapshot>)snapshot
+                                              wrappedSnapshot:(FBXCElementSnapshotWrapper *)wrappedSnapshot
+                                             displaySnapshots:(nullable FBDisplaySnapshotMap *)displaySnapshots
+{
+  id<FBXCElementSnapshot> counterpart = [displaySnapshots objectForKey:snapshot];
+  return counterpart == nil ? wrappedSnapshot : [FBXCElementSnapshotWrapper ensureWrapped:counterpart];
 }
 
 + (NSDictionary *)dictionaryForElement:(id<FBXCElementSnapshot>)snapshot
@@ -235,8 +246,9 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
   info[@"name"] = FBValueOrNull(wrappedSnapshot.wdName);
   info[@"value"] = FBValueOrNull(wrappedSnapshot.wdValue);
   info[@"label"] = FBValueOrNull(wrappedSnapshot.wdLabel);
-  id<FBXCElementSnapshot> counterpart = [displaySnapshots objectForKey:snapshot];
-  FBXCElementSnapshotWrapper *geometry = counterpart == nil ? wrappedSnapshot : [FBXCElementSnapshotWrapper ensureWrapped:counterpart];
+  FBXCElementSnapshotWrapper *geometry = [self fb_geometrySnapshotForElement:snapshot
+                                                             wrappedSnapshot:wrappedSnapshot
+                                                            displaySnapshots:displaySnapshots];
   info[@"rect"] = geometry.wdRect;
   if (![excludedAttributes containsObject:FBExclusionAttributeFrame]) {
     info[FBExclusionAttributeFrame] = NSStringFromCGRect(geometry.wdFrame);
@@ -375,10 +387,9 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
     info[@"rawIdentifier"] = FBValueOrNull([snapshot.identifier isEqual:@""] ? nil : snapshot.identifier);
     info[@"name"] = FBValueOrNull(wrappedSnapshot.wdName);
     if (includeRect) {
-      id<FBXCElementSnapshot> counterpart = [displaySnapshots objectForKey:snapshot];
-      FBXCElementSnapshotWrapper *geometry = counterpart == nil
-        ? wrappedSnapshot
-        : [FBXCElementSnapshotWrapper ensureWrapped:counterpart];
+      FBXCElementSnapshotWrapper *geometry = [self fb_geometrySnapshotForElement:snapshot
+                                                                 wrappedSnapshot:wrappedSnapshot
+                                                                displaySnapshots:displaySnapshots];
       info[@"rect"] = geometry.wdRect;
     }
   } else {

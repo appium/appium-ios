@@ -209,8 +209,14 @@
                                              children:@[container]];
   root.additionalAttributes[FB_XCAXAIsElementAttribute] = @NO;
 
+  FBSnapshotTreeDouble *containerCounterpart = [self snapshotWithType:XCUIElementTypeOther label:@"Container"
+                                                                frame:CGRectMake(400, 10, 200, 200)
+                                                             children:nil];
+  FBDisplaySnapshotMap *displaySnapshots = [NSMapTable strongToStrongObjectsMapTable];
+  [displaySnapshots setObject:containerCounterpart forKey:container];
+
   NSDictionary *treeWithoutRect = [XCUIApplication accessibilityInfoForElement:root
-                                                              displaySnapshots:nil
+                                                              displaySnapshots:displaySnapshots
                                                                    includeRect:NO];
   XCTAssertNotNil(treeWithoutRect);
   XCTAssertNil([self findNodeNamed:@"Hidden" inTree:treeWithoutRect]);
@@ -219,14 +225,16 @@
   }];
 
   NSDictionary *treeWithRect = [XCUIApplication accessibilityInfoForElement:root
-                                                           displaySnapshots:nil
+                                                           displaySnapshots:displaySnapshots
                                                                 includeRect:YES];
   NSDictionary *sourceTree = [XCUIApplication dictionaryForElement:root
-                                                  displaySnapshots:nil
+                                                  displaySnapshots:displaySnapshots
                                                          recursive:YES
                                                 excludedAttributes:nil];
   XCTAssertNotNil(treeWithRect);
   XCTAssertNil([self findNodeNamed:@"Hidden" inTree:treeWithRect]);
+  XCTAssertEqualObjects([self findNodeNamed:@"Container" inTree:treeWithRect][@"rect"],
+                        (@{@"x": @400, @"y": @10, @"width": @200, @"height": @200}));
   [self visitNodes:treeWithRect block:^(NSDictionary *node) {
     XCTAssertNotNil(node[@"rect"], @"'rect' must be present when includeRect is YES");
     NSDictionary *sourceNode = [self findNodeNamed:node[@"name"] inTree:sourceTree];
