@@ -185,6 +185,12 @@ export async function elementSelected(
       `Detox reports no selection state for the element '${elementId}', only the state of a switch (UISwitch)`,
     );
   }
+  // `value` is the switch's accessibility value; anything but Detox's on/off marks (a custom one) is not a state
+  if (found.attrs.value !== '1' && found.attrs.value !== '0') {
+    throw new errors.UnknownError(
+      `Detox reported the unexpected value ${JSON.stringify(found.attrs.value)} for the switch '${elementId}'`,
+    );
+  }
   return found.attrs.value === '1';
 }
 
@@ -264,7 +270,12 @@ async function refAmong(
   });
   const found: Record<string, any>[] = Array.isArray(matches.elements) ? matches.elements : [matches];
   const index = typeof layer === 'string' ? found.findIndex((match) => match.layer === layer) : -1;
-  return index < 0 ? null : {ref: {predicate, index}, attrs: found[index]};
+  if (index < 0) {
+    // Not one of `types`, or gone since it was read: a gone element is stale, not of another type
+    await attributesOf(plugin, elementId);
+    return null;
+  }
+  return {ref: {predicate, index}, attrs: found[index]};
 }
 
 /** Joins the input as XCUITest does, then maps WebDriver key codes to what Detox types. */

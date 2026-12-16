@@ -189,7 +189,12 @@ describe('DetoxXcuitestPlugin elements', () => {
   });
 
   it('reads the frame as the element rect, the class as the name, and a property like an attribute', async () => {
-    elements.push({identifier: 'box', type: 'UIButton', frame: {x: 20.5, y: 209, width: 59.25, height: 20}});
+    elements.push({
+      identifier: 'box',
+      type: 'UIButton',
+      frame: {x: 20.5, y: 209, width: 59.25, height: 20},
+      elementFrame: {x: 20.5, y: 5, width: 59.25, height: 20},
+    });
     const box = await find('id', 'box');
     assert.deepEqual(await plugin.getElementRect(noNext, driver, box), {x: 20.5, y: 209, width: 59.25, height: 20});
     assert.equal(await plugin.getName(noNext, driver, box), 'UIButton');
@@ -210,6 +215,26 @@ describe('DetoxXcuitestPlugin elements', () => {
       plugin.elementSelected(noNext, driver, await find('id', 'title')),
       errors.UnsupportedOperationError,
     );
+  });
+
+  it('does not take a custom switch value for a state', async () => {
+    elements.push({identifier: 'custom', type: 'UISwitch', value: 'On'});
+    await assert.rejects(plugin.elementSelected(noNext, driver, await find('id', 'custom')), errors.UnknownError);
+  });
+
+  it('reports a switch that disappears while it is checked as stale', async () => {
+    elements.push({identifier: 'gone', type: 'UISwitch', value: '1'});
+    const id = await find('id', 'gone');
+    const invoke = plugin._invoke.bind(plugin);
+    let calls = 0;
+    plugin._invoke = async (...args) => {
+      const answer = await invoke(...args);
+      if (++calls === 1) {
+        elements.pop();
+      }
+      return answer;
+    };
+    await assert.rejects(plugin.elementSelected(noNext, driver, id), errors.StaleElementReferenceError);
   });
 
   it('reads the switch it was asked about when its locator matches several views', async () => {

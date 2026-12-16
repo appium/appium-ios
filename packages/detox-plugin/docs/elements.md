@@ -16,7 +16,7 @@ In the `DETOX` context these commands go to Detox; in `NATIVE_APP` they pass thr
 | Get rect | the `frame` attribute: `x`, `y`, `width` and `height` in screen points, not rounded as XCUITest does |
 | Get tag name | the native class (`className`), such as `UIButton`, where XCUITest reports `XCUIElementTypeButton` |
 | Get property | the same as Get attribute |
-| Is selected | the on/off state of a `UISwitch` (or a subclass such as React Native's switch); any other element fails with `unsupported operation`, because Detox reports no selection state |
+| Is selected | the on/off state of a `UISwitch` (or a subclass such as React Native's switch); any other element fails with `unsupported operation`, because Detox reports no selection state (a custom accessibility value on the switch fails with `unknown error`) |
 
 Send keys and clear first check that the element is a `UITextField` or `UITextView` (or a subclass of one), because Detox
 taps the element before it finds out and that tap could trigger a button. Any other element fails with `invalid element state`
