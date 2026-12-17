@@ -99,6 +99,13 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
       case 'longPress':
       case 'multiTap':
       case 'pinch':
+      case 'pinchWithAngle':
+      case 'replaceText':
+      case 'tapReturnKey':
+      case 'tapBackspaceKey':
+      case 'adjustSliderToPosition':
+      case 'setColumnToValue':
+      case 'setDatePickerDate':
         if (target.enabled === false) {
           return {type: 'testFailed', params: {details: 'The view is not hittable'}};
         }

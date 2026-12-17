@@ -44,6 +44,42 @@ describe('toW3CError', () => {
     assert.ok(toW3CError(new DetoxAppDisconnectedError()) instanceof errors.UnknownError);
   });
 
+  it('maps a wrong view type and rejected picker or date values', () => {
+    const map = (details: string) => toW3CError(new DetoxTestFailedError(details), {element: true});
+    assert.ok(
+      map('View <UINavigationBar: 0x1022ced00> is not instance of “UISlider”') instanceof
+        errors.InvalidElementStateError,
+    );
+    for (const view of ['UIPickerView', 'UIDatePicker']) {
+      assert.ok(
+        map(`View “<UINavigationBar: 0x123>” is not an instance of “${view}”`) instanceof
+          errors.InvalidElementStateError,
+        view,
+      );
+    }
+    assert.ok(
+      map('First responder “(null)” does not conform to “UITextInput” protocol') instanceof
+        errors.InvalidElementStateError,
+    );
+    for (const details of [
+      'Invalid component “7” for picker view “<UIPickerView: 0x1>”',
+      'Picker view “<UIPickerView: 0x1>” does not contain value “nope” for component “0”',
+      'Incorrect date format “ISO8601” provided for date string “garbage”',
+    ]) {
+      assert.ok(map(details) instanceof errors.InvalidArgumentError, details);
+    }
+    // The caller's value may look like a not-interactable failure
+    assert.ok(
+      map('Picker view “<UIPickerView: 0x1>” does not contain value “not enabled” for component “0”') instanceof
+        errors.InvalidArgumentError,
+    );
+    // A label with the same words inside a matcher is not one of these failures
+    assert.ok(
+      map('No elements found for “MATCHER(label == “Invalid component “7””)”') instanceof
+        errors.StaleElementReferenceError,
+    );
+  });
+
   it('passes unrelated errors through', () => {
     const err = new Error('x');
     assert.equal(toW3CError(err), err);
