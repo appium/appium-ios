@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
+import {createHash, randomFillSync} from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
-import type {Socket} from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {pipeline} from 'node:stream/promises';
@@ -14,6 +13,7 @@ import type {TransportMode} from '../../src/lib/service-transport/index.js';
 import * as Services from '../../src/services.js';
 import {AfcFileMode} from '../../src/services/ios/afc/enums.js';
 import type AfcService from '../../src/services/ios/afc/index.js';
+import {attachAfcSocketDiagnostics} from '../helpers/afc-socket-diagnostics.js';
 import {requireDeviceUdid} from './helpers/device.js';
 
 const log = getLogger('AFC.TunnelStability.test');
@@ -44,6 +44,7 @@ const transport = (process.env.AFC_STABILITY_TRANSPORT ?? 'tunnel') as Transport
  *
  * Example:
  *   UDID=... npm run test:afc-tunnel-stability
+ *   UDID=... AFC_STABILITY_WRITE_CHUNK_BYTES=4194304 npm run test:afc-tunnel-stability
  *   UDID=... AFC_STABILITY_IDLE_MS=35000 npm run test:afc-tunnel-stability
  */
 describe('AFC tunnel stability', {timeout: iterations * (maxRoundMs + idleMs + 30_000) + 120_000}, function () {
@@ -69,7 +70,6 @@ describe('AFC tunnel stability', {timeout: iterations * (maxRoundMs + idleMs + 3
     await fsp.mkdir(localPullDir, {recursive: true});
 
     afc = await Services.startAfcService(udid, {transport});
-    attachAfcSocketDiagnostics(afc, log);
   });
 
   after(async function () {
@@ -100,16 +100,10 @@ describe('AFC tunnel stability', {timeout: iterations * (maxRoundMs + idleMs + 3
   it('should upload and download the same file repeatedly on one AFC session', async function () {
     log.info(
       `Running ${iterations} push+pull rounds (${formatMiB(fileSizeBytes)} each, ` +
-        `writeChunk=${formatMiB(writeChunkBytes)}, max ${maxRoundMs}ms/round)`,
+        `writeChunk=${writeChunkBytes / 1024} KiB, max ${maxRoundMs}ms/round)`,
     );
 
-    const roundStats: Array<{
-      round: number;
-      pushMs: number;
-      pullMs: number;
-      totalMs: number;
-      mibPerSecond: number;
-    }> = [];
+    const roundStats: Array<{push: number; pull: number; 'round-trip': number}> = [];
 
     for (let round = 1; round <= iterations; round++) {
       const pullPath = path.join(localPullDir, `round_${round}.bin`);
@@ -136,18 +130,15 @@ describe('AFC tunnel stability', {timeout: iterations * (maxRoundMs + idleMs + 3
       const pulledSha256 = await logStep(round, 'verify.sha256', () => sha256File(pullPath));
       assert.strictEqual(pulledSha256, sourceSha256, `round ${round}: pulled content mismatch`);
 
-      const mibPerSecond = (2 * fileSizeBytes) / MIB / (totalMs / 1000);
-      roundStats.push({
-        round,
-        pushMs,
-        pullMs,
-        totalMs,
-        mibPerSecond,
-      });
+      const pushRate = mibPerSecond(fileSizeBytes, pushMs);
+      const pullRate = mibPerSecond(fileSizeBytes, pullMs);
+      const roundTripRate = mibPerSecond(2 * fileSizeBytes, totalMs);
+      roundStats.push({push: pushRate, pull: pullRate, 'round-trip': roundTripRate});
 
       log.info(
-        `Round ${round}/${iterations}: push ${pushMs.toFixed(0)}ms, pull ${pullMs.toFixed(0)}ms, ` +
-          `total ${totalMs.toFixed(0)}ms (${mibPerSecond.toFixed(2)} MiB/s round-trip)`,
+        `Round ${round}/${iterations}: push ${pushMs.toFixed(0)}ms (${pushRate.toFixed(2)} MiB/s), ` +
+          `pull ${pullMs.toFixed(0)}ms (${pullRate.toFixed(2)} MiB/s), ` +
+          `total ${totalMs.toFixed(0)}ms (${roundTripRate.toFixed(2)} MiB/s round-trip)`,
       );
 
       assert.ok(totalMs < maxRoundMs, `round ${round} exceeded ${maxRoundMs}ms budget`);
@@ -163,14 +154,14 @@ describe('AFC tunnel stability', {timeout: iterations * (maxRoundMs + idleMs + 3
       log.info(`round ${round}/${iterations} done`);
     }
 
-    const avgRoundTrip = roundStats.reduce((sum, s) => sum + s.mibPerSecond, 0) / roundStats.length;
-    const minRoundTrip = Math.min(...roundStats.map((s) => s.mibPerSecond));
-    const maxRoundTrip = Math.max(...roundStats.map((s) => s.mibPerSecond));
-
-    log.info(
-      `Summary: ${iterations}/${iterations} ok; round-trip throughput ` +
-        `min=${minRoundTrip.toFixed(2)} avg=${avgRoundTrip.toFixed(2)} max=${maxRoundTrip.toFixed(2)} MiB/s`,
-    );
+    for (const direction of ['push', 'pull', 'round-trip'] as const) {
+      const samples = roundStats.map((round) => round[direction]);
+      const avg = samples.reduce((sum, rate) => sum + rate, 0) / samples.length;
+      log.info(
+        `Summary: ${iterations}/${iterations} ok; ${direction} throughput ` +
+          `min=${Math.min(...samples).toFixed(2)} avg=${avg.toFixed(2)} max=${Math.max(...samples).toFixed(2)} MiB/s`,
+      );
+    }
   });
 });
 
@@ -202,43 +193,8 @@ function attachTransferHeartbeat(round: number, step: string, stream: NodeJS.Rea
   });
 }
 
-function attachAfcSocketDiagnostics(afc: AfcService, logger: ReturnType<typeof getLogger>): void {
-  const hook = (socket: Socket, label: string) => {
-    const startedAt = performance.now();
-    let bytesIn = 0;
-    let bytesOut = 0;
-    socket.on('data', (chunk: Buffer) => {
-      bytesIn += chunk.length;
-    });
-    const origWrite = socket.write.bind(socket);
-    socket.write = ((...args: Parameters<typeof socket.write>) => {
-      const chunk = args[0];
-      if (Buffer.isBuffer(chunk)) {
-        bytesOut += chunk.length;
-      }
-      return origWrite(...args);
-    }) as typeof socket.write;
-
-    for (const event of ['error', 'close', 'end', 'timeout'] as const) {
-      socket.on(event, (...eventArgs: unknown[]) => {
-        logger.warn(
-          `AFC socket ${label} ${event} after ${(performance.now() - startedAt).toFixed(0)}ms ` +
-            `(bytesIn=${formatMiB(bytesIn)} bytesOut=${formatMiB(bytesOut)} ` +
-            `writableLength=${socket.writableLength} destroyed=${socket.destroyed})`,
-          ...(event === 'error' ? eventArgs : []),
-        );
-      });
-    }
-  };
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- test-only hook into lazy connect
-  const service = afc as any;
-  const origConnect = service._connect.bind(service);
-  service._connect = async () => {
-    const socket = await origConnect();
-    hook(socket, 'rsd-afc');
-    return socket;
-  };
+function mibPerSecond(bytes: number, elapsedMs: number): number {
+  return bytes / MIB / (elapsedMs / 1000);
 }
 
 async function pushWithSteps(
@@ -250,6 +206,7 @@ async function pushWithSteps(
 ): Promise<void> {
   const handle = await logStep(round, 'push.fopen', () => afc.fopen(remoteDst, 'w'));
   try {
+    attachAfcSocketDiagnostics(afc, log);
     const readStream = fs.createReadStream(localSrc, {
       highWaterMark: writeChunkBytes,
     });
@@ -307,13 +264,14 @@ function formatMiB(bytes: number): string {
 }
 
 async function writeFixedSizeFile(filePath: string, sizeBytes: number): Promise<void> {
-  const chunk = Buffer.alloc(MIB, 0x42);
+  // Identical blocks would let a reordered or duplicated fragment pass the hash check.
+  const chunk = Buffer.alloc(MIB);
   const handle = await fsp.open(filePath, 'w');
   try {
     let written = 0;
     while (written < sizeBytes) {
       const toWrite = Math.min(chunk.length, sizeBytes - written);
-      await handle.write(chunk.subarray(0, toWrite));
+      await handle.writeFile(randomFillSync(chunk.subarray(0, toWrite)));
       written += toWrite;
     }
   } finally {
