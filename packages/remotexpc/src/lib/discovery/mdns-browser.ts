@@ -155,9 +155,13 @@ async function openMdnsSockets(): Promise<MdnsSocketHandle[]> {
 function bindIpv4Socket(): Promise<MdnsSocketHandle> {
   return new Promise((resolve, reject) => {
     const socket = createSocket({type: 'udp4', reuseAddr: true});
-    socket.once('error', reject);
+    const onBindError = (err: Error) => {
+      socket.close();
+      reject(err);
+    };
+    socket.once('error', onBindError);
     socket.bind(MDNS_PORT, '0.0.0.0', () => {
-      socket.removeListener('error', reject);
+      socket.removeListener('error', onBindError);
       try {
         socket.addMembership(MDNS_MCAST_V4, '0.0.0.0');
       } catch (err) {

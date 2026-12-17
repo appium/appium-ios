@@ -8,7 +8,6 @@ import timers from 'node:timers';
 
 import type * as MdnsBrowserModule from '../../../src/lib/discovery/mdns-browser.js';
 import type {MdnsServiceInstance} from '../../../src/lib/discovery/mdns-browser.js';
-import {decodeName} from '../../../src/lib/discovery/mdns-protocol.js';
 // Load the logger (and @appium/support behind it) before any module mock is installed,
 // so that it is not first evaluated against the fake node:os/node:timers/node:dgram.
 import '../../../src/lib/logger.js';
@@ -22,6 +21,7 @@ import {
   response,
   srv,
   txt,
+  uncompressedName,
 } from '../../helpers/mdns-packet-writer.js';
 import {mockImport} from '../../helpers/mock-module.js';
 
@@ -338,8 +338,9 @@ describe('mdns-browser', function () {
       const [{packet, port, address}] = sent;
       assert.deepStrictEqual([address, port], [MDNS_GROUP_V4, MDNS_PORT]);
       assert.strictEqual(packet.readUInt16BE(4), 1);
-      const {name, offset} = decodeName(packet, DNS_HEADER_OCTETS);
-      assert.strictEqual(name, SERVICE_FQDN);
+      const qname = uncompressedName(SERVICE_FQDN);
+      const offset = DNS_HEADER_OCTETS + qname.length;
+      assert.deepStrictEqual(packet.subarray(DNS_HEADER_OCTETS, offset), qname);
       assert.deepStrictEqual([packet.readUInt16BE(offset), packet.readUInt16BE(offset + 2)], [RR_TYPE.PTR, CLASS_IN]);
       assert.strictEqual(socketOf('udp6').sent.length, 0);
     });
@@ -384,6 +385,9 @@ describe('mdns-browser', function () {
       assert.deepStrictEqual(names(instances), [LIVING_ROOM]);
     });
 
+    // Known gap: the source passes the bare link-local address (no `%scope`), so libuv may direct every
+    // join to the default interface instead of the one that owns the address, and the repeated joins then
+    // fail and are skipped. This test only checks which addresses are requested, not which interface joins.
     it('requests the IPv6 group for every IPv6 interface address and skips the ones that refuse', async function (t) {
       const {socketOf} = await browseWith(t, [], {
         interfaces: {
@@ -444,17 +448,30 @@ describe('mdns-browser', function () {
           ['udp6', 0],
         ],
       );
-      assert.strictEqual(socketOf('udp6').closed, true);
+      assert.deepStrictEqual(
+        sockets.map((s) => [s.type, s.closed]),
+        [
+          ['udp4', true],
+          ['udp6', true],
+        ],
+      );
     });
 
-    it('rejects with the original IPv4 bind error message when no socket can bind', async function (t) {
-      const {browseMdnsService} = await loadBrowser(t, {
+    it('rejects with the original IPv4 bind error message and closes both sockets when no socket can bind', async function (t) {
+      const {browseMdnsService, sockets} = await loadBrowser(t, {
         udp4BindError: Object.assign(new Error('bind EADDRINUSE 0.0.0.0:5353'), {code: 'EADDRINUSE'}),
         udp6BindError: Object.assign(new Error('bind EAFNOSUPPORT :::5353'), {code: 'EAFNOSUPPORT'}),
       });
 
       await assert.rejects(browseMdnsService(SERVICE_TYPE, 'local', BROWSE_TIMEOUT_MS), (err: Error) =>
         err.message.includes('bind EADDRINUSE 0.0.0.0:5353'),
+      );
+      assert.deepStrictEqual(
+        sockets.map((s) => [s.type, s.closed]),
+        [
+          ['udp4', true],
+          ['udp6', true],
+        ],
       );
     });
   });

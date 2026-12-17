@@ -1,6 +1,3 @@
-/** TYPE, CLASS, TTL and RDLENGTH fields that follow the name of every resource record. */
-const DNS_RR_FIXED_OCTETS = 10;
-
 /** CLASS_IN with the mDNS cache-flush bit (RFC 6762, section 10.2) set. */
 const CLASS_IN_FLUSH = 0x8001;
 
@@ -13,6 +10,9 @@ export const RR_TYPE = {A: 1, PTR: 12, TXT: 16, AAAA: 28, SRV: 33} as const;
 
 /** Length of the fixed DNS message header (ID, flags and the four section counts). */
 export const DNS_HEADER_OCTETS = 12;
+
+/** Length of the TYPE, CLASS, TTL and RDLENGTH fields that follow the name of every resource record. */
+export const DNS_RR_FIXED_OCTETS = 10;
 
 /** The IN (Internet) record class. */
 export const CLASS_IN = 1;
@@ -112,6 +112,11 @@ export function aaaa(name: string, groups: number[]): Rr {
   const data = Buffer.alloc(16);
   groups.forEach((group, index) => data.writeUInt16BE(group, index * 2));
   return {name, type: RR_TYPE.AAAA, rdata: () => data};
+}
+
+/** `fqdn` as length-prefixed labels and a terminating zero octet, without compression. */
+export function uncompressedName(fqdn: string): Buffer {
+  return new DnsPacketWriter().name(fqdn, 0);
 }
 
 /** A response with `answers` in the answer section and `additionals` in the additional section. */
