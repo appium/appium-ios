@@ -178,7 +178,7 @@
                                              children:@[container]];
   root.additionalAttributes[FB_XCAXAIsElementAttribute] = @NO;
 
-  NSDictionary *rawTree = [XCUIApplication accessibilityInfoForElement:root
+  NSDictionary *rawTree = [XCUIApplication accessibilityInfoForElement:(id<FBXCElementSnapshot>)root
                                                       displaySnapshots:nil];
   XCTAssertNotNil(rawTree);
   XCTAssertNil([self findNodeNamed:@"Hidden" inTree:rawTree]);
@@ -194,11 +194,12 @@
                                                                 frame:CGRectMake(400, 10, 200, 200)
                                                              children:nil];
   FBDisplaySnapshotMap *displaySnapshots = [NSMapTable strongToStrongObjectsMapTable];
-  [displaySnapshots setObject:containerCounterpart forKey:container];
+  [displaySnapshots setObject:(id<FBXCElementSnapshot>)containerCounterpart
+                       forKey:(id<FBXCElementSnapshot>)container];
 
-  NSDictionary *displayTree = [XCUIApplication accessibilityInfoForElement:root
+  NSDictionary *displayTree = [XCUIApplication accessibilityInfoForElement:(id<FBXCElementSnapshot>)root
                                                           displaySnapshots:displaySnapshots];
-  NSDictionary *sourceTree = [XCUIApplication dictionaryForElement:root
+  NSDictionary *sourceTree = [XCUIApplication dictionaryForElement:(id<FBXCElementSnapshot>)root
                                                   displaySnapshots:displaySnapshots
                                                          recursive:YES
                                                 excludedAttributes:nil];
@@ -221,13 +222,14 @@
   FBSnapshotTreeDouble *window = [self snapshotWithType:XCUIElementTypeWindow label:@"Window"
                                                   frame:CGRectMake(0, 0, 390, 844) children:nil];
   FBDisplaySnapshotMap *matches = [NSMapTable strongToStrongObjectsMapTable];
-  [matches setObject:window forKey:button];
+  [matches setObject:(id<FBXCElementSnapshot>)window
+              forKey:(id<FBXCElementSnapshot>)button];
 
-  NSDictionary *rawNode = [XCUIApplication accessibilityInfoForElement:button
+  NSDictionary *rawNode = [XCUIApplication accessibilityInfoForElement:(id<FBXCElementSnapshot>)button
                                                       displaySnapshots:nil];
   XCTAssertEqualObjects(rawNode[@"rect"], (@{@"x": @10, @"y": @20, @"width": @100, @"height": @40}));
 
-  NSDictionary *accessibleNode = [XCUIApplication accessibilityInfoForElement:button
+  NSDictionary *accessibleNode = [XCUIApplication accessibilityInfoForElement:(id<FBXCElementSnapshot>)button
                                                              displaySnapshots:matches];
   XCTAssertEqualObjects(accessibleNode[@"rect"], (@{@"x": @0, @"y": @0, @"width": @390, @"height": @844}));
 }

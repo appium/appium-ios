@@ -24,7 +24,7 @@ Hidden containers and side-mounted status UI do not define a top-edge crop;
 information after display, orientation, or status-bar changes.
 
 `GET /wda/accessibleSource` includes each element's `rect` and follows the same
-display-geometry rules as `/source` (`currentDisplayId`, or the active display on
+display-geometry rules as `/source` (`currentDisplayId`, or the main display on
 hinge-capable devices) for SpringBoard `rect` values; accessibility and visibility
 filtering use the raw snapshot.
 
