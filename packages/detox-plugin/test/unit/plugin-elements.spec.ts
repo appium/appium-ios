@@ -132,6 +132,13 @@ describe('DetoxXcuitestPlugin elements', () => {
       assert.match(idOf(await found), /^detox-/);
     });
 
+    it('reports a parent that goes while waiting as stale', async () => {
+      const form = await find('id', 'form');
+      const found = plugin.findElementFromElement(noNext, {implicitWaitMs: 1000} as any, 'id', 'late', form);
+      setTimeout(() => elements.splice(0, elements.length), 300);
+      await assert.rejects(found, errors.StaleElementReferenceError);
+    });
+
     it('refuses to search inside an element whose locator matches several views', async () => {
       const row = idOf((await plugin.findElements(noNext, driver, 'id', 'row'))[1]);
       await assert.rejects(

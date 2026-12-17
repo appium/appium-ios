@@ -98,14 +98,10 @@ export async function findElementsFromElement(
 }
 
 /**
- * Matcher for the views inside the parent. Detox matches ancestors by matcher, not by handle, so the parent must be the
- * only view its matcher finds: otherwise the children of its look-alikes would be returned too.
+ * Matcher of the parent. Detox matches ancestors by matcher, not by handle, so the parent must be the only view its
+ * matcher finds: otherwise the children of its look-alikes would be returned too.
  */
-async function insideParent(
-  plugin: DetoxXcuitestPlugin,
-  predicate: DetoxPredicate,
-  parentId: string,
-): Promise<DetoxPredicate> {
+async function requireUniqueParent(plugin: DetoxXcuitestPlugin, parentId: string): Promise<DetoxPredicate> {
   const parent = plugin._elements.require(parentId);
   const count = await countNow(plugin, parent.predicate);
   if (parent.index >= count) {
@@ -116,7 +112,7 @@ async function insideParent(
       `Cannot search inside the element '${parentId}': its locator matches ${count} elements and Detox cannot tell them apart`,
     );
   }
-  return {type: 'and', predicates: [predicate, {type: 'ancestor', predicate: parent.predicate}]};
+  return parent.predicate;
 }
 
 /** Ids of the matching elements (all of them, or at most one); empty when none appeared in time. */
@@ -129,7 +125,8 @@ async function locate(
   parentId?: string,
 ): Promise<string[]> {
   const own = locatorToPredicate(strategy, selector);
-  const predicate = parentId === undefined ? own : await insideParent(plugin, own, parentId);
+  const parent = parentId === undefined ? undefined : await requireUniqueParent(plugin, parentId);
+  const predicate = parent ? {type: 'and', predicates: [own, {type: 'ancestor', predicate: parent}]} : own;
   const count = await waitForCondition(
     // A single lookup asks Detox for the first match only, instead of the attributes of every match
     () => countNow(plugin, predicate, multiple ? undefined : 0),
@@ -143,6 +140,10 @@ async function locate(
     }
     throw err;
   });
+  if (count === 0 && parentId !== undefined) {
+    // The parent may have gone, or gained a look-alike, while waiting
+    await requireUniqueParent(plugin, parentId);
+  }
   return Array.from({length: multiple ? count : Math.min(count, 1)}, (_, index) =>
     plugin._elements.add({predicate, index}),
   );

@@ -27,7 +27,8 @@ Locator strategies: `id` and `accessibility id` (Detox `id`, i.e. `testID`), `na
 
 Finding inside another element returns its descendants at any depth (not the element itself). Detox matches a parent by its
 locator, not by handle, so this works only when the parent's locator matches a single view; otherwise it fails with
-`unsupported operation` rather than return the children of its look-alikes. A parent that is gone is `stale element reference`.
+`unsupported operation` rather than return the children of its look-alikes. A parent that is gone is `stale element reference`. As for every element, the check is made when the element is found: a look-alike
+of the parent that appears later is not noticed.
 
 Detox has no element handles, so an element id stands for "the Nth match of this matcher" and is re-matched on every command.
 Consequently an element that disappears is reported as `stale element reference`, but another element that matches the
