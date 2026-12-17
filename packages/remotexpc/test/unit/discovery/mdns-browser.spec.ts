@@ -75,7 +75,9 @@ class FakeUdpSocket extends EventEmitter {
   send(packet: Buffer, port: number, address: string, callback?: (err: Error | null) => void): void {
     this.sent.push({packet, port, address});
     const err = this.faults.sendError ?? null;
-    process.nextTick(() => callback?.(err));
+    // Without a callback, node:dgram emits a lookup failure as 'error' (and drops a send failure);
+    // emitting here makes a dropped callback fail the test
+    process.nextTick(() => (callback ? callback(err) : err && this.emit('error', err)));
   }
 
   close(): void {
@@ -110,6 +112,8 @@ async function loadBrowser(t: TestContext, options: FakeNetworkOptions = {}) {
   };
   const networkInterfaces = () => options.interfaces ?? {};
   const globalSetTimeout = (callback: () => void, ms: number) => globalThis.setTimeout(callback, ms);
+  const warnings: string[] = [];
+  const getLogger = () => ({debug() {}, info() {}, warn: (message: string) => warnings.push(message), error() {}});
   // node:test module mocks apply to every importer, so keep the rest of each builtin intact
   const {browseMdnsService} = await mockImport<typeof MdnsBrowserModule>(
     t,
@@ -122,6 +126,7 @@ async function loadBrowser(t: TestContext, options: FakeNetworkOptions = {}) {
       // imports it above), so t.mock.timers does not patch the browser's named setTimeout
       // import. Route that import through globalThis.setTimeout, which t.mock.timers does patch.
       'node:timers': {...timers, setTimeout: globalSetTimeout, default: {...timers, setTimeout: globalSetTimeout}},
+      '../../../src/lib/logger.js': {getLogger},
     },
   );
   const socketOf = (type: 'udp4' | 'udp6'): FakeUdpSocket => {
@@ -129,7 +134,7 @@ async function loadBrowser(t: TestContext, options: FakeNetworkOptions = {}) {
     assert.ok(socket, `no ${type} socket was created`);
     return socket;
   };
-  return {browseMdnsService, sockets, socketOf};
+  return {browseMdnsService, sockets, socketOf, warnings};
 }
 
 /** Lets a started browse run until `ready()` holds, failing with `failure` if it never does. */
@@ -199,11 +204,11 @@ describe('mdns-browser', function () {
       ]);
     });
 
-    it('joins records of one instance that arrive in separate packets on both sockets', async function (t) {
+    it('joins records of one instance that arrive in reverse order in separate packets on both sockets', async function (t) {
       const {instances} = await browseWith(t, [
-        {to: 'udp6', data: response([ptr(SERVICE_FQDN, LIVING_ROOM)])},
-        {to: 'udp4', data: response([srv(LIVING_ROOM, LIVING_ROOM_HOST, 49152), txt(LIVING_ROOM, ['ver=24'])])},
         {to: 'udp6', data: response([a(LIVING_ROOM_HOST, '192.168.1.42')])},
+        {to: 'udp4', data: response([srv(LIVING_ROOM, LIVING_ROOM_HOST, 49152), txt(LIVING_ROOM, ['ver=24'])])},
+        {to: 'udp6', data: response([ptr(SERVICE_FQDN, LIVING_ROOM)])},
       ]);
 
       assert.deepStrictEqual(instances, [
@@ -337,22 +342,28 @@ describe('mdns-browser', function () {
       assert.strictEqual(sent.length, 1);
       const [{packet, port, address}] = sent;
       assert.deepStrictEqual([address, port], [MDNS_GROUP_V4, MDNS_PORT]);
-      assert.strictEqual(packet.readUInt16BE(4), 1);
+      // ID 0 and all flags clear, QR 0 for a query (RFC 6762 section 18); one question, no records
+      const header = [0, 2, 4, 6, 8, 10].map((at) => packet.readUInt16BE(at));
+      assert.deepStrictEqual(header, [0, 0, 1, 0, 0, 0]);
       const qname = uncompressedName(SERVICE_FQDN);
       const offset = DNS_HEADER_OCTETS + qname.length;
       assert.deepStrictEqual(packet.subarray(DNS_HEADER_OCTETS, offset), qname);
       assert.deepStrictEqual([packet.readUInt16BE(offset), packet.readUInt16BE(offset + 2)], [RR_TYPE.PTR, CLASS_IN]);
+      assert.strictEqual(packet.length, offset + 4);
       assert.strictEqual(socketOf('udp6').sent.length, 0);
     });
 
-    it('keeps browsing when the query cannot be sent', async function (t) {
-      const {instances, socketOf} = await browseWith(
+    it('logs a warning and keeps browsing when the query cannot be sent', async function (t) {
+      const {instances, socketOf, warnings} = await browseWith(
         t,
         [{to: 'udp4', data: response([ptr(SERVICE_FQDN, LIVING_ROOM)])}],
         {sendError: Object.assign(new Error('send EHOSTUNREACH 224.0.0.251:5353'), {code: 'EHOSTUNREACH'})},
       );
 
       assert.strictEqual(socketOf('udp4').sent.length, 1);
+      assert.deepStrictEqual(warnings, [
+        'Failed to send mDNS query to 224.0.0.251:5353: send EHOSTUNREACH 224.0.0.251:5353',
+      ]);
       assert.deepStrictEqual(names(instances), [LIVING_ROOM]);
     });
 
