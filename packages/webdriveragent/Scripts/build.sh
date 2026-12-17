@@ -29,6 +29,10 @@ function simulator_destination() {
   fi
 }
 
+# Overrides the project's per-target GCC_TREAT_WARNINGS_AS_ERRORS=NO so new compiler warnings fail CI
+# (not applied to the unit tests, whose sources still have warnings).
+STRICT_WARNINGS="GCC_TREAT_WARNINGS_AS_ERRORS=YES"
+
 function define_xc_macros() {
   XC_MACROS="CODE_SIGN_IDENTITY=\"\" CODE_SIGNING_REQUIRED=NO"
 
@@ -53,10 +57,10 @@ function define_xc_macros() {
   esac
 
   case "$ACTION" in
-    "build" ) XC_ACTION="build";;
+    "build" ) XC_ACTION="build"; XC_MACROS="${XC_MACROS} ${STRICT_WARNINGS}";;
     "analyze" )
       XC_ACTION="analyze"
-      XC_MACROS="${XC_MACROS} CLANG_ANALYZER_OUTPUT=plist-html CLANG_ANALYZER_OUTPUT_DIR=\"$(pwd)/clang\""
+      XC_MACROS="${XC_MACROS} ${STRICT_WARNINGS} CLANG_ANALYZER_OUTPUT=plist-html CLANG_ANALYZER_OUTPUT_DIR=$(pwd)/clang"
     ;;
     "unit_test" ) XC_ACTION="test -only-testing:UnitTests";;
     "tv_unit_test" ) XC_ACTION="test -only-testing:UnitTests_tvOS";;
@@ -78,11 +82,16 @@ function define_xc_macros() {
 }
 
 function analyze() {
+  rm -rf clang
   xcbuild
-  if [[ -z $(find clang -name "*.html") ]]; then
+  # Fails (set -e) if the report dir is missing, so a misconfigured run can't pass silently
+  local reports
+  reports="$(find clang -name "*.html")"
+  if [[ -z "$reports" ]]; then
     echo "Static Analyzer found no issues"
   else
-    echo "Static Analyzer found some issues"
+    echo "Static Analyzer found some issues:"
+    echo "$reports"
     exit 1
   fi
 }
@@ -122,7 +131,7 @@ function run_xcodebuild() {
             attempt=$((attempt + 1))
             continue
         fi
-        exit $status
+        return $status
     done
 }
 
@@ -140,7 +149,8 @@ function build_for_testing() {
     # CI is baked into the .xctestrun (scheme env), see Fastlane/Fastfile
     ( run_xcodebuild -project "WebDriverAgent.xcodeproj" -scheme "$scheme" -sdk "$XC_SDK" \
         -destination "$generic" -derivedDataPath "$DERIVED_DATA_PATH" \
-        CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CI=true build-for-testing )
+        CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CI=true \
+        $STRICT_WARNINGS build-for-testing )
   done
   merge_xctestruns
 }

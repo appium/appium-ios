@@ -1,0 +1,117 @@
+/** Element of the fake app; fields mirror Detox's `getAttributes` answer. */
+export interface FakeElement {
+  identifier?: string;
+  label?: string;
+  type?: string;
+  text?: string;
+  value?: string;
+  enabled?: boolean;
+  visible?: boolean;
+  /** Superclasses, nearest first; Detox's `type` matcher also matches subclasses. */
+  kinds?: string[];
+  /** How many times a tap reached the element (also when Detox taps it to focus). */
+  taps?: number;
+}
+
+/** Reply function for {@link FakeApp} that answers Detox `invoke` messages from a list of elements. */
+export function elementsReply(elements: FakeElement[], base: (msg: any) => any) {
+  const matches = (el: FakeElement, p: any): boolean => {
+    switch (p.type) {
+      case 'id':
+        return el.identifier === p.value;
+      case 'label':
+        return el.label === p.value;
+      case 'type':
+        return el.type === p.value || (el.kinds ?? []).includes(p.value);
+      case 'and':
+        return p.predicates.every((sub: any) => matches(el, sub));
+      case 'or':
+        return p.predicates.some((sub: any) => matches(el, sub));
+      default:
+        throw new Error(`fake app: unsupported predicate ${JSON.stringify(p)}`);
+    }
+  };
+  return (msg: any) => {
+    if (msg.type !== 'invoke') {
+      return base(msg);
+    }
+    const {type, action, expectation, predicate, atIndex, params} = msg.params;
+    // Detox rejects a class the app does not have while it builds the matcher
+    if (
+      predicate.type === 'type' &&
+      !elements.some((el) => el.type === predicate.value) &&
+      predicate.value.startsWith('NoSuch')
+    ) {
+      return {type: 'testFailed', params: {details: `Unknown class “${predicate.value}”`}};
+    }
+    const found = elements.filter((el) => matches(el, predicate));
+    const target = found[atIndex ?? 0];
+    const matcher = `MATCHER(${JSON.stringify(predicate)}) AT INDEX(${atIndex ?? 0})`;
+    if (found.length === 0) {
+      return {type: 'testFailed', params: {details: `No elements found for “${matcher}”`}};
+    }
+    if (!target) {
+      return {
+        type: 'testFailed',
+        params: {details: `Index ${atIndex} beyond bounds [0 .. ${found.length - 1}] for “${matcher}”`},
+      };
+    }
+    if (type === 'expectation') {
+      return expectation === 'toBeVisible' && target.visible === false
+        ? {
+            type: 'testFailed',
+            params: {
+              details:
+                "Failed expectation: TOBEVISIBLE WITH MATCHER(...), View “<UIView: 0x1>” is not visible: View is clipped by one or more of its superviews' bounds",
+            },
+          }
+        : {type: 'invokeResult', params: {}};
+    }
+    switch (action) {
+      case 'getAttributes': {
+        const attrs = (el: FakeElement) => ({...el, className: el.type, layer: `<CALayer: ${elements.indexOf(el)}>`});
+        return {
+          type: 'invokeResult',
+          params: atIndex === undefined && found.length > 1 ? {elements: found.map(attrs)} : attrs(target),
+        };
+      }
+      case 'tap':
+        target.taps = (target.taps ?? 0) + 1;
+        if (target.enabled === false) {
+          return {type: 'testFailed', params: {details: 'The view is not hittable'}};
+        }
+        return {type: 'invokeResult', params: {}};
+      case 'typeText':
+      case 'clearText':
+        // Like Detox: tap to focus first, only then find out the element takes no text
+        target.taps = (target.taps ?? 0) + 1;
+        if (!['UITextField', 'UITextView'].some((k) => target.type === k || target.kinds?.includes(k))) {
+          return {type: 'testFailed', params: {details: 'Element does not support text input'}};
+        }
+        target.text =
+          action === 'clearText'
+            ? ''
+            : [...params[0]].reduce((text, ch) => (ch === '\b' ? text.slice(0, -1) : text + ch), target.text ?? '');
+        return {type: 'invokeResult', params: {}};
+      case 'swipe':
+      case 'scroll':
+      case 'scrollTo':
+      case 'longPress':
+      case 'multiTap':
+      case 'pinch':
+      case 'pinchWithAngle':
+      case 'replaceText':
+      case 'tapReturnKey':
+      case 'tapBackspaceKey':
+      case 'adjustSliderToPosition':
+      case 'setColumnToValue':
+      case 'setDatePickerDate':
+        if (target.enabled === false) {
+          return {type: 'testFailed', params: {details: 'The view is not hittable'}};
+        }
+        return {type: 'invokeResult', params: {}};
+      default:
+        return {type: 'error', params: {error: `fake app: unsupported action ${action}`}};
+    }
+  };
+}

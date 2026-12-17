@@ -3,6 +3,20 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.6](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.5...appium-ios-remotexpc@6.2.6) (2026-12-15)
+
+### Miscellaneous Chores
+
+* **remotexpc:** replace minimatch with picomatch in AFC pull filtering ([#320](https://github.com/appium/appium-ios/issues/320)) ([10aba20](https://github.com/appium/appium-ios/commit/10aba202a80b9741ba66317d3bc3cebc54433954))
+
+
+## [6.2.5](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.4...appium-ios-remotexpc@6.2.5) (2026-12-13)
+
+### Bug Fixes
+
+* **remotexpc:** parse XML plist integers past 2^53 and in hex exactly ([#293](https://github.com/appium/appium-ios/issues/293)) ([e204a4b](https://github.com/appium/appium-ios/commit/e204a4b62b4b3ea09ef9caf62b1cb0b2e1892660))
+
+
 ## [6.2.4](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.3...appium-ios-remotexpc@6.2.4) (2026-12-10)
 
 ### Miscellaneous Chores

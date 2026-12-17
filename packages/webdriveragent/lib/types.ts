@@ -23,6 +23,12 @@ export interface WDASettings {
   includeCustomActionsInPageSource?: boolean;
   respectSystemAlerts?: boolean;
   autoClickAlertSelector?: string;
+  /**
+   * Honor each window's accessibility modal boundary in page source and element searches.
+   * Defaults to false. Other windows can remain searchable. Some remote controllers (such
+   * as Safari, the color picker, and several iPad pickers) may lose their own controls.
+   */
+  excludeNonModalElements?: boolean;
   snapshotMaxDepth?: number;
   snapshotMaxChildren?: number;
   useFirstMatch?: boolean;

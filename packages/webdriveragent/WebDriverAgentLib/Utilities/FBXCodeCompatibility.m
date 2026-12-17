@@ -60,6 +60,10 @@
 
 - (XCUIElementQuery *)fb_query
 {
+  // Cached descendant searches use FBElementCache.searchScopeForUUID: to inherit this root policy.
+  if (FBConfiguration.sharedInstance.excludeNonModalElements && [self isKindOfClass:XCUIApplication.class]) {
+    return self.query.excludingNonModalElements;
+  }
   return self.query;
 }
 

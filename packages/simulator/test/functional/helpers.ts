@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 
+/** On CI one simulator is booted by the simulator-startup action and shared by all the tests. */
+export const SHARED_SIMULATOR_UDID = process.env.SIMULATOR_UDID || undefined;
+
+/** `skip` option of the tests that would shut down, erase, kill or boot simulators other than the shared one. */
+export const LIFECYCLE_SKIP = SHARED_SIMULATOR_UDID ? 'changes the lifecycle of the simulator shared on CI' : false;
+
 export const LONG_TIMEOUT = 480 * 1000 * (process.env.CI ? 2 : 1);
 
 /** Scales a short poll timeout up for CI, where hosted runners are several times slower. */

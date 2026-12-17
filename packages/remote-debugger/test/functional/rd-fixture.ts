@@ -14,6 +14,8 @@ export const PAGE_TITLE = 'Remote debugger test page';
 const SIM_NAME = process.env.SIM_DEVICE_NAME || `appium-test-${util.uuidV4()}`;
 const DEVICE_NAME = process.env.DEVICE_NAME || 'iPhone 17';
 const PLATFORM_VERSION = process.env.PLATFORM_VERSION || '26.2';
+// On CI the simulator is booted once by the simulator-startup action; all the suites share it
+const SHARED_UDID = process.env.SIMULATOR_UDID || undefined;
 
 const nativeSimctl = new NativeSimctl();
 
@@ -87,6 +89,7 @@ export interface RdFixture {
 export function useRemoteDebuggerFixture(options: RemoteDebuggerOptions = {}): RdFixture {
   let udid: string;
   let simCreated = false;
+  let simBooted = false;
   let address: string;
   let rd: RemoteDebugger;
   let navigationCounter = 0;
@@ -94,8 +97,10 @@ export function useRemoteDebuggerFixture(options: RemoteDebuggerOptions = {}): R
   before(async function () {
     const portPromise = startHttpServer();
 
-    const existing = await getExistingDevice(DEVICE_NAME, PLATFORM_VERSION);
-    if (existing) {
+    const existing = SHARED_UDID ? null : await getExistingDevice(DEVICE_NAME, PLATFORM_VERSION);
+    if (SHARED_UDID) {
+      udid = SHARED_UDID;
+    } else if (existing) {
       udid = existing.udid;
     } else {
       const [deviceTypeIdentifier, runtimeIdentifiers] = await Promise.all([
@@ -110,6 +115,7 @@ export function useRemoteDebuggerFixture(options: RemoteDebuggerOptions = {}): R
     const state = devices.find((device) => device.udid === udid)?.state;
     if (state !== SimDeviceState.Booted && state !== SimDeviceState.Booting) {
       await nativeSimctl.bootDevice(udid);
+      simBooted = true;
     }
     await nativeSimctl.waitForBoot(udid, {
       timeoutMs: process.env.CI ? 600000 : 120000,
@@ -117,9 +123,13 @@ export function useRemoteDebuggerFixture(options: RemoteDebuggerOptions = {}): R
     address = `http://127.0.0.1:${await portPromise}`;
   });
   after(async function () {
-    try {
-      await nativeSimctl.shutdownDevice(udid);
-    } catch {}
+    // Never shut down the shared simulator (or one that was already running): the next suite
+    // would have to boot it again
+    if (!SHARED_UDID && (simCreated || simBooted)) {
+      try {
+        await nativeSimctl.shutdownDevice(udid);
+      } catch {}
+    }
     if (simCreated) {
       await deleteDeviceWithRetry(udid);
     }

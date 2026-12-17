@@ -93,8 +93,8 @@ export class DetoxSession {
 
   /** Resolves once the app has logged in and answered `isReady`. */
   async waitForApp(timeoutMs: number): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
-    const timeLeft = () => Math.max(deadline - Date.now(), 1);
+    const deadline = performance.now() + timeoutMs;
+    const timeLeft = () => Math.max(deadline - performance.now(), 1);
     try {
       await this.waitForLogin(timeLeft());
       await this.send('isReady', {}, {messageId: READY_MESSAGE_ID, timeoutMs: timeLeft()});

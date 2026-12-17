@@ -43,7 +43,7 @@ export class FakeApp {
   }
 }
 
-function defaultReply(msg: any): any {
+export function defaultReply(msg: any): any {
   switch (msg.type) {
     case 'isReady':
       return {type: 'ready', params: {}};

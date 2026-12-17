@@ -128,6 +128,46 @@ describe('permissions', function () {
     });
   });
 
+  describe('xcrun simctl privacy carve-out', function () {
+    it('targets the custom device set when the simulator has one', async function () {
+      sim.devicesSetPath = '/custom/set';
+      await setPermissions.call(sim, BUNDLE_ID, {location: 'yes'});
+
+      sinon.assert.calledOnceWithExactly(exec, 'xcrun', [
+        'simctl',
+        '--set',
+        '/custom/set',
+        'privacy',
+        UDID,
+        'grant',
+        'location',
+        BUNDLE_ID,
+      ]);
+    });
+
+    it('uses the default device set otherwise', async function () {
+      await setPermissions.call(sim, BUNDLE_ID, {location: 'unset'});
+
+      sinon.assert.calledOnceWithExactly(exec, 'xcrun', ['simctl', 'privacy', UDID, 'reset', 'location', BUNDLE_ID]);
+    });
+
+    it('rejects unsupported values', async function () {
+      await assert.rejects(
+        setPermissions.call(sim, BUNDLE_ID, {location: 'unsupported'}),
+        /does not support unsupported/,
+      );
+      sinon.assert.notCalled(exec);
+    });
+  });
+
+  describe('limited', function () {
+    it('is passed on for the photos service', async function () {
+      await setPermissions.call(sim, BUNDLE_ID, {photos: 'limited'});
+
+      sinon.assert.calledOnceWithExactly(sim._native.grantPermission, UDID, 'photos', BUNDLE_ID, 'limited');
+    });
+  });
+
   it('still rejects unknown services', async function () {
     await assert.rejects(setPermissions.call(sim, BUNDLE_ID, {foo: 'yes'}), /'foo' is unknown/);
   });
