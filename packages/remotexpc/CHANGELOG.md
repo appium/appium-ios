@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.7](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.6...appium-ios-remotexpc@6.2.7) (2026-12-17)
+
+### Performance Improvements
+
+* **remotexpc:** copy each AFC socket read at most once ([#324](https://github.com/appium/appium-ios/issues/324)) ([541ca28](https://github.com/appium/appium-ios/commit/541ca28c4bfe5d453460798c59b5759f65387312))
+
+
 ## [6.2.6](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.5...appium-ios-remotexpc@6.2.6) (2026-12-15)
 
 ### Miscellaneous Chores
