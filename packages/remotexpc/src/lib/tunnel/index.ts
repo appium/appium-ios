@@ -145,6 +145,15 @@ class TunnelManagerService {
     return this.closeAllTunnels();
   }
 
+  /**
+   * Registers a newly connected tunnel, or closes it and returns the open tunnel already
+   * registered at its address.
+   *
+   * The registered tunnel's `closer` is wrapped to mark its own registry entry inactive, because
+   * callers such as the device-detach path close tunnels directly instead of through
+   * {@link closeTunnelByAddress}. Only that entry is invalidated, so a late close of a replaced
+   * tunnel leaves its successor at the same address active.
+   */
   private async registerTunnel(tunnel: TunnelConnection, kindLabel: string): Promise<TunnelConnection> {
     const existingTunnel = this.tunnelRegistry.get(tunnel.Address);
     if (existingTunnel?.isActive) {
@@ -166,11 +175,17 @@ class TunnelManagerService {
     }
 
     log.info(`Creating new ${kindLabel} for address: ${tunnel.Address}`);
-    this.tunnelRegistry.set(tunnel.Address, {
+    const entry: TunnelRegistryEntry = {
       tunnel,
       lastUsed: Date.now(),
       isActive: true,
-    });
+    };
+    const closeTunnel = tunnel.closer;
+    tunnel.closer = async () => {
+      entry.isActive = false;
+      await closeTunnel();
+    };
+    this.tunnelRegistry.set(tunnel.Address, entry);
 
     return tunnel;
   }
