@@ -16,6 +16,10 @@ XCUITest driver. Element ids from one context are not valid in the other.
 | Get Element Attribute | any attribute Detox reports; `name` is the `identifier` |
 | Is Element Displayed | `toBeVisible` expectation (Detox's 75 % visibility threshold) |
 | Is Element Enabled | `enabled` attribute |
+| Get Element Rect | `frame` attribute, in screen points |
+| Get Element Tag Name | native class, such as `UIButton` |
+| Get Element Property | same as Get Element Attribute |
+| Is Element Selected | on/off state of a `UISwitch`; `unsupported operation` for other elements |
 | Get Page Source | Detox's view hierarchy XML |
 | Execute Script | `mobile: detoxStatus`, `mobile: detoxReloadReactNative`, and the element gestures `mobile: detoxSwipe`, `detoxScroll`, `detoxScrollTo`, `detoxLongPress`, `detoxMultiTap`, `detoxPinch`, `detoxTap`, `detoxLongPressAndDrag`, `detoxAdjustSlider`, `detoxSetPickerColumn`, `detoxSetDatePicker`, `detoxPinchWithAngle`, `detoxReplaceText`, `detoxTapKey` ([Gestures](gestures.md)) |
 
@@ -28,7 +32,7 @@ These fail instead of passing a Detox element id on to XCUITest, which would rep
 | Command | Error |
 |---|---|
 | Find Element(s) From Element | `unsupported operation` (Detox can match a parent but not pin one) |
-| Get Element Rect, Is Element Selected, Get Element Tag Name, Get Element Property, Take Element Screenshot | `unsupported operation` |
+| Take Element Screenshot | `unsupported operation` |
 | Find with `xpath`, `css selector`, `link text`, `partial link text`, `tag name`, `-ios predicate string`, `-ios class chain` | `invalid selector` |
 
 ## Passed through to XCUITest in any context
@@ -44,4 +48,4 @@ plugin's element id means nothing to WebDriverAgent, so the action fails. For an
 
 ## Not implemented yet
 
-XPath over the Detox hierarchy, element rects and the Detox gestures listed in [Gestures](gestures.md#not-covered).
+XPath over the Detox hierarchy, searching inside an element, element screenshots, and the translation of W3C Actions to Detox gestures ([Gestures](gestures.md#not-covered)).
