@@ -81,6 +81,10 @@ class FakeUdpSocket extends EventEmitter {
   }
 
   close(): void {
+    // Like node:dgram, which throws on a second close()
+    if (this.closed) {
+      throw Object.assign(new Error('Not running'), {code: 'ERR_SOCKET_DGRAM_NOT_RUNNING'});
+    }
     this.closed = true;
   }
 
@@ -230,6 +234,14 @@ describe('mdns-browser', function () {
       assert.deepStrictEqual(instances, [{instance: LIVING_ROOM, properties: {ver: '24'}, addresses: []}]);
     });
 
+    it('returns empty properties for a TXT record that holds only the empty string', async function (t) {
+      const {instances} = await browseWith(t, [
+        {to: 'udp4', data: response([ptr(SERVICE_FQDN, LIVING_ROOM)], [txt(LIVING_ROOM, [])])},
+      ]);
+
+      assert.deepStrictEqual(instances, [{instance: LIVING_ROOM, properties: {}, addresses: []}]);
+    });
+
     it('returns no addresses when the SRV target has no A or AAAA record', async function (t) {
       const {instances} = await browseWith(t, [
         {to: 'udp4', data: response([ptr(SERVICE_FQDN, LIVING_ROOM)], [srv(LIVING_ROOM, LIVING_ROOM_HOST, 49152)])},
@@ -335,6 +347,9 @@ describe('mdns-browser', function () {
       );
     });
 
+    // Pins current behaviour, not a requirement: the source sends the query over IPv4 only, although
+    // RFC 6762 section 5 also expects it on ff02::fb. Adding an IPv6 query should update this test and
+    // the 'keeps listening on IPv6 without sending a query when IPv4 cannot bind' test below.
     it('sends one PTR question for the service type to the IPv4 multicast group only', async function (t) {
       const {socketOf} = await browseWith(t, []);
 
@@ -442,7 +457,8 @@ describe('mdns-browser', function () {
         udp4BindError: Object.assign(new Error('bind EADDRINUSE 0.0.0.0:5353'), {code: 'EADDRINUSE'}),
       });
       const pending = browseMdnsService(SERVICE_TYPE, 'local', BROWSE_TIMEOUT_MS);
-      // The query only goes out over IPv4, so wait for the browse to listen on the IPv6 socket instead
+      // The query only goes out over IPv4 (current behaviour, not a requirement; see the query test above),
+      // so wait for the browse to listen on the IPv6 socket instead
       await runUntil(
         pending,
         () => sockets.some((s) => s.type === 'udp6' && s.listenerCount('message') > 0),
@@ -474,9 +490,10 @@ describe('mdns-browser', function () {
         udp6BindError: Object.assign(new Error('bind EAFNOSUPPORT :::5353'), {code: 'EAFNOSUPPORT'}),
       });
 
-      await assert.rejects(browseMdnsService(SERVICE_TYPE, 'local', BROWSE_TIMEOUT_MS), (err: Error) =>
-        err.message.includes('bind EADDRINUSE 0.0.0.0:5353'),
-      );
+      // The IPv6 bind failure is not part of the message: bindIpv6Sockets gives up on it without an error
+      await assert.rejects(browseMdnsService(SERVICE_TYPE, 'local', BROWSE_TIMEOUT_MS), {
+        message: 'Failed to open mDNS sockets on UDP port 5353: bind EADDRINUSE 0.0.0.0:5353',
+      });
       assert.deepStrictEqual(
         sockets.map((s) => [s.type, s.closed]),
         [

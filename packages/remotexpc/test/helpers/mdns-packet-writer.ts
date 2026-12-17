@@ -96,9 +96,13 @@ export function srv(name: string, target: string, port: number): Rr {
   return {name, type: RR_TYPE.SRV, rdata: (writer, at) => Buffer.concat([head, writer.name(target, at + 6)])};
 }
 
-/** A TXT record with one length-prefixed string per entry, such as `ver=24`. */
+/**
+ * A TXT record with one length-prefixed string per entry, such as `ver=24`. With no entries it holds
+ * one empty string (a single zero octet), as RFC 6763 section 6.1 requires.
+ */
 export function txt(name: string, entries: string[]): Rr {
-  const data = Buffer.concat(entries.flatMap((e) => [Buffer.from([Buffer.byteLength(e)]), Buffer.from(e)]));
+  const strings = entries.length > 0 ? entries : [''];
+  const data = Buffer.concat(strings.flatMap((e) => [Buffer.from([Buffer.byteLength(e)]), Buffer.from(e)]));
   return {name, type: RR_TYPE.TXT, rdata: () => data};
 }
 

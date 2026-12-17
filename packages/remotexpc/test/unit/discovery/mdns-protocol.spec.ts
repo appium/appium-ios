@@ -120,4 +120,11 @@ describe('mDNS TXT record keys', function () {
     assert.deepStrictEqual(Object.keys(properties), ['__proto__', 'a']);
     assert.strictEqual(Object.getOwnPropertyDescriptor(properties, '__proto__')?.value, 'x');
   });
+
+  it('should write and parse a TXT record with no entries as one empty string', function () {
+    const packet = response([txt('Bedroom._remotepairing._tcp.local.', [])]);
+    // RDLENGTH 1 and a single zero octet (RFC 6763 section 6.1)
+    assert.deepStrictEqual(packet.subarray(-3), Buffer.from([0, 1, 0]));
+    assert.deepStrictEqual(parseMdnsMessage(packet)[0]?.txt, {});
+  });
 });
