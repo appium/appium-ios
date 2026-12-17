@@ -237,6 +237,22 @@ describe('DetoxXcuitestPlugin elements', () => {
     await assert.rejects(plugin.elementSelected(noNext, driver, id), errors.StaleElementReferenceError);
   });
 
+  it('reports a switch replaced by another view at the same locator as stale', async () => {
+    elements.push({identifier: 'swapped', type: 'UISwitch', value: '1', layer: 'switch'});
+    const id = await find('id', 'swapped');
+    const invoke = plugin._invoke.bind(plugin);
+    let calls = 0;
+    plugin._invoke = async (...args) => {
+      const answer = await invoke(...args);
+      if (++calls === 1) {
+        elements.pop();
+        elements.push({identifier: 'swapped', type: 'UIButton', layer: 'button'});
+      }
+      return answer;
+    };
+    await assert.rejects(plugin.elementSelected(noNext, driver, id), errors.StaleElementReferenceError);
+  });
+
   it('reads the switch it was asked about when its locator matches several views', async () => {
     elements.push(
       {identifier: 'dup', type: 'UIButton'},

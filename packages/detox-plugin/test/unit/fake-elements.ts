@@ -13,6 +13,8 @@ export interface FakeElement {
   elementFrame?: {x: number; y: number; width: number; height: number};
   /** Superclasses, nearest first; Detox's `type` matcher also matches subclasses. */
   kinds?: string[];
+  /** Identity of the view; defaults to one derived from the element's position. */
+  layer?: string;
   /** How many times a tap reached the element (also when Detox taps it to focus). */
   taps?: number;
 }
@@ -73,7 +75,11 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
     }
     switch (action) {
       case 'getAttributes': {
-        const attrs = (el: FakeElement) => ({...el, className: el.type, layer: `<CALayer: ${elements.indexOf(el)}>`});
+        const attrs = (el: FakeElement) => ({
+          ...el,
+          className: el.type,
+          layer: el.layer ?? `<CALayer: ${elements.indexOf(el)}>`,
+        });
         return {
           type: 'invokeResult',
           params: atIndex === undefined && found.length > 1 ? {elements: found.map(attrs)} : attrs(target),

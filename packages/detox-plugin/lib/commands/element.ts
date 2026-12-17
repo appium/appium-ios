@@ -271,8 +271,11 @@ async function refAmong(
   const found: Record<string, any>[] = Array.isArray(matches.elements) ? matches.elements : [matches];
   const index = typeof layer === 'string' ? found.findIndex((match) => match.layer === layer) : -1;
   if (index < 0) {
-    // Not one of `types`, or gone since it was read: a gone element is stale, not of another type
-    await attributesOf(plugin, elementId);
+    // Gone or replaced by another view since it was read is stale; otherwise it is not one of `types`
+    const current = await attributesOf(plugin, elementId);
+    if (current.layer !== layer) {
+      throw new errors.StaleElementReferenceError();
+    }
     return null;
   }
   return {ref: {predicate, index}, attrs: found[index]};
