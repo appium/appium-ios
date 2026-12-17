@@ -3,7 +3,7 @@ import {errors} from 'appium/driver.js';
 import {util} from 'appium/support.js';
 import {ConditionUnmetError, waitForCondition} from 'asyncbox';
 
-import {countMatches, locatorToPredicate, matchesInvocation} from '../elements.js';
+import {countMatches, type DetoxPredicate, locatorToPredicate, matchesInvocation} from '../elements.js';
 import type {DetoxXcuitestPlugin} from '../plugin.js';
 import type {Next} from '../types.js';
 
@@ -14,8 +14,20 @@ declare module '../plugin.js' {
   interface DetoxXcuitestPlugin {
     findElement(next: Next, driver: ExternalDriver, strategy: string, selector: string): Promise<unknown>;
     findElements(next: Next, driver: ExternalDriver, strategy: string, selector: string): Promise<unknown[]>;
-    findElementFromElement(next: Next, driver: ExternalDriver, ...args: unknown[]): Promise<unknown>;
-    findElementsFromElement(next: Next, driver: ExternalDriver, ...args: unknown[]): Promise<unknown[]>;
+    findElementFromElement(
+      next: Next,
+      driver: ExternalDriver,
+      strategy: string,
+      selector: string,
+      elementId: string,
+    ): Promise<unknown>;
+    findElementsFromElement(
+      next: Next,
+      driver: ExternalDriver,
+      strategy: string,
+      selector: string,
+      elementId: string,
+    ): Promise<unknown[]>;
   }
 }
 
@@ -51,23 +63,60 @@ export async function findElements(
   return (await locate(this, driver, strategy, selector, true)).map((id) => util.wrapElement(id));
 }
 
-/** Detox cannot pin a parent element (only match it), so searching inside one is refused in `DETOX`. */
-export async function findElementFromElement(this: DetoxXcuitestPlugin, next: Next): Promise<unknown> {
-  return await refuseNested(this, next);
-}
-
-/** See {@link findElementFromElement}. */
-export async function findElementsFromElement(this: DetoxXcuitestPlugin, next: Next): Promise<unknown[]> {
-  return await refuseNested(this, next);
-}
-
-async function refuseNested(plugin: DetoxXcuitestPlugin, next: Next): Promise<any> {
-  if (!plugin._inDetoxContext) {
+/** In `DETOX`, finds the first descendant of the element that matches the locator. */
+export async function findElementFromElement(
+  this: DetoxXcuitestPlugin,
+  next: Next,
+  driver: ExternalDriver,
+  strategy: string,
+  selector: string,
+  elementId: string,
+): Promise<unknown> {
+  if (!this._inDetoxContext) {
     return await next();
   }
-  throw new errors.UnsupportedOperationError(
-    'Finding elements inside another element is not supported in the DETOX context',
-  );
+  const [id] = await locate(this, driver, strategy, selector, false, elementId);
+  if (!id) {
+    throw new errors.NoSuchElementError();
+  }
+  return util.wrapElement(id);
+}
+
+/** In `DETOX`, finds all descendants of the element that match the locator. */
+export async function findElementsFromElement(
+  this: DetoxXcuitestPlugin,
+  next: Next,
+  driver: ExternalDriver,
+  strategy: string,
+  selector: string,
+  elementId: string,
+): Promise<unknown[]> {
+  if (!this._inDetoxContext) {
+    return await next();
+  }
+  return (await locate(this, driver, strategy, selector, true, elementId)).map((id) => util.wrapElement(id));
+}
+
+/**
+ * Matcher for the views inside the parent. Detox matches ancestors by matcher, not by handle, so the parent must be the
+ * only view its matcher finds: otherwise the children of its look-alikes would be returned too.
+ */
+async function insideParent(
+  plugin: DetoxXcuitestPlugin,
+  predicate: DetoxPredicate,
+  parentId: string,
+): Promise<DetoxPredicate> {
+  const parent = plugin._elements.require(parentId);
+  const count = await countNow(plugin, parent.predicate);
+  if (parent.index >= count) {
+    throw new errors.StaleElementReferenceError();
+  }
+  if (count > 1) {
+    throw new errors.UnsupportedOperationError(
+      `Cannot search inside the element '${parentId}': its locator matches ${count} elements and Detox cannot tell them apart`,
+    );
+  }
+  return {type: 'and', predicates: [predicate, {type: 'ancestor', predicate: parent.predicate}]};
 }
 
 /** Ids of the matching elements (all of them, or at most one); empty when none appeared in time. */
@@ -77,8 +126,10 @@ async function locate(
   strategy: string,
   selector: string,
   multiple: boolean,
+  parentId?: string,
 ): Promise<string[]> {
-  const predicate = locatorToPredicate(strategy, selector);
+  const own = locatorToPredicate(strategy, selector);
+  const predicate = parentId === undefined ? own : await insideParent(plugin, own, parentId);
   const count = await waitForCondition(
     // A single lookup asks Detox for the first match only, instead of the attributes of every match
     () => countNow(plugin, predicate, multiple ? undefined : 0),
