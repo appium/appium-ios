@@ -12,6 +12,7 @@
 #import "FBCapabilities.h"
 #import "FBAlertFilter.h"
 #import "FBSession-Private.h"
+#import "FBConfiguration.h"
 #import "FBSettings.h"
 #import "FBCustomCommands.h"
 #import "FBReflectionUtils.h"
@@ -355,7 +356,9 @@ static BOOL FBIsBoolean(id value)
 {
   for (id invalid in @[@"type ==", @42, @"label performSelector: 'x'", @"label.length == 3",
                        @"TRUEPREDICATE", @"FALSEPREDICATE", @"label == 'a' AND TRUEPREDICATE"]) {
+    FBConfiguration.sharedInstance.shouldUseCompactResponses = NO;
     NSDictionary *caps = @{
+      FB_SETTING_USE_COMPACT_RESPONSES: @NO,
       FB_CAP_FORCE_SIMULATOR_SOFTWARE_KEYBOARD_PRESENCE: @NO,
       FB_SETTING_DEFAULT_ALERT_ACTION: @"accept",
       FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE: invalid,
@@ -365,6 +368,8 @@ static BOOL FBIsBoolean(id value)
                                        session:nil];
     XCTAssertEqualObjects([self errorOf:response], @"session not created");
     XCTAssertNil(FBSession.activeSession);
+    // Reset to the default, without applying the rejected session's override.
+    XCTAssertTrue(FBConfiguration.sharedInstance.shouldUseCompactResponses);
   }
 }
 

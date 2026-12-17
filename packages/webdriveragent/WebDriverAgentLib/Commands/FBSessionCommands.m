@@ -120,7 +120,7 @@ static id<FBResponsePayload> FBRunWithValidBundleId(FBRouteRequest *request,
     return FBResponseWithStatus([FBCommandStatus sessionNotCreatedError:message traceback:nil]);
   }
 
-  [self applyConfigurationFromCapabilities:capabilities];
+  [FBConfiguration.sharedInstance resetSessionSettings];
 
   // The first monitor poll can run before the client's first settings request.
   // Validate after the session reset and before launching the app or enabling the monitor.
@@ -134,6 +134,7 @@ static id<FBResponsePayload> FBRunWithValidBundleId(FBRouteRequest *request,
     }
   }
 
+  [self applyConfigurationFromCapabilities:capabilities];
   NSString *initialUrl = capabilities[FB_CAP_INITIAL_URL];
   XCUIApplication *app = nil;
   errorResponse = [self prepareApplicationForSessionWithBundleID:bundleID
@@ -318,7 +319,6 @@ static id<FBResponsePayload> FBRunWithValidBundleId(FBRouteRequest *request,
 
 + (void)applyConfigurationFromCapabilities:(NSDictionary<NSString *, id> *)capabilities
 {
-  [FBConfiguration.sharedInstance resetSessionSettings];
   if (capabilities[FB_SETTING_USE_COMPACT_RESPONSES]) {
     FBConfiguration.sharedInstance.shouldUseCompactResponses = [capabilities[FB_SETTING_USE_COMPACT_RESPONSES] boolValue];
   }

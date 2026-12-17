@@ -8,7 +8,8 @@
 
 #import "FBAlertFilter.h"
 
-#import "FBAlertFilter-Private.h"
+#import "FBAlert-Private.h"
+#import "FBElementUtils.h"
 #import "FBLogger.h"
 #import "NSExpression+FBFormat.h"
 
@@ -106,7 +107,10 @@ static NSPredicate *FBCompileAlertPredicate(NSPredicate *input)
     return [[self alloc] initWithFormat:source predicate:FBCompileAlertPredicate(raw)];
   } @catch (NSException *exception) {
     if (error) {
-      *error = [NSString stringWithFormat:@"Invalid autoAlertIgnorePredicate: %@", exception.reason];
+      NSString *reason = [exception.name isEqualToString:FBUnknownAttributeException]
+        ? @"Supported attributes are type, name, label, value, identifier, enabled, selected"
+        : exception.reason;
+      *error = [NSString stringWithFormat:@"Invalid autoAlertIgnorePredicate: %@", reason];
     }
     return nil;
   }

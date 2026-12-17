@@ -14,7 +14,7 @@
 #import "FBSession-Private.h"
 #import "FBExceptions.h"
 #import "FBAlertFilter.h"
-#import "FBAlertFilter-Private.h"
+#import "FBAlert-Private.h"
 #import "FBAlertsMonitor-Private.h"
 #import "FBCommandStatus.h"
 #import "FBConfiguration.h"
@@ -422,6 +422,13 @@ static id (^FBSystemApplicationLookup)(void);
     FBAlertFilter *filter = [FBAlertFilter filterWithFormat:format error:NULL];
     XCTAssertTrue([filter shouldIgnoreAlert:alert]);
   }
+}
+
+- (void)testUnknownAlertAttributeListsOnlySupportedKeys
+{
+  NSString *error = nil;
+  XCTAssertNil([FBAlertFilter filterWithFormat:@"foo == 'x'" error:&error]);
+  XCTAssertEqualObjects(error, @"Invalid autoAlertIgnorePredicate: Supported attributes are type, name, label, value, identifier, enabled, selected");
 }
 
 - (void)testAlertFilterRejectsConstantLeavesAndExpensiveAttributes

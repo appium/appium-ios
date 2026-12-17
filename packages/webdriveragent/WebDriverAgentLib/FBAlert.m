@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-#import "FBAlertFilter-Private.h"
+#import "FBAlert-Private.h"
 
 #import "FBConfiguration.h"
 #import "FBElementTypeTransformer.h"
