@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {Socket} from 'node:net';
 import {afterEach, beforeEach, describe, it} from 'node:test';
+import {setImmediate} from 'node:timers/promises';
 
 import {
   cleanupServiceSocket,
@@ -71,6 +72,18 @@ describe('AFC buffered reads', function () {
     const status = await readAfcResponse(socket);
     assert.equal(status.rawHeader.packetNum, 8n);
     assert.equal(status.status, AfcError.OBJECT_NOT_FOUND);
+  });
+
+  it('completes a pending payload read when the remaining bytes arrive on a later turn', async function () {
+    const payload = Buffer.from('abcdef');
+    const header = encodeHeader(AfcOpcode.DATA, 7n, payload.length);
+    const pending = readAfcResponse(socket);
+    socket.emit('data', Buffer.concat([header, payload.subarray(0, 2)]));
+
+    // Let readAfcResponse finish awaiting the header and queue the payload read.
+    await setImmediate();
+    socket.emit('data', payload.subarray(2));
+    assert.deepEqual((await pending).data, payload);
   });
 
   it('keeps a smaller read behind an earlier, partially filled read', async function () {
