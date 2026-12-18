@@ -194,6 +194,8 @@ describe('TunnelManager', function () {
 
     assert.strictEqual(reconnected, fresh.tunnel);
     assert.strictEqual(fresh.closeCount(), 0);
+    assert.strictEqual(manager.isTunnelOpen(ADDRESS), true);
+    assert.strictEqual(manager.getTunnelByAddress(ADDRESS), fresh.tunnel);
   });
 
   it('marks the tunnel closed when it dies before connect resolves', async function (t) {
@@ -202,8 +204,9 @@ describe('TunnelManager', function () {
     const manager = await loadTunnelManager(t, [dying, fresh]);
     const reasons: string[] = [];
 
-    await manager.getTunnel(SOCKET, CREDENTIALS, {onDead: (reason) => reasons.push(reason)});
+    const tunnel = await manager.getTunnel(SOCKET, CREDENTIALS, {onDead: (reason) => reasons.push(reason)});
 
+    assert.strictEqual(tunnel, dying.tunnel);
     assert.deepStrictEqual(reasons, ['handshake lost']);
     assert.strictEqual(manager.isTunnelOpen(ADDRESS), false);
     assert.strictEqual(await manager.getTunnel(SOCKET, CREDENTIALS), fresh.tunnel);
@@ -234,15 +237,17 @@ describe('TunnelManager', function () {
     assert.deepStrictEqual(manager.getActiveTunnels(), []);
   });
 
-  it('marks the Apple TV tunnel closed after a direct closer() call', async function (t) {
-    const old = createFakeTunnel();
-    const fresh = createFakeTunnel();
-    const manager = await loadTunnelManager(t, [old, fresh]);
-    const tunnel = await manager.getTunnelPsk(SOCKET, PSK_CREDENTIALS);
+  for (const {name, close} of closeMethods) {
+    it(`marks the Apple TV tunnel closed after ${name}`, async function (t) {
+      const old = createFakeTunnel();
+      const fresh = createFakeTunnel();
+      const manager = await loadTunnelManager(t, [old, fresh]);
+      const tunnel = await manager.getTunnelPsk(SOCKET, PSK_CREDENTIALS);
 
-    await tunnel.closer();
+      await close(manager, tunnel, old);
 
-    assert.strictEqual(manager.isTunnelOpen(ADDRESS), false);
-    assert.strictEqual(await manager.getTunnelPsk(SOCKET, PSK_CREDENTIALS), fresh.tunnel);
-  });
+      assert.strictEqual(manager.isTunnelOpen(ADDRESS), false);
+      assert.strictEqual(await manager.getTunnelPsk(SOCKET, PSK_CREDENTIALS), fresh.tunnel);
+    });
+  }
 });

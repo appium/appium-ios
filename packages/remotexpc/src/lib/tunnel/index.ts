@@ -23,6 +23,14 @@ interface TunnelRegistryEntry {
 }
 
 /**
+ * Options for establishing a tunnel. `onDead` is called with the reason when the tunnel's native
+ * forwarder dies.
+ */
+interface TunnelConnectOptions {
+  onDead?: (reason: string) => void;
+}
+
+/**
  * A wrapper around the tunnel connection that
  * maintains a registry of active tunnels that can be reused.
  */
@@ -57,7 +65,7 @@ class TunnelManagerService {
   async getTunnel(
     tcpSocket: Socket,
     credentials: TunnelLockdownTlsCredentials,
-    options?: {onDead?: (reason: string) => void},
+    options?: TunnelConnectOptions,
   ): Promise<TunnelConnection> {
     return await this.connectAndRegister(
       (connectOptions) => connectToTunnelLockdown(tcpSocket, credentials, connectOptions),
@@ -72,7 +80,7 @@ class TunnelManagerService {
   async getTunnelPsk(
     tcpSocket: Socket,
     credentials: TunnelPskTlsCredentials,
-    options?: {onDead?: (reason: string) => void},
+    options?: TunnelConnectOptions,
   ): Promise<TunnelConnection> {
     return await this.connectAndRegister(
       (connectOptions) => connectToTunnelPsk(tcpSocket, credentials, connectOptions),
@@ -101,7 +109,8 @@ class TunnelManagerService {
    * Closes a specific tunnel connection by address.
    *
    * @param address - The address of the tunnel to close
-   * @returns A promise that resolves when the tunnel is closed.
+   * @returns A promise that resolves when the tunnel is closed, or at once if it is already closed
+   *   or being closed.
    */
   async closeTunnelByAddress(address: string): Promise<void> {
     const entry = this.tunnelRegistry.get(address);
@@ -126,7 +135,8 @@ class TunnelManagerService {
   /**
    * Closes all tunnel connections and resets the registry.
    *
-   * @returns A promise that resolves when all tunnels are closed.
+   * @returns A promise that resolves when all open tunnels are closed. Tunnels already being closed
+   *   are not waited for.
    */
   async closeAllTunnels(): Promise<void> {
     const closePromises = Array.from(this.tunnelRegistry.entries())
@@ -145,7 +155,7 @@ class TunnelManagerService {
    * Closes the tunnel connection for backward compatibility.
    * This method is kept for backward compatibility with existing code.
    *
-   * @returns A promise that resolves when all tunnels are closed.
+   * @returns The promise returned by {@link closeAllTunnels}.
    */
   async closeTunnel(): Promise<void> {
     return this.closeAllTunnels();
@@ -157,27 +167,29 @@ class TunnelManagerService {
    * tuntap stops a tunnel whose native forwarder died without calling its `closer`, so the
    * `onDead` passed to `connect` marks the tunnel's registry entry inactive before calling the
    * caller's `onDead`. A death reported before `connect` resolves is applied once the tunnel is
-   * registered, so it does not depend on when tuntap reports it.
+   * registered, so it does not depend on when tuntap reports it. Such a tunnel is still returned,
+   * with its entry already inactive, and the caller learns of the death through its own `onDead`.
    */
   private async connectAndRegister(
-    connect: (options: {onDead: (reason: string) => void}) => Promise<TunnelConnection>,
-    options: {onDead?: (reason: string) => void} | undefined,
+    connect: (options: Required<TunnelConnectOptions>) => Promise<TunnelConnection>,
+    options: TunnelConnectOptions | undefined,
     kindLabel: string,
   ): Promise<TunnelConnection> {
-    const connected: {tunnel?: TunnelConnection; deadBeforeConnected?: boolean} = {};
+    const connected: {tunnel?: TunnelConnection} = {};
+    let deadBeforeConnected = false;
     const tunnel = await connect({
       onDead: (reason) => {
         if (connected.tunnel) {
           this.markClosed(connected.tunnel);
         } else {
-          connected.deadBeforeConnected = true;
+          deadBeforeConnected = true;
         }
         options?.onDead?.(reason);
       },
     });
     connected.tunnel = tunnel;
     const registered = await this.registerTunnel(tunnel, kindLabel);
-    if (connected.deadBeforeConnected) {
+    if (deadBeforeConnected) {
       this.markClosed(tunnel);
     }
     return registered;
