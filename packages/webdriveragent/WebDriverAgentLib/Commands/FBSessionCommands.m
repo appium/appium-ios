@@ -18,9 +18,10 @@
 #import "FBLogger.h"
 #import "FBProtocolHelpers.h"
 #import "FBRouteRequest.h"
-#import "FBSession.h"
+#import "FBSession-Private.h"
 #import "FBSettings.h"
 #import "FBSettingsHandler.h"
+#import "FBAlertFilter.h"
 #import "FBRuntimeUtils.h"
 #import "FBXCAXClientProxy.h"
 #import "FBXCodeCompatibility.h"
@@ -119,8 +120,21 @@ static id<FBResponsePayload> FBRunWithValidBundleId(FBRouteRequest *request,
     return FBResponseWithStatus([FBCommandStatus sessionNotCreatedError:message traceback:nil]);
   }
 
-  [self applyConfigurationFromCapabilities:capabilities];
+  [FBConfiguration.sharedInstance resetSessionSettings];
 
+  // The first monitor poll can run before the client's first settings request.
+  // Validate after the session reset and before launching the app or enabling the monitor.
+  FBAlertFilter *filter = nil;
+  id ignorePredicate = capabilities[FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE];
+  if (nil != ignorePredicate && NSNull.null != ignorePredicate) {
+    NSString *error = nil;
+    filter = [FBAlertFilter filterWithFormat:ignorePredicate error:&error];
+    if (nil != error) {
+      return FBResponseWithStatus([FBCommandStatus sessionNotCreatedError:error traceback:nil]);
+    }
+  }
+
+  [self applyConfigurationFromCapabilities:capabilities];
   NSString *initialUrl = capabilities[FB_CAP_INITIAL_URL];
   XCUIApplication *app = nil;
   errorResponse = [self prepareApplicationForSessionWithBundleID:bundleID
@@ -140,7 +154,7 @@ static id<FBResponsePayload> FBRunWithValidBundleId(FBRouteRequest *request,
     }
   }
 
-  [self initializeSessionWithApplication:app capabilities:capabilities];
+  [self initializeSessionWithApplication:app capabilities:capabilities alertFilter:filter];
 
   return FBResponseWithObject(FBSessionCommands.sessionInformation);
 }
@@ -305,7 +319,6 @@ static id<FBResponsePayload> FBRunWithValidBundleId(FBRouteRequest *request,
 
 + (void)applyConfigurationFromCapabilities:(NSDictionary<NSString *, id> *)capabilities
 {
-  [FBConfiguration.sharedInstance resetSessionSettings];
   if (capabilities[FB_SETTING_USE_COMPACT_RESPONSES]) {
     FBConfiguration.sharedInstance.shouldUseCompactResponses = [capabilities[FB_SETTING_USE_COMPACT_RESPONSES] boolValue];
   }
@@ -443,16 +456,17 @@ static id<FBResponsePayload> FBRunWithValidBundleId(FBRouteRequest *request,
 }
 
 + (void)initializeSessionWithApplication:(nullable XCUIApplication *)app
-                          capabilities:(NSDictionary<NSString *, id> *)capabilities
+                           capabilities:(NSDictionary<NSString *, id> *)capabilities
+                            alertFilter:(nullable FBAlertFilter *)filter
 {
+  FBSession *session = [FBSession initWithApplication:app];
+  session.alertFilter = filter;
   if (capabilities[FB_SETTING_DEFAULT_ALERT_ACTION]) {
-    [FBSession initWithApplication:app
-                defaultAlertAction:(id)capabilities[FB_SETTING_DEFAULT_ALERT_ACTION]];
-  } else {
-    [FBSession initWithApplication:app];
+    session.defaultAlertAction = [capabilities[FB_SETTING_DEFAULT_ALERT_ACTION] lowercaseString];
+    [session enableAlertsMonitor];
   }
   if (nil != capabilities[FB_CAP_USE_NATIVE_CACHING_STRATEGY]) {
-    FBSession.activeSession.useNativeCachingStrategy = [capabilities[FB_CAP_USE_NATIVE_CACHING_STRATEGY] boolValue];
+    session.useNativeCachingStrategy = [capabilities[FB_CAP_USE_NATIVE_CACHING_STRATEGY] boolValue];
   }
 }
 

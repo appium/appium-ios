@@ -12,7 +12,7 @@
 #import <objc/runtime.h>
 
 #import "FBXCAccessibilityElement.h"
-#import "FBAlertsMonitor.h"
+#import "FBAlertsMonitor-Private.h"
 #import "FBConfiguration.h"
 #import "FBElementCache.h"
 #import "FBExceptions.h"
@@ -271,6 +271,8 @@ static NSUInteger _committedTerminationCount = 0;
 
   self.alertsMonitor = [[FBAlertsMonitor alloc] init];
   self.alertsMonitor.delegate = (id<FBAlertsMonitorDelegate>)self;
+  __weak FBSession *weakSession = self;
+  self.alertsMonitor.filterProvider = ^{ return weakSession.alertFilter; };
   [self.alertsMonitor enable];
   return YES;
 }
