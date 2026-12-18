@@ -13,7 +13,7 @@
 #import <WebKit/WebKit.h>
 #endif
 
-@interface ViewController ()
+@interface ViewController () <UITextFieldDelegate>
 @property (weak, nonatomic) IBOutlet UILabel *orentationLabel;
 @property (weak, nonatomic) IBOutlet UIButton *button;
 @end
@@ -25,6 +25,13 @@
   [super viewDidLoad];
 
 #if !TARGET_OS_TV
+  if ([NSProcessInfo.processInfo.arguments containsObject:@"--reject-edits"]) {
+    UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(20, 160, 250, 44)];
+    field.accessibilityIdentifier = @"rejectEdits";
+    field.text = @"abc";
+    field.delegate = self;
+    [self.view addSubview:field];
+  }
   if ([NSProcessInfo.processInfo.arguments containsObject:@"--webview-fixture"]) {
     WKWebView *webView = [[WKWebView alloc] initWithFrame:self.view.bounds];
     webView.autoresizingMask = UIViewAutoresizingFlexibleWidth
@@ -44,6 +51,11 @@
                                              target:self
                                            selector:@selector(handleCustomAction:)];
   self.button.accessibilityCustomActions = @[action1, action2];
+}
+
+- (BOOL)textField:(UITextField *)textField shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)string
+{
+  return NO;
 }
 
 - (IBAction)showCoordinateProbe:(id)sender

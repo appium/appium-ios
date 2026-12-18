@@ -11,6 +11,7 @@
 #import "FBConfiguration.h"
 #import "FBErrorBuilder.h"
 #import "FBKeyboard.h"
+#import "FBRunLoopSpinner.h"
 #import "FBXCElementSnapshotWrapper.h"
 #import "FBXCElementSnapshotWrapper+Helpers.h"
 #import "FBXCodeCompatibility.h"
@@ -209,6 +210,10 @@ void FBWaitForHittableKey(XCUIApplication *application, NSTimeInterval timeout)
 #if TARGET_OS_IOS
   NSUInteger retry = 0;
   NSString *placeholderValue = snapshot.placeholderValue;
+  FBRunLoopSpinnerBlock isCleared = ^BOOL{
+    NSString *value = [self fb_standardSnapshot].value;
+    return 0 == value.fb_visualLength || (nil != placeholderValue && [value isEqualToString:placeholderValue]);
+  };
   do {
     // the ios needs to have keyboard focus to clear text
     if (shouldPrepareForInput && 0 == retry) {
@@ -223,23 +228,23 @@ void FBWaitForHittableKey(XCUIApplication *application, NSTimeInterval timeout)
                                                      duration:0.01
                                                         error:nil];
     } else if (retry >= MAX_CLEAR_RETRIES - 1) {
-      // Last chance retry. Tripple-tap the field to select its content
+      // A triple tap may hit an overlapping view and leave the selection unchanged.
       [self tapWithNumberOfTaps:3 numberOfTouches:1];
-      return FBTypeText(backspaceDeleteSequence, FBConfiguration.sharedInstance.defaultTypingFrequency, error);
+      if (!FBTypeText(backspaceDeleteSequence, FBConfiguration.sharedInstance.defaultTypingFrequency, error)) {
+        return NO;
+      }
+      // Allow the accessibility value to catch up after the final deletion.
+      return [[[[FBRunLoopSpinner new]
+                timeout:0.5]
+               timeoutErrorMessage:@"The element still contains text after clearing"]
+              spinUntilTrue:isCleared error:error];
     } else if (!FBTypeText(backspacesToType, FBConfiguration.sharedInstance.defaultTypingFrequency, error)) {
       // 2nd operation
       return NO;
     }
 
-    currentValue = [self fb_standardSnapshot].value;
-    if (nil != placeholderValue && [currentValue isEqualToString:placeholderValue]) {
-      // Short circuit if only the placeholder value left
-      return YES;
-    }
-    preClearTextLength = [currentValue fb_visualLength];
-
     retry++;
-  } while (preClearTextLength > 0);
+  } while (!isCleared());
   return YES;
 #else
   // tvOS does not need a focus.
