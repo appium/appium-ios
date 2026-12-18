@@ -18,6 +18,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, copy, nullable) FBAlertFilter * _Nullable (^filterProvider)(void);
 
+- (void)pollSystemApplication:(XCUIApplication *)systemApp
+           activeApplications:(NSArray<XCUIApplication *> *)apps
+     limitedAccessApplication:(XCUIApplication * _Nullable (^)(void))fallback;
+
 - (void)pollAlerts:(NSArray<FBAlert *> *)alerts limitedAccessAlert:(FBAlert * _Nullable (^)(void))fallback;
 
 @end

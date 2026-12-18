@@ -8,7 +8,10 @@
 
 #import <XCTest/XCTest.h>
 
-#import "FBAlert.h"
+#import "FBAlert-Private.h"
+#import "FBAlertFilter.h"
+#import "FBAlertsMonitor-Private.h"
+#import "XCUIApplicationDouble.h"
 #import "FBXCElementSnapshot.h"
 #import "XCUIElementDouble.h"
 
@@ -52,10 +55,70 @@
 }
 @end
 
-@interface FBAlertSnapshotTests : XCTestCase
+@interface FBAlertLookupApplication : XCUIApplicationDouble
+@property (nonatomic) XCUIElementDouble *element;
+@property (nonatomic) NSMutableArray *lookups;
+@end
+
+@implementation FBAlertLookupApplication
+- (BOOL)fb_isSameAppAs:(id)app
+{
+  return self == app;
+}
+- (XCUIElement *)fb_alertElementWithSnapshot:(id<FBXCElementSnapshot> *)snapshotOut
+{
+  [self.lookups addObject:self.bundleID];
+  *snapshotOut = (id)self.element;
+  return (id)self.element;
+}
+@end
+
+@interface FBAlertSnapshotTests : XCTestCase <FBAlertsMonitorDelegate>
+@property (nonatomic) FBAlert *detectedAlert;
 @end
 
 @implementation FBAlertSnapshotTests
+
+- (void)didDetectAlert:(FBAlert *)alert
+{
+  self.detectedAlert = alert;
+}
+
+- (void)testIgnoredSpringBoardSheetDoesNotMaskAppOrLimitedAccessAlert
+{
+  NSMutableArray *lookups = [NSMutableArray array];
+  FBAlertLookupApplication *system = [FBAlertLookupApplication new];
+  system.bundleID = @"com.apple.springboard";
+  system.lookups = lookups;
+  system.element = [XCUIElementDouble new];
+  system.element.elementType = XCUIElementTypeSheet;
+  FBAlertLookupApplication *app = [FBAlertLookupApplication new];
+  app.bundleID = @"test.app";
+  app.lookups = lookups;
+  app.element = [XCUIElementDouble new];
+  app.element.elementType = XCUIElementTypeAlert;
+
+  FBAlertsMonitor *monitor = [FBAlertsMonitor new];
+  monitor.delegate = self;
+  FBAlertFilter *filter = [FBAlertFilter filterWithFormat:@"type == 'XCUIElementTypeSheet'" error:NULL];
+  monitor.filterProvider = ^{ return filter; };
+  [monitor pollSystemApplication:(id)system activeApplications:@[(id)app, (id)system]
+        limitedAccessApplication:^XCUIApplication *{
+    XCTFail(@"An eligible app alert should stop the search");
+    return nil;
+  }];
+  XCTAssertEqualObjects(lookups, (@[system.bundleID, app.bundleID]));
+  XCTAssertEqualObjects(self.detectedAlert.fb_nativeAlertType, @"XCUIElementTypeAlert");
+
+  self.detectedAlert = nil;
+  [lookups removeAllObjects];
+  [monitor pollSystemApplication:(id)system activeApplications:@[(id)system]
+        limitedAccessApplication:^XCUIApplication *{
+    return (id)app;
+  }];
+  XCTAssertEqualObjects(lookups, (@[system.bundleID, app.bundleID]));
+  XCTAssertEqualObjects(self.detectedAlert.fb_nativeAlertType, @"XCUIElementTypeAlert");
+}
 
 - (void)testFirstSnapshotReadPreservesDetectionSnapshot
 {

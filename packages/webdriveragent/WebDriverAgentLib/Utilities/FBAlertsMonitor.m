@@ -8,6 +8,7 @@
 
 #import "FBAlertsMonitor-Private.h"
 
+#import "FBAlert-Private.h"
 #import "FBAlertFilter.h"
 #import "FBLogger.h"
 #import "XCUIApplication+FBAlert.h"
@@ -70,6 +71,31 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
   }
 }
 
+- (void)pollSystemApplication:(XCUIApplication *)systemApp
+           activeApplications:(NSArray<XCUIApplication *> *)apps
+     limitedAccessApplication:(XCUIApplication * _Nullable (^)(void))fallback
+{
+  // Keep SpringBoard first, even when it is also listed as an active app.
+  NSMutableArray<FBAlert *> *alerts = [NSMutableArray arrayWithObject:[FBAlert alertScopedToApplication:systemApp]];
+  for (XCUIApplication *app in apps) {
+    if (![systemApp fb_isSameAppAs:app]) {
+      [alerts addObject:[FBAlert alertScopedToApplication:app]];
+    }
+  }
+  [self pollAlerts:alerts limitedAccessAlert:^FBAlert *{
+    XCUIApplication *prompt = fallback();
+    if (nil == prompt || [systemApp fb_isSameAppAs:prompt]) {
+      return nil;
+    }
+    for (XCUIApplication *app in apps) {
+      if ([app fb_isSameAppAs:prompt]) {
+        return nil;
+      }
+    }
+    return [FBAlert alertScopedToApplication:prompt];
+  }];
+}
+
 - (void)scheduleNextTick
 {
   if (!self.isMonitoring) {
@@ -86,14 +112,10 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
   }
 
   dispatch_async(dispatch_get_main_queue(), ^{
-    // FBAlert resolves its element lazily, only when isPresent is queried.
-    NSMutableArray<FBAlert *> *alerts = [NSMutableArray array];
-    for (XCUIApplication *app in XCUIApplication.fb_activeApplications) {
-      [alerts addObject:[FBAlert alertWithApplication:app]];
-    }
-    [self pollAlerts:alerts limitedAccessAlert:^FBAlert *{
-      XCUIApplication *prompt = XCUIApplication.fb_limitedAccessPromptApplication;
-      return nil == prompt ? nil : [FBAlert alertWithApplication:prompt];
+    [self pollSystemApplication:XCUIApplication.fb_systemApplication
+             activeApplications:XCUIApplication.fb_activeApplications
+       limitedAccessApplication:^XCUIApplication *{
+      return XCUIApplication.fb_limitedAccessPromptApplication;
     }];
 
     if (self.isMonitoring) {

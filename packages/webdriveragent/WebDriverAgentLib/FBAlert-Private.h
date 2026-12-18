@@ -12,6 +12,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface FBAlert (FBAlertFilter)
 
+/** The monitor controls lookup order and checks each application separately. */
++ (instancetype)alertScopedToApplication:(XCUIApplication *)application;
+
 /** Safari dialogs use an inner snapshot and have no native alert type. */
 - (nullable NSString *)fb_nativeAlertType;
 

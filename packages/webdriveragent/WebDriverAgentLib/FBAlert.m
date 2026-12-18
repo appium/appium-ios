@@ -26,6 +26,7 @@
 
 @interface FBAlert ()
 @property (nonatomic, strong) XCUIApplication *application;
+@property (nonatomic) BOOL applicationOnly;
 @property (nonatomic, nullable) XCUIElement *cachedAlertElement;
 @property (nonatomic) BOOL hasCachedAlertElement;
 @property (nonatomic, nullable) id<FBXCElementSnapshot> cachedAlertSnapshot;
@@ -38,6 +39,13 @@
 {
   FBAlert *alert = [FBAlert new];
   alert.application = application;
+  return alert;
+}
+
++ (instancetype)alertScopedToApplication:(XCUIApplication *)application
+{
+  FBAlert *alert = [self alertWithApplication:application];
+  alert.applicationOnly = YES;
   return alert;
 }
 
@@ -433,7 +441,7 @@
   [matchedElement tap];
 }
 
-// Single source of truth for alert detection: checks each candidate
+// Manual lookup checks each candidate
 // application (systemApp, then self.application if different, then the iOS
 // 18+ limited access prompt app) via targeted, predicate-filtered live
 // queries (see XCUIApplication.fb_alertElementWithSnapshot:) instead of
@@ -446,6 +454,9 @@
 - (nullable XCUIElement *)alertElementFromApplication:(id<FBXCElementSnapshot> _Nullable *)snapshotOut
 {
   @try {
+    if (self.applicationOnly) {
+      return [self.application fb_alertElementWithSnapshot:snapshotOut];
+    }
     XCUIApplication *systemApp = XCUIApplication.fb_systemApplication;
     NSMutableArray<XCUIApplication *> *candidates = [NSMutableArray arrayWithObject:systemApp];
     if (![systemApp fb_isSameAppAs:self.application]) {
