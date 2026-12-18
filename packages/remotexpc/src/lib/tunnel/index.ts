@@ -167,8 +167,9 @@ class TunnelManagerService {
    * tuntap stops a tunnel whose native forwarder died without calling its `closer`, so the
    * `onDead` passed to `connect` marks the tunnel's registry entry inactive before calling the
    * caller's `onDead`. A death reported before `connect` resolves is applied once the tunnel is
-   * registered, so it does not depend on when tuntap reports it. Such a tunnel is still returned,
-   * with its entry already inactive, and the caller learns of the death through its own `onDead`.
+   * registered, so it does not depend on when tuntap reports it. Unless an open tunnel at its
+   * address is reused instead, such a tunnel is still returned, with its entry already inactive,
+   * and the caller learns of the death through its own `onDead`.
    */
   private async connectAndRegister(
     connect: (options: Required<TunnelConnectOptions>) => Promise<TunnelConnection>,

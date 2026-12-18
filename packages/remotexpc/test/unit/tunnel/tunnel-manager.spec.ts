@@ -71,7 +71,11 @@ function createFakeTunnel({
  */
 async function loadTunnelManager(t: TestContext, fakes: FakeTunnel[]): Promise<TunnelManagerService> {
   const queue = [...fakes];
-  const connect = async (_socket: Socket, _credentials: unknown, options?: {onDead?: (reason: string) => void}) => {
+  const connect = async (
+    _socket: Socket,
+    _credentials: unknown,
+    options?: Parameters<TunnelManagerService['getTunnel']>[2],
+  ) => {
     const fake = queue.shift();
     if (!fake) {
       throw new Error('No fake tunnel left to connect');
