@@ -85,10 +85,7 @@
                                            usingBlock:(FBAlertCandidateHandler)block
 {
   NSMutableArray<XCUIApplication *> *checkedApps = [NSMutableArray array];
-  BOOL (^visitCandidate)(XCUIApplication * _Nullable) = ^BOOL(XCUIApplication * _Nullable candidate) {
-    if (nil == candidate) {
-      return NO;
-    }
+  BOOL (^visitCandidate)(XCUIApplication *) = ^BOOL(XCUIApplication *candidate) {
     id<FBXCElementSnapshot> snapshot = nil;
     XCUIElement *element = nil;
     @try {
@@ -102,7 +99,6 @@
     } @catch (NSException *e) {
       [FBLogger logFmt:@"Got an unexpected exception while checking alerts in %@: %@\n%@",
                        candidate, e.reason, e.callStackSymbols];
-      return NO;
     }
     if (nil == element) {
       return NO;
@@ -112,7 +108,7 @@
     return stop;
   };
 
-  if (visitCandidate(systemApp)) {
+  if (nil != systemApp && visitCandidate(systemApp)) {
     return;
   }
   for (XCUIApplication *app in applications) {
@@ -129,9 +125,10 @@
   } @catch (NSException *e) {
     [FBLogger logFmt:@"Got an unexpected exception while resolving the limited-access prompt application: %@\n%@",
                      e.reason, e.callStackSymbols];
-    return;
   }
-  (void)visitCandidate(promptApp);
+  if (nil != promptApp) {
+    (void)visitCandidate(promptApp);
+  }
 }
 
 // Resolved (and, if found, snapshotted) at most once per instance and then
