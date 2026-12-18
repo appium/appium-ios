@@ -10,10 +10,28 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface FBAlert (FBAlertFilter)
+typedef void (^FBAlertCandidateHandler)(FBAlert *alert, BOOL *stop);
+typedef XCUIApplication * _Nullable (^FBAlertApplicationProvider)(void);
 
-/** The monitor controls lookup order and checks each application separately. */
-+ (instancetype)alertScopedToApplication:(XCUIApplication *)application;
+@interface FBAlert ()
+
+/**
+ Enumerates detected candidate alerts in priority order: SpringBoard first,
+ then each deduplicated application in applications, then the iOS 18+
+ limited-access prompt application (resolved lazily only if earlier candidates
+ do not stop enumeration).
+ */
++ (void)enumerateCandidateAlertsForApplications:(NSArray<XCUIApplication *> *)applications
+                                     usingBlock:(FBAlertCandidateHandler)block;
+
+/**
+ Enumerates detected candidate alerts using the supplied system application and
+ lazy limited-access prompt provider.
+ */
++ (void)enumerateCandidateAlertsWithSystemApplication:(nullable XCUIApplication *)systemApp
+                                         applications:(NSArray<XCUIApplication *> *)applications
+                             limitedAccessApplication:(nullable FBAlertApplicationProvider)limitedAccessApplication
+                                           usingBlock:(FBAlertCandidateHandler)block;
 
 /** Safari dialogs use an inner snapshot and have no native alert type. */
 - (nullable NSString *)fb_nativeAlertType;

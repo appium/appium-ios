@@ -413,6 +413,25 @@ static id (^FBSystemApplicationLookup)(void);
   return monitor;
 }
 
+- (void)pollMonitor:(FBAlertsMonitor *)monitor
+             alerts:(NSArray<FBAlert *> *)alerts
+ limitedAccessAlert:(nullable FBAlert * _Nullable (^)(void))fallback
+{
+  [monitor pollCandidateAlertsUsingEnumerator:^(FBAlertCandidateHandler handler) {
+    BOOL stop = NO;
+    for (FBAlert *alert in alerts) {
+      handler(alert, &stop);
+      if (stop) {
+        return;
+      }
+    }
+    FBAlert *fallbackAlert = fallback ? fallback() : nil;
+    if (nil != fallbackAlert) {
+      handler(fallbackAlert, &stop);
+    }
+  }];
+}
+
 - (void)testAlertFilterSupportsDirectSnapshotAttributes
 {
   FBRecordingAlertDouble *alert = [FBRecordingAlertDouble new];
@@ -431,6 +450,13 @@ static id (^FBSystemApplicationLookup)(void);
   XCTAssertEqualObjects(error, @"Invalid autoAlertIgnorePredicate: Supported attributes are type, name, label, value, identifier, enabled, selected");
 }
 
+- (void)testNonStringAlertFilterUsesInvalidPrefix
+{
+  NSString *error = nil;
+  XCTAssertNil([FBAlertFilter filterWithFormat:@42 error:&error]);
+  XCTAssertEqualObjects(error, @"Invalid autoAlertIgnorePredicate: must be a string");
+}
+
 - (void)testAlertFilterRejectsConstantLeavesAndExpensiveAttributes
 {
   for (NSString *format in @[@"TRUEPREDICATE", @"FALSEPREDICATE", @"label == 'a' AND TRUEPREDICATE",
@@ -438,7 +464,7 @@ static id (^FBSystemApplicationLookup)(void);
                              @"hittable == true", @"accessible == true", @"wdVisible == true"]) {
     NSString *error = nil;
     XCTAssertNil([FBAlertFilter filterWithFormat:format error:&error], @"%@", format);
-    XCTAssertNotNil(error, @"%@", format);
+    XCTAssertTrue([error hasPrefix:@"Invalid autoAlertIgnorePredicate: "], @"%@: got '%@'", format, error);
   }
 }
 
@@ -467,7 +493,9 @@ static id (^FBSystemApplicationLookup)(void);
                        @"FUNCTION(unknown, 'lowercaseString') == 'x'",
                        @"SUBQUERY(unknown, $x, $x == 1).@count > 0"]) {
     FBCommandStatus *status = [FBSettingsHandler applySettings:@{key: invalid} toSession:self.session];
-    XCTAssertEqualObjects(status.error, @"invalid argument");
+    XCTAssertEqualObjects(status.error, @"invalid argument", @"%@", invalid);
+    XCTAssertTrue([status.message hasPrefix:@"Invalid autoAlertIgnorePredicate: "],
+                  @"%@: got '%@'", invalid, status.message);
     XCTAssertEqualObjects([FBSettingsHandler currentSettingsForSession:self.session][key], valid);
   }
   XCTAssertNil([FBSettingsHandler applySettings:@{key: NSNull.null} toSession:self.session]);
@@ -483,7 +511,7 @@ static id (^FBSystemApplicationLookup)(void);
   sheet.snapshotType = @"XCUIElementTypeSheet";
   FBConfiguration *config = FBConfiguration.sharedInstance;
   void (^poll)(void) = ^{
-    [monitor pollAlerts:@[sheet] limitedAccessAlert:^FBAlert *{ return nil; }];
+    [self pollMonitor:monitor alerts:@[sheet] limitedAccessAlert:nil];
   };
 
   self.session.alertFilter = [FBAlertFilter filterWithFormat:@"type == 'XCUIElementTypeSheet'" error:NULL];
@@ -516,18 +544,18 @@ static id (^FBSystemApplicationLookup)(void);
   self.session.alertFilter = [FBAlertFilter filterWithFormat:@"type == 'XCUIElementTypeSheet'" error:NULL];
   FBRecordingAlertDouble *sheet = [FBRecordingAlertDouble new];
   sheet.snapshotType = @"XCUIElementTypeSheet";
-  [monitor pollAlerts:@[sheet] limitedAccessAlert:^FBAlert *{ return nil; }];
+  [self pollMonitor:monitor alerts:@[sheet] limitedAccessAlert:nil];
   FBRecordingAlertDouble *next = [FBRecordingAlertDouble new];
   next.snapshotType = sheet.snapshotType;
-  [monitor pollAlerts:@[next] limitedAccessAlert:^FBAlert *{ return nil; }];
+  [self pollMonitor:monitor alerts:@[next] limitedAccessAlert:nil];
   XCTAssertEqual(next.matchCalls, 0u);
   XCTAssertEqual(next.acceptCalls, 0u);
   next.snapshotType = @"XCUIElementTypeAlert";
-  [monitor pollAlerts:@[next] limitedAccessAlert:^FBAlert *{ return nil; }];
+  [self pollMonitor:monitor alerts:@[next] limitedAccessAlert:nil];
   XCTAssertEqual(next.acceptCalls, 1u);
   self.session.alertFilter = [FBAlertFilter filterWithFormat:@"label == 'Magic'" error:NULL];
   for (NSUInteger index = 0; index < 2; index++) {
-    [monitor pollAlerts:@[next] limitedAccessAlert:^FBAlert *{ return nil; }];
+    [self pollMonitor:monitor alerts:@[next] limitedAccessAlert:nil];
   }
   XCTAssertEqual(next.matchCalls, 3u);
   XCTAssertEqual(next.acceptCalls, 1u);
@@ -543,7 +571,7 @@ static id (^FBSystemApplicationLookup)(void);
   sheet.snapshotType = @"XCUIElementTypeSheet";
   sheet.shouldThrowOnMatch = YES;
   void (^poll)(void) = ^{
-    [monitor pollAlerts:@[sheet] limitedAccessAlert:^FBAlert *{ return nil; }];
+    [self pollMonitor:monitor alerts:@[sheet] limitedAccessAlert:nil];
   };
   poll();
   XCTAssertEqual(sheet.acceptCalls, 1u);
@@ -566,16 +594,16 @@ static id (^FBSystemApplicationLookup)(void);
   FBRecordingAlertDouble *permission = [FBRecordingAlertDouble new];
   permission.snapshotType = @"XCUIElementTypeAlert";
   self.session.alertFilter = [FBAlertFilter filterWithFormat:@"type == 'XCUIElementTypeSheet'" error:NULL];
-  [monitor pollAlerts:@[sheet, permission] limitedAccessAlert:^FBAlert *{
+  [self pollMonitor:monitor alerts:@[sheet, permission] limitedAccessAlert:^FBAlert *(void) {
     XCTFail(@"A handled permission prompt must end the poll");
     return nil;
   }];
   XCTAssertEqual(permission.acceptCalls, 1u);
-  [monitor pollAlerts:@[sheet] limitedAccessAlert:^FBAlert *{
+  [self pollMonitor:monitor alerts:@[sheet] limitedAccessAlert:^FBAlert *(void) {
     return permission;
   }];
   XCTAssertEqual(permission.acceptCalls, 2u);
-  [monitor pollAlerts:@[sheet] limitedAccessAlert:^FBAlert *{
+  [self pollMonitor:monitor alerts:@[sheet] limitedAccessAlert:^FBAlert *(void) {
     return sheet;
   }];
   XCTAssertEqual(sheet.acceptCalls, 0u);

@@ -8,10 +8,8 @@
 
 #import "FBAlertsMonitor-Private.h"
 
-#import "FBAlert-Private.h"
 #import "FBAlertFilter.h"
 #import "FBLogger.h"
-#import "XCUIApplication+FBAlert.h"
 #import "XCUIApplication+FBHelpers.h"
 
 static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
@@ -52,48 +50,28 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
   self.isMonitoring = NO;
 }
 
-- (void)pollAlerts:(NSArray<FBAlert *> *)alerts limitedAccessAlert:(FBAlert * _Nullable (^)(void))fallback
+- (void)pollCandidateAlertsUsingEnumerator:(FBAlertCandidateEnumerator)enumerate
 {
   id<FBAlertsMonitorDelegate> delegate = self.delegate;
+  if (nil == delegate) {
+    return;
+  }
   FBAlertFilter *filter = self.filterProvider ? self.filterProvider() : nil;
-  // Resolve the limited-access fallback only if no active app notified the delegate.
-  for (NSUInteger index = 0; index <= alerts.count; index++) {
-    @try {
-      FBAlert *alert = index < alerts.count ? alerts[index] : fallback();
-      if (!alert.isPresent || [filter shouldIgnoreAlert:alert]) {
-        continue;
+  @try {
+    enumerate(^(FBAlert *alert, BOOL *stop) {
+      @try {
+        if (!alert.isPresent || [filter shouldIgnoreAlert:alert]) {
+          return;
+        }
+        [delegate didDetectAlert:alert];
+        *stop = YES;
+      } @catch (NSException *e) {
+        [FBLogger logFmt:@"Got an unexpected exception while monitoring alerts: %@\n%@", e.reason, e.callStackSymbols];
       }
-      [delegate didDetectAlert:alert];
-      return;
-    } @catch (NSException *e) {
-      [FBLogger logFmt:@"Got an unexpected exception while monitoring alerts: %@\n%@", e.reason, e.callStackSymbols];
-    }
+    });
+  } @catch (NSException *e) {
+    [FBLogger logFmt:@"Got an unexpected exception while monitoring alerts: %@\n%@", e.reason, e.callStackSymbols];
   }
-}
-
-- (void)pollSystemApplication:(XCUIApplication *)systemApp
-           activeApplications:(NSArray<XCUIApplication *> *)apps
-     limitedAccessApplication:(XCUIApplication * _Nullable (^)(void))fallback
-{
-  // Keep SpringBoard first, even when it is also listed as an active app.
-  NSMutableArray<FBAlert *> *alerts = [NSMutableArray arrayWithObject:[FBAlert alertScopedToApplication:systemApp]];
-  for (XCUIApplication *app in apps) {
-    if (![systemApp fb_isSameAppAs:app]) {
-      [alerts addObject:[FBAlert alertScopedToApplication:app]];
-    }
-  }
-  [self pollAlerts:alerts limitedAccessAlert:^FBAlert *{
-    XCUIApplication *prompt = fallback();
-    if (nil == prompt || [systemApp fb_isSameAppAs:prompt]) {
-      return nil;
-    }
-    for (XCUIApplication *app in apps) {
-      if ([app fb_isSameAppAs:prompt]) {
-        return nil;
-      }
-    }
-    return [FBAlert alertScopedToApplication:prompt];
-  }];
 }
 
 - (void)scheduleNextTick
@@ -112,10 +90,9 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
   }
 
   dispatch_async(dispatch_get_main_queue(), ^{
-    [self pollSystemApplication:XCUIApplication.fb_systemApplication
-             activeApplications:XCUIApplication.fb_activeApplications
-       limitedAccessApplication:^XCUIApplication *{
-      return XCUIApplication.fb_limitedAccessPromptApplication;
+    [self pollCandidateAlertsUsingEnumerator:^(FBAlertCandidateHandler handler) {
+      [FBAlert enumerateCandidateAlertsForApplications:XCUIApplication.fb_activeApplications
+                                            usingBlock:handler];
     }];
 
     if (self.isMonitoring) {

@@ -8,21 +8,19 @@
 
 #import "FBAlertsMonitor.h"
 
-#import "FBAlert.h"
+#import "FBAlert-Private.h"
 
 @class FBAlertFilter;
 
 NS_ASSUME_NONNULL_BEGIN
 
+typedef void (^FBAlertCandidateEnumerator)(FBAlertCandidateHandler handler);
+
 @interface FBAlertsMonitor ()
 
 @property (nonatomic, copy, nullable) FBAlertFilter * _Nullable (^filterProvider)(void);
 
-- (void)pollSystemApplication:(XCUIApplication *)systemApp
-           activeApplications:(NSArray<XCUIApplication *> *)apps
-     limitedAccessApplication:(XCUIApplication * _Nullable (^)(void))fallback;
-
-- (void)pollAlerts:(NSArray<FBAlert *> *)alerts limitedAccessAlert:(FBAlert * _Nullable (^)(void))fallback;
+- (void)pollCandidateAlertsUsingEnumerator:(FBAlertCandidateEnumerator)enumerate;
 
 @end
 

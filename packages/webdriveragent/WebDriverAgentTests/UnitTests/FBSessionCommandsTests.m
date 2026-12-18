@@ -158,10 +158,20 @@ static BOOL FBIsBoolean(id value)
   return response;
 }
 
-- (nullable NSString *)errorOf:(RouteResponse *)response
+- (nullable NSDictionary *)errorValueOf:(RouteResponse *)response
 {
   id value = [NSJSONSerialization JSONObjectWithData:response.responseData options:0 error:nil][@"value"];
-  return [value isKindOfClass:NSDictionary.class] ? value[@"error"] : nil;
+  return [value isKindOfClass:NSDictionary.class] ? value : nil;
+}
+
+- (nullable NSString *)errorOf:(RouteResponse *)response
+{
+  return [self errorValueOf:response][@"error"];
+}
+
+- (nullable NSString *)errorMessageOf:(RouteResponse *)response
+{
+  return [self errorValueOf:response][@"message"];
 }
 
 - (void)assertInvalidBundleIdResponse:(RouteResponse *)response message:(NSString *)message
@@ -354,6 +364,8 @@ static BOOL FBIsBoolean(id value)
 
 - (void)testCreateSessionRejectsInvalidInitialAlertFilter
 {
+  // appium-xcuitest-driver matches this prefix on "session not created" to skip WDA startup retries.
+  NSString *expectedPrefix = @"Invalid autoAlertIgnorePredicate: ";
   for (id invalid in @[@"type ==", @42, @"label performSelector: 'x'", @"label.length == 3",
                        @"TRUEPREDICATE", @"FALSEPREDICATE", @"label == 'a' AND TRUEPREDICATE"]) {
     FBConfiguration.sharedInstance.shouldUseCompactResponses = NO;
@@ -366,10 +378,15 @@ static BOOL FBIsBoolean(id value)
     RouteResponse *response = [self responseOf:@selector(handleCreateSession:)
                                      arguments:@{@"capabilities": @{@"firstMatch": @[caps]}}
                                        session:nil];
-    XCTAssertEqualObjects([self errorOf:response], @"session not created");
-    XCTAssertNil(FBSession.activeSession);
+    NSString *context = [NSString stringWithFormat:@"/session with invalid filter %@", invalid];
+    XCTAssertEqual(response.statusCode, 500, @"%@", context);
+    XCTAssertEqualObjects([self errorOf:response], @"session not created", @"%@", context);
+    NSString *errorMessage = [self errorMessageOf:response];
+    XCTAssertTrue([errorMessage isKindOfClass:NSString.class] && [errorMessage hasPrefix:expectedPrefix],
+                  @"%@: got '%@'", context, errorMessage);
+    XCTAssertNil(FBSession.activeSession, @"%@", context);
     // Reset to the default, without applying the rejected session's override.
-    XCTAssertTrue(FBConfiguration.sharedInstance.shouldUseCompactResponses);
+    XCTAssertTrue(FBConfiguration.sharedInstance.shouldUseCompactResponses, @"%@", context);
   }
 }
 

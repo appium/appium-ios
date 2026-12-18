@@ -13,6 +13,14 @@
 #import "FBLogger.h"
 #import "NSExpression+FBFormat.h"
 
+// Matched by appium-xcuitest-driver on SessionNotCreatedError to skip WDA startup retries.
+static NSString *const FBAlertFilterErrorPrefix = @"Invalid autoAlertIgnorePredicate: ";
+
+static NSString *FBFormatAlertFilterError(NSString *reason)
+{
+  return [FBAlertFilterErrorPrefix stringByAppendingString:reason ?: @"Unknown error"];
+}
+
 static BOOL FBIsSupportedAlertComparison(NSComparisonPredicate *comparison)
 {
   if (comparison.comparisonPredicateModifier != NSDirectPredicateModifier ||
@@ -94,7 +102,7 @@ static NSPredicate *FBCompileAlertPredicate(NSPredicate *input)
 {
   if (![format isKindOfClass:NSString.class]) {
     if (error) {
-      *error = @"autoAlertIgnorePredicate must be a string";
+      *error = FBFormatAlertFilterError(@"must be a string");
     }
     return nil;
   }
@@ -110,7 +118,7 @@ static NSPredicate *FBCompileAlertPredicate(NSPredicate *input)
       NSString *reason = [exception.name isEqualToString:FBUnknownAttributeException]
         ? @"Supported attributes are type, name, label, value, identifier, enabled, selected"
         : exception.reason;
-      *error = [NSString stringWithFormat:@"Invalid autoAlertIgnorePredicate: %@", reason];
+      *error = FBFormatAlertFilterError(reason);
     }
     return nil;
   }
