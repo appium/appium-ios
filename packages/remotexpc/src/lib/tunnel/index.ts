@@ -156,19 +156,17 @@ class TunnelManagerService {
    *
    * tuntap stops a tunnel whose native forwarder died without calling its `closer`, so the
    * `onDead` passed to `connect` marks the tunnel's registry entry inactive before calling the
-   * caller's `onDead`.
+   * caller's `onDead`. tuntap reports a death asynchronously, after `connect` has resolved, so
+   * `tunnel` is always assigned when `onDead` runs.
    */
   private async connectAndRegister(
     connect: (options: {onDead: (reason: string) => void}) => Promise<TunnelConnection>,
     options: {onDead?: (reason: string) => void} | undefined,
     kindLabel: string,
   ): Promise<TunnelConnection> {
-    let tunnel: TunnelConnection | undefined;
-    tunnel = await connect({
+    const tunnel: TunnelConnection = await connect({
       onDead: (reason) => {
-        if (tunnel) {
-          this.markClosed(tunnel);
-        }
+        this.markClosed(tunnel);
         options?.onDead?.(reason);
       },
     });
