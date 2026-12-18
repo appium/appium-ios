@@ -21,9 +21,26 @@ interface FakeTunnel {
   closeCount: () => number;
   onDead?: (reason: string) => void;
   die: (reason: string) => void;
+  deathWhileConnecting?: string;
 }
 
-function createFakeTunnel({address = ADDRESS, closeError}: {address?: string; closeError?: Error} = {}): FakeTunnel {
+interface FakeTunnelOptions {
+  address?: string;
+  closeError?: Error;
+  closeGate?: Promise<void>;
+  deathWhileConnecting?: string;
+}
+
+/**
+ * Creates a fake tuntap tunnel. Its close does not finish until `closeGate` settles, and
+ * `deathWhileConnecting` is reported through `onDead` before its connect resolves.
+ */
+function createFakeTunnel({
+  address = ADDRESS,
+  closeError,
+  closeGate,
+  deathWhileConnecting,
+}: FakeTunnelOptions = {}): FakeTunnel {
   let closeCount = 0;
   const fake: FakeTunnel = {
     tunnel: {
@@ -32,6 +49,7 @@ function createFakeTunnel({address = ADDRESS, closeError}: {address?: string; cl
       tunnelManager: {} as TunnelConnection['tunnelManager'],
       closer: async () => {
         closeCount++;
+        await closeGate;
         if (closeError) {
           throw closeError;
         }
@@ -42,6 +60,7 @@ function createFakeTunnel({address = ADDRESS, closeError}: {address?: string; cl
       assert.ok(fake.onDead, 'the tunnel was connected without an onDead handler');
       fake.onDead(reason);
     },
+    deathWhileConnecting,
   };
   return fake;
 }
@@ -58,6 +77,9 @@ async function loadTunnelManager(t: TestContext, fakes: FakeTunnel[]): Promise<T
       throw new Error('No fake tunnel left to connect');
     }
     fake.onDead = options?.onDead;
+    if (fake.deathWhileConnecting) {
+      fake.die(fake.deathWhileConnecting);
+    }
     return fake.tunnel;
   };
   const mod = await mockImport<typeof TunnelModule>(t, '../../../src/lib/tunnel/index.js', import.meta.url, {
@@ -156,6 +178,35 @@ describe('TunnelManager', function () {
     old.die('forwarder exited');
 
     assert.deepStrictEqual(reasons, ['forwarder exited']);
+  });
+
+  it('returns the fresh tunnel when getTunnel() runs while a close is unfinished', async function (t) {
+    const gate = Promise.withResolvers<void>();
+    const closing = createFakeTunnel({closeGate: gate.promise});
+    const fresh = createFakeTunnel();
+    const manager = await loadTunnelManager(t, [closing, fresh]);
+    const tunnel = await manager.getTunnel(SOCKET, CREDENTIALS);
+
+    const close = tunnel.closer();
+    const reconnected = await manager.getTunnel(SOCKET, CREDENTIALS);
+    gate.resolve();
+    await close;
+
+    assert.strictEqual(reconnected, fresh.tunnel);
+    assert.strictEqual(fresh.closeCount(), 0);
+  });
+
+  it('marks the tunnel closed when it dies before connect resolves', async function (t) {
+    const dying = createFakeTunnel({deathWhileConnecting: 'handshake lost'});
+    const fresh = createFakeTunnel();
+    const manager = await loadTunnelManager(t, [dying, fresh]);
+    const reasons: string[] = [];
+
+    await manager.getTunnel(SOCKET, CREDENTIALS, {onDead: (reason) => reasons.push(reason)});
+
+    assert.deepStrictEqual(reasons, ['handshake lost']);
+    assert.strictEqual(manager.isTunnelOpen(ADDRESS), false);
+    assert.strictEqual(await manager.getTunnel(SOCKET, CREDENTIALS), fresh.tunnel);
   });
 
   it('marks the tunnel closed and rethrows when its closer rejects', async function (t) {

@@ -225,7 +225,6 @@ function attachTunnelRegistryLifecycleWatch(registry, successful, callbacks = {}
         registryServer?.removeTunnelEntry(removedUdid);
       },
       onTunnelDead: async ({udid: droppedUdid, address}) => {
-        await TunnelManager.closeTunnelByAddress(address).catch(() => {});
         // A dead tunnel must not keep blocking later attaches of this UDID, whether or not a reconnect follows
         forgetEstablishedTunnel(droppedUdid, address);
         if (callbacks.onTunnelDead) {

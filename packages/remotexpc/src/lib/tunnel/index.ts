@@ -156,21 +156,31 @@ class TunnelManagerService {
    *
    * tuntap stops a tunnel whose native forwarder died without calling its `closer`, so the
    * `onDead` passed to `connect` marks the tunnel's registry entry inactive before calling the
-   * caller's `onDead`. tuntap reports a death asynchronously, after `connect` has resolved, so
-   * `tunnel` is always assigned when `onDead` runs.
+   * caller's `onDead`. A death reported before `connect` resolves is applied once the tunnel is
+   * registered, so it does not depend on when tuntap reports it.
    */
   private async connectAndRegister(
     connect: (options: {onDead: (reason: string) => void}) => Promise<TunnelConnection>,
     options: {onDead?: (reason: string) => void} | undefined,
     kindLabel: string,
   ): Promise<TunnelConnection> {
-    const tunnel: TunnelConnection = await connect({
+    const connected: {tunnel?: TunnelConnection; deadBeforeConnected?: boolean} = {};
+    const tunnel = await connect({
       onDead: (reason) => {
-        this.markClosed(tunnel);
+        if (connected.tunnel) {
+          this.markClosed(connected.tunnel);
+        } else {
+          connected.deadBeforeConnected = true;
+        }
         options?.onDead?.(reason);
       },
     });
-    return await this.registerTunnel(tunnel, kindLabel);
+    connected.tunnel = tunnel;
+    const registered = await this.registerTunnel(tunnel, kindLabel);
+    if (connected.deadBeforeConnected) {
+      this.markClosed(tunnel);
+    }
+    return registered;
   }
 
   /**
@@ -189,9 +199,10 @@ class TunnelManagerService {
    * Registers a newly connected tunnel, or closes it and returns the open tunnel already
    * registered at its address.
    *
-   * The registered tunnel's `closer` is wrapped to mark its registry entry inactive once the close
-   * finishes, because callers such as the device-detach path close tunnels directly instead of
-   * through {@link closeTunnelByAddress}.
+   * The registered tunnel's `closer` is wrapped to mark its registry entry inactive, because
+   * callers such as the device-detach path close tunnels directly instead of through
+   * {@link closeTunnelByAddress}. The entry is marked before the close starts, so a tunnel that is
+   * being closed is never handed out.
    */
   private async registerTunnel(tunnel: TunnelConnection, kindLabel: string): Promise<TunnelConnection> {
     const existingTunnel = this.tunnelRegistry.get(tunnel.Address);
@@ -221,11 +232,8 @@ class TunnelManagerService {
     });
     const closeTunnel = tunnel.closer;
     tunnel.closer = async () => {
-      try {
-        await closeTunnel();
-      } finally {
-        this.markClosed(tunnel);
-      }
+      this.markClosed(tunnel);
+      await closeTunnel();
     };
 
     return tunnel;
