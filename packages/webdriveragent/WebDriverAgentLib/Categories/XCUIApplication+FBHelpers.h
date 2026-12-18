@@ -42,7 +42,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSDictionary *)fb_tree:(nullable NSSet<NSString *> *) excludedAttributes;
 
 /**
- Return application elements accessibility tree in form of nested dictionaries
+ Return application elements accessibility tree in form of nested dictionaries,
+ including each element's `rect` dictionary (`x`, `y`, `width`, `height`).
+ Only `rect` is display-corrected (via `FBDisplaySnapshotsForTree` on SpringBoard
+ when a display applies); accessibility and visibility filtering use the raw snapshot.
  */
 - (NSDictionary *)fb_accessibilityTree;
 

@@ -23,6 +23,11 @@ Hidden containers and side-mounted status UI do not define a top-edge crop;
 `statusBarSize` is zero when no such bar is present. Clients should refresh this
 information after display, orientation, or status-bar changes.
 
+`GET /wda/accessibleSource` includes each element's `rect` and follows the same
+display-geometry rules as `/source` (`currentDisplayId`, or the main display on
+hinge-capable devices) for SpringBoard `rect` values; accessibility and visibility
+filtering use the raw snapshot.
+
 The XCTest point lookup used by WDA has no display argument, including in the
 Xcode 27.1 interfaces checked for this change. When a secondary display is
 selected, WDA uses its active-app fallback instead of that main-display lookup.
