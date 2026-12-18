@@ -59,8 +59,11 @@ class TunnelManagerService {
     credentials: TunnelLockdownTlsCredentials,
     options?: {onDead?: (reason: string) => void},
   ): Promise<TunnelConnection> {
-    const tunnel = await connectToTunnelLockdown(tcpSocket, credentials, options);
-    return this.registerTunnel(tunnel, 'tunnel');
+    return await this.connectAndRegister(
+      (connectOptions) => connectToTunnelLockdown(tcpSocket, credentials, connectOptions),
+      options,
+      'tunnel',
+    );
   }
 
   /**
@@ -71,8 +74,11 @@ class TunnelManagerService {
     credentials: TunnelPskTlsCredentials,
     options?: {onDead?: (reason: string) => void},
   ): Promise<TunnelConnection> {
-    const tunnel = await connectToTunnelPsk(tcpSocket, credentials, options);
-    return this.registerTunnel(tunnel, 'Apple TV tunnel');
+    return await this.connectAndRegister(
+      (connectOptions) => connectToTunnelPsk(tcpSocket, credentials, connectOptions),
+      options,
+      'Apple TV tunnel',
+    );
   }
 
   /**
@@ -146,13 +152,48 @@ class TunnelManagerService {
   }
 
   /**
+   * Connects a tunnel and registers it.
+   *
+   * tuntap stops a tunnel whose native forwarder died without calling its `closer`, so the
+   * `onDead` passed to `connect` marks the tunnel's registry entry inactive before calling the
+   * caller's `onDead`.
+   */
+  private async connectAndRegister(
+    connect: (options: {onDead: (reason: string) => void}) => Promise<TunnelConnection>,
+    options: {onDead?: (reason: string) => void} | undefined,
+    kindLabel: string,
+  ): Promise<TunnelConnection> {
+    let tunnel: TunnelConnection | undefined;
+    tunnel = await connect({
+      onDead: (reason) => {
+        if (tunnel) {
+          this.markClosed(tunnel);
+        }
+        options?.onDead?.(reason);
+      },
+    });
+    return await this.registerTunnel(tunnel, kindLabel);
+  }
+
+  /**
+   * Marks the registry entry of `tunnel` inactive. An entry another tunnel has since taken over
+   * at the same address is left alone, so a late close or death of a replaced tunnel cannot
+   * deactivate its successor.
+   */
+  private markClosed(tunnel: TunnelConnection): void {
+    const entry = this.tunnelRegistry.get(tunnel.Address);
+    if (entry?.tunnel === tunnel) {
+      entry.isActive = false;
+    }
+  }
+
+  /**
    * Registers a newly connected tunnel, or closes it and returns the open tunnel already
    * registered at its address.
    *
-   * The registered tunnel's `closer` is wrapped to mark its own registry entry inactive, because
-   * callers such as the device-detach path close tunnels directly instead of through
-   * {@link closeTunnelByAddress}. Only that entry is invalidated, so a late close of a replaced
-   * tunnel leaves its successor at the same address active.
+   * The registered tunnel's `closer` is wrapped to mark its registry entry inactive once the close
+   * finishes, because callers such as the device-detach path close tunnels directly instead of
+   * through {@link closeTunnelByAddress}.
    */
   private async registerTunnel(tunnel: TunnelConnection, kindLabel: string): Promise<TunnelConnection> {
     const existingTunnel = this.tunnelRegistry.get(tunnel.Address);
@@ -175,17 +216,19 @@ class TunnelManagerService {
     }
 
     log.info(`Creating new ${kindLabel} for address: ${tunnel.Address}`);
-    const entry: TunnelRegistryEntry = {
+    this.tunnelRegistry.set(tunnel.Address, {
       tunnel,
       lastUsed: Date.now(),
       isActive: true,
-    };
+    });
     const closeTunnel = tunnel.closer;
     tunnel.closer = async () => {
-      entry.isActive = false;
-      await closeTunnel();
+      try {
+        await closeTunnel();
+      } finally {
+        this.markClosed(tunnel);
+      }
     };
-    this.tunnelRegistry.set(tunnel.Address, entry);
 
     return tunnel;
   }
