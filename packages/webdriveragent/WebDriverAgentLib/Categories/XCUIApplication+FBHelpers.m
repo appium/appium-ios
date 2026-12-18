@@ -212,7 +212,16 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
 - (NSDictionary *)fb_accessibilityTree
 {
   id<FBXCElementSnapshot> snapshot = [self fb_standardSnapshot];
-  return [self.class accessibilityInfoForElement:snapshot];
+  return [self.class accessibilityInfoForElement:snapshot
+                                displaySnapshots:FBDisplaySnapshotsForTree(snapshot, NO)];
+}
+
++ (FBXCElementSnapshotWrapper *)fb_geometrySnapshotForElement:(id<FBXCElementSnapshot>)snapshot
+                                              wrappedSnapshot:(FBXCElementSnapshotWrapper *)wrappedSnapshot
+                                             displaySnapshots:(nullable FBDisplaySnapshotMap *)displaySnapshots
+{
+  id<FBXCElementSnapshot> counterpart = [displaySnapshots objectForKey:snapshot];
+  return counterpart == nil ? wrappedSnapshot : [FBXCElementSnapshotWrapper ensureWrapped:counterpart];
 }
 
 + (NSDictionary *)dictionaryForElement:(id<FBXCElementSnapshot>)snapshot
@@ -227,8 +236,9 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
   info[@"name"] = FBValueOrNull(wrappedSnapshot.wdName);
   info[@"value"] = FBValueOrNull(wrappedSnapshot.wdValue);
   info[@"label"] = FBValueOrNull(wrappedSnapshot.wdLabel);
-  id<FBXCElementSnapshot> counterpart = [displaySnapshots objectForKey:snapshot];
-  FBXCElementSnapshotWrapper *geometry = counterpart == nil ? wrappedSnapshot : [FBXCElementSnapshotWrapper ensureWrapped:counterpart];
+  FBXCElementSnapshotWrapper *geometry = [self fb_geometrySnapshotForElement:snapshot
+                                                             wrappedSnapshot:wrappedSnapshot
+                                                            displaySnapshots:displaySnapshots];
   info[@"rect"] = geometry.wdRect;
   if (![excludedAttributes containsObject:FBExclusionAttributeFrame]) {
     info[FBExclusionAttributeFrame] = NSStringFromCGRect(geometry.wdFrame);
@@ -332,6 +342,7 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
 }
 
 + (NSDictionary *)accessibilityInfoForElement:(id<FBXCElementSnapshot>)snapshot
+                             displaySnapshots:(nullable FBDisplaySnapshotMap *)displaySnapshots
 {
   FBXCElementSnapshotWrapper *wrappedSnapshot = [FBXCElementSnapshotWrapper ensureWrapped:snapshot];
   BOOL isAccessible = [wrappedSnapshot isWDAccessible];
@@ -348,7 +359,8 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
     NSMutableArray *children = [[NSMutableArray alloc] init];
     for (id<FBXCElementSnapshot> childSnapshot in snapshot.children) {
       @autoreleasepool {
-        NSDictionary *childInfo = [self accessibilityInfoForElement:childSnapshot];
+        NSDictionary *childInfo = [self accessibilityInfoForElement:childSnapshot
+                                                   displaySnapshots:displaySnapshots];
         if ([childInfo count]) {
           [children addObject: childInfo];
         }
@@ -362,6 +374,10 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
     info[@"type"] = [FBElementTypeTransformer shortStringWithElementType:snapshot.elementType];
     info[@"rawIdentifier"] = FBValueOrNull([snapshot.identifier isEqual:@""] ? nil : snapshot.identifier);
     info[@"name"] = FBValueOrNull(wrappedSnapshot.wdName);
+    FBXCElementSnapshotWrapper *geometry = [self fb_geometrySnapshotForElement:snapshot
+                                                               wrappedSnapshot:wrappedSnapshot
+                                                              displaySnapshots:displaySnapshots];
+    info[@"rect"] = geometry.wdRect;
   } else {
     return nil;
   }

@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.4.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.3.2...appium-webdriveragent@17.4.0) (2026-12-18)
+
+### Features
+
+* **webdriveragent:** include rect in /wda/accessibleSource ([#319](https://github.com/appium/appium-ios/issues/319)) ([fd947e2](https://github.com/appium/appium-ios/commit/fd947e268ed4cc1dd7189e0916d2bc3810e96efe))
+
+
 ## [17.3.2](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.3.1...appium-webdriveragent@17.3.2) (2026-12-15)
 
 ### Bug Fixes
