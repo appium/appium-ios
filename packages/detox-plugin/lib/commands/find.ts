@@ -140,7 +140,7 @@ async function locate(
     }
     throw err;
   });
-  if (count === 0 && parentId !== undefined) {
+  if (parentId !== undefined) {
     // The parent may have gone, or gained a look-alike, while waiting
     await requireUniqueParent(plugin, parentId);
   }

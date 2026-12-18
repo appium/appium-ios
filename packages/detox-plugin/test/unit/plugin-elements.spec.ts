@@ -139,6 +139,16 @@ describe('DetoxXcuitestPlugin elements', () => {
       await assert.rejects(found, errors.StaleElementReferenceError);
     });
 
+    it('refuses a parent that gains a look-alike with the child while waiting', async () => {
+      const form = await find('id', 'form');
+      const waiting = {implicitWaitMs: 2000} as any;
+      const one = plugin.findElementFromElement(noNext, waiting, 'id', 'late', form);
+      const many = plugin.findElementsFromElement(noNext, waiting, 'id', 'late', form);
+      setTimeout(() => elements.push({identifier: 'form', type: 'UIView'}, {identifier: 'late', within: 'form'}), 300);
+      await assert.rejects(one, errors.UnsupportedOperationError);
+      await assert.rejects(many, errors.UnsupportedOperationError);
+    });
+
     it('refuses to search inside an element whose locator matches several views', async () => {
       const row = idOf((await plugin.findElements(noNext, driver, 'id', 'row'))[1]);
       await assert.rejects(
