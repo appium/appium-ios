@@ -236,7 +236,8 @@ export async function getElementScreenshot(
   } catch (err) {
     throw new errors.UnknownError(`Could not read the element screenshot '${file}': ${(err as Error).message}`);
   } finally {
-    await rm(file, {force: true});
+    // Cleanup must not replace the screenshot or the real error
+    await rm(file, {force: true}).catch(() => {});
   }
 }
 

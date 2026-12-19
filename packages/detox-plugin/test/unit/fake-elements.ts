@@ -1,4 +1,4 @@
-import {writeFileSync} from 'node:fs';
+import {mkdirSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 
@@ -21,8 +21,10 @@ export interface FakeElement {
   within?: string;
   /** Identity of the view; defaults to one derived from the element's position. */
   layer?: string;
-  /** What a screenshot of the element does: a file is written (default), the file is missing, or no path is reported. */
-  screenshot?: 'file' | 'missing' | 'no-path';
+  /** What a screenshot of the element does: a file is written (default), the file is missing, no path is reported, or the path is a directory. */
+  screenshot?: 'file' | 'missing' | 'no-path' | 'directory';
+  /** Where the fake app saved the last screenshot. */
+  savedTo?: string;
   /** How many times a tap reached the element (also when Detox taps it to focus). */
   taps?: number;
 }
@@ -107,7 +109,10 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
           return {type: 'invokeResult', params: {}};
         }
         const screenshotPath = path.join(tmpdir(), `fake-detox-${process.pid}-${elements.indexOf(target)}.png`);
-        if (target.screenshot !== 'missing') {
+        target.savedTo = screenshotPath;
+        if (target.screenshot === 'directory') {
+          mkdirSync(screenshotPath, {recursive: true});
+        } else if (target.screenshot !== 'missing') {
           writeFileSync(screenshotPath, FAKE_PNG);
         }
         return {type: 'invokeResult', params: {screenshotPath}};

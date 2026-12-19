@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import path from 'node:path';
+import {readFile, rm} from 'node:fs/promises';
 import {afterEach, beforeEach, describe, it} from 'node:test';
 
 import {errors} from 'appium/driver.js';
@@ -379,14 +377,23 @@ describe('DetoxXcuitestPlugin elements', () => {
       const saved = app.received.at(-1).params;
       assert.equal(saved.action, 'takeScreenshot');
       assert.equal(saved.params, undefined);
-      // The same file name is reused by the fake, so a leftover would be found again
-      await assert.rejects(readFile(path.join(tmpdir(), `fake-detox-${process.pid}-0.png`)), {code: 'ENOENT'});
+      await assert.rejects(readFile(elements[0].savedTo!), {code: 'ENOENT'});
     });
 
     it('fails with unknown error when the file is missing or no path is reported', async () => {
       elements.push({identifier: 'ghost', screenshot: 'missing'}, {identifier: 'mute', screenshot: 'no-path'});
       await assert.rejects(plugin.getElementScreenshot(noNext, driver, await find('id', 'ghost')), errors.UnknownError);
       await assert.rejects(plugin.getElementScreenshot(noNext, driver, await find('id', 'mute')), errors.UnknownError);
+    });
+
+    it('reports the read failure when the file cannot be removed either', async () => {
+      elements.push({identifier: 'dir', screenshot: 'directory'});
+      await assert.rejects(plugin.getElementScreenshot(noNext, driver, await find('id', 'dir')), (err: Error) => {
+        assert.ok(err instanceof errors.UnknownError);
+        assert.match(err.message, /Could not read the element screenshot/);
+        return true;
+      });
+      await rm(elements.at(-1)!.savedTo!, {recursive: true});
     });
 
     it('reports an element that is gone as stale and an unknown id as no such element', async () => {
