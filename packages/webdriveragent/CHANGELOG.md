@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.4.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.4.0...appium-webdriveragent@17.4.1) (2026-12-19)
+
+### Bug Fixes
+
+* **webdriveragent:** use display snapshot visibility in /wda/accessibleSource ([#326](https://github.com/appium/appium-ios/issues/326)) ([b598fcd](https://github.com/appium/appium-ios/commit/b598fcdeda7bf4fe8e0a117bc1337b8cd758d8c1))
+
+
 ## [17.4.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.3.2...appium-webdriveragent@17.4.0) (2026-12-18)
 
 ### Features
