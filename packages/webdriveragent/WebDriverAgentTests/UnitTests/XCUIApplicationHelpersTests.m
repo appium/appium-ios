@@ -24,6 +24,19 @@
                              displaySnapshots:(FBDisplaySnapshotMap *)displaySnapshots;
 @end
 
+@interface FBVisibilityCountingSnapshotWrapper : FBXCElementSnapshotWrapper
+@property (nonatomic, assign) NSUInteger visibilityQueryCount;
+@property (nonatomic, assign) BOOL stubbedVisible;
+@end
+
+@implementation FBVisibilityCountingSnapshotWrapper
+- (BOOL)isWDVisible
+{
+  self.visibilityQueryCount++;
+  return self.stubbedVisible;
+}
+@end
+
 @interface XCUIApplicationHelpersTests : XCTestCase
 @end
 
@@ -232,6 +245,62 @@
   NSDictionary *accessibleNode = [XCUIApplication accessibilityInfoForElement:(id<FBXCElementSnapshot>)button
                                                              displaySnapshots:matches];
   XCTAssertEqualObjects(accessibleNode[@"rect"], (@{@"x": @0, @"y": @0, @"width": @390, @"height": @844}));
+}
+
+- (void)testAccessibilityTreeVisibilityUsesDisplayCounterpartAndSkipsNonAccessible
+{
+  FBSnapshotTreeDouble *hiddenButton = [self snapshotWithType:XCUIElementTypeButton label:@"HiddenRaw"
+                                                        frame:CGRectMake(10, 20, 100, 40) children:nil];
+  hiddenButton.additionalAttributes[FB_XCAXAIsVisibleAttribute] = @NO;
+
+  FBSnapshotTreeDouble *visibleButton = [self snapshotWithType:XCUIElementTypeButton label:@"VisibleRaw"
+                                                         frame:CGRectMake(10, 80, 100, 40) children:nil];
+
+  FBSnapshotTreeDouble *container = [self snapshotWithType:XCUIElementTypeOther label:@"Container"
+                                                     frame:CGRectMake(0, 0, 390, 844)
+                                                  children:@[hiddenButton, visibleButton]];
+  container.additionalAttributes[FB_XCAXAIsElementAttribute] = @NO;
+
+  FBVisibilityCountingSnapshotWrapper *containerWrapper = [FBVisibilityCountingSnapshotWrapper ensureWrapped:(id<FBXCElementSnapshot>)container];
+  containerWrapper.stubbedVisible = YES;
+
+  FBSnapshotTreeDouble *visibleCounterpart = [self snapshotWithType:XCUIElementTypeButton label:@"HiddenRaw"
+                                                              frame:CGRectMake(400, 20, 100, 40) children:nil];
+  FBVisibilityCountingSnapshotWrapper *visibleCounterpartWrapper = [FBVisibilityCountingSnapshotWrapper ensureWrapped:(id<FBXCElementSnapshot>)visibleCounterpart];
+  visibleCounterpartWrapper.stubbedVisible = YES;
+
+  FBSnapshotTreeDouble *hiddenCounterpart = [self snapshotWithType:XCUIElementTypeButton label:@"VisibleRaw"
+                                                             frame:CGRectMake(400, 80, 100, 40) children:nil];
+  FBVisibilityCountingSnapshotWrapper *hiddenCounterpartWrapper = [FBVisibilityCountingSnapshotWrapper ensureWrapped:(id<FBXCElementSnapshot>)hiddenCounterpart];
+  hiddenCounterpartWrapper.stubbedVisible = NO;
+
+  FBDisplaySnapshotMap *matches = [NSMapTable strongToStrongObjectsMapTable];
+  [matches setObject:(id<FBXCElementSnapshot>)containerWrapper
+              forKey:(id<FBXCElementSnapshot>)containerWrapper];
+  [matches setObject:(id<FBXCElementSnapshot>)visibleCounterpartWrapper
+              forKey:(id<FBXCElementSnapshot>)hiddenButton];
+  [matches setObject:(id<FBXCElementSnapshot>)hiddenCounterpartWrapper
+              forKey:(id<FBXCElementSnapshot>)visibleButton];
+
+  // Without displaySnapshots, raw visibility applies
+  NSDictionary *rawTree = [XCUIApplication accessibilityInfoForElement:(id<FBXCElementSnapshot>)containerWrapper
+                                                      displaySnapshots:nil];
+  XCTAssertNotNil(rawTree);
+  XCTAssertNil([self findNodeNamed:@"HiddenRaw" inTree:rawTree]);
+  XCTAssertNotNil([self findNodeNamed:@"VisibleRaw" inTree:rawTree]);
+  XCTAssertEqual(containerWrapper.visibilityQueryCount, 0u);
+
+  // With displaySnapshots, counterpart visibility and rect both apply (matching /source)
+  NSDictionary *displayTree = [XCUIApplication accessibilityInfoForElement:(id<FBXCElementSnapshot>)containerWrapper
+                                                          displaySnapshots:matches];
+  XCTAssertNotNil(displayTree);
+  NSDictionary *promotedNode = [self findNodeNamed:@"HiddenRaw" inTree:displayTree];
+  XCTAssertNotNil(promotedNode);
+  XCTAssertEqualObjects(promotedNode[@"rect"], (@{@"x": @400, @"y": @20, @"width": @100, @"height": @40}));
+  XCTAssertNil([self findNodeNamed:@"VisibleRaw" inTree:displayTree]);
+  XCTAssertEqual(containerWrapper.visibilityQueryCount, 0u);
+  XCTAssertEqual(visibleCounterpartWrapper.visibilityQueryCount, 1u);
+  XCTAssertEqual(hiddenCounterpartWrapper.visibilityQueryCount, 1u);
 }
 
 @end

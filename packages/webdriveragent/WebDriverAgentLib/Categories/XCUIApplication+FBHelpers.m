@@ -213,7 +213,7 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
 {
   id<FBXCElementSnapshot> snapshot = [self fb_standardSnapshot];
   return [self.class accessibilityInfoForElement:snapshot
-                                displaySnapshots:FBDisplaySnapshotsForTree(snapshot, NO)];
+                                displaySnapshots:FBDisplaySnapshotsForTree(snapshot, YES)];
 }
 
 + (FBXCElementSnapshotWrapper *)fb_geometrySnapshotForElement:(id<FBXCElementSnapshot>)snapshot
@@ -346,12 +346,15 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
 {
   FBXCElementSnapshotWrapper *wrappedSnapshot = [FBXCElementSnapshotWrapper ensureWrapped:snapshot];
   BOOL isAccessible = [wrappedSnapshot isWDAccessible];
-  BOOL isVisible = [wrappedSnapshot isWDVisible];
+  FBXCElementSnapshotWrapper *geometry = nil;
 
   NSMutableDictionary *info = [[NSMutableDictionary alloc] init];
 
   if (isAccessible) {
-    if (isVisible) {
+    geometry = [self fb_geometrySnapshotForElement:snapshot
+                                   wrappedSnapshot:wrappedSnapshot
+                                  displaySnapshots:displaySnapshots];
+    if ([geometry isWDVisible]) {
       info[@"value"] = FBValueOrNull(wrappedSnapshot.wdValue);
       info[@"label"] = FBValueOrNull(wrappedSnapshot.wdLabel);
     }
@@ -374,9 +377,11 @@ NSDictionary<NSString *, NSString *> *customExclusionAttributesMap(void) {
     info[@"type"] = [FBElementTypeTransformer shortStringWithElementType:snapshot.elementType];
     info[@"rawIdentifier"] = FBValueOrNull([snapshot.identifier isEqual:@""] ? nil : snapshot.identifier);
     info[@"name"] = FBValueOrNull(wrappedSnapshot.wdName);
-    FBXCElementSnapshotWrapper *geometry = [self fb_geometrySnapshotForElement:snapshot
-                                                               wrappedSnapshot:wrappedSnapshot
-                                                              displaySnapshots:displaySnapshots];
+    if (geometry == nil) {
+      geometry = [self fb_geometrySnapshotForElement:snapshot
+                                     wrappedSnapshot:wrappedSnapshot
+                                    displaySnapshots:displaySnapshots];
+    }
     info[@"rect"] = geometry.wdRect;
   } else {
     return nil;
