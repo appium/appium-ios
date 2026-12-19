@@ -1,4 +1,4 @@
-import {mkdirSync, writeFileSync} from 'node:fs';
+import {mkdir, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 
@@ -33,7 +33,7 @@ export interface FakeElement {
 export const FAKE_PNG = Buffer.from('89504e470d0a1a0a', 'hex');
 
 /** Reply function for {@link FakeApp} that answers Detox `invoke` messages from a list of elements. */
-export function elementsReply(elements: FakeElement[], base: (msg: any) => any) {
+export function elementsReply(elements: FakeElement[], base: (msg: any) => any): (msg: any) => Promise<any> {
   const matches = (el: FakeElement, p: any): boolean => {
     switch (p.type) {
       case 'id':
@@ -56,7 +56,7 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
         throw new Error(`fake app: unsupported predicate ${JSON.stringify(p)}`);
     }
   };
-  return (msg: any) => {
+  return async (msg: any) => {
     if (msg.type !== 'invoke') {
       return base(msg);
     }
@@ -111,9 +111,9 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
         const screenshotPath = path.join(tmpdir(), `fake-detox-${process.pid}-${elements.indexOf(target)}.png`);
         target.savedTo = screenshotPath;
         if (target.screenshot === 'directory') {
-          mkdirSync(screenshotPath, {recursive: true});
+          await mkdir(screenshotPath, {recursive: true});
         } else if (target.screenshot !== 'missing') {
-          writeFileSync(screenshotPath, FAKE_PNG);
+          await writeFile(screenshotPath, FAKE_PNG);
         }
         return {type: 'invokeResult', params: {screenshotPath}};
       }
