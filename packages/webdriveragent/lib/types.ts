@@ -24,6 +24,15 @@ export interface WDASettings {
   respectSystemAlerts?: boolean;
   autoClickAlertSelector?: string;
   /**
+   * NSPredicate comparing alert snapshot attributes, e.g. `type == 'XCUIElementTypeSheet'`.
+   * Compare type, name, label, value (text) or raw identifier with a string using
+   * ==, !=, BEGINSWITH, ENDSWITH, CONTAINS or IN with a list of strings.
+   * Only enabled and selected support == and != with true or false.
+   * Combine direct comparisons with AND, OR and NOT. Nested paths and MATCHES are unsupported.
+   * Matches skip automatic handling. An empty string (default) disables filtering.
+   */
+  autoAlertIgnorePredicate?: string;
+  /**
    * Honor each window's accessibility modal boundary in page source and element searches.
    * Defaults to false. Other windows can remain searchable. Some remote controllers (such
    * as Safari, the color picker, and several iPad pickers) may lose their own controls.
@@ -65,6 +74,8 @@ export interface WDACapabilities {
   useNativeCachingStrategy?: boolean;
   forceSimulatorSoftwareKeyboardPresence?: boolean;
   defaultAlertAction?: 'accept' | 'dismiss';
+  /** Applied before app launch when forwarded in the WDA session request. */
+  autoAlertIgnorePredicate?: string;
   appLaunchStateTimeoutSec?: number;
   accessibilityDeadline?: number;
 }

@@ -6,11 +6,10 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-#import "FBAlertsMonitor.h"
+#import "FBAlertsMonitor-Private.h"
 
-#import "FBAlert.h"
+#import "FBAlertFilter.h"
 #import "FBLogger.h"
-#import "XCUIApplication+FBAlert.h"
 #import "XCUIApplication+FBHelpers.h"
 
 static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
@@ -32,62 +31,6 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
   return self;
 }
 
-- (void)scheduleNextTick
-{
-  if (!self.isMonitoring) {
-    return;
-  }
-
-  dispatch_time_t delta = (int64_t)(FB_MONTORING_INTERVAL * NSEC_PER_SEC);
-
-  if (nil == self.delegate) {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delta), dispatch_get_main_queue(), ^{
-      [self scheduleNextTick];
-    });
-    return;
-  }
-
-  dispatch_async(dispatch_get_main_queue(), ^{
-    id<FBAlertsMonitorDelegate> delegate = self.delegate;
-    NSArray<XCUIApplication *> *activeApps = XCUIApplication.fb_activeApplications;
-    BOOL didDetectAlert = NO;
-    for (XCUIApplication *activeApp in activeApps) {
-      @try {
-        FBAlert *alert = [FBAlert alertWithApplication:activeApp];
-        if (alert.isPresent) {
-          [delegate didDetectAlert:alert];
-          didDetectAlert = YES;
-        }
-      } @catch (NSException *e) {
-        [FBLogger logFmt:@"Got an unexpected exception while monitoring alerts: %@\n%@", e.reason, e.callStackSymbols];
-      }
-      if (didDetectAlert) {
-        break;
-      }
-    }
-
-    if (!didDetectAlert) {
-      @try {
-        XCUIApplication *promptApp = XCUIApplication.fb_limitedAccessPromptApplication;
-        if (nil != promptApp) {
-          FBAlert *alert = [FBAlert alertWithApplication:promptApp];
-          if (alert.isPresent) {
-            [delegate didDetectAlert:alert];
-          }
-        }
-      } @catch (NSException *e) {
-        [FBLogger logFmt:@"Got an unexpected exception while monitoring alerts: %@\n%@", e.reason, e.callStackSymbols];
-      }
-    }
-
-    if (self.isMonitoring) {
-      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delta), dispatch_get_main_queue(), ^{
-        [self scheduleNextTick];
-      });
-    }
-  });
-}
-
 - (void)enable
 {
   if (self.isMonitoring) {
@@ -105,6 +48,59 @@ static const NSTimeInterval FB_MONTORING_INTERVAL = 2.0;
   }
 
   self.isMonitoring = NO;
+}
+
+- (void)pollCandidateAlertsUsingEnumerator:(FBAlertCandidateEnumerator)enumerate
+{
+  id<FBAlertsMonitorDelegate> delegate = self.delegate;
+  if (nil == delegate) {
+    return;
+  }
+  FBAlertFilter *filter = self.filterProvider ? self.filterProvider() : nil;
+  @try {
+    enumerate(^(FBAlert *alert, BOOL *stop) {
+      @try {
+        if (!alert.isPresent || [filter shouldIgnoreAlert:alert]) {
+          return;
+        }
+        [delegate didDetectAlert:alert];
+        *stop = YES;
+      } @catch (NSException *e) {
+        [FBLogger logFmt:@"Got an unexpected exception while monitoring alerts: %@\n%@", e.reason, e.callStackSymbols];
+      }
+    });
+  } @catch (NSException *e) {
+    [FBLogger logFmt:@"Got an unexpected exception while monitoring alerts: %@\n%@", e.reason, e.callStackSymbols];
+  }
+}
+
+- (void)scheduleNextTick
+{
+  if (!self.isMonitoring) {
+    return;
+  }
+
+  dispatch_time_t delta = (int64_t)(FB_MONTORING_INTERVAL * NSEC_PER_SEC);
+
+  if (nil == self.delegate) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delta), dispatch_get_main_queue(), ^{
+      [self scheduleNextTick];
+    });
+    return;
+  }
+
+  dispatch_async(dispatch_get_main_queue(), ^{
+    [self pollCandidateAlertsUsingEnumerator:^(FBAlertCandidateHandler handler) {
+      [FBAlert enumerateCandidateAlertsForApplications:XCUIApplication.fb_activeApplications
+                                            usingBlock:handler];
+    }];
+
+    if (self.isMonitoring) {
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delta), dispatch_get_main_queue(), ^{
+        [self scheduleNextTick];
+      });
+    }
+  });
 }
 
 @end

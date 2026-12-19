@@ -10,6 +10,10 @@
 #import <objc/runtime.h>
 
 #import "FBCapabilities.h"
+#import "FBAlertFilter.h"
+#import "FBSession-Private.h"
+#import "FBConfiguration.h"
+#import "FBSettings.h"
 #import "FBCustomCommands.h"
 #import "FBReflectionUtils.h"
 #import "FBRouteRequest-Private.h"
@@ -154,10 +158,20 @@ static BOOL FBIsBoolean(id value)
   return response;
 }
 
-- (nullable NSString *)errorOf:(RouteResponse *)response
+- (nullable NSDictionary *)errorValueOf:(RouteResponse *)response
 {
   id value = [NSJSONSerialization JSONObjectWithData:response.responseData options:0 error:nil][@"value"];
-  return [value isKindOfClass:NSDictionary.class] ? value[@"error"] : nil;
+  return [value isKindOfClass:NSDictionary.class] ? value : nil;
+}
+
+- (nullable NSString *)errorOf:(RouteResponse *)response
+{
+  return [self errorValueOf:response][@"error"];
+}
+
+- (nullable NSString *)errorMessageOf:(RouteResponse *)response
+{
+  return [self errorValueOf:response][@"message"];
 }
 
 - (void)assertInvalidBundleIdResponse:(RouteResponse *)response message:(NSString *)message
@@ -334,13 +348,46 @@ static BOOL FBIsBoolean(id value)
     [FBSession.activeSession kill];
   }];
   // Skips the private keyboard API, which this test does not cover
-  NSDictionary *capabilities = @{FB_CAP_FORCE_SIMULATOR_SOFTWARE_KEYBOARD_PRESENCE: @NO};
+  NSString *filter = @"type == 'XCUIElementTypeSheet'";
+  NSDictionary *capabilities = @{
+    FB_CAP_FORCE_SIMULATOR_SOFTWARE_KEYBOARD_PRESENCE: @NO,
+    FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE: filter,
+  };
   RouteResponse *response = [self responseOf:@selector(handleCreateSession:)
                                    arguments:@{@"capabilities": @{@"alwaysMatch": capabilities}}
                                      session:nil];
   NSDictionary *value = [self valueOfSuccessfulResponse:response message:@"/session without bundleId"];
+  XCTAssertEqualObjects(FBSession.activeSession.alertFilter.format, filter);
   XCTAssertNotNil(FBSession.activeSession.identifier);
   XCTAssertEqualObjects(value[@"sessionId"], FBSession.activeSession.identifier);
+}
+
+- (void)testCreateSessionRejectsInvalidInitialAlertFilter
+{
+  // appium-xcuitest-driver matches this prefix on "session not created" to skip WDA startup retries.
+  NSString *expectedPrefix = @"Invalid autoAlertIgnorePredicate: ";
+  for (id invalid in @[@"type ==", @42, @"label performSelector: 'x'", @"label.length == 3",
+                       @"TRUEPREDICATE", @"FALSEPREDICATE", @"label == 'a' AND TRUEPREDICATE"]) {
+    FBConfiguration.sharedInstance.shouldUseCompactResponses = NO;
+    NSDictionary *caps = @{
+      FB_SETTING_USE_COMPACT_RESPONSES: @NO,
+      FB_CAP_FORCE_SIMULATOR_SOFTWARE_KEYBOARD_PRESENCE: @NO,
+      FB_SETTING_DEFAULT_ALERT_ACTION: @"accept",
+      FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE: invalid,
+    };
+    RouteResponse *response = [self responseOf:@selector(handleCreateSession:)
+                                     arguments:@{@"capabilities": @{@"firstMatch": @[caps]}}
+                                       session:nil];
+    NSString *context = [NSString stringWithFormat:@"/session with invalid filter %@", invalid];
+    XCTAssertEqual(response.statusCode, 500, @"%@", context);
+    XCTAssertEqualObjects([self errorOf:response], @"session not created", @"%@", context);
+    NSString *errorMessage = [self errorMessageOf:response];
+    XCTAssertTrue([errorMessage isKindOfClass:NSString.class] && [errorMessage hasPrefix:expectedPrefix],
+                  @"%@: got '%@'", context, errorMessage);
+    XCTAssertNil(FBSession.activeSession, @"%@", context);
+    // Reset to the default, without applying the rejected session's override.
+    XCTAssertTrue(FBConfiguration.sharedInstance.shouldUseCompactResponses, @"%@", context);
+  }
 }
 
 - (void)testCreateSessionRejectsInvalidBundleIdCapability

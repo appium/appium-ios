@@ -7,6 +7,7 @@
  */
 
 #import "FBSettingsHandler.h"
+#import "FBAlertFilter.h"
 
 #import <math.h>
 
@@ -15,7 +16,7 @@
 #import "FBCommandStatus.h"
 #import "FBConfiguration.h"
 #import "FBScreen.h"
-#import "FBSession.h"
+#import "FBSession-Private.h"
 #import "FBSettings.h"
 #import "XCUIElement.h"
 #import "XCUIElementQuery.h"
@@ -38,6 +39,7 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
       FB_SETTING_ACCEPT_ALERT_BUTTON_SELECTOR,
       FB_SETTING_DISMISS_ALERT_BUTTON_SELECTOR,
       FB_SETTING_AUTO_CLICK_ALERT_SELECTOR,
+      FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE,
       FB_SETTING_CURRENT_DISPLAY_ID,
       FB_SETTING_KEYBOARD_WAIT_TIMEOUT,
       nil];
@@ -150,6 +152,15 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
     };
     map[FB_SETTING_AUTO_CLICK_ALERT_SELECTOR] = ^FBCommandStatus *(FBSession *session, id value) {
       return [self configureAutoClickAlertWithSelector:(NSString *)value forSession:session];
+    };
+    map[FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE] = ^FBCommandStatus *(FBSession *session, id value) {
+      NSString *error = nil;
+      FBAlertFilter *filter = [FBAlertFilter filterWithFormat:value ?: @"" error:&error];
+      if (nil != error) {
+        return [FBCommandStatus invalidArgumentErrorWithMessage:error traceback:nil];
+      }
+      session.alertFilter = filter;
+      return nil;
     };
     map[FB_SETTING_WAIT_FOR_IDLE_TIMEOUT] = ^FBCommandStatus *(FBSession *session, id value) {
       FBConfiguration.sharedInstance.waitForIdleTimeout = [value doubleValue];
@@ -333,6 +344,9 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
     };
     map[FB_SETTING_AUTO_CLICK_ALERT_SELECTOR] = ^id(FBSession *session) {
       return FBConfiguration.sharedInstance.autoClickAlertSelector;
+    };
+    map[FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE] = ^id(FBSession *session) {
+      return session.alertFilter.format ?: @"";
     };
     map[FB_SETTING_DEFAULT_ALERT_ACTION] = ^id(FBSession *session) {
       return session.defaultAlertAction ?: @"";

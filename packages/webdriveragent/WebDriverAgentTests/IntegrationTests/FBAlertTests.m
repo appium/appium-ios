@@ -11,6 +11,7 @@
 #import <WebDriverAgentLib/FBAlert.h>
 #import <XCTest/XCTest.h>
 
+#import "FBAlertFilter.h"
 #import "FBConfiguration.h"
 #import "FBElementCache.h"
 #import "FBExceptions.h"
@@ -258,6 +259,30 @@
   XCTAssertFalse([FBAlert alertWithApplication:self.testedApplication].isPresent);
   [self showApplicationAlert];
   XCTAssertTrue([FBAlert alertWithApplication:self.testedApplication].isPresent);
+}
+
+- (void)testAlertFilterMatchesRawIdentifier
+{
+  [self showApplicationAlert];
+  FBAlert *alert = [FBAlert alertWithApplication:self.testedApplication];
+  FBAlertFilter *title = [FBAlertFilter filterWithFormat:@"identifier == 'Magic'" error:NULL];
+  FBAlertFilter *identifier = [FBAlertFilter filterWithFormat:@"identifier == 'integration-alert'" error:NULL];
+  XCTAssertNotNil(title);
+  XCTAssertFalse([title shouldIgnoreAlert:alert]);
+  XCTAssertTrue([identifier shouldIgnoreAlert:alert]);
+  XCTAssertNoThrow([alert accept]);
+}
+
+- (void)testMatchingSheetCanStillBeAcceptedManually
+{
+  XCTSkipIf(UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPhone,
+            @"The sheet fixture is a popover on iPad");
+  [self showApplicationSheet];
+  FBAlertFilter *filter = [FBAlertFilter filterWithFormat:@"type == 'XCUIElementTypeSheet'" error:NULL];
+  FBAlert *sheet = [FBAlert alertWithApplication:self.testedApplication];
+  XCTAssertTrue([filter shouldIgnoreAlert:sheet]);
+  XCTAssertNoThrow([sheet accept]);
+  FBAssertWaitTillBecomesTrue(self.testedApplication.sheets.count == 0);
 }
 
 - (void)testAlertText
