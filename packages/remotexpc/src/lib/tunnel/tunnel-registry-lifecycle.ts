@@ -20,7 +20,9 @@ export interface WatchTunnelRegistryOptions {
   onRemove?: (udid: string) => void | Promise<void>;
   /**
    * Called when a tunnel is considered dead (registry already updated).
-   * Use to sync in-process state (e.g. TunnelManager.closeTunnelByAddress).
+   * Use to sync in-process state. `TunnelManager` already marks a tunnel inactive when its forwarder
+   * dies or its `closer` is called, so `TunnelManager.closeTunnelByAddress` is only needed for a
+   * tunnel that may still be running.
    */
   onTunnelDead?: (ctx: {udid: string; address: string}) => void | Promise<void>;
 }
