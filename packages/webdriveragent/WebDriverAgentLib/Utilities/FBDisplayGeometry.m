@@ -398,6 +398,34 @@ static CGRect FBWindowFrameInSnapshot(id<FBXCElementSnapshot> root, long long di
 
 #endif
 
+NSArray<id<FBXCElementSnapshot>> *FBSourceChildrenForDisplay(id<FBXCElementSnapshot> snapshot)
+{
+  NSArray<id<FBXCElementSnapshot>> *children = snapshot.children;
+#if !TARGET_OS_TV && !TARGET_OS_WATCH
+  if (snapshot.elementType != XCUIElementTypeApplication
+      || !XCUIDevice.sharedDevice.fb_supportsHingeAngleReading
+      || !FBIsSystemApplicationSnapshot(snapshot)) {
+    return children;
+  }
+  long long displayID = FBGeometryDisplayID().longLongValue;
+  if (displayID == 0 || FBWindowsOnDisplay(snapshot, displayID).count == 0) {
+    return children;
+  }
+  // Both panels can expose the same icon, even with visible=true. Geometry is
+  // resolved on the selected panel; do not serialize the other panel's copy.
+  // Keep unknown windows and scoped subtrees rather than guessing their display.
+  NSMutableArray<id<FBXCElementSnapshot>> *result = [NSMutableArray array];
+  for (id<FBXCElementSnapshot> child in children) {
+    if (child.elementType != XCUIElementTypeWindow || !FBHasOtherDisplay(child, displayID)) {
+      [result addObject:child];
+    }
+  }
+  return result;
+#else
+  return children;
+#endif
+}
+
 NSNumber *FBSpringBoardDisplayVisibility(id<FBXCElementSnapshot> snapshot)
 {
   // Use direct AX visibility for SpringBoard on hinge-capable iOS simulators.
