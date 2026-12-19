@@ -14,6 +14,7 @@
 
 #import "FBCapabilities.h"
 #import "FBConfiguration.h"
+#import "FBGestureQueue.h"
 #import "FBExceptions.h"
 #import "FBLogger.h"
 #import "FBProtocolHelpers.h"
@@ -250,6 +251,9 @@ static id<FBResponsePayload> FBRunWithValidBundleId(FBRouteRequest *request,
           @"ip" : [XCUIDevice sharedDevice].fb_wifiIPAddress ?: [NSNull null]
         },
       @"build" : buildInfo.copy,
+      // Cumulative since this WDA process started; a caller reads pending to see a backlog
+      // and failed/rejected to see events that did not reach the daemon.
+      @"gestures" : [FBGestureQueue stats],
       @"device": deviceKind
     }
   );

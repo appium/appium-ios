@@ -7,6 +7,8 @@
  */
 
 #import "FBSession.h"
+
+#import "FBGestureQueue.h"
 #import "FBSession-Private.h"
 
 #import <objc/runtime.h>
@@ -312,6 +314,10 @@ static NSUInteger _committedTerminationCount = 0;
     return;
   }
 
+  // Drain before terminating the app, and clear the correlation map after teardown. This is the
+  // one kill path used by DELETE /session, session replacement and server shutdown.
+  [FBGestureQueue drainWithTimeout];
+
   @try {
     // Posted before teardown so pending HTTP requests for this session can stop waiting sooner.
     [NSNotificationCenter.defaultCenter postNotificationName:FBSessionWasKilledNotification object:self];
@@ -341,6 +347,7 @@ static NSUInteger _committedTerminationCount = 0;
       [self fb_terminateTestedApplicationWithTimeout:FB_APP_TERMINATE_TIMEOUT_SEC generation:generation];
     }
   } @finally {
+    [FBGestureQueue resetSessionState];
     [teardownCondition lock];
     _activeTeardownCount--;
     // Unconditional: waiters re-check the count, so a wake-up mid-teardown just puts them back.
