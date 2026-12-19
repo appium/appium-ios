@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.5.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.4.1...appium-webdriveragent@17.5.0) (2026-12-19)
+
+### Features
+
+* **webdriveragent:** allow ignoring matching alerts with autoAlertIgnorePredicate ([#301](https://github.com/appium/appium-ios/issues/301)) ([a6f988a](https://github.com/appium/appium-ios/commit/a6f988a33b2f0569b4bbcaea5ca12c1766c8f176))
+
+
 ## [17.4.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.4.0...appium-webdriveragent@17.4.1) (2026-12-19)
 
 ### Bug Fixes
