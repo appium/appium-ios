@@ -9,6 +9,7 @@ XCUITest driver. Element ids from one context are not valid in the other.
 |---|---|
 | Get Contexts / Get Current Context / Set Context | `DETOX` is added to the driver's contexts. Switching to it waits for the app. |
 | Find Element / Find Elements | Strategies `id`, `accessibility id`, `name`, `class name`; honours the implicit wait. |
+| Find Element(s) From Element | The same strategies, among the descendants of an element whose locator matches one view (otherwise `unsupported operation`). |
 | Element Click | `tap` |
 | Element Send Keys | `typeText` |
 | Element Clear | `clearText` |
@@ -31,7 +32,6 @@ These fail instead of passing a Detox element id on to XCUITest, which would rep
 
 | Command | Error |
 |---|---|
-| Find Element(s) From Element | `unsupported operation` (Detox can match a parent but not pin one) |
 | Take Element Screenshot | `unsupported operation` |
 | Find with `xpath`, `css selector`, `link text`, `partial link text`, `tag name`, `-ios predicate string`, `-ios class chain` | `invalid selector` |
 
@@ -48,4 +48,4 @@ plugin's element id means nothing to WebDriverAgent, so the action fails. For an
 
 ## Not implemented yet
 
-XPath over the Detox hierarchy, searching inside an element, element screenshots, and the translation of W3C Actions to Detox gestures ([Gestures](gestures.md#not-covered)).
+XPath over the Detox hierarchy, element screenshots, and the translation of W3C Actions to Detox gestures ([Gestures](gestures.md#not-covered)).

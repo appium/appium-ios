@@ -13,6 +13,8 @@ export interface FakeElement {
   elementFrame?: {x: number; y: number; width: number; height: number};
   /** Superclasses, nearest first; Detox's `type` matcher also matches subclasses. */
   kinds?: string[];
+  /** Identifier of the containing element (its superview). */
+  within?: string;
   /** Identity of the view; defaults to one derived from the element's position. */
   layer?: string;
   /** How many times a tap reached the element (also when Detox taps it to focus). */
@@ -33,6 +35,12 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
         return p.predicates.every((sub: any) => matches(el, sub));
       case 'or':
         return p.predicates.some((sub: any) => matches(el, sub));
+      case 'ancestor': {
+        const parents = el.within === undefined ? [] : elements.filter((other) => other.identifier === el.within);
+        return parents.some(
+          (parent) => matches(parent, p.predicate) || matches(parent, {type: 'ancestor', predicate: p.predicate}),
+        );
+      }
       default:
         throw new Error(`fake app: unsupported predicate ${JSON.stringify(p)}`);
     }

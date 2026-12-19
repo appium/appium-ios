@@ -46,7 +46,8 @@ describe('DetoxXcuitestPlugin elements', () => {
     assert.deepEqual(await plugin.findElements(async () => ['native'], driver, 'id', 'x'), ['native']);
     assert.equal(await plugin.click(async () => 'native', driver, 'native-id'), 'native');
     assert.equal(await plugin.getText(async () => 'native', driver, 'native-id'), 'native');
-    assert.equal(await plugin.findElementFromElement(async () => 'native', driver), 'native');
+    assert.equal(await plugin.findElementFromElement(async () => 'native', driver, 'id', 'x', 'native-id'), 'native');
+    assert.deepEqual(await plugin.findElementsFromElement(async () => ['native'], driver, 'id', 'x', 'p'), ['native']);
   });
 
   it('finds an element by accessibility id, name and class name', async () => {
@@ -80,10 +81,101 @@ describe('DetoxXcuitestPlugin elements', () => {
     assert.ok(performance.now() - start >= 350);
   });
 
-  it('refuses unsupported locators and nested searches', async () => {
+  it('refuses unsupported locators', async () => {
     await assert.rejects(plugin.findElement(noNext, driver, 'xpath', '//a'), errors.InvalidSelectorError);
-    await assert.rejects(plugin.findElementFromElement(noNext, driver), errors.UnsupportedOperationError);
-    await assert.rejects(plugin.findElementsFromElement(noNext, driver), errors.UnsupportedOperationError);
+    const parent = await find('id', 'title');
+    await assert.rejects(
+      plugin.findElementFromElement(noNext, driver, 'xpath', '//a', parent),
+      errors.InvalidSelectorError,
+    );
+  });
+
+  describe('inside an element', () => {
+    beforeEach(() => {
+      elements.push(
+        {identifier: 'form', type: 'UIView'},
+        {identifier: 'name', label: 'Inner name', type: 'UITextField', within: 'form'},
+        {identifier: 'group', type: 'UIView', within: 'form'},
+        {identifier: 'deep', label: 'Deep', type: 'UILabel', within: 'group'},
+        {identifier: 'deep', label: 'Deep 2', type: 'UILabel', within: 'group'},
+      );
+    });
+
+    it('finds the descendants of the element, at any depth, and nothing outside it', async () => {
+      const form = await find('id', 'form');
+      const name = idOf(await plugin.findElementFromElement(noNext, driver, 'id', 'name', form));
+      assert.equal(await plugin.getText(noNext, driver, name), 'Inner name');
+      const deep = (await plugin.findElementsFromElement(noNext, driver, 'id', 'deep', form)).map(idOf);
+      assert.equal(deep.length, 2);
+      assert.deepEqual(await Promise.all(deep.map((id) => plugin.getText(noNext, driver, id))), ['Deep', 'Deep 2']);
+      // Neither the element itself nor views outside of it
+      assert.deepEqual(await plugin.findElementsFromElement(noNext, driver, 'id', 'form', form), []);
+      assert.deepEqual(await plugin.findElementsFromElement(noNext, driver, 'id', 'title', form), []);
+      await assert.rejects(
+        plugin.findElementFromElement(noNext, driver, 'id', 'title', form),
+        errors.NoSuchElementError,
+      );
+    });
+
+    it('searches inside an element found inside another one', async () => {
+      const form = await find('id', 'form');
+      const group = idOf(await plugin.findElementFromElement(noNext, driver, 'id', 'group', form));
+      const deep = await plugin.findElementsFromElement(noNext, driver, 'id', 'deep', group);
+      assert.equal(deep.length, 2);
+      assert.deepEqual(await plugin.findElementsFromElement(noNext, driver, 'id', 'name', group), []);
+    });
+
+    it('waits for a descendant to appear within the implicit wait', async () => {
+      const form = await find('id', 'form');
+      const found = plugin.findElementFromElement(noNext, {implicitWaitMs: 2000} as any, 'id', 'late', form);
+      setTimeout(() => elements.push({identifier: 'late', type: 'UILabel', within: 'form'}), 300);
+      assert.match(idOf(await found), /^detox-/);
+    });
+
+    it('reports a parent that goes while waiting as stale', async () => {
+      const form = await find('id', 'form');
+      const found = plugin.findElementFromElement(noNext, {implicitWaitMs: 1000} as any, 'id', 'late', form);
+      setTimeout(() => elements.splice(0, elements.length), 300);
+      await assert.rejects(found, errors.StaleElementReferenceError);
+    });
+
+    it('refuses a parent that gains a look-alike with the child while waiting', async () => {
+      const form = await find('id', 'form');
+      const waiting = {implicitWaitMs: 2000} as any;
+      const one = plugin.findElementFromElement(noNext, waiting, 'id', 'late', form);
+      const many = plugin.findElementsFromElement(noNext, waiting, 'id', 'late', form);
+      setTimeout(() => elements.push({identifier: 'form', type: 'UIView'}, {identifier: 'late', within: 'form'}), 300);
+      await assert.rejects(one, errors.UnsupportedOperationError);
+      await assert.rejects(many, errors.UnsupportedOperationError);
+    });
+
+    it('refuses to search inside an element whose locator matches several views', async () => {
+      const row = idOf((await plugin.findElements(noNext, driver, 'id', 'row'))[1]);
+      await assert.rejects(
+        plugin.findElementFromElement(noNext, driver, 'id', 'name', row),
+        errors.UnsupportedOperationError,
+      );
+      await assert.rejects(
+        plugin.findElementsFromElement(noNext, driver, 'id', 'name', row),
+        errors.UnsupportedOperationError,
+      );
+    });
+
+    it('reports a parent that is gone as stale and an unknown parent as no such element', async () => {
+      const form = await find('id', 'form');
+      elements.splice(
+        elements.findIndex((el) => el.identifier === 'form'),
+        1,
+      );
+      await assert.rejects(
+        plugin.findElementsFromElement(noNext, driver, 'id', 'name', form),
+        errors.StaleElementReferenceError,
+      );
+      await assert.rejects(
+        plugin.findElementFromElement(noNext, driver, 'id', 'name', 'nope'),
+        errors.NoSuchElementError,
+      );
+    });
   });
 
   it('taps, types and clears, targeting the matched index', async () => {
