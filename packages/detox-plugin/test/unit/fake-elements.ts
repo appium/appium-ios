@@ -1,3 +1,7 @@
+import {writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+
 /** Element of the fake app; fields mirror Detox's `getAttributes` answer. */
 export interface FakeElement {
   identifier?: string;
@@ -17,9 +21,14 @@ export interface FakeElement {
   within?: string;
   /** Identity of the view; defaults to one derived from the element's position. */
   layer?: string;
+  /** What a screenshot of the element does: a file is written (default), the file is missing, or no path is reported. */
+  screenshot?: 'file' | 'missing' | 'no-path';
   /** How many times a tap reached the element (also when Detox taps it to focus). */
   taps?: number;
 }
+
+/** Bytes the fake app saves as an element screenshot. */
+export const FAKE_PNG = Buffer.from('89504e470d0a1a0a', 'hex');
 
 /** Reply function for {@link FakeApp} that answers Detox `invoke` messages from a list of elements. */
 export function elementsReply(elements: FakeElement[], base: (msg: any) => any) {
@@ -92,6 +101,16 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
           type: 'invokeResult',
           params: atIndex === undefined && found.length > 1 ? {elements: found.map(attrs)} : attrs(target),
         };
+      }
+      case 'takeScreenshot': {
+        if (target.screenshot === 'no-path') {
+          return {type: 'invokeResult', params: {}};
+        }
+        const screenshotPath = path.join(tmpdir(), `fake-detox-${process.pid}-${elements.indexOf(target)}.png`);
+        if (target.screenshot !== 'missing') {
+          writeFileSync(screenshotPath, FAKE_PNG);
+        }
+        return {type: 'invokeResult', params: {screenshotPath}};
       }
       case 'tap':
         target.taps = (target.taps ?? 0) + 1;

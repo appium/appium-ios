@@ -1,3 +1,5 @@
+import {readFile, rm} from 'node:fs/promises';
+
 import type {ExternalDriver, Rect} from '@appium/types';
 import {errors} from 'appium/driver.js';
 
@@ -19,7 +21,7 @@ declare module '../plugin.js' {
     elementSelected(next: Next, driver: ExternalDriver, elementId: string): Promise<boolean>;
     getName(next: Next, driver: ExternalDriver, elementId: string): Promise<string>;
     getProperty(next: Next, driver: ExternalDriver, name: string, elementId: string): Promise<string | null>;
-    getElementScreenshot(next: Next, driver: ExternalDriver, elementId: string): Promise<unknown>;
+    getElementScreenshot(next: Next, driver: ExternalDriver, elementId: string): Promise<string>;
   }
 }
 
@@ -214,17 +216,29 @@ export async function getName(
 /** In `DETOX`, the same as Get Element Attribute, as in the XCUITest driver. */
 export const getProperty = getAttribute;
 
-/** Element commands not mapped to Detox yet: refuse them in `DETOX` rather than let XCUITest reject the unknown id. */
-function unsupported(command: string) {
-  return async function (this: DetoxXcuitestPlugin, next: Next): Promise<unknown> {
-    if (!this._inDetoxContext) {
-      return await next();
-    }
-    throw new errors.UnsupportedOperationError(`'${command}' is not supported in the DETOX context yet`);
-  };
+/** In `DETOX`, a PNG of the element as base64. The app writes the file on the simulator, which shares the host's disk. */
+export async function getElementScreenshot(
+  this: DetoxXcuitestPlugin,
+  next: Next,
+  _driver: ExternalDriver,
+  elementId: string,
+): Promise<string> {
+  if (!this._inDetoxContext) {
+    return await next();
+  }
+  const answer = await this._invoke(actionInvocation(refOf(this, elementId), 'takeScreenshot'), {element: true});
+  const file = answer.screenshotPath;
+  if (typeof file !== 'string' || !file) {
+    throw new errors.UnknownError('Detox did not report where it saved the element screenshot');
+  }
+  try {
+    return (await readFile(file)).toString('base64');
+  } catch (err) {
+    throw new errors.UnknownError(`Could not read the element screenshot '${file}': ${(err as Error).message}`);
+  } finally {
+    await rm(file, {force: true});
+  }
 }
-
-export const getElementScreenshot = unsupported('getElementScreenshot');
 
 /** Own property only, so names like `constructor` do not resolve to `Object.prototype` members. */
 function ownValue(obj: Record<string, any>, key: string): any {

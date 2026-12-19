@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {afterEach, beforeEach, describe, it} from 'node:test';
 
 import {errors} from 'appium/driver.js';
 import {util} from 'appium/support.js';
 
 import {defaultReply, FakeApp} from './fake-app.js';
-import {elementsReply, type FakeElement} from './fake-elements.js';
+import {elementsReply, FAKE_PNG, type FakeElement} from './fake-elements.js';
 import {TestPlugin} from './test-plugin.js';
 
 const noNext = async () => {
@@ -356,20 +359,42 @@ describe('DetoxXcuitestPlugin elements', () => {
     assert.equal(await plugin.elementSelected(noNext, driver, third), false);
   });
 
-  it('refuses the element screenshot, and passes the element state commands through outside DETOX', async () => {
-    await assert.rejects(
-      plugin.getElementScreenshot(noNext, driver, await find('id', 'title')),
-      errors.UnsupportedOperationError,
-    );
+  it('passes the element state commands through outside DETOX', async () => {
     await plugin.setContext(async () => null, driver, 'NATIVE_APP');
     for (const call of [
       plugin.getElementRect(async () => 'native', driver, 'x'),
       plugin.elementSelected(async () => 'native', driver, 'x'),
       plugin.getName(async () => 'native', driver, 'x'),
       plugin.getProperty(async () => 'native', driver, 'n', 'x'),
+      plugin.getElementScreenshot(async () => 'native', driver, 'x'),
     ]) {
       assert.equal(await call, 'native');
     }
+  });
+
+  describe('element screenshot', () => {
+    it('returns the PNG the app saved as base64 and removes the file', async () => {
+      const shot = await plugin.getElementScreenshot(noNext, driver, await find('id', 'title'));
+      assert.equal(shot, FAKE_PNG.toString('base64'));
+      const saved = app.received.at(-1).params;
+      assert.equal(saved.action, 'takeScreenshot');
+      assert.equal(saved.params, undefined);
+      // The same file name is reused by the fake, so a leftover would be found again
+      await assert.rejects(readFile(path.join(tmpdir(), `fake-detox-${process.pid}-0.png`)), {code: 'ENOENT'});
+    });
+
+    it('fails with unknown error when the file is missing or no path is reported', async () => {
+      elements.push({identifier: 'ghost', screenshot: 'missing'}, {identifier: 'mute', screenshot: 'no-path'});
+      await assert.rejects(plugin.getElementScreenshot(noNext, driver, await find('id', 'ghost')), errors.UnknownError);
+      await assert.rejects(plugin.getElementScreenshot(noNext, driver, await find('id', 'mute')), errors.UnknownError);
+    });
+
+    it('reports an element that is gone as stale and an unknown id as no such element', async () => {
+      const id = await find('id', 'title');
+      elements.splice(0, 1);
+      await assert.rejects(plugin.getElementScreenshot(noNext, driver, id), errors.StaleElementReferenceError);
+      await assert.rejects(plugin.getElementScreenshot(noNext, driver, 'nope'), errors.NoSuchElementError);
+    });
   });
 
   it('does not report an app failure as not displayed', async () => {

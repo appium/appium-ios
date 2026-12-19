@@ -36,4 +36,6 @@ same locator can silently take its place, and the index shifts when the matches 
 finding (polled every 200 ms). Detox failures map to W3C errors: no match, an index past the remaining matches, or a class the app does not have (so an implicit wait applies and `findElements` returns an empty list), to `no such element` / `stale element reference`,
 a view that is not hittable to `element not interactable`, anything else to `unknown error`.
 
-Take Element Screenshot is not mapped yet: it fails with `unsupported operation` in `DETOX` instead of reaching XCUITest with a Detox element id.
+Take Element Screenshot returns a PNG of the element as base64, in pixels (the point size times the screen scale, as XCUITest does).
+The app saves the file on the simulator, which shares the host's disk; the plugin reads and deletes it. A file it cannot
+read, or one Detox did not report, is an `unknown error`.
