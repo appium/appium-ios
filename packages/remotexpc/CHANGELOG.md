@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.9](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.8...appium-ios-remotexpc@6.2.9) (2026-12-19)
+
+### Bug Fixes
+
+* **remotexpc:** keep the tunnel registry in sync when a tunnel is closed directly ([#325](https://github.com/appium/appium-ios/issues/325)) ([98660ed](https://github.com/appium/appium-ios/commit/98660ed03e4cc78d89b8aa9068747423c863cde3))
+
+
 ## [6.2.8](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.7...appium-ios-remotexpc@6.2.8) (2026-12-17)
 
 **Note:** Version bump only for package appium-ios-remotexpc
