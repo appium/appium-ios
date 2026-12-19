@@ -215,7 +215,9 @@ class TunnelManagerService {
    * The registered tunnel's `closer` is wrapped to mark its registry entry inactive, because
    * callers such as the device-detach path close tunnels directly instead of through
    * {@link closeTunnelByAddress}. The entry is marked before the close starts, so a tunnel that is
-   * being closed is never handed out.
+   * being closed is never handed out. The mark is not rolled back if the close fails, and a reconnect
+   * during a close registers a new tunnel while the old TUN is torn down. Both rely on tuntap's
+   * `stop()` doing its work synchronously, being idempotent and swallowing TUN close errors.
    */
   private async registerTunnel(tunnel: TunnelConnection, kindLabel: string): Promise<TunnelConnection> {
     const existingTunnel = this.tunnelRegistry.get(tunnel.Address);
