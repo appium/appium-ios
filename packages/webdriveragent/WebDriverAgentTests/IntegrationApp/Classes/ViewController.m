@@ -13,7 +13,10 @@
 #import <WebKit/WebKit.h>
 #endif
 
-@interface ViewController () <UITextFieldDelegate>
+@interface ViewController ()
+#if !TARGET_OS_TV
+<UITextFieldDelegate>
+#endif
 @property (weak, nonatomic) IBOutlet UILabel *orentationLabel;
 @property (weak, nonatomic) IBOutlet UIButton *button;
 @end
@@ -26,11 +29,19 @@
 
 #if !TARGET_OS_TV
   if ([NSProcessInfo.processInfo.arguments containsObject:@"--reject-edits"]) {
-    UITextField *field = [[UITextField alloc] initWithFrame:CGRectMake(20, 160, 250, 44)];
+    UITextField *field = [UITextField new];
+    field.translatesAutoresizingMaskIntoConstraints = NO;
     field.accessibilityIdentifier = @"rejectEdits";
     field.text = @"abc";
     field.delegate = self;
     [self.view addSubview:field];
+    UILayoutGuide *safeArea = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+      [field.topAnchor constraintEqualToAnchor:safeArea.topAnchor constant:8],
+      [field.leadingAnchor constraintEqualToAnchor:safeArea.leadingAnchor constant:20],
+      [field.trailingAnchor constraintEqualToAnchor:safeArea.trailingAnchor constant:-20],
+      [field.heightAnchor constraintEqualToConstant:44],
+    ]];
   }
   if ([NSProcessInfo.processInfo.arguments containsObject:@"--webview-fixture"]) {
     WKWebView *webView = [[WKWebView alloc] initWithFrame:self.view.bounds];
@@ -53,10 +64,12 @@
   self.button.accessibilityCustomActions = @[action1, action2];
 }
 
+#if !TARGET_OS_TV
 - (BOOL)textField:(UITextField *)textField shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)string
 {
   return NO;
 }
+#endif
 
 - (IBAction)showCoordinateProbe:(id)sender
 {

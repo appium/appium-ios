@@ -233,11 +233,14 @@ void FBWaitForHittableKey(XCUIApplication *application, NSTimeInterval timeout)
       if (!FBTypeText(backspaceDeleteSequence, FBConfiguration.sharedInstance.defaultTypingFrequency, error)) {
         return NO;
       }
-      // Allow the accessibility value to catch up after the final deletion.
-      return [[[[FBRunLoopSpinner new]
-                timeout:0.5]
-               timeoutErrorMessage:@"The element still contains text after clearing"]
-              spinUntilTrue:isCleared error:error];
+      // A slow first snapshot can consume the entire timeout. Always recheck
+      // after the last run-loop interval before reporting a failure.
+      if ([[[FBRunLoopSpinner new] timeout:0.5] spinUntilTrue:isCleared] || isCleared()) {
+        return YES;
+      }
+      return [[[FBErrorBuilder builder]
+               withDescription:@"The element still contains text after clearing"]
+              buildError:error];
     } else if (!FBTypeText(backspacesToType, FBConfiguration.sharedInstance.defaultTypingFrequency, error)) {
       // 2nd operation
       return NO;
