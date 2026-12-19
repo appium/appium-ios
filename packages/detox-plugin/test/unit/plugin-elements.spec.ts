@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import {readFile, rm} from 'node:fs/promises';
+import {lstat, mkdtemp, readFile, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {afterEach, beforeEach, describe, it} from 'node:test';
 
 import {errors} from 'appium/driver.js';
@@ -18,10 +20,12 @@ describe('DetoxXcuitestPlugin elements', () => {
   let plugin: TestPlugin;
   let elements: FakeElement[];
   let app: FakeApp;
+  let dataDir: string;
   const driver: any = {implicitWaitMs: 0};
 
   beforeEach(async () => {
     plugin = new TestPlugin('detox-xcuitest');
+    dataDir = plugin.dataDir = await mkdtemp(path.join(tmpdir(), 'detox-data-'));
     elements = [
       {identifier: 'title', label: 'Welcome', type: 'UILabel', text: 'Welcome', visible: true},
       {identifier: 'input', label: 'Name', type: 'UITextField', text: 'ab', enabled: true, visible: true},
@@ -31,12 +35,16 @@ describe('DetoxXcuitestPlugin elements', () => {
     ];
     const args: any = {alwaysMatch: {'appium:detox': {connectTimeout: 500}}};
     await plugin.createSession(async () => ({value: ['sid', {}, 'W3C']}), driver, args);
-    app = FakeApp.fromArgs(args.alwaysMatch['appium:processArguments'].args, elementsReply(elements, defaultReply));
+    app = FakeApp.fromArgs(
+      args.alwaysMatch['appium:processArguments'].args,
+      elementsReply(elements, defaultReply, dataDir),
+    );
     await app.connect();
     await plugin.setContext(noNext, driver, 'DETOX');
   });
   afterEach(async () => {
     await plugin.deleteSession(async () => null);
+    await rm(dataDir, {recursive: true, force: true});
   });
 
   const find = async (using: string, value: string) => idOf(await plugin.findElement(noNext, driver, using, value));
@@ -393,7 +401,23 @@ describe('DetoxXcuitestPlugin elements', () => {
         assert.match(err.message, /Could not read the element screenshot/);
         return true;
       });
-      await rm(elements.at(-1)!.savedTo!, {recursive: true});
+    });
+
+    it('refuses a file outside the data container, or a link to one, and leaves both intact', async () => {
+      elements.push({identifier: 'out', screenshot: 'outside'}, {identifier: 'link', screenshot: 'symlink'});
+      for (const identifier of ['out', 'link']) {
+        await assert.rejects(
+          plugin.getElementScreenshot(noNext, driver, await find('id', identifier)),
+          (err: Error) => err instanceof errors.UnknownError && /outside the app's data container/.test(err.message),
+        );
+        const outside = elements.find((el) => el.identifier === identifier)!.savedTo!;
+        assert.equal((await readFile(outside)).toString('base64'), FAKE_PNG.toString('base64'));
+        if (identifier === 'link') {
+          const link = path.join(dataDir, `fake-detox-${elements.findIndex((el) => el.identifier === 'link')}.png`);
+          assert.ok((await lstat(link)).isSymbolicLink());
+        }
+        await rm(path.dirname(outside), {recursive: true});
+      }
     });
 
     it('reports an element that is gone as stale and an unknown id as no such element', async () => {

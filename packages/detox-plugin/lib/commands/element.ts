@@ -1,4 +1,5 @@
-import {readFile, rm} from 'node:fs/promises';
+import {readFile, realpath, rm} from 'node:fs/promises';
+import path from 'node:path';
 
 import type {ExternalDriver, Rect} from '@appium/types';
 import {errors} from 'appium/driver.js';
@@ -220,7 +221,7 @@ export const getProperty = getAttribute;
 export async function getElementScreenshot(
   this: DetoxXcuitestPlugin,
   next: Next,
-  _driver: ExternalDriver,
+  driver: ExternalDriver,
   elementId: string,
 ): Promise<string> {
   if (!this._inDetoxContext) {
@@ -231,14 +232,32 @@ export async function getElementScreenshot(
   if (typeof file !== 'string' || !file) {
     throw new errors.UnknownError('Detox did not report where it saved the element screenshot');
   }
+  // The app names the file, but it is read and deleted with the host's permissions: it must be in the app's data container
+  const real = await resolveInside(await this._appDataDir(driver), file);
   try {
-    return (await readFile(file)).toString('base64');
+    return (await readFile(real)).toString('base64');
   } catch (err) {
     throw new errors.UnknownError(`Could not read the element screenshot '${file}': ${(err as Error).message}`);
   } finally {
     // Cleanup must not replace the screenshot or the real error
-    await rm(file, {force: true}).catch(() => {});
+    await rm(real, {force: true}).catch(() => {});
   }
+}
+
+/** The real path of `file` (symbolic links resolved), which must be inside `root`. */
+async function resolveInside(root: string, file: string): Promise<string> {
+  let real: string;
+  let base: string;
+  try {
+    [real, base] = await Promise.all([realpath(file), realpath(root)]);
+  } catch (err) {
+    throw new errors.UnknownError(`Could not read the element screenshot '${file}': ${(err as Error).message}`);
+  }
+  const relative = path.relative(base, real);
+  if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+    throw new errors.UnknownError(`Refusing the element screenshot '${file}': it is outside the app's data container`);
+  }
+  return real;
 }
 
 /** Own property only, so names like `constructor` do not resolve to `Object.prototype` members. */

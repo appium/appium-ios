@@ -37,5 +37,6 @@ finding (polled every 200 ms). Detox failures map to W3C errors: no match, an in
 a view that is not hittable to `element not interactable`, anything else to `unknown error`.
 
 Take Element Screenshot returns a PNG of the element as base64, in pixels (the point size times the screen scale, as XCUITest does).
-The app saves the file on the simulator, which shares the host's disk; the plugin reads and deletes it. A file it cannot
-read, or one Detox did not report, is an `unknown error`.
+The app saves the file on the simulator, which shares the host's disk; the plugin reads and deletes it, but only if it is in the
+app's data container (links are resolved first); any other path is refused and left alone. A refused or unreadable file, or one
+Detox did not report, is an `unknown error`.
