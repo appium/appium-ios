@@ -24,13 +24,13 @@ export class FakeApp {
       socket.once('open', resolve);
       socket.once('error', reject);
     });
-    socket.on('message', (raw) => {
+    socket.on('message', async (raw) => {
       const msg = JSON.parse(raw.toString());
       this.received.push(msg);
       if (msg.type === 'loginSuccess') {
         return;
       }
-      const answer = this.reply(msg);
+      const answer = await this.reply(msg);
       if (answer) {
         socket.send(JSON.stringify({messageId: msg.messageId, ...answer}));
       }

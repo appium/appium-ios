@@ -20,6 +20,7 @@ XCUITest driver. Element ids from one context are not valid in the other.
 | Get Element Rect | `frame` attribute, in screen points |
 | Get Element Tag Name | native class, such as `UIButton` |
 | Get Element Property | same as Get Element Attribute |
+| Take Element Screenshot | `takeScreenshot` action; the PNG the app saves on the simulator's disk, returned as base64 |
 | Is Element Selected | on/off state of a `UISwitch`; `unsupported operation` for other elements |
 | Get Page Source | Detox's view hierarchy XML |
 | Execute Script | `mobile: detoxStatus`, `mobile: detoxReloadReactNative`, and the element gestures `mobile: detoxSwipe`, `detoxScroll`, `detoxScrollTo`, `detoxLongPress`, `detoxMultiTap`, `detoxPinch`, `detoxTap`, `detoxLongPressAndDrag`, `detoxAdjustSlider`, `detoxSetPickerColumn`, `detoxSetDatePicker`, `detoxPinchWithAngle`, `detoxReplaceText`, `detoxTapKey` ([Gestures](gestures.md)) |
@@ -32,7 +33,6 @@ These fail instead of passing a Detox element id on to XCUITest, which would rep
 
 | Command | Error |
 |---|---|
-| Take Element Screenshot | `unsupported operation` |
 | Find with `xpath`, `css selector`, `link text`, `partial link text`, `tag name`, `-ios predicate string`, `-ios class chain` | `invalid selector` |
 
 ## Passed through to XCUITest in any context
@@ -48,4 +48,4 @@ plugin's element id means nothing to WebDriverAgent, so the action fails. For an
 
 ## Not implemented yet
 
-XPath over the Detox hierarchy, element screenshots, and the translation of W3C Actions to Detox gestures ([Gestures](gestures.md#not-covered)).
+XPath over the Detox hierarchy and the translation of W3C Actions to Detox gestures ([Gestures](gestures.md#not-covered)).

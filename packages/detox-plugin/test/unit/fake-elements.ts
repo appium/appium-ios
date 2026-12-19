@@ -1,3 +1,7 @@
+import {mkdir, mkdtemp, symlink, writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+
 /** Element of the fake app; fields mirror Detox's `getAttributes` answer. */
 export interface FakeElement {
   identifier?: string;
@@ -17,12 +21,23 @@ export interface FakeElement {
   within?: string;
   /** Identity of the view; defaults to one derived from the element's position. */
   layer?: string;
+  /** What a screenshot of the element does: a file is written (default), the file is missing, no path is reported, the path is a directory, or it is outside the data dir (also through a link). */
+  screenshot?: 'file' | 'missing' | 'no-path' | 'directory' | 'outside' | 'symlink';
+  /** Where the fake app saved the last screenshot. */
+  savedTo?: string;
   /** How many times a tap reached the element (also when Detox taps it to focus). */
   taps?: number;
 }
 
+/** Bytes the fake app saves as an element screenshot. */
+export const FAKE_PNG = Buffer.from('89504e470d0a1a0a', 'hex');
+
 /** Reply function for {@link FakeApp} that answers Detox `invoke` messages from a list of elements. */
-export function elementsReply(elements: FakeElement[], base: (msg: any) => any) {
+export function elementsReply(
+  elements: FakeElement[],
+  base: (msg: any) => any,
+  dataDir = tmpdir(),
+): (msg: any) => Promise<any> {
   const matches = (el: FakeElement, p: any): boolean => {
     switch (p.type) {
       case 'id':
@@ -45,7 +60,7 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
         throw new Error(`fake app: unsupported predicate ${JSON.stringify(p)}`);
     }
   };
-  return (msg: any) => {
+  return async (msg: any) => {
     if (msg.type !== 'invoke') {
       return base(msg);
     }
@@ -92,6 +107,28 @@ export function elementsReply(elements: FakeElement[], base: (msg: any) => any) 
           type: 'invokeResult',
           params: atIndex === undefined && found.length > 1 ? {elements: found.map(attrs)} : attrs(target),
         };
+      }
+      case 'takeScreenshot': {
+        if (target.screenshot === 'no-path') {
+          return {type: 'invokeResult', params: {}};
+        }
+        let screenshotPath = path.join(dataDir, `fake-detox-${elements.indexOf(target)}.png`);
+        target.savedTo = screenshotPath;
+        if (target.screenshot === 'outside' || target.screenshot === 'symlink') {
+          const outside = path.join(await mkdtemp(path.join(tmpdir(), 'fake-detox-outside-')), 'secret.png');
+          await writeFile(outside, FAKE_PNG);
+          target.savedTo = outside;
+          if (target.screenshot === 'symlink') {
+            await symlink(outside, screenshotPath);
+          } else {
+            screenshotPath = outside;
+          }
+        } else if (target.screenshot === 'directory') {
+          await mkdir(screenshotPath, {recursive: true});
+        } else if (target.screenshot !== 'missing') {
+          await writeFile(screenshotPath, FAKE_PNG);
+        }
+        return {type: 'invokeResult', params: {screenshotPath}};
       }
       case 'tap':
         target.taps = (target.taps ?? 0) + 1;

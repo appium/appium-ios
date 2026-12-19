@@ -10,7 +10,7 @@ import {ElementRegistry} from './elements.js';
 import {toW3CError} from './error-mapping.js';
 import {DetoxConnectTimeoutError} from './errors.js';
 import {resolveFramework} from './framework.js';
-import {isSimulatorUdid} from './simulator.js';
+import {appDataContainer, isSimulatorUdid} from './simulator.js';
 import type {Next} from './types.js';
 
 /** Adds a `DETOX` context to XCUITest simulator sessions; commands there go to Detox's in-app client. */
@@ -137,6 +137,18 @@ export class DetoxXcuitestPlugin extends BasePlugin {
   /** Whether `udid` is a simulator; overridable in tests. */
   protected async isSimulator(udid: string): Promise<boolean> {
     return await isSimulatorUdid(udid);
+  }
+
+  /**
+   * The app's data container on the host, the only place a screenshot is read from; the app and udid come from the driver.
+   * @internal For the command mixins; overridable in tests.
+   */
+  async _appDataDir(driver: ExternalDriver): Promise<string> {
+    const {udid, bundleId} = (driver as {opts?: {udid?: string; bundleId?: string}}).opts ?? {};
+    if (!udid || !bundleId) {
+      throw new errors.UnknownError('The simulator or the app of the session is not known');
+    }
+    return await appDataContainer(udid, bundleId);
   }
 
   /**
