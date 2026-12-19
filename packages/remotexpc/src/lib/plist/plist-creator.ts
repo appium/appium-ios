@@ -4,19 +4,10 @@
  * @returns - XML plist string
  */
 import type {PlistDictionary, PlistValue} from '../types.js';
-import {escapeXml} from './utils.js';
+import {INT64_MIN, UINT64_MAX} from './constants.js';
+import {escapeXml, fitsPlistInteger} from './utils.js';
 
-const INT64_MIN = -(2n ** 63n);
-const UINT64_MAX = 2n ** 64n - 1n;
 const MAX_DATE_YEAR = 9999;
-
-/**
- * Whether CoreFoundation accepts the integer in an XML `<integer>` tag, which holds
- * values from INT64_MIN to UINT64_MAX.
- */
-function fitsPlistInteger(value: bigint): boolean {
-  return value >= INT64_MIN && value <= UINT64_MAX;
-}
 
 /**
  * Convert a JavaScript dictionary into an XML plist string.
