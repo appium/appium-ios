@@ -128,6 +128,21 @@ describe('DetoxXcuitestPlugin XPath', () => {
     assert.equal(xml.getElementsByTagName('*').length, elements.length + 1);
   });
 
+  it('returns the page source as the app wrote it when that cannot be read', async () => {
+    const raw = '<ViewHierarchy> not a hierarchy';
+    await plugin.deleteSession(async () => null);
+    plugin = new TestPlugin('detox-xcuitest');
+    const args: any = {alwaysMatch: {'appium:detox': {connectTimeout: 500}}};
+    await plugin.createSession(async () => ({value: ['sid', {}, 'W3C']}), driver, args);
+    const reply = async (msg: any) =>
+      msg.type === 'generateViewHierarchyXml'
+        ? {type: 'generateViewHierarchyXmlResult', params: {viewHierarchy: raw}}
+        : defaultReply(msg);
+    await FakeApp.fromArgs(args.alwaysMatch['appium:processArguments'].args, reply).connect();
+    await plugin.setContext(noNext, driver, 'DETOX');
+    assert.equal(await plugin.getPageSource(noNext), raw);
+  });
+
   it('reports no match as an empty list and no such element', async () => {
     assert.deepEqual(await all('//UISwitch'), []);
     await assert.rejects(plugin.findElement(noNext, driver, 'xpath', '//UISwitch'), errors.NoSuchElementError);

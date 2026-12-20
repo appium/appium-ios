@@ -34,6 +34,21 @@ export function locatorToPredicate(strategy: string, selector: string): DetoxPre
   }
 }
 
+/**
+ * Matcher for a view of the hierarchy XML. A view with an id is matched by the id alone: a label matcher skips views that have
+ * a React Native text with the same label, and the class of a Swift view has a module that the XML lacks. Without an id the
+ * class is used, narrowed to the views inside `ancestorId` (a view with a unique id) when there is one.
+ */
+export function viewPredicate(className: string, id: string, ancestorId?: string): DetoxPredicate {
+  if (id) {
+    return {type: 'id', value: id, isRegex: false};
+  }
+  const own = {type: 'type', value: className};
+  return ancestorId === undefined
+    ? own
+    : {type: 'and', predicates: [own, {type: 'ancestor', predicate: {type: 'id', value: ancestorId, isRegex: false}}]};
+}
+
 /** Element ids handed out in the `DETOX` context; cleared when the session ends. */
 export class ElementRegistry {
   private readonly refs = new Map<string, ElementRef>();

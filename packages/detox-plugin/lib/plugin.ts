@@ -209,12 +209,20 @@ export class DetoxXcuitestPlugin extends BasePlugin {
   }
 
   /**
-   * Detox's view hierarchy, which is the page source and what XPath runs on.
+   * Detox's view hierarchy XML as the app wrote it.
+   * @internal For the command mixins.
+   */
+  async _viewHierarchyXml(): Promise<string> {
+    const res = await (await this._activeDetox()).send('generateViewHierarchyXml', {shouldInjectTestIds: false});
+    return String(res.params?.viewHierarchy ?? '');
+  }
+
+  /**
+   * Detox's view hierarchy, which is what XPath runs on.
    * @internal For the command mixins.
    */
   async _viewHierarchy(): Promise<Hierarchy> {
-    const res = await (await this._activeDetox()).send('generateViewHierarchyXml', {shouldInjectTestIds: false});
-    return Hierarchy.parse(String(res.params?.viewHierarchy ?? ''));
+    return Hierarchy.parse(await this._viewHierarchyXml());
   }
 
   private async stopDetox(): Promise<void> {

@@ -11,9 +11,10 @@ import {
   locatorToPredicate,
   matchesInvocation,
 } from '../elements.js';
-import {keyOf, pairViews, predicateOf, sameKey, type Hierarchy, type ViewKey, type ViewNode} from '../hierarchy.js';
+import type {ViewNode} from '../hierarchy.js';
 import type {DetoxXcuitestPlugin} from '../plugin.js';
 import type {Next} from '../types.js';
+import {type Matches, toRefs, viewOfElement} from '../view-matching.js';
 
 /** Pause between two polls while waiting for an element (implicit wait). */
 const POLL_INTERVAL_MS = 200;
@@ -172,7 +173,7 @@ async function countNow(plugin: DetoxXcuitestPlugin, predicate: Record<string, a
   }
 }
 
-/** XPath runs on Detox's hierarchy XML; every selected view is then matched to a Detox element. */
+/** XPath runs on Detox's hierarchy; every selected view is then matched to a Detox element (see `view-matching`). */
 async function locateByXpath(
   plugin: DetoxXcuitestPlugin,
   driver: ExternalDriver,
@@ -180,6 +181,7 @@ async function locateByXpath(
   multiple: boolean,
   parentId?: string,
 ): Promise<string[]> {
+  const matches: Matches = (predicate) => viewsMatching(plugin, predicate);
   let refs: ElementRef[] = [];
   // Why nothing was found although views were selected: the app and its XML may still settle within the wait
   let problem: Error | undefined;
@@ -188,17 +190,24 @@ async function locateByXpath(
       const hierarchy = await plugin._viewHierarchy();
       let context: ViewNode | undefined;
       if (parentId !== undefined) {
-        context = await viewOfElement(plugin, hierarchy, parentId);
+        const answer = await plugin._invoke(actionInvocation(plugin._elements.require(parentId), 'getAttributes'), {
+          element: true,
+        });
+        context = await viewOfElement(
+          hierarchy,
+          Array.isArray(answer.elements) ? (answer.elements[0] ?? {}) : answer,
+          matches,
+        );
         if (!context) {
           problem = new errors.StaleElementReferenceError();
           return false;
         }
       }
       ({refs, problem} = await toRefs(
-        plugin,
         hierarchy,
         await hierarchy.select(selector, context),
         multiple ? Infinity : 1,
+        matches,
       ));
       return refs.length > 0;
     },
@@ -214,7 +223,7 @@ async function locateByXpath(
   return refs.map((ref) => plugin._elements.add(ref));
 }
 
-/** Detox's views for a matcher (all matches, in Detox's order). */
+/** Detox's attributes of the views a matcher finds (all matches, in Detox's order). */
 async function viewsMatching(plugin: DetoxXcuitestPlugin, predicate: DetoxPredicate): Promise<Record<string, any>[]> {
   try {
     const answer = await plugin._invoke(matchesInvocation(predicate));
@@ -225,115 +234,4 @@ async function viewsMatching(plugin: DetoxXcuitestPlugin, predicate: DetoxPredic
     }
     throw err;
   }
-}
-
-/**
- * The Detox elements for the first `limit` views that Detox can match, and what kept the others out if it may pass.
- * A view is left out when Detox cannot match its class (such as a Swift one without an id), when it differs between the XML
- * and Detox (a transformed view, or the app changed in between), or when its look-alikes changed in number.
- * @throws {errors.UnsupportedOperationError} If look-alikes are as many as in the XML but cannot be paired
- */
-async function toRefs(
-  plugin: DetoxXcuitestPlugin,
-  hierarchy: Hierarchy,
-  views: ViewNode[],
-  limit: number,
-): Promise<{refs: ElementRef[]; problem?: Error}> {
-  const matches = new Map<string, Promise<Record<string, any>[]>>();
-  const pairings = new Map<string, Map<ViewNode, number> | undefined>();
-  const refs: ElementRef[] = [];
-  let problem: Error | undefined;
-  for (const view of views) {
-    const anchor = view.id ? undefined : hierarchy.anchorOf(view);
-    const predicate = predicateOf(view, anchor);
-    const cacheKey = JSON.stringify(predicate);
-    if (!matches.has(cacheKey)) {
-      matches.set(cacheKey, viewsMatching(plugin, predicate));
-    }
-    const all = matches.get(cacheKey) as Promise<Record<string, any>[]>;
-    if ((await all).length === 0) {
-      continue;
-    }
-    const found = await alike(all, view);
-    const twins = hierarchy.twins(view, anchor);
-    if (found.length === 0) {
-      continue;
-    }
-    if (found.length !== twins.length) {
-      problem = new errors.UnsupportedOperationError(
-        `Cannot tell the ${view.className} views that look the same apart: the hierarchy has ${twins.length}, Detox ${found.length}`,
-      );
-      continue;
-    }
-    // Every look-alike has the same pairing, so it is worked out once
-    const group = `${cacheKey}|${twins.map((twin) => hierarchy.views.indexOf(twin)).join(',')}`;
-    if (!pairings.has(group)) {
-      pairings.set(
-        group,
-        pairViews(
-          twins,
-          found.map(({attrs}) => attrs.frame),
-        ),
-      );
-    }
-    const at = pairings.get(group)?.get(view);
-    if (at === undefined) {
-      throw new errors.UnsupportedOperationError(
-        `Cannot tell the ${view.className} views that look the same apart (class, id, label and size)`,
-      );
-    }
-    refs.push({predicate, index: found[at].index});
-    if (refs.length >= limit) {
-      break;
-    }
-  }
-  return {refs, problem};
-}
-
-/** The matches that look the same as the key, with their position among all matches of the matcher. */
-async function alike(
-  all: Promise<Record<string, any>[]>,
-  key: ViewKey,
-): Promise<{attrs: Record<string, any>; index: number}[]> {
-  return (await all)
-    .map((attrs, index) => ({attrs, index}))
-    .filter(({attrs}) => {
-      const own = keyOf(attrs);
-      return own !== undefined && sameKey(own, key);
-    });
-}
-
-/**
- * The view of the hierarchy that is the element, told from its look-alikes by its layer; `undefined` when it is not there
- * (gone, or moved since the hierarchy was read).
- */
-async function viewOfElement(
-  plugin: DetoxXcuitestPlugin,
-  hierarchy: Hierarchy,
-  elementId: string,
-): Promise<ViewNode | undefined> {
-  const ref = plugin._elements.require(elementId);
-  const answer = await plugin._invoke(actionInvocation(ref, 'getAttributes'), {element: true});
-  const attrs = Array.isArray(answer.elements) ? (answer.elements[0] ?? {}) : answer;
-  const key = keyOf(attrs);
-  if (!key) {
-    throw new errors.UnknownError(`Detox did not report the class and frame of the element '${elementId}'`);
-  }
-  const twins = hierarchy.twins(key);
-  const found = await alike(viewsMatching(plugin, predicateOf(key)), key);
-  const mine = found.findIndex((match) => match.attrs.layer === attrs.layer);
-  if (mine < 0 || twins.length === 0 || twins.length !== found.length) {
-    return undefined;
-  }
-  const pairing = pairViews(
-    twins,
-    found.map((match) => match.attrs.frame),
-  );
-  const view = pairing && twins.find((twin) => pairing.get(twin) === mine);
-  if (!view) {
-    throw new errors.UnsupportedOperationError(
-      `Cannot search inside the element '${elementId}': other ${key.className} views look the same`,
-    );
-  }
-  return view;
 }

@@ -66,6 +66,10 @@ expression). A view is left out of the result, and the others are kept, when:
 - its look-alikes are not as many in Detox as in the XML: retried too, and reported as `unsupported operation` when nothing else was
   found.
 
+The expression runs on the Appium server's event loop, so one that does a lot of work (a huge range in a filter, say) blocks every
+session until it ends; the plugin limits only the number of results. The page source falls back to the XML as the app wrote it
+when the plugin cannot read it.
+
 A matcher with a class and no id asks Detox for the attributes of every view of that class and its subclasses. Reading a few
 system views makes Detox crash the app: selecting a plain `UIView` (Detox matches its subclasses too), such as with `//*`, can do so;
 select a narrower class, or views with an id.

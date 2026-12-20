@@ -3,8 +3,6 @@ import type {Document, Element} from '@xmldom/xmldom';
 import {errors} from 'appium/driver.js';
 import fontoxpath from 'fontoxpath';
 
-import type {DetoxPredicate} from './elements.js';
-
 /** A rectangle in points. */
 export interface Frame {
   x: number;
@@ -25,6 +23,8 @@ export interface ViewKey {
 /** A view of the hierarchy XML. */
 export interface ViewNode extends ViewKey {
   element: Element;
+  /** Position among the views of the hierarchy (document order). */
+  index: number;
   parent?: ViewNode;
   /** Position of the view in the coordinates of the root, as far as the XML tells (it has no scroll offsets). */
   origin: {x: number; y: number};
@@ -58,6 +58,7 @@ interface RawView {
 export class Hierarchy {
   readonly views: ViewNode[] = [];
   private readonly byElement = new Map<Element, ViewNode>();
+  private readonly idCounts = new Map<string, number>();
   private readonly doc: Document;
   private readonly windows: RawView[];
 
@@ -78,6 +79,7 @@ export class Hierarchy {
       container.appendChild(element);
       const view: ViewNode = {
         element,
+        index: this.views.length,
         parent,
         className: attrs.get('class') ?? raw.name,
         id: attrs.get('id') ?? '',
@@ -87,6 +89,9 @@ export class Hierarchy {
       };
       this.views.push(view);
       this.byElement.set(element, view);
+      if (view.id) {
+        this.idCounts.set(view.id, (this.idCounts.get(view.id) ?? 0) + 1);
+      }
       raw.children.forEach((child) => build(child, view, element));
     };
     windows.forEach((raw) => build(raw, undefined, this.doc.documentElement as Element));
@@ -169,7 +174,7 @@ export class Hierarchy {
   /** A view with a unique id that contains the view, to narrow the search for a view that has no id. */
   anchorOf(view: ViewNode): ViewNode | undefined {
     for (let parent = view.parent; parent; parent = parent.parent) {
-      if (parent.id && this.views.filter((other) => other.id === parent.id).length === 1) {
+      if (parent.id && this.idCounts.get(parent.id) === 1) {
         return parent;
       }
     }
@@ -225,22 +230,6 @@ function sameClass(a: string, b: string): boolean {
 }
 
 /**
- * Detox matcher that finds the view among others, with look-alikes that `sameKey` tells apart. A view with an id is matched
- * by the id alone: a label matcher skips views that have a React Native text with the same label, and the class of a Swift
- * view is not the one the XML gives.
- * @param anchor - For a view without an id: a view with a unique id that it is inside, to match fewer views
- */
-export function predicateOf(key: ViewKey, anchor?: ViewNode): DetoxPredicate {
-  if (key.id) {
-    return {type: 'id', value: key.id, isRegex: false};
-  }
-  const own = {type: 'type', value: key.className};
-  return anchor
-    ? {type: 'and', predicates: [own, {type: 'ancestor', predicate: {type: 'id', value: anchor.id, isRegex: false}}]}
-    : own;
-}
-
-/**
  * Pairs look-alike views of the XML with look-alike views of Detox. The XML says where a view is only up to the scroll
  * offsets of the views around it, so the views are paired when one shift puts all of them onto Detox's positions.
  *
@@ -261,7 +250,12 @@ export function pairViews(views: ViewNode[], screenFrames: Frame[]): Map<ViewNod
   const grid = new Map<string, number[]>();
   screenFrames.forEach((frame, i) => {
     const key = `${cellOf(frame.x)},${cellOf(frame.y)}`;
-    grid.set(key, [...(grid.get(key) ?? []), i]);
+    const bucket = grid.get(key);
+    if (bucket) {
+      bucket.push(i);
+    } else {
+      grid.set(key, [i]);
+    }
   });
   const nearest = (x: number, y: number, taken: Set<number>): number => {
     for (let cx = cellOf(x) - 1; cx <= cellOf(x) + 1; cx++) {

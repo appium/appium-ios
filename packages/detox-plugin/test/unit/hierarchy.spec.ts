@@ -4,7 +4,8 @@ import {describe, it} from 'node:test';
 import {DOMParser} from '@xmldom/xmldom';
 import {errors} from 'appium/driver.js';
 
-import {Hierarchy, pairViews, predicateOf, sameKey, type Frame, type ViewKey} from '../../lib/hierarchy.js';
+import {viewPredicate} from '../../lib/elements.js';
+import {Hierarchy, pairViews, sameKey, type Frame, type ViewKey} from '../../lib/hierarchy.js';
 
 /** Hierarchy text as Detox writes it: the children of the root, one tag per line, values not escaped. */
 const detox = (...tags: string[]) =>
@@ -144,8 +145,15 @@ describe('Hierarchy', () => {
     assert.ok(sameKey(key('Box<Item>'), key('MyApp.Box<Item>')));
     assert.ok(!sameKey(key('CheckoutButton'), key('MyApp.OtherButton')));
     assert.ok(!sameKey(key('A', '', '', frame(0, 0)), key('A', '', '', frame(5, 0))));
-    assert.deepEqual(predicateOf(key('A', 'save', 'Save')), {type: 'id', value: 'save', isRegex: false});
-    assert.deepEqual(predicateOf(key('A')), {type: 'type', value: 'A'});
+    assert.deepEqual(viewPredicate('A', 'save'), {type: 'id', value: 'save', isRegex: false});
+    assert.deepEqual(viewPredicate('A', ''), {type: 'type', value: 'A'});
+    assert.deepEqual(viewPredicate('A', '', 'card'), {
+      type: 'and',
+      predicates: [
+        {type: 'type', value: 'A'},
+        {type: 'ancestor', predicate: {type: 'id', value: 'card', isRegex: false}},
+      ],
+    });
   });
 });
 
