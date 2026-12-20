@@ -57,7 +57,7 @@
   "dependencies": {
     "@appium/coresim": "^2.2.0",
     "@appium/strongbox": "^3.0.0",
-    "@xmldom/xmldom": "^0.9.12",
+    "@xmldom/xmldom": "^0.x",
     "asyncbox": "^7.0.0",
     "fontoxpath": "^3.34.0",
     "ws": "^8.18.2"
