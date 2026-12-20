@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.10](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.9...appium-ios-remotexpc@6.2.10) (2026-12-20)
+
+### Bug Fixes
+
+* **remotexpc:** keep an error listener on the mDNS sockets for the whole browse ([#329](https://github.com/appium/appium-ios/issues/329)) ([76aadec](https://github.com/appium/appium-ios/commit/76aadec74d9aaba9dd9ba25c27454e72fd0389f3))
+
+
 ## [6.2.9](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.8...appium-ios-remotexpc@6.2.9) (2026-12-19)
 
 ### Bug Fixes
