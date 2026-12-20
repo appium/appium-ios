@@ -1,3 +1,4 @@
+import {performActions} from './actions.js';
 import {getContexts, getCurrentContext, setContext} from './context.js';
 import {
   clear,
@@ -55,12 +56,13 @@ export const commands = {
   getAttribute,
   elementDisplayed,
   elementEnabled,
-  // element commands not mapped yet (refused in DETOX)
   getElementRect,
   elementSelected,
   getName,
   getProperty,
   getElementScreenshot,
+  // W3C Actions that start on an element
+  performActions,
   // source
   getPageSource,
   // mobile: extensions

@@ -55,6 +55,23 @@ driver.execute_script('mobile: detoxSetDatePicker', {'elementId': date, 'date': 
 
 Detox synchronizes with the app around each action, so a sleep between gestures should not be needed.
 
+## W3C Actions on an element
+
+A tap or long press that starts on an element is translated to Detox: one touch (or mouse) pointer, `pointerMove` with `origin`
+set to the element, `pointerDown`, an optional `pause`, `pointerUp`. The `x` and `y` of the move are offsets from the element's
+center, as in W3C. A press shorter than 500 ms (iOS's long-press time) is a tap, a longer one a long press for the length of the pause.
+
+```python
+from selenium.webdriver import ActionChains
+from selenium.webdriver.common.actions import interaction
+from selenium.webdriver.common.actions.action_builder import ActionBuilder
+from selenium.webdriver.common.actions.pointer_input import PointerInput
+
+finger = PointerInput(interaction.POINTER_TOUCH, 'finger')
+ActionBuilder(driver, mouse=finger).pointer_action.move_to(button).pointer_down().pause(1).pointer_up()
+```
+
 ## Not covered
 
-W3C Actions are not translated to Detox gestures: they keep going to WebDriverAgent.
+Other W3C Actions that start on an element (a drag, several pointers, a key source or a double tap) fail with `unsupported operation`;
+use the gestures above. Actions without an element origin keep going to WebDriverAgent.
