@@ -4,7 +4,6 @@ import {util} from 'appium/support.js';
 
 import type {DetoxXcuitestPlugin} from '../plugin.js';
 import type {Next} from '../types.js';
-import {detoxLongPress, detoxTap} from './gestures.js';
 
 declare module '../plugin.js' {
   interface DetoxXcuitestPlugin {
@@ -44,16 +43,29 @@ export async function performActions(
   const long = holdMs >= LONG_PRESS_MS;
   if (x === 0 && y === 0) {
     // The element's own center (activation point), as Detox taps by default
-    await (long ? detoxLongPress.call(this, next, driver, elementId, holdMs) : this.click(next, driver, elementId));
+    await (long
+      ? gesture(this, next, driver, 'LongPress', {elementId, duration: holdMs})
+      : this.click(next, driver, elementId));
     return null;
   }
   // W3C offsets are from the element's center, Detox's points from its top-left corner
   const {width, height} = await this.getElementRect(next, driver, elementId);
-  const point = [width / 2 + x, height / 2 + y] as const;
+  const at = {x: width / 2 + x, y: height / 2 + y};
   await (long
-    ? detoxLongPress.call(this, next, driver, elementId, holdMs, ...point)
-    : detoxTap.call(this, next, driver, elementId, ...point));
+    ? gesture(this, next, driver, 'LongPress', {elementId, duration: holdMs, ...at})
+    : gesture(this, next, driver, 'Tap', {elementId, ...at}));
   return null;
+}
+
+/** Runs a `mobile: detox*` gesture through its public command, which also validates the arguments. */
+async function gesture(
+  plugin: DetoxXcuitestPlugin,
+  next: Next,
+  driver: ExternalDriver,
+  name: 'Tap' | 'LongPress',
+  args: Record<string, unknown>,
+): Promise<unknown> {
+  return await plugin.execute(next, driver, `mobile: detox${name}`, [args]);
 }
 
 function hasElementOrigin(actions: unknown): boolean {
