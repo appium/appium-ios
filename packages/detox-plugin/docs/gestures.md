@@ -57,34 +57,26 @@ Detox synchronizes with the app around each action, so a sleep between gestures 
 
 ## W3C Actions on an element
 
-A tap or long press that starts on an element is translated to Detox: one touch (or mouse) pointer, `pointerMove` with `origin`
-set to the element, `pointerDown`, an optional `pause`, `pointerUp`. A source that only pauses, such as the key source that
-Selenium's `ActionChains` sends along, is ignored. The `x` and `y` of the move are offsets from the element's center, as in W3C
-(the plugin reads the element's size first, so the point is computed from its size at that moment, and costs one more request).
-
-A press of 500 ms (iOS's long-press time) or more is a long press for the length of the pause, a shorter one is a tap: Detox cannot hold
-a tap. Pauses before the press, the move's `duration` and pauses after the release are waited for. No press or wait may
-add up to more than 30 s; `mobile: detoxLongPress` and `mobile: detoxLongPressAndDrag` take at most 30 s too.
+In `DETOX`, a `pointerMove` whose `origin` is an element is rewritten to viewport coordinates: the element's center (from Get
+Element Rect, read once per element) plus the `x` and `y` offset, rounded to whole points. WebDriverAgent then performs the actions
+as usual, so everything it supports works: taps, long presses, drags, several pointers, pauses. Actions without an element origin
+are not touched.
 
 ```python
 from selenium.webdriver import ActionChains
 
-ActionChains(driver).click(button).perform()
-ActionChains(driver).click_and_hold(button).pause(1).release().perform()
+ActionChains(driver).click_and_hold(button).pause(0.1).release().perform()
 ```
 
-### Coordinates
+These actions run in WebDriverAgent, which Detox does not synchronize with, and the position is read before they start, so an
+element that moves meanwhile is missed. For a gesture that Detox waits for, use the commands above. WebDriverAgent can miss an
+instantaneous tap on some controls (a `UISwitch`): add a short pause (100 ms) between `pointerDown` and `pointerUp`, or use Element
+Click or `mobile: detoxTap`.
 
-Actions with `origin: 'viewport'` are not translated: they go to WebDriverAgent, which Detox does not synchronize with. Get Element
-Rect in `DETOX` is in the same screen points as the viewport (checked in portrait), so the coordinates of an element are its rect:
+Get Element Rect in `DETOX` is in the same screen points as the viewport (checked in portrait), so you can also compute viewport
+coordinates yourself:
 
 ```python
 rect = button.rect
 x, y = rect['x'] + rect['width'] / 2, rect['y'] + rect['height'] / 2
-# pointerMove with origin 'viewport' to (x, y), then pointerDown and pointerUp
 ```
-
-## Not covered
-
-Other W3C Actions that start on an element (a drag, several pointers, a key source or a double tap) fail with `unsupported operation`;
-use the gestures above. Actions without an element origin keep going to WebDriverAgent.

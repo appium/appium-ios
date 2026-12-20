@@ -11,7 +11,7 @@ XCUITest driver. Element ids from one context are not valid in the other.
 | Find Element / Find Elements | Strategies `id`, `accessibility id`, `name`, `class name`; honours the implicit wait. |
 | Find Element(s) From Element | The same strategies, among the descendants of an element whose locator matches one view (otherwise `unsupported operation`). |
 | Element Click | `tap` |
-| Perform Actions | only a tap or long press from an element origin: `tap` or `longPress` ([Gestures](gestures.md#w3c-actions-on-an-element)); the rest as below |
+| Perform Actions | an element origin becomes the element's center in viewport coordinates and WebDriverAgent performs the actions ([Gestures](gestures.md#w3c-actions-on-an-element)) |
 | Element Send Keys | `typeText` |
 | Element Clear | `clearText` |
 | Get Element Text | `text`, else `label`, else `value` |
@@ -39,14 +39,10 @@ These fail instead of passing a Detox element id on to XCUITest, which would rep
 ## Passed through to XCUITest in any context
 
 The plugin does not implement these, so they run against WebDriverAgent even when the context is `DETOX`: Take Screenshot,
-W3C Actions without an element origin and the `mobile:` gestures of the XCUITest driver, alerts, window and orientation commands, timeouts and settings,
+W3C Actions (an element origin is resolved first, see above) and the `mobile:` gestures of the XCUITest driver, alerts, window and orientation commands, timeouts and settings,
 app management, device-level `mobile:` commands, and session commands.
 They act on the same app, but Detox does not know about them and does not synchronize with them.
 
-W3C Actions whose pointer origin is an element (`pointerMove` with `origin` set to a `DETOX` element) are the exception: the
-plugin's element id means nothing to WebDriverAgent. A tap or long press is translated to Detox ([Gestures](gestures.md#w3c-actions-on-an-element));
-any other such action fails with `unsupported operation`.
-
 ## Not implemented yet
 
-XPath over the Detox hierarchy, and W3C Actions on an element other than a tap or long press ([Gestures](gestures.md#not-covered)).
+XPath over the Detox hierarchy.
