@@ -71,6 +71,17 @@ finger = PointerInput(interaction.POINTER_TOUCH, 'finger')
 ActionBuilder(driver, mouse=finger).pointer_action.move_to(button).pointer_down().pause(1).pointer_up()
 ```
 
+### Coordinates
+
+Actions with `origin: 'viewport'` are not translated: they go to WebDriverAgent, which Detox does not synchronize with. Get Element
+Rect in `DETOX` is in the same screen points as the viewport (checked in portrait), so the coordinates of an element are its rect:
+
+```python
+rect = button.rect
+x, y = rect['x'] + rect['width'] / 2, rect['y'] + rect['height'] / 2
+# pointerMove with origin 'viewport' to (x, y), then pointerDown and pointerUp
+```
+
 ## Not covered
 
 Other W3C Actions that start on an element (a drag, several pointers, a key source or a double tap) fail with `unsupported operation`;
