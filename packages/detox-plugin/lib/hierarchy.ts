@@ -1,10 +1,11 @@
-import {DOMParser} from '@xmldom/xmldom';
+import {DOMImplementation} from '@xmldom/xmldom';
 import type {Document, Element} from '@xmldom/xmldom';
 import {errors} from 'appium/driver.js';
 import fontoxpath from 'fontoxpath';
 
 import type {DetoxPredicate} from './elements.js';
 
+/** A rectangle in points. */
 export interface Frame {
   x: number;
   y: number;
@@ -24,6 +25,7 @@ export interface ViewKey {
 /** A view of the hierarchy XML. */
 export interface ViewNode extends ViewKey {
   element: Element;
+  parent?: ViewNode;
   /** Position of the view in the coordinates of the root, as far as the XML tells (it has no scroll offsets). */
   origin: {x: number; y: number};
 }
@@ -33,103 +35,155 @@ const FRAME_TOLERANCE = 1;
 const ORIGIN_TOLERANCE = 3;
 
 const IS_ELEMENT = 1;
-const ESCAPES: Record<string, string> = {'<': '&lt;', '>': '&gt;'};
-const ENTITY = /^&(?:\w+|#\d+|#x[\da-f]+);/i;
+const ATTRIBUTE = /[ ]([A-Za-z_][\w.-]*)="/y;
+const ATTRIBUTE_FROM = / ([A-Za-z_][\w.-]*)="/g;
+const TAG_END = /( \/>|>)\n[ \t]*</y;
+const CDATA = /\n[ \t]*<!\[CDATA\[/y;
 
-/** Detox's view hierarchy XML, as a tree that XPath can run on. */
+/** A view as Detox writes it. */
+interface RawView {
+  name: string;
+  attributes: [string, string][];
+  children: RawView[];
+  /** The page of a web view. */
+  html?: string;
+}
+
+/**
+ * Detox's view hierarchy: the XML it writes (`ViewHierarchyGenerator.swift`), parsed into a tree that XPath can run on.
+ * Detox's XML is not well-formed: names are Swift types (`Hosting<A, B>`, tuples) and values are not escaped. So it is read
+ * by its layout, not as XML: attributes come sorted, each value ends at the next attribute or at the end of the tag
+ * followed by a new line, and the page of a web view is a CDATA block.
+ */
 export class Hierarchy {
   readonly views: ViewNode[] = [];
   private readonly byElement = new Map<Element, ViewNode>();
+  private readonly doc: Document;
+  private readonly windows: RawView[];
 
-  private constructor(private readonly doc: Document) {
-    const walk = (parent: Element, x: number, y: number) => {
-      for (let node = parent.firstChild; node; node = node.nextSibling) {
-        if (node.nodeType !== IS_ELEMENT) {
-          continue;
-        }
-        const element = node as Element;
-        const frame = {
-          x: num(element, 'x'),
-          y: num(element, 'y'),
-          width: num(element, 'width'),
-          height: num(element, 'height'),
-        };
-        const view: ViewNode = {
-          element,
-          className: element.getAttribute('class') || element.tagName,
-          id: element.getAttribute('id') ?? '',
-          label: element.getAttribute('label') ?? '',
-          frame,
-          origin: {x: x + frame.x, y: y + frame.y},
-        };
-        this.views.push(view);
-        this.byElement.set(element, view);
-        walk(element, view.origin.x, view.origin.y);
+  private constructor(windows: RawView[]) {
+    this.windows = windows;
+    this.doc = new DOMImplementation().createDocument(null, 'ViewHierarchy', null);
+    const build = (raw: RawView, parent: ViewNode | undefined, container: Element): void => {
+      const attrs = new Map(raw.attributes);
+      const number = (name: string) => (Number.isFinite(Number(attrs.get(name))) ? Number(attrs.get(name)) : 0);
+      const frame = {x: number('x'), y: number('y'), width: number('width'), height: number('height')};
+      const element = this.doc.createElement(toName(raw.name));
+      for (const [key, value] of raw.attributes) {
+        element.setAttribute(key, value);
       }
+      if (raw.html !== undefined) {
+        element.appendChild(this.doc.createTextNode(raw.html));
+      }
+      container.appendChild(element);
+      const view: ViewNode = {
+        element,
+        parent,
+        className: attrs.get('class') ?? raw.name,
+        id: attrs.get('id') ?? '',
+        label: attrs.get('label') ?? '',
+        frame,
+        origin: {x: (parent?.origin.x ?? 0) + frame.x, y: (parent?.origin.y ?? 0) + frame.y},
+      };
+      this.views.push(view);
+      this.byElement.set(element, view);
+      raw.children.forEach((child) => build(child, view, element));
     };
-    walk(doc.documentElement as Element, 0, 0);
+    windows.forEach((raw) => build(raw, undefined, this.doc.documentElement as Element));
   }
 
-  /** @throws {errors.UnknownError} If the XML cannot be parsed (Detox's is repaired by `toXml` first). */
-  static parse(xml: string): Hierarchy {
-    const fail = (reason: string) =>
-      new errors.UnknownError(`Detox returned a view hierarchy that cannot be parsed: ${reason}`);
-    let doc: Document;
-    try {
-      doc = new DOMParser({
-        onError: (level, message) => {
-          if (level !== 'warning') {
-            throw fail(message);
-          }
-        },
-      }).parseFromString(xml, 'text/xml');
-    } catch (err) {
-      throw err instanceof errors.UnknownError ? err : fail((err as Error).message);
-    }
-    if (!doc.documentElement) {
-      throw fail('it is empty');
-    }
-    return new Hierarchy(doc);
+  /** @throws {errors.UnknownError} If the text does not have the layout of Detox's hierarchy. */
+  static parse(text: string): Hierarchy {
+    return new Hierarchy(new Parser(text).parse());
+  }
+
+  /** Well-formed XML of the hierarchy, laid out as Detox writes it. */
+  toXml(): string {
+    const lines = ['<?xml version="1.0" encoding="utf-8"?>', '<ViewHierarchy>'];
+    const write = (raw: RawView, depth: number) => {
+      const indent = ' '.repeat(depth);
+      const name = toName(raw.name);
+      const attributes = raw.attributes.map(([key, value]) => ` ${key}="${escapeText(value, true)}"`).join('');
+      if (raw.html !== undefined) {
+        lines.push(
+          `${indent}<${name}${attributes}>`,
+          `${indent} ${escapeText(raw.html, false)}`,
+          `${indent}</${name}>`,
+        );
+      } else if (raw.children.length === 0) {
+        lines.push(`${indent}<${name}${attributes} />`);
+      } else {
+        lines.push(`${indent}<${name}${attributes}>`);
+        raw.children.forEach((child) => write(child, depth + 1));
+        lines.push(`${indent}</${name}>`);
+      }
+    };
+    this.windows.forEach((raw) => write(raw, 1));
+    lines.push('</ViewHierarchy>');
+    return lines.join('\n');
   }
 
   /**
    * Views the expression selects, in document order.
    * @param context - Element-scoped search: the view is the context node of the expression and is not returned
-   * @throws {errors.InvalidSelectorError} If the expression is malformed or does not select elements
+   * @throws {errors.InvalidSelectorError} If the expression is malformed, does not select elements or selects more nodes
+   *   than there are views
    */
-  select(expression: string, context?: ViewNode): ViewNode[] {
+  async select(expression: string, context?: ViewNode): Promise<ViewNode[]> {
     // oxlint-disable-next-line import/no-named-as-default-member -- fontoxpath is CommonJS: Node ESM sees no named exports
-    const {evaluateXPath} = fontoxpath;
-    let items: unknown[];
-    try {
-      items = evaluateXPath(
-        expression,
-        (context?.element ?? this.doc) as unknown as Node,
-        null,
-        null,
-        evaluateXPath.ALL_RESULTS_TYPE,
-      );
-    } catch (err) {
-      throw new errors.InvalidSelectorError(`Invalid XPath '${expression}': ${(err as Error).message}`);
-    }
+    const {evaluateXPathToAsyncIterator} = fontoxpath;
     const views: ViewNode[] = [];
-    for (const item of items) {
-      if ((item as Node | null)?.nodeType !== IS_ELEMENT) {
-        throw new errors.InvalidSelectorError(`The XPath '${expression}' must select elements`);
+    const reject = (reason: string) => new errors.InvalidSelectorError(`The XPath '${expression}' ${reason}`);
+    try {
+      // Items are taken one by one, so that a huge sequence (`1 to 100000000`) is not built in memory
+      let count = 0;
+      for await (const item of evaluateXPathToAsyncIterator(expression, (context?.element ?? this.doc) as unknown)) {
+        if ((item as Node | null)?.nodeType !== IS_ELEMENT) {
+          throw reject('must select elements');
+        }
+        if (++count > this.views.length + 1) {
+          throw reject('selects more nodes than the screen has views');
+        }
+        // The root `ViewHierarchy` is not a view
+        const view = this.byElement.get(item as unknown as Element);
+        if (view && view !== context) {
+          views.push(view);
+        }
       }
-      // The root `ViewHierarchy` is not a view
-      const view = this.byElement.get(item as unknown as Element);
-      if (view && view !== context) {
-        views.push(view);
-      }
+    } catch (err) {
+      throw err instanceof errors.InvalidSelectorError
+        ? err
+        : new errors.InvalidSelectorError(`Invalid XPath '${expression}': ${(err as Error).message}`);
     }
     return views;
   }
 
-  /** The views that look the same as the key (the node itself included). */
-  twins(key: ViewKey): ViewNode[] {
-    return this.views.filter((view) => sameKey(view, key));
+  /**
+   * The views that look the same as the key (the node itself included).
+   * @param within - Only the descendants of this view
+   */
+  twins(key: ViewKey, within?: ViewNode): ViewNode[] {
+    return this.views.filter((view) => sameKey(view, key) && (!within || isDescendant(view, within)));
   }
+
+  /** A view with a unique id that contains the view, to narrow the search for a view that has no id. */
+  anchorOf(view: ViewNode): ViewNode | undefined {
+    for (let parent = view.parent; parent; parent = parent.parent) {
+      if (parent.id && this.views.filter((other) => other.id === parent.id).length === 1) {
+        return parent;
+      }
+    }
+    return undefined;
+  }
+}
+
+function isDescendant(view: ViewNode, ancestor: ViewNode): boolean {
+  for (let parent = view.parent; parent; parent = parent.parent) {
+    if (parent === ancestor) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Detox's attributes of a view as a key, or `undefined` when they lack what the key needs. */
@@ -150,25 +204,40 @@ export function keyOf(attrs: Record<string, any>): ViewKey | undefined {
   };
 }
 
+/** Whether the views are the same one, as far as the XML and Detox's attributes tell (frames to a point, classes to the module). */
 export function sameKey(a: ViewKey, b: ViewKey): boolean {
   return (
-    a.className === b.className &&
+    sameClass(a.className, b.className) &&
     a.id === b.id &&
     a.label === b.label &&
     (['x', 'y', 'width', 'height'] as const).every((side) => Math.abs(a.frame[side] - b.frame[side]) <= FRAME_TOLERANCE)
   );
 }
 
-/** Detox matcher that finds the view among others (it may find look-alikes too, which `sameKey` tells apart). */
-export function predicateOf(key: ViewKey): DetoxPredicate {
-  const predicates: DetoxPredicate[] = [{type: 'type', value: key.className}];
+/** The XML names a Swift class without its module (`CheckoutButton`), Detox with it (`MyApp.CheckoutButton`). */
+function sameClass(a: string, b: string): boolean {
+  const bare = (name: string) => {
+    const generic = name.indexOf('<');
+    const head = generic < 0 ? name : name.slice(0, generic);
+    return head.slice(head.lastIndexOf('.') + 1) + (generic < 0 ? '' : name.slice(generic));
+  };
+  return a === b || bare(a) === bare(b);
+}
+
+/**
+ * Detox matcher that finds the view among others, with look-alikes that `sameKey` tells apart. A view with an id is matched
+ * by the id alone: a label matcher skips views that have a React Native text with the same label, and the class of a Swift
+ * view is not the one the XML gives.
+ * @param anchor - For a view without an id: a view with a unique id that it is inside, to match fewer views
+ */
+export function predicateOf(key: ViewKey, anchor?: ViewNode): DetoxPredicate {
   if (key.id) {
-    predicates.push({type: 'id', value: key.id, isRegex: false});
+    return {type: 'id', value: key.id, isRegex: false};
   }
-  if (key.label) {
-    predicates.push({type: 'label', value: key.label, isRegex: false});
-  }
-  return predicates.length === 1 ? predicates[0] : {type: 'and', predicates};
+  const own = {type: 'type', value: key.className};
+  return anchor
+    ? {type: 'and', predicates: [own, {type: 'ancestor', predicate: {type: 'id', value: anchor.id, isRegex: false}}]}
+    : own;
 }
 
 /**
@@ -186,18 +255,39 @@ export function pairViews(views: ViewNode[], screenFrames: Frame[]): Map<ViewNod
   if (views.length === 1) {
     return new Map([[views[0], 0]]);
   }
-  const found: Map<ViewNode, number>[] = [];
+  // Frames by grid cell, so that a position is looked up in constant time
+  const cell = ORIGIN_TOLERANCE * 2;
+  const cellOf = (value: number) => Math.floor(value / cell);
+  const grid = new Map<string, number[]>();
+  screenFrames.forEach((frame, i) => {
+    const key = `${cellOf(frame.x)},${cellOf(frame.y)}`;
+    grid.set(key, [...(grid.get(key) ?? []), i]);
+  });
+  const nearest = (x: number, y: number, taken: Set<number>): number => {
+    for (let cx = cellOf(x) - 1; cx <= cellOf(x) + 1; cx++) {
+      for (let cy = cellOf(y) - 1; cy <= cellOf(y) + 1; cy++) {
+        const hit = grid
+          .get(`${cx},${cy}`)
+          ?.find(
+            (i) =>
+              !taken.has(i) &&
+              Math.abs(screenFrames[i].x - x) <= ORIGIN_TOLERANCE &&
+              Math.abs(screenFrames[i].y - y) <= ORIGIN_TOLERANCE,
+          );
+        if (hit !== undefined) {
+          return hit;
+        }
+      }
+    }
+    return -1;
+  };
+  let found: Map<ViewNode, number> | undefined;
   for (const anchor of screenFrames) {
     const [dx, dy] = [anchor.x - views[0].origin.x, anchor.y - views[0].origin.y];
     const taken = new Set<number>();
     const pairs = new Map<ViewNode, number>();
     for (const view of views) {
-      const at = screenFrames.findIndex(
-        (frame, i) =>
-          !taken.has(i) &&
-          Math.abs(frame.x - (view.origin.x + dx)) <= ORIGIN_TOLERANCE &&
-          Math.abs(frame.y - (view.origin.y + dy)) <= ORIGIN_TOLERANCE,
-      );
+      const at = nearest(view.origin.x + dx, view.origin.y + dy, taken);
       if (at < 0) {
         break;
       }
@@ -205,73 +295,132 @@ export function pairViews(views: ViewNode[], screenFrames: Frame[]): Map<ViewNod
       pairs.set(view, at);
     }
     if (pairs.size === views.length) {
-      found.push(pairs);
+      if (found) {
+        return undefined;
+      }
+      found = pairs;
     }
   }
-  return found.length === 1 ? found[0] : undefined;
+  return found;
 }
 
-function num(element: Element, name: string): number {
-  const value = Number(element.getAttribute(name));
-  return Number.isFinite(value) ? value : 0;
+/** A valid XML name for the name of a Swift type: every other character becomes `_`. */
+function toName(name: string): string {
+  const valid = name.replace(/[^\p{L}\p{N}_.-]/gu, '_');
+  return /^[\p{L}_]/u.test(valid) ? valid : `_${valid}`;
 }
 
-/**
- * Makes the XML well-formed. Detox writes Swift generics, such as `Hosting<Content>`, into tag names and `class` values:
- * in names `<` and `>` become `_`, in attribute values entities.
- */
-export function toXml(xml: string): string {
-  let out = '';
-  let i = 0;
-  while (i < xml.length) {
-    const open = xml.indexOf('<', i);
-    if (open < 0) {
-      out += xml.slice(i);
-      break;
+function escapeText(text: string, attribute: boolean): string {
+  const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return attribute
+    ? escaped.replace(/"/g, '&quot;').replace(/\n/g, '&#10;').replace(/\r/g, '&#13;').replace(/\t/g, '&#9;')
+    : escaped;
+}
+
+class Parser {
+  private pos = 0;
+
+  constructor(private readonly text: string) {}
+
+  parse(): RawView[] {
+    const root = '<ViewHierarchy>';
+    const start = this.text.indexOf(root);
+    if (start < 0) {
+      throw this.fail('there is no <ViewHierarchy>');
     }
-    out += xml.slice(i, open);
-    if (xml[open + 1] === '?' || xml[open + 1] === '!') {
-      const end = xml.indexOf('>', open);
-      i = end < 0 ? xml.length : end + 1;
-      out += xml.slice(open, i);
-      continue;
-    }
-    out += '<';
-    let j = open + 1;
-    if (xml[j] === '/') {
-      out += '/';
-      j++;
-    }
-    for (let depth = 0; j < xml.length; j++) {
-      const c = xml[j];
-      if (c === '<') {
-        depth++;
-        out += '_';
-      } else if (c === '>' && depth > 0) {
-        depth--;
-        out += '_';
-      } else if (c === '>' || (depth === 0 && (c === '/' || /\s/.test(c)))) {
-        break;
-      } else {
-        out += c;
-      }
-    }
-    for (let quote = ''; j < xml.length; j++) {
-      const c = xml[j];
-      if (quote) {
-        out += ESCAPES[c] ?? (c === '&' && !ENTITY.test(xml.slice(j, j + 12)) ? '&amp;' : c);
-        quote = c === quote ? '' : quote;
-      } else {
-        out += c;
-        if (c === '"' || c === "'") {
-          quote = c;
-        } else if (c === '>') {
-          j++;
-          break;
+    this.pos = start + root.length;
+    return this.children(0, 'ViewHierarchy');
+  }
+
+  /** The views up to and including the closing tag of the parent. */
+  private children(depth: number, parent: string): RawView[] {
+    const views: RawView[] = [];
+    for (;;) {
+      this.skipSpace();
+      if (this.text.startsWith('</', this.pos)) {
+        const close = `</${parent}>`;
+        if (!this.text.startsWith(close, this.pos)) {
+          throw this.fail(`expected ${close}`);
         }
+        this.pos += close.length;
+        return views;
+      }
+      views.push(this.view(depth + 1));
+    }
+  }
+
+  private view(depth: number): RawView {
+    const {text} = this;
+    if (text[this.pos] !== '<') {
+      throw this.fail('expected a tag');
+    }
+    // The name is a Swift type, which may contain spaces and angle brackets: it ends at the first attribute
+    ATTRIBUTE_FROM.lastIndex = this.pos + 1;
+    const first = ATTRIBUTE_FROM.exec(text);
+    if (!first) {
+      throw this.fail('a tag has no attributes');
+    }
+    const name = text.slice(this.pos + 1, first.index);
+    this.pos = first.index;
+    const attributes: [string, string][] = [];
+    for (;;) {
+      ATTRIBUTE.lastIndex = this.pos;
+      const attribute = ATTRIBUTE.exec(text);
+      if (!attribute) {
+        break;
+      }
+      const [from, key] = [this.pos + attribute[0].length, attribute[1]];
+      const end = this.endOfValue(from, key);
+      attributes.push([key, text.slice(from, end)]);
+      this.pos = end + 1;
+    }
+    if (text.startsWith(' />', this.pos)) {
+      this.pos += 3;
+      return {name, attributes, children: []};
+    }
+    if (text[this.pos] !== '>') {
+      throw this.fail(`the tag <${name}> does not end`);
+    }
+    this.pos++;
+    CDATA.lastIndex = this.pos;
+    if (CDATA.exec(text)) {
+      const close = `]]>\n${' '.repeat(depth)}</${name}>`;
+      const end = text.indexOf(close, CDATA.lastIndex);
+      if (end < 0) {
+        throw this.fail(`the page in <${name}> does not end`);
+      }
+      const html = text.slice(CDATA.lastIndex, end);
+      this.pos = end + close.length;
+      return {name, attributes, children: [], html};
+    }
+    return {name, attributes, children: this.children(depth, name)};
+  }
+
+  /**
+   * Where the value that starts at `from` ends: at a quote that is followed by a later attribute, or by the end of the
+   * tag and a new line. Values are not escaped, so this is the best the layout allows.
+   */
+  private endOfValue(from: number, key: string): number {
+    const {text} = this;
+    for (let at = text.indexOf('"', from); at >= 0; at = text.indexOf('"', at + 1)) {
+      ATTRIBUTE.lastIndex = at + 1;
+      const next = ATTRIBUTE.exec(text);
+      TAG_END.lastIndex = at + 1;
+      if ((next && next[1] > key) || TAG_END.test(text)) {
+        return at;
       }
     }
-    i = j;
+    throw this.fail(`the value of '${key}' does not end`);
   }
-  return out;
+
+  private skipSpace(): void {
+    while (/\s/.test(this.text[this.pos] ?? '')) {
+      this.pos++;
+    }
+  }
+
+  private fail(reason: string): Error {
+    const line = this.text.slice(0, this.pos).split('\n').length;
+    return new errors.UnknownError(`Detox returned a view hierarchy that cannot be read (line ${line}): ${reason}`);
+  }
 }

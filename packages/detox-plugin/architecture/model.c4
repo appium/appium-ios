@@ -36,7 +36,7 @@ model {
       metadata { paths 'lib/framework.ts' }
     }
     hierarchy = component 'hierarchy.ts' {
-      description 'Detox view hierarchy XML: parsing, XPath evaluation, and telling its views apart from Detox elements.'
+      description 'Detox view hierarchy: reading its layout, well-formed XML, XPath evaluation, and telling its views apart from Detox elements.'
       metadata { paths 'lib/hierarchy.ts' }
     }
     index = component 'index.ts' {

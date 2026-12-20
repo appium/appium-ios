@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import {afterEach, beforeEach, describe, it} from 'node:test';
 
+import {DOMParser} from '@xmldom/xmldom';
 import {errors} from 'appium/driver.js';
 import {util} from 'appium/support.js';
 
-import {Hierarchy} from '../../lib/hierarchy.js';
 import {defaultReply, FakeApp} from './fake-app.js';
 import {elementsReply, type FakeElement} from './fake-elements.js';
 import {TestPlugin} from './test-plugin.js';
@@ -116,10 +116,16 @@ describe('DetoxXcuitestPlugin XPath', () => {
 
   it('returns the page source as the XML that XPath runs on', async () => {
     const source = await plugin.getPageSource(noNext);
-    assert.ok(source.includes('<Hosting_Content_ class="Hosting&lt;Content&gt;"'));
-    const classes = Hierarchy.parse(source).views.map((view) => view.className);
-    assert.equal(classes.length, elements.length);
-    assert.ok(classes.includes('Hosting<Content>'));
+    assert.ok(source.includes('<Hosting_Content_ '));
+    assert.ok(source.includes('class="Hosting&lt;Content&gt;"'));
+    // Any XML parser reads it, and the class is the original text again
+    const xml = new DOMParser({
+      onError: (level, message) => {
+        throw new Error(`${level}: ${message}`);
+      },
+    }).parseFromString(source, 'text/xml');
+    assert.equal(xml.getElementsByTagName('Hosting_Content_')[0].getAttribute('class'), 'Hosting<Content>');
+    assert.equal(xml.getElementsByTagName('*').length, elements.length + 1);
   });
 
   it('reports no match as an empty list and no such element', async () => {
@@ -145,5 +151,124 @@ describe('DetoxXcuitestPlugin XPath', () => {
       {identifier: 'twin', type: 'UIStackView', elementFrame: frame(0, 0, 10, 10), frame: frame(0, 500, 10, 10)},
     );
     await assert.rejects(all('//UIStackView'), errors.UnsupportedOperationError);
+  });
+
+  describe('against how Detox matches', () => {
+    let app: FakeApp;
+    const matchers = () =>
+      app.received.filter((msg) => msg.type === 'invoke').map((msg) => JSON.stringify(msg.params.predicate));
+    beforeEach(async () => {
+      // Replace the app by one that records what it is asked
+      await plugin.deleteSession(async () => null);
+      plugin = new TestPlugin('detox-xcuitest');
+      const args: any = {alwaysMatch: {'appium:detox': {connectTimeout: 500}}};
+      await plugin.createSession(async () => ({value: ['sid', {}, 'W3C']}), driver, args);
+      app = FakeApp.fromArgs(args.alwaysMatch['appium:processArguments'].args, elementsReply(elements, defaultReply));
+      await app.connect();
+      await plugin.setContext(noNext, driver, 'DETOX');
+    });
+
+    it('matches a view by its id alone, so a label that Detox cannot match does not hide it', async () => {
+      elements.push({
+        within: 'list',
+        identifier: 'save',
+        label: 'Save',
+        type: 'RCTView',
+        elementFrame: frame(0, 300, 50, 20),
+        frame: frame(0, 300, 50, 20),
+      });
+      assert.equal((await all("//*[@id='save']")).length, 1);
+      assert.ok(matchers().every((matcher) => !matcher.includes('label')));
+    });
+
+    it('finds the views of a Swift app, which the XML names without the module, by id', async () => {
+      elements.push({
+        within: 'list',
+        identifier: 'checkout',
+        type: 'MyApp.CheckoutButton',
+        xmlClass: 'CheckoutButton',
+        elementFrame: frame(0, 300, 50, 20),
+        frame: frame(0, 300, 50, 20),
+      });
+      const [button] = await all("//*[@id='checkout']");
+      assert.ok(button);
+      assert.deepEqual(await plugin.findElementsFromElement(noNext, driver, 'xpath', './/*', button), []);
+      // Without an id the class would have to be named with its module, which the XML does not do
+      elements.push({
+        type: 'MyApp.Plain',
+        xmlClass: 'Plain',
+        elementFrame: frame(0, 400, 5, 5),
+        frame: frame(0, 400, 5, 5),
+      });
+      assert.deepEqual(await all('//Plain'), []);
+    });
+
+    it('narrows the match of a view without an id to what is inside a view with a unique id', async () => {
+      assert.equal((await all('//UIButton')).length, 2);
+      assert.ok(matchers().some((matcher) => matcher.includes('"type":"ancestor"') && matcher.includes('cell-1')));
+    });
+
+    it('leaves out a view that is different in the XML and keeps the others', async () => {
+      elements.push(
+        {within: 'list', type: 'UISlider', elementFrame: frame(0, 500, 90, 10), frame: frame(0, 500, 90, 10)},
+        {
+          type: 'UISlider',
+          elementFrame: frame(0, 600, 90, 10),
+          frame: frame(0, 600, 90, 10),
+          xmlFrame: frame(0, 600, 80, 10),
+        },
+      );
+      assert.deepEqual(await all('//UISlider').then((ids) => ids.length), 1);
+      elements.pop();
+      elements.pop();
+      elements.push({
+        type: 'UISwitch',
+        elementFrame: frame(0, 1, 5, 5),
+        frame: frame(0, 1, 5, 5),
+        xmlFrame: frame(0, 1, 9, 5),
+      });
+      assert.deepEqual(await all('//UISwitch'), []);
+    });
+
+    it('reports look-alikes that Detox has more of than the XML, after the wait', async () => {
+      elements.push(
+        {within: 'list', type: 'UIStepper', elementFrame: frame(0, 700, 5, 5), frame: frame(0, 700, 5, 5)},
+        {
+          within: 'list',
+          type: 'UIStepper',
+          elementFrame: frame(0, 700, 5, 5),
+          frame: frame(0, 700, 5, 5),
+          hidden: true,
+        },
+      );
+      await assert.rejects(all('//UIStepper'), /the hierarchy has 1, Detox 2/);
+    });
+
+    it('pairs many look-alikes at once', async () => {
+      for (let i = 0; i < 200; i++) {
+        elements.push(
+          {
+            identifier: `c${i}`,
+            type: 'UIView',
+            within: 'list',
+            elementFrame: frame(0, 1000 + i * 10, 9, 9),
+            frame: frame(0, 3000 + i * 10, 9, 9),
+          },
+          {
+            type: 'UIPickerView',
+            within: `c${i}`,
+            elementFrame: frame(1, 1, 5, 5),
+            frame: frame(1, 3001 + i * 10, 5, 5),
+          },
+        );
+      }
+      const start = performance.now();
+      const ids = await all('//UIPickerView');
+      assert.ok(performance.now() - start < 3000);
+      assert.equal(ids.length, 200);
+      // The XML lists rows in reverse: the first one found is the last row
+      assert.equal(await screenY(ids[0]), 3001 + 199 * 10);
+      assert.equal(await screenY(ids[199]), 3001);
+    });
   });
 });

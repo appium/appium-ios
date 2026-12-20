@@ -32,21 +32,43 @@ of the parent that appears later is not noticed.
 
 ### XPath
 
-Detox has no XPath, so the plugin takes Detox's view hierarchy XML (the page source: the same document), evaluates the expression on it (XPath 3.1, with
-[fontoxpath](https://github.com/FontoXML/fontoxpath)) and finds the Detox element for each selected view. The tag is the native
-class and the attributes are `class`, `id` (the `testID`), `label`, `text`, `value`, `x`, `y`, `width`, `height`, `alpha`,
-`visibility` and `focused`; the frame is relative to the superview, in whole points. A Swift generic such as `Hosting<Content>` is
-`Hosting_Content_` as a tag and `Hosting<Content>` as `@class` (the page source is written that way too, because Detox's own XML is not well-formed there). The expression must select elements. Searching inside an
-element evaluates it with that element as the context node (`.//UIButton`), and the element itself is not returned. XPath
-needs no unique parent, unlike the other strategies.
+Detox has no XPath, so the plugin takes Detox's view hierarchy (the page source), evaluates the expression on it (XPath 3.1, with
+[fontoxpath](https://github.com/FontoXML/fontoxpath)) and finds the Detox element for each selected view. The expression must
+select elements, and no more of them than the screen has views.
 
-A view of the XML is told from Detox's by its class, `id`, `label` and size. Views that agree on all of these are paired by
-position, which works when they sit in the same scroll view; if they are not, they are indistinguishable and the find fails with
-`unsupported operation` (select them by `@id` or `@label`, or with a narrower expression). Views that Detox cannot match
-(it finds no instance of the class, as for many system classes written in Swift) are left out of the result. Detox's hierarchy
-and its matchers can disagree after the app changes, so an expression that selects views that vanish meanwhile is retried within
-the implicit wait. Reading a few system views makes Detox crash the app: selecting a plain `UIView` (Detox matches its subclasses
-too), such as with `//*`, can do so; select a narrower class.
+Detox's own XML is not well-formed (Swift types such as `Hosting<A, B>` as names, values that are not escaped), so the plugin
+reads it by its layout and writes well-formed XML again: that is the page source, and the document XPath runs on. A name has every character
+other than letters, digits, `_`, `.` and `-` replaced by `_` (`Hosting_A__B_`), and `@class` keeps the original text. Values are
+as the app has them, new lines included. A value is told from the next attribute by the layout alone, so a value that imitates
+the attributes after it (`a" width="1`) is cut short; it cannot add views.
+
+The attributes are the ones Detox writes: `class`, `id` (the `testID`), `label`, `value`, `text`, `tag`, `x`, `y`, `width`,
+`height`, `alpha`, `visibility` and `focused`. An attribute with an empty value is left out, and `text` is only written for
+`UILabel` and `UITextView` (not for a `UITextField` or a React Native text, although Get Text works on them). The frame is in
+whole points and relative to the superview. `visibility` only says that the view is not hidden: Detox's
+`visible`, `hittable` and `enabled` are not in the XML. Names differ from Get Attribute's: `class` is `className`, `id` is
+`identifier`, and `x`, `y`, `width`, `height` are `elementFrame`.
+
+Searching inside an element evaluates the expression with that element as the context node (`.//UIButton`), and the element
+itself is not returned. XPath needs no unique parent, unlike the other strategies.
+
+A view of the XML is told from Detox's by its class (the module of a Swift class is ignored), `id`, `label` and frame to a
+point. The matcher is the `id` alone when the view has one, so a React Native text label cannot hide it and its Swift class
+needs no module. Without an id it is the class, narrowed to the views inside the nearest view with a unique id. Views that
+agree on all of these are paired by position, which works when they sit in the same scroll view; if they do not, they are
+indistinguishable and the find fails with `unsupported operation` (select them by `@id` or `@label`, or with a narrower
+expression). A view is left out of the result, and the others are kept, when:
+
+- Detox cannot match its class: many system classes written in Swift, and the Swift classes of the app that have no id (Detox
+  needs the class with its module);
+- Detox sees it differently than the XML does, as for a transformed view such as a cell of an inverted list, or because the app
+  changed since the XML was read: this is retried within the implicit wait;
+- its look-alikes are not as many in Detox as in the XML: retried too, and reported as `unsupported operation` when nothing else was
+  found.
+
+A matcher with a class and no id asks Detox for the attributes of every view of that class and its subclasses. Reading a few
+system views makes Detox crash the app: selecting a plain `UIView` (Detox matches its subclasses too), such as with `//*`, can do so;
+select a narrower class, or views with an id.
 
 Detox has no element handles, so an element id stands for "the Nth match of this matcher" and is re-matched on every command.
 Consequently an element that disappears is reported as `stale element reference`, but another element that matches the

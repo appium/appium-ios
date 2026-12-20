@@ -25,6 +25,14 @@ export interface FakeElement {
   screenshot?: 'file' | 'missing' | 'no-path' | 'directory' | 'outside' | 'symlink';
   /** Where the fake app saved the last screenshot. */
   savedTo?: string;
+  /** The class as the hierarchy XML writes it, when it is not `type` (a Swift class has no module there). */
+  xmlClass?: string;
+  /** The frame the XML has, when it is not `elementFrame` (a transformed view). */
+  xmlFrame?: {x: number; y: number; width: number; height: number};
+  /** The hierarchy XML does not list the view (it changed since). */
+  hidden?: boolean;
+  /** The page of a web view, as the XML has it. */
+  html?: string;
   /** How many times a tap reached the element (also when Detox taps it to focus). */
   taps?: number;
 }
@@ -174,25 +182,40 @@ export function elementsReply(
   };
 }
 
-/** The view hierarchy as Detox writes it: the tag is the class, the frame is in the superview's coordinates. */
+/** The view hierarchy as Detox writes it: raw values, empty ones left out, sorted attributes, siblings in reverse. */
 function hierarchyXml(elements: FakeElement[]): string {
-  const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-  const render = (el: FakeElement): string => {
-    const {x, y, width, height} = el.elementFrame ?? {x: 0, y: 0, width: 0, height: 0};
-    const attrs = [
-      `class="${el.type ?? 'UIView'}"`,
-      ...(el.identifier === undefined ? [] : [`id="${escape(el.identifier)}"`]),
-      ...(el.label === undefined ? [] : [`label="${escape(el.label)}"`]),
-      ...(el.text === undefined ? [] : [`text="${escape(el.text)}"`]),
-      `x="${x}" y="${y}" width="${width}" height="${height}"`,
-    ].join(' ');
-    // As in the real XML, a Swift generic such as `Hosting<Content>` is written as it is, and siblings come in reverse
-    const tag = el.type ?? 'UIView';
+  const render = (el: FakeElement, depth: number, parent?: FakeElement): string => {
+    const {x, y, width, height} = el.xmlFrame ?? el.elementFrame ?? {x: 0, y: 0, width: 0, height: 0};
+    const attrs: Record<string, string> = {
+      alpha: '1.0',
+      class: el.xmlClass ?? el.type ?? 'UIView',
+      focused: 'false',
+      height: String(height),
+      id: el.identifier ?? '',
+      label: el.label ?? '',
+      text: el.type === 'UILabel' || el.type === 'UITextView' ? (el.text ?? '') : '',
+      value: el.value ?? '',
+      visibility: 'visible',
+      width: String(width),
+      ...(parent ? {x: String(x), y: String(y)} : {}),
+    };
+    const written = Object.entries(attrs)
+      .filter(([, value]) => value !== '')
+      .map(([key, value]) => ` ${key}="${value}"`)
+      .sort()
+      .join('');
+    const indent = ' '.repeat(depth);
+    const tag = attrs.class;
     const children = elements
-      .filter((child) => el.identifier !== undefined && child.within === el.identifier)
+      .filter((child) => !child.hidden && el.identifier !== undefined && child.within === el.identifier)
       .reverse();
-    return `<${tag} ${attrs}>${children.map(render).join('')}</${tag}>`;
+    if (el.html !== undefined) {
+      return `\n${indent}<${tag}${written}>\n${indent}\t<![CDATA[${el.html}]]>\n${indent}</${tag}>`;
+    }
+    return children.length === 0
+      ? `\n${indent}<${tag}${written} />`
+      : `\n${indent}<${tag}${written}>${children.map((child) => render(child, depth + 1, el)).join('')}\n${indent}</${tag}>`;
   };
-  const roots = elements.filter((el) => el.within === undefined).reverse();
-  return `<?xml version="1.0" encoding="utf-8"?><ViewHierarchy>${roots.map(render).join('')}</ViewHierarchy>`;
+  const roots = elements.filter((el) => !el.hidden && el.within === undefined).reverse();
+  return `<?xml version="1.0" encoding="utf-8"?>\n<ViewHierarchy>${roots.map((el) => render(el, 1)).join('')}\n</ViewHierarchy>`;
 }
