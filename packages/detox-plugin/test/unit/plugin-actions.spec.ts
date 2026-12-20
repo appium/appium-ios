@@ -29,6 +29,7 @@ describe('DetoxXcuitestPlugin W3C Actions', () => {
     performed = [];
     driver = {
       implicitWaitMs: 0,
+      getWindowSize: async () => ({width: 400, height: 800}),
       performActions: async (actions: any[]) => {
         performed.push(actions);
       },
@@ -37,6 +38,8 @@ describe('DetoxXcuitestPlugin W3C Actions', () => {
     elements = [
       {identifier: 'button', type: 'UIButton', frame: {x: 10, y: 20, width: 100, height: 40}},
       {identifier: 'other', type: 'UIView', frame: {x: 200, y: 300, width: 50, height: 60}},
+      {identifier: 'partial', type: 'UIView', frame: {x: 300, y: 700, width: 200, height: 200}},
+      {identifier: 'away', type: 'UIView', frame: {x: 0, y: 900, width: 50, height: 60}},
     ];
     const args: any = {alwaysMatch: {'appium:detox': {connectTimeout: 500}}};
     await plugin.createSession(async () => ({value: ['sid', {}, 'W3C']}), driver, args);
@@ -113,6 +116,29 @@ describe('DetoxXcuitestPlugin W3C Actions', () => {
     );
     const reads = app.received.filter((m) => m.params?.action === 'getAttributes').length;
     assert.equal(reads - readsBefore, 2);
+  });
+
+  it('aims at the center of the visible part of an element, and refuses one that is off the screen', async () => {
+    const partial = await plugin.findElement(noNext, driver, 'id', 'partial');
+    await plugin.performActions(noNext, driver, [finger(move(partial, 1, 0))]);
+    // Visible part: x 300-400, y 700-800
+    assert.deepEqual(
+      performed[0][0].actions.map((a: any) => [a.origin, a.x, a.y]),
+      [['viewport', 351, 750]],
+    );
+    const away = await plugin.findElement(noNext, driver, 'id', 'away');
+    await assert.rejects(
+      plugin.performActions(noNext, driver, [finger(move(away))]),
+      errors.MoveTargetOutOfBoundsError,
+    );
+    assert.equal(performed.length, 1);
+  });
+
+  it('passes on the failure of the driver', async () => {
+    driver.performActions = async () => {
+      throw new errors.InvalidArgumentError('nope');
+    };
+    await assert.rejects(plugin.performActions(noNext, driver, [finger(move(button))]), errors.InvalidArgumentError);
   });
 
   it('rejects invalid origins and offsets, and unknown or gone elements, before anything is performed', async () => {

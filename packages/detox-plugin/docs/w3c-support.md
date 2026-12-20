@@ -11,7 +11,7 @@ XCUITest driver. Element ids from one context are not valid in the other.
 | Find Element / Find Elements | Strategies `id`, `accessibility id`, `name`, `class name`; honours the implicit wait. |
 | Find Element(s) From Element | The same strategies, among the descendants of an element whose locator matches one view (otherwise `unsupported operation`). |
 | Element Click | `tap` |
-| Perform Actions | an element origin becomes the element's center in viewport coordinates and WebDriverAgent performs the actions ([Gestures](gestures.md#w3c-actions-on-an-element)) |
+| Perform Actions | an element origin becomes the center of the visible part of the element, in viewport coordinates, and WebDriverAgent performs the actions ([Gestures](gestures.md#w3c-actions-on-an-element)); the plugin hands them to the driver itself, so the `performActions` hooks of plugins after it do not see these calls |
 | Element Send Keys | `typeText` |
 | Element Clear | `clearText` |
 | Get Element Text | `text`, else `label`, else `value` |

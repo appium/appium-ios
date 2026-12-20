@@ -12,9 +12,9 @@ declare module '../plugin.js' {
 }
 
 /**
- * In `DETOX`, W3C Actions whose pointer moves start from an element are turned into viewport coordinates (the element's
- * center plus the offset) and performed by WebDriverAgent, which does not know the plugin's element ids. Other actions are
- * untouched.
+ * In `DETOX`, W3C Actions whose pointer moves start from an element are turned into viewport coordinates (the center of the
+ * visible part of the element plus the offset) and performed by WebDriverAgent, which does not know the plugin's element ids.
+ * Other actions are untouched.
  */
 export async function performActions(
   this: DetoxXcuitestPlugin,
@@ -25,12 +25,14 @@ export async function performActions(
   if (!this._inDetoxContext || !Array.isArray(actions) || !actions.some(hasElementOrigin)) {
     return (await next()) as null;
   }
-  // An element is read once, so every move to it lands on the same spot
+  // The screen is read once, and so is each element, so every move to an element lands on the same spot
+  let screen: Promise<Size> | undefined;
+  const screenSize = () => (screen ??= readScreen(driver));
   const centers = new Map<string, Promise<Point>>();
   const centerOf = (elementId: string): Promise<Point> => {
     let center = centers.get(elementId);
     if (!center) {
-      center = readCenter(this, next, driver, elementId);
+      center = readCenter(this, next, driver, elementId, screenSize);
       centers.set(elementId, center);
     }
     return center;
@@ -43,6 +45,7 @@ export async function performActions(
         : source,
     );
   }
+  // next() cannot take the rewritten actions, so the driver gets them directly (plugins after this one do not see the call)
   await (driver as unknown as {performActions(actions: unknown[]): Promise<void>}).performActions(rewritten);
   return null;
 }
@@ -52,14 +55,31 @@ interface Point {
   y: number;
 }
 
+interface Size {
+  width: number;
+  height: number;
+}
+
+async function readScreen(driver: ExternalDriver): Promise<Size> {
+  return await (driver as unknown as {getWindowSize(): Promise<Size>}).getWindowSize();
+}
+
+/** The center of the part of the element that is on the screen, as W3C defines an element origin. */
 async function readCenter(
   plugin: DetoxXcuitestPlugin,
   next: Next,
   driver: ExternalDriver,
   elementId: string,
+  screenSize: () => Promise<Size>,
 ): Promise<Point> {
   const {x, y, width, height} = await plugin.getElementRect(next, driver, elementId);
-  return {x: x + width / 2, y: y + height / 2};
+  const screen = await screenSize();
+  const [left, right] = [Math.max(x, 0), Math.min(x + width, screen.width)];
+  const [top, bottom] = [Math.max(y, 0), Math.min(y + height, screen.height)];
+  if (right <= left || bottom <= top) {
+    throw new errors.MoveTargetOutOfBoundsError(`The element '${elementId}' is outside of the screen`);
+  }
+  return {x: (left + right) / 2, y: (top + bottom) / 2};
 }
 
 function isElementOrigin(action: any): boolean {
