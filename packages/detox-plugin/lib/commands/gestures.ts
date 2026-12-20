@@ -2,7 +2,7 @@ import type {Element, ExternalDriver} from '@appium/types';
 import {errors} from 'appium/driver.js';
 import {util} from 'appium/support.js';
 
-import {DETOX_CONTEXT} from '../constants.js';
+import {DETOX_CONTEXT, MAX_PRESS_MS} from '../constants.js';
 import {actionInvocation} from '../elements.js';
 import type {DetoxXcuitestPlugin} from '../plugin.js';
 import type {Next} from '../types.js';
@@ -172,8 +172,8 @@ export async function detoxLongPress(
   }
   const point = x === undefined ? null : {x: finite('x', x), y: finite('y', y)};
   const ms = duration === undefined ? null : finite('duration', duration);
-  if (ms !== null && ms < 0) {
-    throw new errors.InvalidArgumentError("'duration' must not be negative");
+  if (ms !== null && (ms < 0 || ms > MAX_PRESS_MS)) {
+    throw new errors.InvalidArgumentError(`'duration' must be between 0 and ${MAX_PRESS_MS} ms`);
   }
   return await perform(this, elementId, 'longPress', [point, ms]);
 }
@@ -286,8 +286,8 @@ export async function detoxLongPressAndDrag(
 ): Promise<null> {
   const ms = finite('duration', duration);
   const hold = finite('holdDuration', holdDuration ?? DEFAULT_HOLD_DURATION);
-  if (ms < 0 || hold < 0) {
-    throw new errors.InvalidArgumentError("'duration' and 'holdDuration' must not be negative");
+  if ([ms, hold].some((value) => value < 0 || value > MAX_PRESS_MS)) {
+    throw new errors.InvalidArgumentError(`'duration' and 'holdDuration' must be between 0 and ${MAX_PRESS_MS} ms`);
   }
   return await perform(
     this,

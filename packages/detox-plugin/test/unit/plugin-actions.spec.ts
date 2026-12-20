@@ -59,7 +59,17 @@ describe('DetoxXcuitestPlugin W3C Actions', () => {
   it('taps the element at its center for a press without a pause', async () => {
     assert.equal(await plugin.performActions(noNext, driver, press(button)), null);
     assert.equal(invoked('tap').length, 1);
-    assert.equal(invoked('tap')[0].params, undefined);
+    // 100 x 40 element, Detox's point is from the top-left corner
+    assert.deepEqual(invoked('tap')[0].params, [{x: 50, y: 20}]);
+  });
+
+  it('takes a press as a long press from 500 ms on, and a shorter one as a tap', async () => {
+    await plugin.performActions(noNext, driver, press(button, {type: 'pause', duration: 499}));
+    assert.equal(invoked('tap').length, 1);
+    assert.equal(invoked('longPress').length, 0);
+    await plugin.performActions(noNext, driver, press(button, {type: 'pause', duration: 500}));
+    assert.equal(invoked('tap').length, 1);
+    assert.deepEqual(invoked('longPress')[0].params, [{x: 50, y: 20}, 500]);
   });
 
   it('taps at an offset from the center, in the element coordinates Detox takes', async () => {
@@ -73,7 +83,7 @@ describe('DetoxXcuitestPlugin W3C Actions', () => {
 
   it('long-presses for the pause between down and up', async () => {
     await plugin.performActions(noNext, driver, press(button, {type: 'pause', duration: 1500}));
-    assert.deepEqual(invoked('longPress')[0].params, [null, 1500]);
+    assert.deepEqual(invoked('longPress')[0].params, [{x: 50, y: 20}, 1500]);
     const offset = press(button, {type: 'pause', duration: 300}, {type: 'pause', duration: 300});
     (offset[0].actions[0] as any).x = 4;
     await plugin.performActions(noNext, driver, offset);
@@ -81,19 +91,31 @@ describe('DetoxXcuitestPlugin W3C Actions', () => {
     assert.equal(invoked('tap').length, 0);
   });
 
-  it('ignores pauses outside of the press and accepts the element as a legacy object', async () => {
+  it('waits for the pauses and the move before and after the press, and takes a legacy element object', async () => {
     const actions = press({ELEMENT: util.unwrapElement(button as any)});
-    actions[0].actions.unshift({type: 'pause', duration: 5000});
-    actions[0].actions.push({type: 'pause', duration: 5000});
+    actions[0].actions.unshift({type: 'pause', duration: 100});
+    (actions[0].actions[1] as any).duration = 100;
+    actions[0].actions.push({type: 'pause', duration: 100});
+    const start = performance.now();
     await plugin.performActions(noNext, driver, actions);
+    assert.ok(performance.now() - start >= 280);
     assert.equal(invoked('tap').length, 1);
     assert.equal(invoked('longPress').length, 0);
+  });
+
+  it('ignores the sources of only pauses that Selenium ActionChains sends along', async () => {
+    const idle = (type: string) => ({type, id: `${type}-1`, actions: [{type: 'pause', duration: 0}]});
+    const chains = [idle('key'), ...press(button, {type: 'pause', duration: 1000}), idle('wheel'), idle('none')];
+    await plugin.performActions(noNext, driver, chains);
+    assert.equal(invoked('longPress').length, 1);
+    await plugin.performActions(noNext, driver, [idle('key'), ...press(button)]);
+    assert.equal(invoked('tap').length, 1);
   });
 
   it('refuses element actions it cannot translate, without touching the app', async () => {
     const drag = press(button, {type: 'pointerMove', duration: 200, origin: 'viewport', x: 0, y: 200});
     const twoSources = [...press(button), ...press(button)];
-    const key = [{type: 'key', id: 'k', actions: []}, ...press(button)];
+    const key = [{type: 'key', id: 'k', actions: [{type: 'keyDown', value: 'a'}]}, ...press(button)];
     const pen = press(button);
     pen[0].parameters.pointerType = 'pen';
     const right = press(button);
@@ -113,6 +135,17 @@ describe('DetoxXcuitestPlugin W3C Actions', () => {
       plugin.performActions(noNext, driver, press(button, {type: 'pause', duration: -1})),
       errors.InvalidArgumentError,
     );
+    const holds = [[{type: 'pause', duration: 30_001}], Array(2).fill({type: 'pause', duration: 20_000})];
+    for (const pauses of holds) {
+      await assert.rejects(
+        plugin.performActions(noNext, driver, press(button, ...pauses)),
+        errors.InvalidArgumentError,
+      );
+    }
+    const slow = press(button);
+    (slow[0].actions[0] as any).duration = 1e9;
+    await assert.rejects(plugin.performActions(noNext, driver, slow), errors.InvalidArgumentError);
+    assert.equal(invoked('tap').length + invoked('longPress').length, 0);
     await assert.rejects(plugin.performActions(noNext, driver, press({other: 1})), errors.InvalidArgumentError);
     await assert.rejects(
       plugin.performActions(noNext, driver, press({'element-6066-11e4-a52e-4f735466cecf': 'nope'})),

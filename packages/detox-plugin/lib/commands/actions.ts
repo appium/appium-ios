@@ -1,7 +1,9 @@
 import type {ExternalDriver} from '@appium/types';
 import {errors} from 'appium/driver.js';
 import {util} from 'appium/support.js';
+import {sleep} from 'asyncbox';
 
+import {MAX_PRESS_MS} from '../constants.js';
 import type {DetoxXcuitestPlugin} from '../plugin.js';
 import type {Next} from '../types.js';
 
@@ -11,7 +13,7 @@ declare module '../plugin.js' {
   }
 }
 
-/** A press this long is a long press (iOS's long-press recognizer needs 0.5 s), a shorter one is a tap. */
+/** A press this long or longer is a long press (iOS's long-press recognizer needs 0.5 s), a shorter one is a tap. */
 const LONG_PRESS_MS = 500;
 
 const UNSUPPORTED =
@@ -23,6 +25,9 @@ interface Press {
   elementId: string;
   x: number;
   y: number;
+  /** Ticks before the press (pauses and the move's duration) and after it. */
+  beforeMs: number;
+  afterMs: number;
   holdMs: number;
 }
 
@@ -39,21 +44,19 @@ export async function performActions(
   if (!this._inDetoxContext || !hasElementOrigin(actions)) {
     return (await next()) as null;
   }
-  const {elementId, x, y, holdMs} = parsePress(actions as any[]);
-  const long = holdMs >= LONG_PRESS_MS;
-  if (x === 0 && y === 0) {
-    // The element's own center (activation point), as Detox taps by default
-    await (long
-      ? gesture(this, next, driver, 'LongPress', {elementId, duration: holdMs})
-      : this.click(next, driver, elementId));
-    return null;
+  const {elementId, x, y, beforeMs, afterMs, holdMs} = parsePress(actions as any[]);
+  if (beforeMs > 0) {
+    await sleep(beforeMs);
   }
   // W3C offsets are from the element's center, Detox's points from its top-left corner
   const {width, height} = await this.getElementRect(next, driver, elementId);
   const at = {x: width / 2 + x, y: height / 2 + y};
-  await (long
+  await (holdMs >= LONG_PRESS_MS
     ? gesture(this, next, driver, 'LongPress', {elementId, duration: holdMs, ...at})
     : gesture(this, next, driver, 'Tap', {elementId, ...at}));
+  if (afterMs > 0) {
+    await sleep(afterMs);
+  }
   return null;
 }
 
@@ -79,8 +82,18 @@ function hasElementOrigin(actions: unknown): boolean {
   );
 }
 
+/** A source that only waits, such as the key source Selenium's `ActionChains` sends along with the pointer. */
+function isIdle(source: any): boolean {
+  return (
+    ['key', 'wheel', 'none'].includes(source?.type) &&
+    Array.isArray(source.actions) &&
+    source.actions.every((a: any) => a?.type === 'pause')
+  );
+}
+
 /** The single press the actions describe, or `unsupported operation`. */
-function parsePress(sources: any[]): Press {
+function parsePress(all: any[]): Press {
+  const sources = all.filter((source) => !isIdle(source));
   if (sources.length !== 1 || sources[0]?.type !== 'pointer') {
     throw new errors.UnsupportedOperationError(UNSUPPORTED);
   }
@@ -90,7 +103,6 @@ function parsePress(sources: any[]): Press {
     throw new errors.UnsupportedOperationError(UNSUPPORTED);
   }
   const list: any[] = Array.isArray(source.actions) ? source.actions : [];
-  // Pauses outside the press do not change what is pressed
   const [move, down, up, ...extra] = list.filter((a) => a?.type !== 'pause');
   if (
     move?.type !== 'pointerMove' ||
@@ -105,13 +117,24 @@ function parsePress(sources: any[]): Press {
   if (typeof elementId !== 'string' || !elementId) {
     throw new errors.InvalidArgumentError(`'origin' must be an element, got ${JSON.stringify(move.origin)}`);
   }
-  const held = list.slice(list.indexOf(down) + 1, list.indexOf(up)).filter((a) => a?.type === 'pause');
+  const [downAt, upAt] = [list.indexOf(down), list.indexOf(up)];
+  const pauses = (from: number, to: number) =>
+    list.slice(from, to).reduce((sum, a) => sum + (a?.type === 'pause' ? duration(a.duration) : 0), 0);
   return {
     elementId,
     x: offset('x', move.x),
     y: offset('y', move.y),
-    holdMs: held.reduce((sum, a) => sum + duration(a.duration), 0),
+    beforeMs: bounded(pauses(0, downAt) + duration(move.duration)),
+    holdMs: bounded(pauses(downAt + 1, upAt)),
+    afterMs: bounded(pauses(upAt + 1, list.length)),
   };
+}
+
+function bounded(ms: number): number {
+  if (ms > MAX_PRESS_MS) {
+    throw new errors.InvalidArgumentError(`Pauses must not add up to more than ${MAX_PRESS_MS} ms`);
+  }
+  return ms;
 }
 
 function offset(name: string, value: unknown): number {
