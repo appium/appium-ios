@@ -4,6 +4,7 @@ import {afterEach, beforeEach, describe, it} from 'node:test';
 import {errors} from 'appium/driver.js';
 import {util} from 'appium/support.js';
 
+import {Hierarchy} from '../../lib/hierarchy.js';
 import {defaultReply, FakeApp} from './fake-app.js';
 import {elementsReply, type FakeElement} from './fake-elements.js';
 import {TestPlugin} from './test-plugin.js';
@@ -111,6 +112,14 @@ describe('DetoxXcuitestPlugin XPath', () => {
   it('reads Swift generics in class names', async () => {
     assert.equal((await all("//*[@class='Hosting<Content>']")).length, 1);
     assert.equal((await all('//Hosting_Content_')).length, 1);
+  });
+
+  it('returns the page source as the XML that XPath runs on', async () => {
+    const source = await plugin.getPageSource(noNext);
+    assert.ok(source.includes('<Hosting_Content_ class="Hosting&lt;Content&gt;"'));
+    const classes = Hierarchy.parse(source).views.map((view) => view.className);
+    assert.equal(classes.length, elements.length);
+    assert.ok(classes.includes('Hosting<Content>'));
   });
 
   it('reports no match as an empty list and no such element', async () => {

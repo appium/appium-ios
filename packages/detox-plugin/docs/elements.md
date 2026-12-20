@@ -32,11 +32,11 @@ of the parent that appears later is not noticed.
 
 ### XPath
 
-Detox has no XPath, so the plugin takes Detox's view hierarchy XML (the page source), evaluates the expression on it (XPath 3.1, with
+Detox has no XPath, so the plugin takes Detox's view hierarchy XML (the page source: the same document), evaluates the expression on it (XPath 3.1, with
 [fontoxpath](https://github.com/FontoXML/fontoxpath)) and finds the Detox element for each selected view. The tag is the native
 class and the attributes are `class`, `id` (the `testID`), `label`, `text`, `value`, `x`, `y`, `width`, `height`, `alpha`,
 `visibility` and `focused`; the frame is relative to the superview, in whole points. A Swift generic such as `Hosting<Content>` is
-`Hosting_Content_` as a tag and `Hosting<Content>` as `@class`. The expression must select elements. Searching inside an
+`Hosting_Content_` as a tag and `Hosting<Content>` as `@class` (the page source is written that way too, because Detox's own XML is not well-formed there). The expression must select elements. Searching inside an
 element evaluates it with that element as the context node (`.//UIButton`), and the element itself is not returned. XPath
 needs no unique parent, unlike the other strategies.
 

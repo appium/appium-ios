@@ -70,7 +70,7 @@ export class Hierarchy {
     walk(doc.documentElement as Element, 0, 0);
   }
 
-  /** @throws {errors.UnknownError} If the XML cannot be parsed. */
+  /** @throws {errors.UnknownError} If the XML cannot be parsed (Detox's is repaired by `toXml` first). */
   static parse(xml: string): Hierarchy {
     const fail = (reason: string) =>
       new errors.UnknownError(`Detox returned a view hierarchy that cannot be parsed: ${reason}`);
@@ -82,7 +82,7 @@ export class Hierarchy {
             throw fail(message);
           }
         },
-      }).parseFromString(toXml(xml), 'text/xml');
+      }).parseFromString(xml, 'text/xml');
     } catch (err) {
       throw err instanceof errors.UnknownError ? err : fail((err as Error).message);
     }

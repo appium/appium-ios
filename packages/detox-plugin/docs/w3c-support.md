@@ -23,7 +23,7 @@ XCUITest driver. Element ids from one context are not valid in the other.
 | Get Element Property | same as Get Element Attribute |
 | Take Element Screenshot | `takeScreenshot` action; the PNG the app saves on the simulator's disk, returned as base64 |
 | Is Element Selected | on/off state of a `UISwitch`; `unsupported operation` for other elements |
-| Get Page Source | Detox's view hierarchy XML |
+| Get Page Source | Detox's view hierarchy XML, the document that XPath runs on ([XPath](elements.md#xpath)) |
 | Execute Script | `mobile: detoxStatus`, `mobile: detoxReloadReactNative`, and the element gestures `mobile: detoxSwipe`, `detoxScroll`, `detoxScrollTo`, `detoxLongPress`, `detoxMultiTap`, `detoxPinch`, `detoxTap`, `detoxLongPressAndDrag`, `detoxAdjustSlider`, `detoxSetPickerColumn`, `detoxSetDatePicker`, `detoxPinchWithAngle`, `detoxReplaceText`, `detoxTapKey` ([Gestures](gestures.md)) |
 
 Details and error mapping: [Elements](elements.md).

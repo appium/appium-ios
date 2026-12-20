@@ -86,6 +86,7 @@ model {
   appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.error-mapping
   appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.errors
   appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.framework
+  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.hierarchy
   appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.simulator
   appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.types
 }
