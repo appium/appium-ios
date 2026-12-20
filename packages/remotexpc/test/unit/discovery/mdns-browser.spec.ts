@@ -347,6 +347,30 @@ describe('mdns-browser', function () {
       );
     });
 
+    for (const [type, family] of [
+      ['udp4', 'IPv4'],
+      ['udp6', 'IPv6'],
+    ] as const) {
+      it(`logs an ${family} socket error during the browse and keeps listening until the timeout`, async function (t) {
+        const {pending, sockets, socketOf, warnings} = await startBrowse(t);
+        // A receive error as node:dgram emits it (for example when an interface goes down); the socket stays open
+        socketOf(type).emit('error', Object.assign(new Error('recvmsg ENETDOWN'), {code: 'ENETDOWN'}));
+        socketOf(type).receive(response([ptr(SERVICE_FQDN, LIVING_ROOM)]));
+        t.mock.timers.tick(BROWSE_TIMEOUT_MS);
+
+        assert.deepStrictEqual(names(await pending), [LIVING_ROOM]);
+        assert.strictEqual(warnings.length, 1);
+        assert.match(warnings[0] ?? '', new RegExp(`${family}.*recvmsg ENETDOWN`));
+        assert.deepStrictEqual(
+          sockets.map((s) => [s.type, s.closed]),
+          [
+            ['udp4', true],
+            ['udp6', true],
+          ],
+        );
+      });
+    }
+
     // Pins current behaviour, not a requirement: the source sends the query over IPv4 only, although
     // RFC 6762 section 5 also expects it on ff02::fb. Adding an IPv6 query should update this test and
     // the 'keeps listening on IPv6 without sending a query when IPv4 cannot bind' test below.
