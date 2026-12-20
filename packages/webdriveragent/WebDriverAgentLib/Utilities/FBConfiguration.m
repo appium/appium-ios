@@ -368,6 +368,7 @@ static NSString *const axSettingsClassName = @"AXSettings";
   FBSetCustomParameterForElementSnapshot(FBSnapshotMaxDepthKey, @50);
   FBSetCustomParameterForElementSnapshot(FBSnapshotMaxChildrenKey, @INT_MAX);
   self.useClearTextShortcut = YES;
+  self.verifyClearText = NO;
   self.limitXpathContextScope = YES;
   self.currentDisplayId = nil;
 #if !TARGET_OS_TV && !TARGET_OS_WATCH

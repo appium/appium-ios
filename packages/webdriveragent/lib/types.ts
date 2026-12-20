@@ -44,6 +44,7 @@ export interface WDASettings {
   animationCoolOffTimeout?: number;
   maxTypingFrequency?: number;
   useClearTextShortcut?: boolean;
+  verifyClearText?: boolean;
 }
 
 // WebDriverAgentLib/Utilities/FBCapabilities.h

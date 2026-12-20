@@ -233,6 +233,9 @@ void FBWaitForHittableKey(XCUIApplication *application, NSTimeInterval timeout)
       if (!FBTypeText(backspaceDeleteSequence, FBConfiguration.sharedInstance.defaultTypingFrequency, error)) {
         return NO;
       }
+      if (!FBConfiguration.sharedInstance.verifyClearText) {
+        return YES;
+      }
       // A slow first snapshot can consume the entire timeout. Always recheck
       // after the last run-loop interval before reporting a failure.
       if ([[[FBRunLoopSpinner new] timeout:0.5] spinUntilTrue:isCleared] || isCleared()) {
