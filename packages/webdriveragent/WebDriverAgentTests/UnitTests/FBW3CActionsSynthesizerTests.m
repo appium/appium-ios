@@ -283,6 +283,37 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   XCTAssertTrue(CGPointEqualToPoint(((XCPointerEvent *)pausedPath.pointerEvents.firstObject).coordinate, CGPointMake(100, 200)));
 }
 
+- (void)testMovesBetweenTouchesDoNotExtendTheLiftedPath
+{
+  NSDictionary *sequence = FBTouchSequence(@"finger1", @[
+    FBMove(100, 200),
+    @{@"type": @"pointerDown"},
+    @{@"type": @"pause", @"duration": @70},
+    @{@"type": @"pointerUp"},
+    @{@"type": @"pause", @"duration": @90},
+    FBMove(150, 200),
+    @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @50, @"y": @0, @"duration": @30},
+    @{@"type": @"pointerDown"},
+    @{@"type": @"pointerMove", @"x": @250, @"y": @200, @"duration": @100},
+    @{@"type": @"pointerUp"},
+  ]);
+
+  NSError *error = nil;
+  XCSynthesizedEventRecord *record = [self synthesizeActions:@[sequence] error:&error];
+  XCTAssertNotNil(record, @"%@", error);
+  XCTAssertEqual(record.eventPaths.count, (NSUInteger)2);
+  XCPointerEventPath *tap = record.eventPaths.firstObject;
+  XCPointerEventPath *drag = record.eventPaths.lastObject;
+  XCTAssertEqual(tap.pointerEvents.count, (NSUInteger)2);
+  XCTAssertEqual(drag.pointerEvents.count, (NSUInteger)3);
+  XCPointerEvent *down = drag.pointerEvents.firstObject;
+  XCTAssertTrue(CGPointEqualToPoint(down.coordinate, CGPointMake(200, 200)));
+  XCTAssertEqualWithAccuracy(down.offset, 0.19, 0.001);
+  XCPointerEvent *move = drag.pointerEvents[1];
+  XCTAssertTrue(CGPointEqualToPoint(move.coordinate, CGPointMake(250, 200)));
+  XCTAssertEqualWithAccuracy(move.offset, 0.29, 0.001);
+}
+
 - (void)testMixedOriginsRejectAnElementOnAnotherDisplay
 {
   [self stubClassMethod:@selector(hasMultipleScreensWithError:)
