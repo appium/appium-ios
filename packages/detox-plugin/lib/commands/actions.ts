@@ -64,7 +64,7 @@ async function readScreen(driver: ExternalDriver): Promise<Size> {
   return await (driver as unknown as {getWindowSize(): Promise<Size>}).getWindowSize();
 }
 
-/** The center of the part of the element that is on the screen, as W3C defines an element origin. */
+/** The in-view center point of the element (W3C): the floored center of the part that is on the screen. */
 async function readCenter(
   plugin: DetoxXcuitestPlugin,
   next: Next,
@@ -79,7 +79,7 @@ async function readCenter(
   if (right <= left || bottom <= top) {
     throw new errors.MoveTargetOutOfBoundsError(`The element '${elementId}' is outside of the screen`);
   }
-  return {x: (left + right) / 2, y: (top + bottom) / 2};
+  return {x: Math.floor((left + right) / 2), y: Math.floor((top + bottom) / 2)};
 }
 
 function isElementOrigin(action: any): boolean {

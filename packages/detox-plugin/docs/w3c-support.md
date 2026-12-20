@@ -7,7 +7,7 @@ XCUITest driver. Element ids from one context are not valid in the other.
 
 | Command | Notes |
 |---|---|
-| Get Contexts / Get Current Context / Set Context | `DETOX` is added to the driver's contexts. Switching to it waits for the app. |
+| Get Contexts / Get Current Context / Set Context | `DETOX` is added to the driver's contexts. Switching to it waits for the app, and is refused (`invalid context`) unless XCUITest is in `NATIVE_APP`, for example in a web view. |
 | Find Element / Find Elements | Strategies `id`, `accessibility id`, `name`, `class name`; honours the implicit wait. |
 | Find Element(s) From Element | The same strategies, among the descendants of an element whose locator matches one view (otherwise `unsupported operation`). |
 | Element Click | `tap` |

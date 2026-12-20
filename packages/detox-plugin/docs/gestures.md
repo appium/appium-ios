@@ -58,7 +58,7 @@ Detox synchronizes with the app around each action, so a sleep between gestures 
 ## W3C Actions on an element
 
 In `DETOX`, a `pointerMove` whose `origin` is an element is rewritten to viewport coordinates: the center of the part of the element that is
-on the screen (from Get Element Rect and the window size, read once per call) plus the `x` and `y` offset, rounded to whole points.
+on the screen, rounded down as in the W3C in-view center point (from Get Element Rect and the window size, read once per call), plus the `x` and `y` offset.
 An element entirely off the screen fails with `move target out of bounds`; another view that covers the element, such as a tab bar,
 is not taken into account. WebDriverAgent then performs the actions
 as usual, so everything it supports works: taps, long presses, drags, several pointers, pauses. Actions without an element origin

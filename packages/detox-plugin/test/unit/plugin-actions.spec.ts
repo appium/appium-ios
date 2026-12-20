@@ -39,6 +39,7 @@ describe('DetoxXcuitestPlugin W3C Actions', () => {
       {identifier: 'button', type: 'UIButton', frame: {x: 10, y: 20, width: 100, height: 40}},
       {identifier: 'other', type: 'UIView', frame: {x: 200, y: 300, width: 50, height: 60}},
       {identifier: 'partial', type: 'UIView', frame: {x: 300, y: 700, width: 200, height: 200}},
+      {identifier: 'edge', type: 'UIView', frame: {x: 399, y: 100, width: 100, height: 50}},
       {identifier: 'away', type: 'UIView', frame: {x: 0, y: 900, width: 50, height: 60}},
     ];
     const args: any = {alwaysMatch: {'appium:detox': {connectTimeout: 500}}};
@@ -126,12 +127,19 @@ describe('DetoxXcuitestPlugin W3C Actions', () => {
       performed[0][0].actions.map((a: any) => [a.origin, a.x, a.y]),
       [['viewport', 351, 750]],
     );
+    // Only x = 399 of this one is visible: the center is floored, not rounded up past the edge
+    const edge = await plugin.findElement(noNext, driver, 'id', 'edge');
+    await plugin.performActions(noNext, driver, [finger(move(edge))]);
+    assert.deepEqual(
+      performed[1][0].actions.map((a: any) => [a.x, a.y]),
+      [[399, 125]],
+    );
     const away = await plugin.findElement(noNext, driver, 'id', 'away');
     await assert.rejects(
       plugin.performActions(noNext, driver, [finger(move(away))]),
       errors.MoveTargetOutOfBoundsError,
     );
-    assert.equal(performed.length, 1);
+    assert.equal(performed.length, 2);
   });
 
   it('passes on the failure of the driver', async () => {
