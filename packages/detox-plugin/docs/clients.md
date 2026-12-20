@@ -27,7 +27,7 @@ options = XCUITestOptions().load_capabilities({
 driver = webdriver.Remote('http://127.0.0.1:4723', options=options)
 try:
     print(driver.contexts)                       # ['NATIVE_APP', 'DETOX']
-    driver.switch_to.context('DETOX')            # waits for the app to connect to Detox
+    driver.switch_to.context('DETOX')            # waits for the app to connect to Detox (from a web view, go via NATIVE_APP first)
     driver.implicitly_wait(5)                    # seconds; applies to finding elements
 
     field = driver.find_element(AppiumBy.ACCESSIBILITY_ID, 'name-field')

@@ -2,7 +2,7 @@ import type {ExternalDriver} from '@appium/types';
 import {errors} from 'appium/driver.js';
 
 import {DETOX_CAP} from '../capabilities.js';
-import {DETOX_CONTEXT} from '../constants.js';
+import {DETOX_CONTEXT, NATIVE_CONTEXT} from '../constants.js';
 import type {DetoxXcuitestPlugin} from '../plugin.js';
 import type {Next} from '../types.js';
 
@@ -29,7 +29,7 @@ export async function getCurrentContext(this: DetoxXcuitestPlugin, next: Next): 
 export async function setContext(
   this: DetoxXcuitestPlugin,
   next: Next,
-  _driver: ExternalDriver,
+  driver: ExternalDriver,
   name: string,
 ): Promise<unknown> {
   if (name !== DETOX_CONTEXT) {
@@ -40,6 +40,13 @@ export async function setContext(
   if (!this._detox) {
     throw new errors.UnsupportedOperationError(
       `The ${DETOX_CONTEXT} context is only available when the session was created with '${DETOX_CAP}'`,
+    );
+  }
+  // From a web context XCUITest would measure and act in the browser, not on the screen Detox sees
+  const current = await driver.getCurrentContext?.();
+  if (current && current !== NATIVE_CONTEXT) {
+    throw new errors.InvalidContextError(
+      `Switch to ${NATIVE_CONTEXT} before ${DETOX_CONTEXT}; the current context is '${current}'`,
     );
   }
   await this._ensureAppReady();

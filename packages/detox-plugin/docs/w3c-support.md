@@ -7,10 +7,11 @@ XCUITest driver. Element ids from one context are not valid in the other.
 
 | Command | Notes |
 |---|---|
-| Get Contexts / Get Current Context / Set Context | `DETOX` is added to the driver's contexts. Switching to it waits for the app. |
+| Get Contexts / Get Current Context / Set Context | `DETOX` is added to the driver's contexts. Switching to it waits for the app, and is refused (`invalid context`) unless XCUITest is in `NATIVE_APP`, for example in a web view. |
 | Find Element / Find Elements | Strategies `id`, `accessibility id`, `name`, `class name`; honours the implicit wait. |
 | Find Element(s) From Element | The same strategies, among the descendants of an element whose locator matches one view (otherwise `unsupported operation`). |
 | Element Click | `tap` |
+| Perform Actions | an element origin becomes the center of the visible part of the element, in viewport coordinates, and WebDriverAgent performs the actions ([Gestures](gestures.md#w3c-actions-on-an-element)); the plugin hands them to the driver itself, so the `performActions` hooks of plugins after it do not see these calls |
 | Element Send Keys | `typeText` |
 | Element Clear | `clearText` |
 | Get Element Text | `text`, else `label`, else `value` |
@@ -38,14 +39,10 @@ These fail instead of passing a Detox element id on to XCUITest, which would rep
 ## Passed through to XCUITest in any context
 
 The plugin does not implement these, so they run against WebDriverAgent even when the context is `DETOX`: Take Screenshot,
-W3C Actions with coordinates and the `mobile:` gestures of the XCUITest driver, alerts, window and orientation commands, timeouts and settings,
+W3C Actions (an element origin is resolved first, see above) and the `mobile:` gestures of the XCUITest driver, alerts, window and orientation commands, timeouts and settings,
 app management, device-level `mobile:` commands, and session commands.
 They act on the same app, but Detox does not know about them and does not synchronize with them.
 
-W3C Actions whose pointer origin is an element (`pointerMove` with `origin` set to a `DETOX` element) are the exception: the
-plugin's element id means nothing to WebDriverAgent, so the action fails. For an element-relative gesture, switch to
-`NATIVE_APP` and find the element again there.
-
 ## Not implemented yet
 
-XPath over the Detox hierarchy and the translation of W3C Actions to Detox gestures ([Gestures](gestures.md#not-covered)).
+XPath over the Detox hierarchy.
