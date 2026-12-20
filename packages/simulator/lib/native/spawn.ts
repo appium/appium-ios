@@ -4,6 +4,8 @@ import type {NativeSimctl} from '@appium/coresim';
 
 import type {SpawnOptions} from '../types.js';
 
+const GUEST_PROCESS_TIMEOUT_MS = 60_000;
+
 /** `/bin/launchctl` — see {@link spawnAndWait}. */
 export const LAUNCHCTL_PATH = '/bin/launchctl';
 /** `/usr/bin/defaults` — see {@link spawnAndWait}. */
@@ -16,6 +18,9 @@ export const DEFAULTS_PATH = '/usr/bin/defaults';
  * here is just the trailing argv (POSIX argv[0], conventionally `path` itself, is filled in
  * automatically) — this is a convenience wrapper for this package's own internal spawn call
  * sites, not a faithful mirror of `simctl spawn`'s own argv convention.
+ *
+ * If the process has not exited after 60 seconds, send SIGKILL and reject without waiting
+ * for the termination callback.
  *
  * @param nativeSimctl The native driver to spawn through.
  * @param udid UDID of the target device.
@@ -36,12 +41,32 @@ export async function spawnAndWait(
   const options: SpawnOptions = environment ? {arguments: [path, ...args], environment} : {arguments: [path, ...args]};
   const proc = await nativeSimctl.spawnProcess(udid, path, options);
   let stderr = '';
-  proc.stderr.on('data', (chunk: Buffer) => {
+  const onStderr = (chunk: Buffer) => {
     stderr += chunk;
-  });
-  const [code, signal] = await once(proc, 'exit');
-  if (code !== 0) {
-    const reason = signal ? `signal ${signal}` : `exit code ${code}`;
-    throw new Error(`'${path}' failed with ${reason}${stderr.trim() ? `: ${stderr.trim()}` : ''}`);
+  };
+  proc.stderr.on('data', onStderr);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), GUEST_PROCESS_TIMEOUT_MS);
+  try {
+    const [code, signal] = await once(proc, 'exit', {signal: controller.signal});
+    if (code !== 0) {
+      const reason = signal ? `signal ${signal}` : `exit code ${code}`;
+      throw new Error(`'${path}' failed with ${reason}${stderr.trim() ? `: ${stderr.trim()}` : ''}`);
+    }
+  } catch (err) {
+    if (!controller.signal.aborted) {
+      throw err;
+    }
+    const message = `'${path}' timed out after ${GUEST_PROCESS_TIMEOUT_MS} ms`;
+    try {
+      proc.kill('SIGKILL');
+    } catch (cause) {
+      // The process may have exited before its termination callback reached us.
+      throw new Error(message, {cause});
+    }
+    throw new Error(message, {cause: err});
+  } finally {
+    clearTimeout(timer);
+    proc.stderr.off('data', onStderr);
   }
 }

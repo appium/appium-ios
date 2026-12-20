@@ -180,6 +180,42 @@ describe('native helpers', function () {
   });
 
   describe('spawnAndWait', function () {
+    it('kills a stalled command after 60 seconds without waiting for another event', async function () {
+      const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+      try {
+        const proc = Object.assign(new EventEmitter(), {stderr: new EventEmitter(), kill: sinon.stub()});
+        const nativeSimctl = {spawnProcess: sinon.stub().resolves(proc)} as unknown as NativeSimctl;
+
+        const result = assert.rejects(
+          spawnAndWait(nativeSimctl, UDID, DEFAULTS_PATH),
+          /'\/usr\/bin\/defaults' timed out after 60000 ms/,
+        );
+        await clock.tickAsync(59_999);
+        sinon.assert.notCalled(proc.kill);
+        await clock.tickAsync(1);
+        sinon.assert.calledOnceWithExactly(proc.kill, 'SIGKILL');
+        await result;
+        assert.strictEqual(proc.listenerCount('exit'), 0);
+        assert.strictEqual(proc.stderr.listenerCount('data'), 0);
+      } finally {
+        clock.restore();
+      }
+    });
+
+    it('clears the deadline when the command exits normally', async function () {
+      const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+      try {
+        const proc = createFakeProcess((child) => child.emit('exit', 0, null));
+        const nativeSimctl = {spawnProcess: sinon.stub().resolves(proc)} as unknown as NativeSimctl;
+
+        await spawnAndWait(nativeSimctl, UDID, LAUNCHCTL_PATH);
+        assert.strictEqual(clock.countTimers(), 0);
+        assert.strictEqual(proc.stderr.listenerCount('data'), 0);
+      } finally {
+        clock.restore();
+      }
+    });
+
     it('omits the environment property when environment is not provided', async function () {
       const spawnProcess = sinon.stub().callsFake(async () =>
         createFakeProcess((proc) => {
