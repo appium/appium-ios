@@ -207,6 +207,15 @@ export class DetoxXcuitestPlugin extends BasePlugin {
     }
   }
 
+  /**
+   * Detox's view hierarchy XML.
+   * @internal For the command mixins.
+   */
+  async _viewHierarchy(): Promise<string> {
+    const res = await (await this._activeDetox()).send('generateViewHierarchyXml', {shouldInjectTestIds: false});
+    return String(res.params?.viewHierarchy ?? '');
+  }
+
   private async stopDetox(): Promise<void> {
     const detox = this._detox;
     this._detox = undefined;

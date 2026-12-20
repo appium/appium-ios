@@ -91,10 +91,10 @@ describe('DetoxXcuitestPlugin elements', () => {
   });
 
   it('refuses unsupported locators', async () => {
-    await assert.rejects(plugin.findElement(noNext, driver, 'xpath', '//a'), errors.InvalidSelectorError);
+    await assert.rejects(plugin.findElement(noNext, driver, 'css selector', 'a'), errors.InvalidSelectorError);
     const parent = await find('id', 'title');
     await assert.rejects(
-      plugin.findElementFromElement(noNext, driver, 'xpath', '//a', parent),
+      plugin.findElementFromElement(noNext, driver, 'css selector', 'a', parent),
       errors.InvalidSelectorError,
     );
   });

@@ -35,6 +35,10 @@ model {
       description 'Locates and extracts the bundled Detox.framework binary to inject.'
       metadata { paths 'lib/framework.ts' }
     }
+    hierarchy = component 'hierarchy.ts' {
+      description 'Detox view hierarchy XML: parsing, XPath evaluation, and telling its views apart from Detox elements.'
+      metadata { paths 'lib/hierarchy.ts' }
+    }
     index = component 'index.ts' {
       description 'Public entry point; re-exports only.'
       metadata { paths 'lib/index.ts' }
@@ -61,12 +65,14 @@ model {
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.constants
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.elements
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.error-mapping
+  appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.hierarchy
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.plugin
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.protocol
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.types
   appium-detox-xcuitest-plugin.detox-session -> appium-detox-xcuitest-plugin.errors
   appium-detox-xcuitest-plugin.detox-session -> appium-detox-xcuitest-plugin.protocol
   appium-detox-xcuitest-plugin.error-mapping -> appium-detox-xcuitest-plugin.errors
+  appium-detox-xcuitest-plugin.hierarchy -> appium-detox-xcuitest-plugin.elements
   appium-detox-xcuitest-plugin.index -> appium-detox-xcuitest-plugin.capabilities
   appium-detox-xcuitest-plugin.index -> appium-detox-xcuitest-plugin.detox-session
   appium-detox-xcuitest-plugin.index -> appium-detox-xcuitest-plugin.errors

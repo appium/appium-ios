@@ -14,7 +14,7 @@ export interface ElementRef {
 }
 
 /** Locator strategies the `DETOX` context understands. */
-export const SUPPORTED_STRATEGIES = ['id', 'accessibility id', 'name', 'class name'] as const;
+export const SUPPORTED_STRATEGIES = ['id', 'accessibility id', 'name', 'class name', 'xpath'] as const;
 
 /** Translates a W3C/Appium locator into a Detox matcher. */
 export function locatorToPredicate(strategy: string, selector: string): DetoxPredicate {

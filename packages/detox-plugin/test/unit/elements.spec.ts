@@ -19,7 +19,10 @@ describe('locatorToPredicate', () => {
   });
 
   it('rejects the others, naming what is supported', () => {
-    assert.throws(() => locatorToPredicate('xpath', '//a'), /'xpath' is not supported.*accessibility id/);
+    assert.throws(
+      () => locatorToPredicate('css selector', 'a'),
+      /'css selector' is not supported.*accessibility id.*xpath/,
+    );
   });
 });
 

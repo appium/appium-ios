@@ -61,6 +61,9 @@ export function elementsReply(
     }
   };
   return async (msg: any) => {
+    if (msg.type === 'generateViewHierarchyXml') {
+      return {type: 'generateViewHierarchyXmlResult', params: {viewHierarchy: hierarchyXml(elements)}};
+    }
     if (msg.type !== 'invoke') {
       return base(msg);
     }
@@ -169,4 +172,27 @@ export function elementsReply(
         return {type: 'error', params: {error: `fake app: unsupported action ${action}`}};
     }
   };
+}
+
+/** The view hierarchy as Detox writes it: the tag is the class, the frame is in the superview's coordinates. */
+function hierarchyXml(elements: FakeElement[]): string {
+  const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  const render = (el: FakeElement): string => {
+    const {x, y, width, height} = el.elementFrame ?? {x: 0, y: 0, width: 0, height: 0};
+    const attrs = [
+      `class="${el.type ?? 'UIView'}"`,
+      ...(el.identifier === undefined ? [] : [`id="${escape(el.identifier)}"`]),
+      ...(el.label === undefined ? [] : [`label="${escape(el.label)}"`]),
+      ...(el.text === undefined ? [] : [`text="${escape(el.text)}"`]),
+      `x="${x}" y="${y}" width="${width}" height="${height}"`,
+    ].join(' ');
+    // As in the real XML, a Swift generic such as `Hosting<Content>` is written as it is, and siblings come in reverse
+    const tag = el.type ?? 'UIView';
+    const children = elements
+      .filter((child) => el.identifier !== undefined && child.within === el.identifier)
+      .reverse();
+    return `<${tag} ${attrs}>${children.map(render).join('')}</${tag}>`;
+  };
+  const roots = elements.filter((el) => el.within === undefined).reverse();
+  return `<?xml version="1.0" encoding="utf-8"?><ViewHierarchy>${roots.map(render).join('')}</ViewHierarchy>`;
 }

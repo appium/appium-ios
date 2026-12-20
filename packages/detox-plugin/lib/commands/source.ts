@@ -12,6 +12,5 @@ export async function getPageSource(this: DetoxXcuitestPlugin, next: Next): Prom
   if (!this._inDetoxContext) {
     return await next();
   }
-  const res = await (await this._activeDetox()).send('generateViewHierarchyXml', {shouldInjectTestIds: false});
-  return String(res.params?.viewHierarchy ?? '');
+  return await this._viewHierarchy();
 }

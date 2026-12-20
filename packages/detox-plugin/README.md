@@ -6,7 +6,7 @@ WebDriverAgent. The `NATIVE_APP` context keeps using XCUITest as usual. See [Whe
 adds (React Native, synchronization, no XCTest snapshot depth limit) and when it does not fit.
 
 > Work in progress. The package is `private` for now and is not published; install it from a local checkout (`appium plugin install --source=local <path>`). Implemented: session wiring, `DETOX` context switching, page source, `mobile: detoxStatus`,
-> `mobile: detoxReloadReactNative`, and basic element commands (see [Elements](docs/elements.md)). Element gestures are in [Gestures](docs/gestures.md). XPath is not implemented yet.
+> `mobile: detoxReloadReactNative`, and basic element commands (see [Elements](docs/elements.md)). Element gestures are in [Gestures](docs/gestures.md).
 
 ## Usage
 
