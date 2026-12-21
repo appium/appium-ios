@@ -122,7 +122,7 @@ describe('-detox predicate', () => {
     assert.ok(wholeMatch(parse(String.raw`label LIKE 'a\\'`).value as string, 'a\\'));
   });
 
-  it('keeps two branches of an OR that has a class, which Detox may drop', () => {
+  it('keeps a branch in an OR that has a class, which Detox may drop', () => {
     const id = {type: 'id', value: 'a', isRegex: false};
     const button = {type: 'type', value: 'UIButton'};
     assert.deepEqual(parse("type IN {'UIButton', 'UILabel'}").predicates.slice(2), [never]);

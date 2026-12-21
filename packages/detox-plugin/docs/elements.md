@@ -56,7 +56,7 @@ The left side is an attribute and the right side a literal. Anything else (`name
 The string operators are sent to Detox as an anchored regular expression for the whole value, in which `.` takes a new line.
 A `MATCHES` pattern is checked as a JavaScript regular expression (otherwise `invalid selector`), but Detox reads it
 with ICU, and the two differ. `(?i)` and `a++` are rejected here though ICU has them (use `[c]` for case-insensitive). Some are accepted here but invalid in ICU, such as a literal brace
-(`Total: }`, `{name}.*`), `[^]` or a `[` inside a class (`[[]draft[]].*`): the pattern then matches nothing, and everything under `NOT`. Escape the brace and the bracket. In `LIKE` a backslash makes the next character itself (`'a\\*b'`).
+(`Total: }`, `{name}.*`), `[^]` or an inner `[` that ICU cannot read as a nested class (`[[]draft[]].*`, while `[[:digit:]]+` is fine): the pattern then matches nothing, and everything under `NOT`. Escape the brace or the bracket. In `LIKE` a backslash makes the next character itself (`'a\\*b'`).
 A value that is not set (a view with no label) matches `!=` and `NOT`, as in NSPredicate, with two exceptions of Detox.
 `!=` and `NOT` on `text`, in whatever form, only find the text views that have another text, because Detox adds the text types to the matcher. In a
 React Native app, `label` matches a view only if no React Native text inside it matches too, so `!=` and `NOT` on `label`
