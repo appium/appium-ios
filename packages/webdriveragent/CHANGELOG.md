@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.6.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.5.1...appium-webdriveragent@17.6.0) (2026-12-21)
+
+### Features
+
+* **webdriveragent:** add opt-in verifyClearText setting for iOS ([#327](https://github.com/appium/appium-ios/issues/327)) ([fd58a28](https://github.com/appium/appium-ios/commit/fd58a28f6fa0c2881fafced507c30af82816e132))
+
+
 ## [17.5.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.5.0...appium-webdriveragent@17.5.1) (2026-12-21)
 
 ### Bug Fixes
