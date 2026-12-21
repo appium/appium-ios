@@ -8,7 +8,7 @@ XCUITest driver. Element ids from one context are not valid in the other.
 | Command | Notes |
 |---|---|
 | Get Contexts / Get Current Context / Set Context | `DETOX` is added to the driver's contexts. Switching to it waits for the app, and is refused (`invalid context`) unless XCUITest is in `NATIVE_APP`, for example in a web view. |
-| Find Element / Find Elements | Strategies `id`, `accessibility id`, `name`, `class name` and `xpath` ([XPath](elements.md#xpath)); honours the implicit wait. |
+| Find Element / Find Elements | Strategies `id`, `accessibility id`, `name`, `class name`, `-detox predicate` ([Predicate](elements.md#predicate)) and `xpath` ([XPath](elements.md#xpath)); honours the implicit wait. |
 | Find Element(s) From Element | The same strategies, among the descendants of an element. For the locator strategies other than `xpath` the element's locator must match one view (otherwise `unsupported operation`). |
 | Element Click | `tap` |
 | Perform Actions | an element origin becomes the center of the visible part of the element, in viewport coordinates, and WebDriverAgent performs the actions ([Gestures](gestures.md#w3c-actions-on-an-element)); the plugin hands them to the driver itself, so the `performActions` hooks of plugins after it do not see these calls |
