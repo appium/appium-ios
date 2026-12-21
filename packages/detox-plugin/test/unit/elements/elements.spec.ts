@@ -8,7 +8,7 @@ import {
   expectationInvocation,
   locatorToPredicate,
   matchesInvocation,
-} from '../../lib/elements.js';
+} from '../../../lib/elements/index.js';
 
 describe('locatorToPredicate', () => {
   it('maps the supported strategies', () => {

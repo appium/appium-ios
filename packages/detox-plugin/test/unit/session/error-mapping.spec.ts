@@ -3,8 +3,12 @@ import {describe, it} from 'node:test';
 
 import {errors} from 'appium/driver.js';
 
-import {isNotVisibleFailure, toW3CError} from '../../lib/error-mapping.js';
-import {DetoxAppDisconnectedError, DetoxRequestTimeoutError, DetoxTestFailedError} from '../../lib/errors.js';
+import {isNotVisibleFailure, toW3CError} from '../../../lib/session/error-mapping.js';
+import {
+  DetoxAppDisconnectedError,
+  DetoxRequestTimeoutError,
+  DetoxTestFailedError,
+} from '../../../lib/session/errors.js';
 
 describe('toW3CError', () => {
   const noElements = new DetoxTestFailedError('No elements found for "MATCHER(id == a)"');

@@ -5,9 +5,9 @@ import path from 'node:path';
 import {describe, it} from 'node:test';
 import {fileURLToPath} from 'node:url';
 
-import {resolveFramework} from '../../lib/framework.js';
+import {resolveFramework} from '../../../lib/launch/framework.js';
 
-const BUNDLED = fileURLToPath(new URL('../../../vendor/Detox-ios-framework.zip', import.meta.url));
+const BUNDLED = fileURLToPath(new URL('../../../../vendor/Detox-ios-framework.zip', import.meta.url));
 const exists = async (file: string) =>
   await access(file).then(
     () => true,

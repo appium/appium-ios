@@ -3,14 +3,14 @@ import {afterEach, describe, it} from 'node:test';
 
 import {WebSocket} from 'ws';
 
-import {DetoxSession} from '../../lib/detox-session.js';
+import {DetoxSession} from '../../../lib/session/detox-session.js';
 import {
   DetoxAppDisconnectedError,
   DetoxConnectTimeoutError,
   DetoxRequestTimeoutError,
   DetoxTestFailedError,
-} from '../../lib/errors.js';
-import {DEFAULT_HIERARCHY, FakeApp} from './fake-app.js';
+} from '../../../lib/session/errors.js';
+import {DEFAULT_HIERARCHY, FakeApp} from '../fake-app.js';
 
 describe('DetoxSession', () => {
   let session: DetoxSession | undefined;

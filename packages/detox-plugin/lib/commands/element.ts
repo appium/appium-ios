@@ -4,9 +4,9 @@ import path from 'node:path';
 import type {ExternalDriver, Rect} from '@appium/types';
 import {errors} from 'appium/driver.js';
 
-import {actionInvocation, expectationInvocation, matchesInvocation, type ElementRef} from '../elements.js';
-import {isNotVisibleFailure, toW3CError} from '../error-mapping.js';
+import {actionInvocation, expectationInvocation, matchesInvocation, type ElementRef} from '../elements/index.js';
 import type {DetoxXcuitestPlugin} from '../plugin.js';
+import {isNotVisibleFailure, toW3CError} from '../session/index.js';
 import type {Next} from '../types.js';
 
 declare module '../plugin.js' {

@@ -1,10 +1,10 @@
 export {DetoxXcuitestPlugin} from './plugin.js';
-export {DetoxSession, type DetoxSessionOptions} from './detox-session.js';
+export {DetoxSession, type DetoxSessionOptions} from './session/index.js';
 export {
   DetoxAppDisconnectedError,
   DetoxConnectTimeoutError,
   DetoxRequestTimeoutError,
   DetoxTestFailedError,
-} from './errors.js';
-export {DETOX_CAP, parseDetoxOptions, type DetoxOptions, type SyncSettings} from './capabilities.js';
-export type {DetoxMessage} from './protocol.js';
+} from './session/index.js';
+export {DETOX_CAP, parseDetoxOptions, type DetoxOptions, type SyncSettings} from './launch/index.js';
+export type {DetoxMessage} from './session/index.js';

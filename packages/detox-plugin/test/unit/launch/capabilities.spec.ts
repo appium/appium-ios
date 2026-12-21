@@ -6,7 +6,7 @@ import {
   mergeProcessArguments,
   parseDetoxOptions,
   parseProcessArguments,
-} from '../../lib/capabilities.js';
+} from '../../../lib/launch/capabilities.js';
 
 describe('parseDetoxOptions', () => {
   it('applies defaults for true', () => {

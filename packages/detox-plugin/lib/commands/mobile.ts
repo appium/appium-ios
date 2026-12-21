@@ -1,7 +1,7 @@
 import type {ExternalDriver} from '@appium/types';
 
 import type {DetoxXcuitestPlugin} from '../plugin.js';
-import {READY_MESSAGE_ID} from '../protocol.js';
+import {READY_MESSAGE_ID} from '../session/index.js';
 import type {Next} from '../types.js';
 
 declare module '../plugin.js' {

@@ -7,33 +7,21 @@ model {
       description 'Plugin commands (context switching, element find and actions, page source, `mobile:` extensions) mixed into the plugin class.'
       metadata { paths 'lib/commands/**' }
     }
-    capabilities = component 'capabilities.ts' {
-      description 'Parsing and validation of `appium:detox`, and merging Detox launch arguments into `appium:processArguments`.'
-      metadata { paths 'lib/capabilities.ts' }
-    }
     constants = component 'constants.ts' {
       description 'Shared constants, such as the `DETOX` context name.'
       metadata { paths 'lib/constants.ts' }
     }
-    detox-session = component 'detox-session.ts' {
-      description 'Local WebSocket server that the injected Detox client in the app connects to; sends and correlates requests.'
-      metadata { paths 'lib/detox-session.ts' }
+    launch = component 'launch' {
+      description 'Getting Detox into the app: `appium:detox` parsing and merging of the launch arguments, the bundled Detox.framework binary to inject, and the simulator check.'
+      metadata { paths 'lib/launch/**' }
     }
-    elements = component 'elements.ts' {
-      description 'Element references and the Detox matcher/invocation payloads built from locators and actions.'
-      metadata { paths 'lib/elements.ts' }
+    session = component 'session' {
+      description 'Detox session: the local WebSocket server that the injected client in the app dials, its wire protocol, requests and answers, the typed errors, and their mapping to W3C errors.'
+      metadata { paths 'lib/session/**' }
     }
-    error-mapping = component 'error-mapping.ts' {
-      description 'Maps Detox failures to W3C errors.'
-      metadata { paths 'lib/error-mapping.ts' }
-    }
-    errors = component 'errors.ts' {
-      description 'Typed errors of the Detox session.'
-      metadata { paths 'lib/errors.ts' }
-    }
-    framework = component 'framework.ts' {
-      description 'Locates and extracts the bundled Detox.framework binary to inject.'
-      metadata { paths 'lib/framework.ts' }
+    elements = component 'elements' {
+      description 'Element references handed out as W3C ids, locators and views as Detox matchers, and the `invoke` payloads of actions and expectations.'
+      metadata { paths 'lib/elements/**' }
     }
     hierarchy = component 'hierarchy' {
       description 'Detox view hierarchy domain: reading its layout, well-formed XML, and XPath on it in a child process with limits.'
@@ -51,48 +39,30 @@ model {
       description 'Appium plugin class: session lifecycle and the mixin host for the commands.'
       metadata { paths 'lib/plugin.ts' }
     }
-    protocol = component 'protocol.ts' {
-      description 'Detox wire protocol message types and constants.'
-      metadata { paths 'lib/protocol.ts' }
-    }
-    simulator = component 'simulator.ts' {
-      description 'Tells whether a udid belongs to a simulator.'
-      metadata { paths 'lib/simulator.ts' }
-    }
     types = component 'types.ts' {
       description 'Shared types. Depends on nothing.'
       metadata { paths 'lib/types.ts' }
     }
   }
 
-  appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.capabilities
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.constants
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.elements
-  appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.error-mapping
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.hierarchy
+  appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.launch
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.matching
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.plugin
-  appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.protocol
+  appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.session
   appium-detox-xcuitest-plugin.commands -> appium-detox-xcuitest-plugin.types
-  appium-detox-xcuitest-plugin.detox-session -> appium-detox-xcuitest-plugin.errors
-  appium-detox-xcuitest-plugin.detox-session -> appium-detox-xcuitest-plugin.protocol
-  appium-detox-xcuitest-plugin.error-mapping -> appium-detox-xcuitest-plugin.errors
-  appium-detox-xcuitest-plugin.index -> appium-detox-xcuitest-plugin.capabilities
-  appium-detox-xcuitest-plugin.index -> appium-detox-xcuitest-plugin.detox-session
-  appium-detox-xcuitest-plugin.index -> appium-detox-xcuitest-plugin.errors
+  appium-detox-xcuitest-plugin.index -> appium-detox-xcuitest-plugin.launch
   appium-detox-xcuitest-plugin.index -> appium-detox-xcuitest-plugin.plugin
-  appium-detox-xcuitest-plugin.index -> appium-detox-xcuitest-plugin.protocol
-  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.capabilities
-  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.commands
-  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.constants
-  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.detox-session
-  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.elements
-  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.error-mapping
-  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.errors
-  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.framework
-  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.hierarchy
-  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.simulator
-  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.types
+  appium-detox-xcuitest-plugin.index -> appium-detox-xcuitest-plugin.session
   appium-detox-xcuitest-plugin.matching -> appium-detox-xcuitest-plugin.elements
   appium-detox-xcuitest-plugin.matching -> appium-detox-xcuitest-plugin.hierarchy
+  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.commands
+  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.constants
+  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.elements
+  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.hierarchy
+  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.launch
+  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.session
+  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.types
 }
