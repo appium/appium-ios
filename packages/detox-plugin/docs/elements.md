@@ -82,6 +82,8 @@ same locator can silently take its place, and the index shifts when the matches 
 finding (polled every 200 ms). Detox failures map to W3C errors: no match, an index past the remaining matches, or a class the app does not have (so an implicit wait applies and `findElements` returns an empty list), to `no such element` / `stale element reference`,
 a view that is not hittable to `element not interactable`, anything else to `unknown error`.
 
+The server remembers up to 10,000 element ids (and 8 million characters of their matchers); past that the least recently used ones are forgotten, and a command with such an id fails with `no such element`. Find the element again. A locator over 1 million characters fails with `invalid selector`.
+
 Take Element Screenshot returns a PNG of the element as base64, in pixels (the point size times the screen scale, as XCUITest does).
 The app saves the file on the simulator, which shares the host's disk; the plugin reads and deletes it, but only if it is in the
 app's data container (links are resolved first); any other path is refused and left alone. A refused or unreadable file, or one

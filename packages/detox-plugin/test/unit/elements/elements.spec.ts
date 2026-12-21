@@ -39,6 +39,42 @@ describe('ElementRegistry', () => {
     registry.clear();
     assert.equal(registry.get(a), undefined);
   });
+
+  const byId = (value: string, index = 0) => ({predicate: {type: 'id', value}, index});
+
+  it('forgets the least recently used element once the limit is reached', () => {
+    const registry = new ElementRegistry({maxElements: 2});
+    const a = registry.add(byId('a'));
+    const b = registry.add(byId('b'));
+    registry.require(a); // b is now the least recently used
+    registry.add(byId('c'));
+    assert.ok(registry.get(a));
+    assert.throws(() => registry.require(b), /was not found/);
+  });
+
+  it('gives a forgotten element a fresh id and keeps no trace of the old one', () => {
+    const registry = new ElementRegistry({maxElements: 1});
+    const a = registry.add(byId('a'));
+    registry.add(byId('b'));
+    const again = registry.add(byId('a'));
+    assert.notEqual(again, a);
+    assert.deepEqual(registry.get(again), byId('a'));
+    assert.equal((registry as unknown as {ids: Map<string, string>}).ids.size, 1);
+  });
+
+  it('holds matchers in bounded size, not only in number', () => {
+    const registry = new ElementRegistry({maxChars: 300, maxMatcherChars: 200});
+    const first = registry.add(byId('x'.repeat(100)));
+    registry.add(byId('y'.repeat(100)));
+    registry.add(byId('z'.repeat(100)));
+    assert.equal(registry.get(first), undefined);
+    assert.ok((registry as unknown as {entries: {calculatedSize: number}}).entries.calculatedSize <= 300);
+  });
+
+  it('refuses a matcher that is too large to remember, instead of issuing an id that does not resolve', () => {
+    const registry = new ElementRegistry({maxMatcherChars: 100});
+    assert.throws(() => registry.add(byId('x'.repeat(200))), /too large/);
+  });
 });
 
 describe('invocations', () => {
