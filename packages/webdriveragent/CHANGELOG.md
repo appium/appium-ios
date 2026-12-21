@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.5.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.5.0...appium-webdriveragent@17.5.1) (2026-12-21)
+
+### Bug Fixes
+
+* **webdriveragent:** avoid extra taps from pointer moves after lift-off ([#330](https://github.com/appium/appium-ios/issues/330)) ([ce3e1c5](https://github.com/appium/appium-ios/commit/ce3e1c5ab942fa49ebddcb118b27767e1f4eb72f))
+
+
 ## [17.5.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.4.1...appium-webdriveragent@17.5.0) (2026-12-19)
 
 ### Features
