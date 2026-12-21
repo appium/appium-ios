@@ -1,4 +1,4 @@
-import {UTF8_ENCODING} from './constants.js';
+import {INT64_MIN, UINT64_MAX, UTF8_ENCODING} from './constants.js';
 
 /**
  * Represents a tag position in XML
@@ -16,6 +16,15 @@ export interface TagPosition {
 export interface TagsAroundPosition {
   beforeTag: TagPosition | null;
   afterTag: TagPosition | null;
+}
+
+/**
+ * Whether the integer reads back as written from a plist, which holds values from INT64_MIN
+ * to UINT64_MAX: CoreFoundation rejects a wider integer in XML and keeps only its low 64 bits
+ * in a binary plist.
+ */
+export function fitsPlistInteger(value: bigint): boolean {
+  return value >= INT64_MIN && value <= UINT64_MAX;
 }
 
 /**
