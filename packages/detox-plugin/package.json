@@ -60,6 +60,7 @@
     "@xmldom/xmldom": "^0.x",
     "asyncbox": "^7.0.0",
     "fontoxpath": "^3.34.0",
+    "lru-cache": "^11.5.3",
     "ws": "^8.18.2"
   },
   "devDependencies": {
