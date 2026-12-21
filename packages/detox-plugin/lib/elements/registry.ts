@@ -33,6 +33,8 @@ export class ElementRegistry {
   // Reverse index; `entries`' dispose hook removes its keys, so it never outgrows `entries`
   private readonly ids = new Map<string, string>();
   private readonly maxMatcherChars: number;
+  private readonly maxElements: number;
+  private readonly maxChars: number;
 
   constructor({
     maxElements = MAX_REGISTERED_ELEMENTS,
@@ -40,6 +42,8 @@ export class ElementRegistry {
     maxMatcherChars = MAX_MATCHER_CHARS,
   }: Partial<ElementRegistryLimits> = {}) {
     this.maxMatcherChars = maxMatcherChars;
+    this.maxElements = maxElements;
+    this.maxChars = maxChars;
     this.entries = new LRUCache<string, Entry>({
       max: maxElements,
       maxSize: maxChars,
@@ -68,6 +72,22 @@ export class ElementRegistry {
     this.ids.set(key, id);
     this.entries.set(id, {ref, key});
     return id;
+  }
+
+  /**
+   * Registers the references of one response, which all stay remembered together.
+   * @throws {errors.InvalidSelectorError} If the references are too many or too large to be remembered together
+   */
+  addAll(refs: ElementRef[]): string[] {
+    const keys = refs.map((ref) => JSON.stringify([ref.predicate, ref.index]));
+    const chars = keys.reduce((sum, key) => sum + key.length, 0);
+    if (keys.length > this.maxElements || chars > this.maxChars) {
+      throw new errors.InvalidSelectorError(
+        `The locator matches ${keys.length} elements (${chars} characters of matchers), more than the ` +
+          `${this.maxElements} (${this.maxChars}) that can be remembered at once. Narrow it down.`,
+      );
+    }
+    return refs.map((ref) => this.add(ref));
   }
 
   /** The reference behind an id, if the id was issued by this registry and is remembered. */

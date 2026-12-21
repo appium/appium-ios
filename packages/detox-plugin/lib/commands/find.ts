@@ -156,8 +156,8 @@ async function locate(
     // The parent may have gone, or gained a look-alike, while waiting
     await requireUniqueParent(plugin, parentId);
   }
-  return Array.from({length: multiple ? count : Math.min(count, 1)}, (_, index) =>
-    plugin._elements.add({predicate, index}),
+  return plugin._elements.addAll(
+    Array.from({length: multiple ? count : Math.min(count, 1)}, (_, index) => ({predicate, index})),
   );
 }
 
@@ -225,7 +225,7 @@ async function locateByXpath(
   if (refs.length === 0 && problem) {
     throw problem;
   }
-  return refs.map((ref) => plugin._elements.add(ref));
+  return plugin._elements.addAll(refs);
 }
 
 /** Detox's attributes of the views a matcher finds (all matches, in Detox's order). */

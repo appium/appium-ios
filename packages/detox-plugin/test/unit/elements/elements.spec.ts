@@ -71,6 +71,20 @@ describe('ElementRegistry', () => {
     assert.ok((registry as unknown as {entries: {calculatedSize: number}}).entries.calculatedSize <= 300);
   });
 
+  it('keeps the ids of one response together, or refuses it', () => {
+    const registry = new ElementRegistry({maxElements: 3, maxChars: 300, maxMatcherChars: 200});
+    const ids = registry.addAll([0, 1, 2].map((index) => byId('a', index)));
+    assert.deepEqual(
+      ids.map((id) => registry.get(id)?.index),
+      [0, 1, 2],
+    );
+    assert.throws(() => registry.addAll([0, 1, 2, 3].map((index) => byId('a', index))), /more than the 3/);
+    assert.throws(
+      () => registry.addAll([0, 1, 2].map((index) => byId('x'.repeat(80), index))),
+      /more than the 3 \(300\)/,
+    );
+  });
+
   it('refuses a matcher that is too large to remember, instead of issuing an id that does not resolve', () => {
     const registry = new ElementRegistry({maxMatcherChars: 100});
     assert.throws(() => registry.add(byId('x'.repeat(200))), /too large/);
