@@ -23,7 +23,41 @@ taps the element before it finds out and that tap could trigger a button. Any ot
 and is not tapped. The check costs two extra requests to the app.
 
 Locator strategies: `id` and `accessibility id` (Detox `id`, i.e. `testID`), `name` (accessibility label), `class name`
-(native class, such as `UIButton`) and `xpath` (see below). Other strategies fail with `invalid selector`.
+(native class, such as `UIButton`), `-detox predicate` and `xpath` (see below). Other strategies fail with `invalid selector`.
+
+### Predicate
+
+`-detox predicate` takes a subset of the NSPredicate syntax of `-ios predicate string` that Detox can match. It is
+lighter than XPath: Detox does the matching and the page source is not read. In `AppiumBy` it is a custom strategy
+(`-detox predicate`); the client sends it as it is.
+
+```text
+type == 'UIButton' AND label BEGINSWITH[c] 'save'
+id IN {'login', 'signup'} OR NOT (label CONTAINS 'beta')
+traits CONTAINS 'button' AND text MATCHES '[0-9]+/[0-9]+'
+```
+
+| Attribute | Detox matcher | Operators |
+|---|---|---|
+| `id` (or `identifier`) | `accessibilityIdentifier`, the `testID` | all |
+| `label` | `accessibilityLabel` | all |
+| `text` | the text of a `UILabel`, `UITextField` or `UITextView` (and React Native text) | all |
+| `value` | `accessibilityValue` | `==`, `!=`, `IN` |
+| `type` | the native class, subclasses match (`UIButton`, not `XCUIElementTypeButton`) | `==`, `!=`, `IN` |
+| `traits` | an accessibility trait that Detox knows (`button`, `staticText`, `selected`, ...) | `CONTAINS` |
+
+The operators are `==` (or `=`), `!=` (or `<>`), `CONTAINS`, `BEGINSWITH`, `ENDSWITH`, `LIKE` (`*` and `?` wildcards),
+`MATCHES` (a regular expression for the whole value) and `IN {'a', 'b'}`. Each accepts `[c]` for a case-insensitive
+comparison (not for `value`, `type` and `traits`). Combine with `AND`/`&&`, `OR`/`||`, `NOT`/`!` and parentheses, which can be
+nested 64 levels. Quote a literal with `'` or `"`; escapes are `\\`, `\'`, `\"`, `\n`, `\r`, `\t`, `\xHH` and `\uHHHH`.
+The left side is an attribute and the right side a literal. Anything else (`name`, numbers, `SELF`, `%@`, `[d]`) fails with
+`invalid selector` and the position of the problem.
+
+The string operators are sent to Detox as a regular expression, which Detox compares with the whole value and, being
+the ICU one, may read differently than the JavaScript one in a `MATCHES` pattern. A value that is not set (a view with
+no label) matches `!=` and `NOT`, as in NSPredicate. `NOT text == 'a'` only finds the text views that have another text,
+because Detox adds the text types to the matcher. As for the other strategies, searching inside an element needs a parent
+that is the only view its matcher finds.
 
 Finding inside another element returns its descendants at any depth (not the element itself). Detox matches a parent by its
 locator, not by handle, so this works only when the parent's locator matches a single view; otherwise it fails with

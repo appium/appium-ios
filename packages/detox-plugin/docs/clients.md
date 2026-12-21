@@ -9,7 +9,8 @@ Locator notes:
   Selenium clients, which the `DETOX` context rejects (`invalid selector`). The Appium Python client and `AppiumBy` in the Java
   client send `id`, `name` and `class name` as they are.
 - `accessibility id` and `id` match Detox's `id` (the `testID` or `accessibilityIdentifier`), `name` matches the
-  accessibility label, and `class name` the native class (`UIButton`, not `XCUIElementTypeButton`).
+  accessibility label, and `class name` the native class (`UIButton`, not `XCUIElementTypeButton`). `-detox predicate` is
+  a custom strategy: `driver.find_element('-detox predicate', "label CONTAINS 'Save'")` in Python (see [Elements](elements.md#predicate)).
 
 ## Python
 
