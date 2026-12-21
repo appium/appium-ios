@@ -84,7 +84,7 @@ export class XPathRunner {
       }
       this.stop();
       this.checkOpen();
-      if ('ended' in outcome && !retried && !isAbort(outcome.ended)) {
+      if ('ended' in outcome && !retried && isKilledFromOutside(outcome.ended)) {
         continue;
       }
       return {
@@ -145,9 +145,9 @@ type Ended = NodeJS.Signals | number | null;
 
 type Outcome = {message: unknown} | {ended: Ended} | {timedOut: true};
 
-/** V8 aborts (`SIGABRT`, `SIGTRAP`) or the process exits by itself; a kill from outside is not the expression's doing. */
-function isAbort(ended: Ended): boolean {
-  return ended === 'SIGABRT' || ended === 'SIGTRAP' || typeof ended === 'number';
+/** A kill from outside is not the expression's doing; a crash, an abort of V8 or an exit by itself may be. */
+function isKilledFromOutside(ended: Ended): boolean {
+  return ended === null || ended === 'SIGKILL' || ended === 'SIGTERM' || ended === 'SIGINT' || ended === 'SIGHUP';
 }
 
 /** The next message of the process, or why there is none. */
