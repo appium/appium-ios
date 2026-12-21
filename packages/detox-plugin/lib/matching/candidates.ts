@@ -63,6 +63,13 @@ export class Twins {
   }
 }
 
+/** The cached answer for `name`, made (once) by `make`. */
+export function memo<T>(cache: Map<string, Promise<T>>, name: string, make: () => Promise<T>): Promise<T> {
+  const cached = cache.get(name) ?? make();
+  cache.set(name, cached);
+  return cached;
+}
+
 /** Items by id, label and size, and by the cell of the position, so a look-up does not scan the views that are elsewhere. */
 class Index<T> {
   private readonly buckets = new Map<string, T[]>();
@@ -98,13 +105,6 @@ function isInside(view: ViewNode, ancestor?: ViewNode): boolean {
     }
   }
   return false;
-}
-
-/** The cached answer for `name`, made (once) by `make`. */
-export function memo<T>(cache: Map<string, Promise<T>>, name: string, make: () => Promise<T>): Promise<T> {
-  const cached = cache.get(name) ?? make();
-  cache.set(name, cached);
-  return cached;
 }
 
 function append<T>(lists: Map<string, T[]>, name: string, item: T): void {

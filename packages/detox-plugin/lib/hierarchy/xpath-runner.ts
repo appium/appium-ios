@@ -28,15 +28,10 @@ export interface XPathLimits {
 const DEFAULT_LIMITS: XPathLimits = {timeoutMs: 10_000, heapMb: 256};
 const START_TIMEOUT_MS = 30_000;
 
-/**
- * Evaluates XPath on the hierarchy in a child process with limits, so that an expression that takes too long
- * or too much memory ends the process (a new one starts with the next one) and not the Appium server.
- * Not a worker thread: V8 aborts the whole process on some of its out-of-memory errors.
- */
+/** Evaluates XPath on the hierarchy in a child process with limits, so that a costly expression cannot take the server down. */
 export class XPathRunner {
   private child: ChildProcess | null = null;
-  /** Counts the closes: a request made before one is refused. */
-  private generation = 0;
+  private closed = false;
   /** The XML that the process holds as a document. */
   private sentXml: string | null = null;
   /** Expressions run one after the other: the process has one hierarchy loaded at a time. */
@@ -51,11 +46,7 @@ export class XPathRunner {
    */
   async select(hierarchy: Hierarchy, expression: string, context?: ViewNode): Promise<ViewNode[]> {
     const xml = hierarchy.toXml();
-    const generation = this.generation;
-    const reply = await this.inTurn(async () => {
-      const unchanged = this.child?.connected && xml === this.sentXml;
-      return await this.exchange({xml: unchanged ? null : xml, expression, context: context?.index}, xml, generation);
-    });
+    const reply = await this.inTurn(async () => await this.exchange(xml, expression, context?.index));
     if ('indexes' in reply) {
       return reply.indexes.map((index) => hierarchy.views[index]);
     }
@@ -64,9 +55,9 @@ export class XPathRunner {
       : new errors.InvalidSelectorError(`Invalid XPath '${expression.slice(0, 200)}': ${reply.failed}`);
   }
 
-  /** Ends the process and refuses the expressions that wait; a later expression starts a new process. */
+  /** Ends the process and refuses the expressions that wait and the ones that follow. */
   close(): void {
-    this.generation++;
+    this.closed = true;
     this.stop();
   }
 
@@ -81,35 +72,41 @@ export class XPathRunner {
     return await turn;
   }
 
-  /** @param xml - What the process holds after this request */
-  private async exchange(request: XPathRequest, xml: string, generation: number): Promise<XPathReply> {
-    const child = await this.start(generation);
-    child.send(request);
-    const outcome = await receive(child, this.limits.timeoutMs);
-    if (outcome === 'exit' || outcome === 'timeout') {
+  /** Asks the process; one that was killed from outside (idle or not) is replaced once, as the expression is not at fault. */
+  private async exchange(xml: string, expression: string, context?: number): Promise<XPathReply> {
+    for (let retried = false; ; retried = true) {
+      const child = await this.start();
+      child.send({xml: xml === this.sentXml ? null : xml, expression, context} satisfies XPathRequest);
+      const outcome = await receive(child, this.limits.timeoutMs);
+      if ('message' in outcome) {
+        this.sentXml = xml;
+        return outcome.message as XPathReply;
+      }
       this.stop();
-      this.checkOpen(generation);
+      this.checkOpen();
+      if ('ended' in outcome && !retried && !isAbort(outcome.ended)) {
+        continue;
+      }
       return {
         failed:
-          outcome === 'timeout'
+          'timedOut' in outcome
             ? `it takes longer than ${this.limits.timeoutMs} ms`
             : `it needs more than ${this.limits.heapMb} MB of memory, or crashed`,
       };
     }
-    this.sentXml = xml;
-    return outcome.message as XPathReply;
   }
 
   /** The running process, started if there is none. */
-  private async start(generation: number): Promise<ChildProcess> {
-    this.checkOpen(generation);
+  private async start(): Promise<ChildProcess> {
+    this.checkOpen();
     if (this.child?.connected) {
       return this.child;
     }
     this.stop();
-    const child = fork(new URL('./xpath-process.js', import.meta.url), [], {
-      // A flag on the command line wins over `NODE_OPTIONS` of the server
+    const child = fork(new URL('./xpath-process.js', import.meta.url), [String(this.limits.timeoutMs)], {
       execArgv: [`--max-old-space-size=${this.limits.heapMb}`],
+      // Other heap flags of the server (a percentage, say) would override the limit
+      env: {...process.env, NODE_OPTIONS: ''},
       // Copies strings as they are
       serialization: 'advanced',
       // A crashing process would dump its heap statistics into the server log
@@ -122,9 +119,9 @@ export class XPathRunner {
     child.channel?.unref();
     this.child = child;
     // The first message only says that the process is ready
-    if (typeof (await receive(child, START_TIMEOUT_MS)) === 'string') {
+    if (!('message' in (await receive(child, START_TIMEOUT_MS)))) {
       this.stop();
-      this.checkOpen(generation);
+      this.checkOpen();
       throw new Error('Cannot start the XPath process');
     }
     return child;
@@ -136,24 +133,35 @@ export class XPathRunner {
     this.sentXml = null;
   }
 
-  private checkOpen(generation: number): void {
-    if (generation !== this.generation) {
+  private checkOpen(): void {
+    if (this.closed) {
       throw new Error('Cannot evaluate XPath: the Detox session is stopped');
     }
   }
 }
 
+/** How the process ended: by a signal, with a code, or unknown. */
+type Ended = NodeJS.Signals | number | null;
+
+type Outcome = {message: unknown} | {ended: Ended} | {timedOut: true};
+
+/** V8 aborts (`SIGABRT`, `SIGTRAP`) or the process exits by itself; a kill from outside is not the expression's doing. */
+function isAbort(ended: Ended): boolean {
+  return ended === 'SIGABRT' || ended === 'SIGTRAP' || typeof ended === 'number';
+}
+
 /** The next message of the process, or why there is none. */
-async function receive(child: ChildProcess, timeoutMs: number): Promise<{message: unknown} | 'exit' | 'timeout'> {
+async function receive(child: ChildProcess, timeoutMs: number): Promise<Outcome> {
   return await new Promise((resolve) => {
-    const finish = (outcome: {message: unknown} | 'exit' | 'timeout') => {
+    const finish = (outcome: Outcome) => {
       clearTimeout(timer);
-      child.off('message', onMessage).off('exit', onExit).off('error', onExit);
+      child.off('message', onMessage).off('exit', onExit).off('error', onError);
       resolve(outcome);
     };
     const onMessage = (message: unknown) => finish({message});
-    const onExit = () => finish('exit');
-    const timer = setTimeout(() => finish('timeout'), timeoutMs);
-    child.on('message', onMessage).on('exit', onExit).on('error', onExit);
+    const onExit = (code: number | null, signal: NodeJS.Signals | null) => finish({ended: signal ?? code});
+    const onError = () => finish({ended: null});
+    const timer = setTimeout(() => finish({timedOut: true}), timeoutMs);
+    child.on('message', onMessage).on('exit', onExit).on('error', onError);
   });
 }

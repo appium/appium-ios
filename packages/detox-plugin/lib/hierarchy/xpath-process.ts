@@ -1,4 +1,6 @@
 /** Entry point of the child process of `XPathRunner`. */
+import {Worker} from 'node:worker_threads';
+
 import {DOMParser} from '@xmldom/xmldom';
 import type {Document, Element} from '@xmldom/xmldom';
 import fontoxpath from 'fontoxpath';
@@ -8,6 +10,12 @@ import type {XPathReply, XPathRequest} from './xpath-runner.js';
 const IS_ELEMENT = 1;
 /** Messages can quote what the expression built, which must not fill the memory of the server. */
 const MAX_REASON_LENGTH = 2000;
+
+/** What the parent allows for a request, which it enforces; the watchdog ends the process a little later. */
+const TIMEOUT_MS = Number(process.argv[2]);
+const GRACE_MS = 1000;
+/** The time by which the request in progress must be answered, 0 if there is none. */
+const deadline = new Float64Array(new SharedArrayBuffer(Float64Array.BYTES_PER_ELEMENT));
 
 /** The last hierarchy, so that polling the same screen does not parse it again. */
 let loaded: {doc: Document; views: Map<Element, number>} | undefined;
@@ -64,11 +72,19 @@ async function select({xml, expression, context}: XPathRequest): Promise<XPathRe
 
 process.on('message', async (request: XPathRequest) => {
   let reply: XPathReply;
+  deadline[0] = Date.now() + TIMEOUT_MS + GRACE_MS;
   try {
     reply = await select(request);
   } catch (err) {
     reply = {failed: String((err as Error).message).slice(0, MAX_REASON_LENGTH)};
   }
+  deadline[0] = 0;
   process.send?.(reply);
 });
+process.on('disconnect', () => process.exit());
+const watchdog = new Worker(new URL('./xpath-watchdog.js', import.meta.url), {
+  workerData: {deadline, parent: process.ppid},
+});
+// The channel to the server keeps the process alive, not the watchdog
+watchdog.unref();
 process.send?.('ready');

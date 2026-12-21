@@ -69,8 +69,7 @@ export class DetoxXcuitestPlugin extends BasePlugin {
   _inDetoxContext = false;
   /** @internal Ids of the elements found in the `DETOX` context. */
   readonly _elements = new ElementRegistry();
-  /** Runs XPath on Detox's view hierarchy. @internal For the command mixins. */
-  readonly _xpath = new XPathRunner();
+  private xpath?: XPathRunner;
   private options?: DetoxOptions;
   private readyLogin?: number;
 
@@ -154,6 +153,14 @@ export class DetoxXcuitestPlugin extends BasePlugin {
     return await appDataContainer(udid, bundleId);
   }
 
+  /** Runs XPath on Detox's view hierarchy, for the session that is running. @internal For the command mixins. */
+  get _xpath(): XPathRunner {
+    if (!this._detox) {
+      throw new errors.InvalidContextError(`Switch to the ${DETOX_CONTEXT} context first`);
+    }
+    return (this.xpath ??= new XPathRunner());
+  }
+
   /**
    * The session, once the app (also a relaunched one) is ready; only valid in the `DETOX` context.
    * @internal For the command mixins.
@@ -225,7 +232,8 @@ export class DetoxXcuitestPlugin extends BasePlugin {
     this._elements.clear();
     this._inDetoxContext = false;
     this.readyLogin = undefined;
-    this._xpath.close();
+    this.xpath?.close();
+    this.xpath = undefined;
     await detox?.stop().catch((err) => this.log.warn(`Could not stop the Detox session cleanly: ${err}`));
   }
 }
