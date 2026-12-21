@@ -188,13 +188,13 @@ describe('native helpers', function () {
 
         const result = assert.rejects(
           spawnAndWait(nativeSimctl, UDID, DEFAULTS_PATH),
-          /'\/usr\/bin\/defaults' timed out after 60000 ms/,
+          /'\/usr\/bin\/defaults' timed out after 60000 ms: busy$/,
         );
         await clock.tickAsync(59_999);
         sinon.assert.notCalled(proc.kill);
-        await clock.tickAsync(1);
+        proc.stderr.emit('data', Buffer.from(' busy\n'));
+        await Promise.all([clock.tickAsync(1), result]);
         sinon.assert.calledOnceWithExactly(proc.kill, 'SIGKILL');
-        await result;
         assert.strictEqual(proc.listenerCount('exit'), 0);
         assert.strictEqual(proc.stderr.listenerCount('data'), 0);
       } finally {

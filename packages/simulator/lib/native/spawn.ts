@@ -44,6 +44,7 @@ export async function spawnAndWait(
   const onStderr = (chunk: Buffer) => {
     stderr += chunk;
   };
+  const stderrSuffix = () => (stderr.trim() ? `: ${stderr.trim()}` : '');
   proc.stderr.on('data', onStderr);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GUEST_PROCESS_TIMEOUT_MS);
@@ -51,13 +52,13 @@ export async function spawnAndWait(
     const [code, signal] = await once(proc, 'exit', {signal: controller.signal});
     if (code !== 0) {
       const reason = signal ? `signal ${signal}` : `exit code ${code}`;
-      throw new Error(`'${path}' failed with ${reason}${stderr.trim() ? `: ${stderr.trim()}` : ''}`);
+      throw new Error(`'${path}' failed with ${reason}${stderrSuffix()}`);
     }
   } catch (err) {
     if (!controller.signal.aborted) {
       throw err;
     }
-    const message = `'${path}' timed out after ${GUEST_PROCESS_TIMEOUT_MS} ms`;
+    const message = `'${path}' timed out after ${GUEST_PROCESS_TIMEOUT_MS} ms${stderrSuffix()}`;
     try {
       proc.kill('SIGKILL');
     } catch (cause) {

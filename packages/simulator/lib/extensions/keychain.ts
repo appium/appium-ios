@@ -85,9 +85,11 @@ export async function restoreKeychains(
     if (!(await fs.exists(plistPath))) {
       throw new Error(`Cannot clear keychains because '${plistPath}' does not exist`);
     }
-    await spawnAndWait(this._native, this.udid, LAUNCHCTL_PATH, ['unload', plistPath]);
   }
   try {
+    if (plistPath) {
+      await spawnAndWait(this._native, this.udid, LAUNCHCTL_PATH, ['unload', plistPath]);
+    }
     await fs.rimraf(this.keychainPath);
     await fs.mkdirp(this.keychainPath);
     const backupPath = this._keychainsBackupPath;
@@ -108,7 +110,7 @@ export async function restoreKeychains(
     await fs.unlink(backupPath);
     this._keychainsBackupPath = null;
   } finally {
-    if (isServerRunning && plistPath) {
+    if (plistPath) {
       await spawnAndWait(this._native, this.udid, LAUNCHCTL_PATH, ['load', plistPath]);
     }
   }
@@ -126,8 +128,8 @@ export async function clearKeychains(this: CoreSimulatorWithKeychain): Promise<v
   if (!(await fs.exists(plistPath))) {
     throw new Error(`Cannot clear keychains because '${plistPath}' does not exist`);
   }
-  await spawnAndWait(this._native, this.udid, LAUNCHCTL_PATH, ['unload', plistPath]);
   try {
+    await spawnAndWait(this._native, this.udid, LAUNCHCTL_PATH, ['unload', plistPath]);
     if (await fs.exists(this.keychainPath)) {
       await fs.rimraf(this.keychainPath);
       await fs.mkdirp(this.keychainPath);

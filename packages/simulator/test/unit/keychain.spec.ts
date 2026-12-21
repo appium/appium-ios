@@ -138,6 +138,26 @@ describe('keychain extension', function () {
     });
   });
 
+  for (const operation of [clearKeychains, restoreKeychains]) {
+    it(`reloads securityd without modifying keychains if unload fails in ${operation.name}`, async function () {
+      await fs.writeFile(securitydPlist, '<plist/>');
+      sim._keychainsBackupPath = path.join(tmpRoot, 'backup.zip');
+      await fs.writeFile(sim._keychainsBackupPath, 'zip');
+      sim.isRunning.resolves(true);
+      const marker = path.join(keychainDir, 'marker');
+      await fs.writeFile(marker, 'unchanged');
+      sim._native.spawnProcess.onFirstCall().rejects(new Error('unload timed out'));
+
+      await assert.rejects(operation.bind(sim)(), /unload timed out/);
+      assert.strictEqual(await fs.readFile(marker, 'utf8'), 'unchanged');
+      sinon.assert.notCalled(execStub);
+      assert.deepStrictEqual(sim._native.spawnProcess.args, [
+        [UDID, LAUNCHCTL_PATH, {arguments: [LAUNCHCTL_PATH, 'unload', securitydPlist]}],
+        [UDID, LAUNCHCTL_PATH, {arguments: [LAUNCHCTL_PATH, 'load', securitydPlist]}],
+      ]);
+    });
+  }
+
   describe('restoreKeychains', function () {
     it('throws when no backup archive exists', async function () {
       await assert.rejects(restoreKeychains.call(sim), /The keychains backup archive does not exist/);

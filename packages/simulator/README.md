@@ -23,6 +23,16 @@ With it you can:
 - add media to the Photos library, and spawn guest processes
 - look up Simulator-specific directories, apps, and settings on disk
 
+### Guest command timeouts
+
+Internal `defaults` and `launchctl` commands have 60 seconds to exit after the simulator
+returns a process handle. On timeout the library sends `SIGKILL` and rejects the operation.
+A slow preferences write can therefore fail session startup even if it would eventually
+have succeeded. Callers that can tolerate missing preferences can handle that error.
+
+This deadline does not cover container lookup, the native spawn itself, or commands
+started through the public `spawnProcess` API.
+
 ### Requirements
 
 - macOS, with Xcode 15 or newer installed
