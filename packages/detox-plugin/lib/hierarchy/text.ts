@@ -9,6 +9,7 @@ export function toName(name: string): string {
   return /^[\p{L}_]/u.test(valid) ? valid : `_${valid}`;
 }
 
+/** The text as XML content, or as a double-quoted attribute value if `attribute`. */
 export function escapeText(text: string, attribute: boolean): string {
   const escaped = clean(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return attribute

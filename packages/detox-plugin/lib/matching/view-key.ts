@@ -56,7 +56,8 @@ function sameClass(a: string, b: string): boolean {
     return head.slice(head.lastIndexOf('.') + 1);
   };
   const suffix = (name: string) => name.slice(name.indexOf('<') < 0 ? name.length : name.indexOf('<'));
-  const mentions = (mangled: string, name: string) => mangled.includes(`${bare(name).length}${bare(name)}`);
+  // Mangled names prefix an identifier with its length in UTF-8 bytes
+  const mentions = (mangled: string, name: string) => mangled.includes(`${Buffer.byteLength(bare(name))}${bare(name)}`);
   if (a === b) {
     return true;
   }

@@ -36,7 +36,7 @@ model {
       metadata { paths 'lib/framework.ts' }
     }
     hierarchy = component 'hierarchy' {
-      description 'Detox view hierarchy domain: reading its layout, well-formed XML, and XPath on it in a worker thread with limits.'
+      description 'Detox view hierarchy domain: reading its layout, well-formed XML, and XPath on it in a child process with limits.'
       metadata { paths 'lib/hierarchy/**' }
     }
     matching = component 'matching' {

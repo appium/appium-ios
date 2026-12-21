@@ -16,7 +16,7 @@ describe('XPathRunner', () => {
     runners.push(created);
     return created;
   };
-  after(() => Promise.all(runners.map((created) => created.close())));
+  after(() => runners.forEach((created) => created.close()));
 
   it('stops an expression that takes too long and goes on with the next one', async () => {
     const xpath = runner({timeoutMs: 500, heapMb: 256});
@@ -46,5 +46,23 @@ describe('XPathRunner', () => {
       ['//UIView', '//*', '//UILabel'].map(async (e) => (await xpath.select(hierarchy, e)).length),
     );
     assert.deepEqual(counts, [1, 1, 0]);
+  });
+
+  it('refuses the expressions that wait when it is closed, and starts again afterwards', async () => {
+    const xpath = runner({timeoutMs: 20_000, heapMb: 256});
+    const pending = [xpath.select(hierarchy, '//UIView'), xpath.select(hierarchy, '//UIView')];
+    xpath.close();
+    for (const result of await Promise.allSettled(pending)) {
+      assert.equal(result.status, 'rejected');
+    }
+    assert.equal((await xpath.select(hierarchy, '//UIView')).length, 1);
+  });
+
+  it('does not let a message grow with what the expression builds', async () => {
+    const xpath = runner({timeoutMs: 20_000, heapMb: 256});
+    const big = "string-join((1 to 3000000) ! 'xxxxxxxxxx')";
+    const error = await xpath.select(hierarchy, `//*[xs:integer(${big}) = 1]`).catch((e) => e);
+    assert.ok(error instanceof errors.InvalidSelectorError);
+    assert.ok(error.message.length < 3000, `${error.message.length} characters`);
   });
 });

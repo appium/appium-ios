@@ -5,6 +5,7 @@ import {cellOf, keyOf, sameKey, shapeOf} from './view-key.js';
 /** Detox's attributes of every view a matcher finds, in Detox's order (none when it finds nothing). */
 export type Matches = (predicate: DetoxPredicate) => Promise<Record<string, any>[]>;
 
+/** One of the views Detox found for a matcher. */
 export interface Candidate {
   attrs: Record<string, any>;
   /** Position among all matches of the matcher. */
@@ -99,6 +100,7 @@ function isInside(view: ViewNode, ancestor?: ViewNode): boolean {
   return false;
 }
 
+/** The cached answer for `name`, made (once) by `make`. */
 export function memo<T>(cache: Map<string, Promise<T>>, name: string, make: () => Promise<T>): Promise<T> {
   const cached = cache.get(name) ?? make();
   cache.set(name, cached);

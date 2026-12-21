@@ -32,6 +32,8 @@ describe('sameKey', () => {
   it('cannot compare a mangled Swift class name, so it takes it for any class', () => {
     assert.ok(sameKey(key('Gen<Int>'), key('_TtGC5MyApp3GenSi_')));
     assert.ok(sameKey(key('_TtC5MyApp6Nested'), key('Nested')));
+    // 8 bytes: Swift counts UTF-8 bytes, not UTF-16 units
+    assert.ok(sameKey(key('Überlay'), key('_TtC5MyApp8Überlay')));
     assert.ok(!sameKey(key('Gen<Int>', 'a'), key('_TtGC5MyApp3GenSi_', 'b')));
     assert.ok(!sameKey(key('UIImageView'), key('_TtC5MyApp7Overlay')));
     assert.ok(sameKey(key('UIImageView'), key('_TtC5MyApp7Overlay'), true));

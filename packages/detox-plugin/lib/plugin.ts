@@ -225,7 +225,7 @@ export class DetoxXcuitestPlugin extends BasePlugin {
     this._elements.clear();
     this._inDetoxContext = false;
     this.readyLogin = undefined;
-    await this._xpath.close();
+    this._xpath.close();
     await detox?.stop().catch((err) => this.log.warn(`Could not stop the Detox session cleanly: ${err}`));
   }
 }

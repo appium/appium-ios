@@ -29,11 +29,13 @@ export interface RawView {
   html?: string;
 }
 
+/** Reads the text of Detox's hierarchy into views. */
 export class Parser {
   private pos = 0;
 
   constructor(private readonly text: string) {}
 
+  /** The views below the root `ViewHierarchy`. */
   parse(): RawView[] {
     const root = '<ViewHierarchy>';
     const start = this.text.indexOf(root);

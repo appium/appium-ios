@@ -34,9 +34,7 @@ of the parent that appears later is not noticed.
 
 Detox has no XPath, so the plugin takes Detox's view hierarchy (the page source), evaluates the expression on it (XPath 3.1, with
 [fontoxpath](https://github.com/FontoXML/fontoxpath)) and finds the Detox element for each selected view. The expression must
-select elements, and no more of them than the screen has views. The expression runs in a worker thread with a time limit of 10 seconds and a heap limit of 256 MB, so that one that takes too long or
-too much memory, or is too deeply nested, is stopped and fails with `invalid selector` and does not harm the Appium server. The worker
-stays up between expressions and starts anew after one is stopped.
+select elements, and no more of them than the screen has views. The expression runs in a child process with a time limit of 10 seconds and a heap limit of 256 MB, so that one that takes too long or too much memory, or is too deeply nested, is stopped and fails with `invalid selector` and does not harm the Appium server. The process stays up between expressions and starts anew after one is stopped.
 
 Detox's own XML is not well-formed (Swift types such as `Hosting<A, B>` as names, values that are not escaped), so the plugin
 reads it by its layout and writes well-formed XML again: that is the page source, and the document XPath runs on. There is no space between the elements, so a parser that reads the page source finds the same nodes. A character that XML 1.0 forbids (a form feed, say) becomes U+FFFD there. A name has every character
