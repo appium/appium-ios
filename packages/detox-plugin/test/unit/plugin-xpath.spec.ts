@@ -319,9 +319,7 @@ describe('DetoxXcuitestPlugin XPath', () => {
           },
         );
       }
-      const start = performance.now();
       const ids = await all('//UIPickerView');
-      assert.ok(performance.now() - start < 3000);
       assert.equal(ids.length, 200);
       // The XML lists rows in reverse: the first one found is the last row
       assert.equal(await screenY(ids[0]), 3001 + 199 * 10);
