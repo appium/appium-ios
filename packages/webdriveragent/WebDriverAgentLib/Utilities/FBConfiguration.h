@@ -285,6 +285,12 @@ typedef NS_ENUM(NSInteger, FBConfigurationKeyboardPreference) {
  */
 @property (atomic, assign) BOOL useClearTextShortcut;
 
+/**
+ * On iOS, verify that the final clear attempt leaves an empty value or the
+ * reported placeholder. Disabled by default for fields that retain formatted text.
+ */
+@property (atomic, assign) BOOL verifyClearText;
+
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
 /**
  Set the screenshot orientation for iOS

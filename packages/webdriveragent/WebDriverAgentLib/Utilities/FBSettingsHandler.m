@@ -208,6 +208,10 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
       FBConfiguration.sharedInstance.useClearTextShortcut = [value boolValue];
       return nil;
     };
+    map[FB_SETTING_VERIFY_CLEAR_TEXT] = ^FBCommandStatus *(FBSession *session, id value) {
+      FBConfiguration.sharedInstance.verifyClearText = [value boolValue];
+      return nil;
+    };
     map[FB_SETTING_INCLUDE_HITTABLE_IN_PAGE_SOURCE] = ^FBCommandStatus *(FBSession *session, id value) {
       FBConfiguration.sharedInstance.includeHittableInPageSource = [value boolValue];
       return nil;
@@ -362,6 +366,9 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
     };
     map[FB_SETTING_USE_CLEAR_TEXT_SHORTCUT] = ^id(FBSession *session) {
       return @(FBConfiguration.sharedInstance.useClearTextShortcut);
+    };
+    map[FB_SETTING_VERIFY_CLEAR_TEXT] = ^id(FBSession *session) {
+      return @(FBConfiguration.sharedInstance.verifyClearText);
     };
     map[FB_SETTING_INCLUDE_HITTABLE_IN_PAGE_SOURCE] = ^id(FBSession *session) {
       return @(FBConfiguration.sharedInstance.includeHittableInPageSource);
