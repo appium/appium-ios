@@ -34,13 +34,17 @@ of the parent that appears later is not noticed.
 
 Detox has no XPath, so the plugin takes Detox's view hierarchy (the page source), evaluates the expression on it (XPath 3.1, with
 [fontoxpath](https://github.com/FontoXML/fontoxpath)) and finds the Detox element for each selected view. The expression must
-select elements, and no more of them than the screen has views.
+select elements, and no more of them than the screen has views. To keep a request from exhausting the memory of the Appium
+server, ranges (`1 to 9`), `for`/`let` expressions, `!`, inline functions, function references and every function other than the
+common ones for text, numbers and sequences (`contains`, `starts-with`, `matches`, `count`, `string-length`, `not`, `xs:` constructors and
+the like) are refused as `invalid selector`.
 
 Detox's own XML is not well-formed (Swift types such as `Hosting<A, B>` as names, values that are not escaped), so the plugin
 reads it by its layout and writes well-formed XML again: that is the page source, and the document XPath runs on. There is no space between the elements, so a parser that reads the page source finds the same nodes. A character that XML 1.0 forbids (a form feed, say) becomes U+FFFD there. A name has every character
 other than letters, digits, `_`, `.` and `-` replaced by `_` (`Hosting_A__B_`), and `@class` keeps the original text. Values are
-as the app has them, new lines included. A value is told from the next attribute by the layout alone, so a value that imitates
-the attributes after it (`a" width="1`) is cut short; it cannot add views.
+as the app has them, new lines included. A value is told from the next attribute by the layout alone: where Detox puts
+the indentation, a quote followed by the end of the tag and a new line ends the value. Text that imitates exactly that (`" />`, a
+new line, the indentation of a view and `<`) is cut short, and can make up a view.
 
 The attributes are the ones Detox writes: `class`, `id` (the `testID`), `label`, `value`, `text`, `tag`, `x`, `y`, `width`,
 `height`, `alpha`, `visibility` and `focused`. An attribute with an empty value is left out, and `text` is only written for
@@ -50,14 +54,14 @@ whole points and relative to the superview. `visibility` only says that the view
 `identifier`, and `x`, `y`, `width`, `height` are `elementFrame`.
 
 Searching inside an element evaluates the expression with that element as the context node (`.//UIButton`), and the element
-itself is not returned. XPath needs no unique parent, unlike the other strategies.
+itself is not returned. An element that is gone is `stale element reference`; one that the XML shows differently than Detox (a transformed view) is `unsupported operation`. XPath needs no unique parent, unlike the other strategies.
 
-A view of the XML is told from Detox's by its class (the module of a Swift class is ignored), `id`, `label`, size (the XML has
+A view of the XML is told from Detox's by its class (the module of a Swift class is ignored, and a mangled name `_Tt…`, which Detox gives to nested, private and generic classes, matches any class), `id`, `label`, size (the XML has
 whole numbers, Detox's are cut to them) and position to a point. The matcher is the `id` alone when the view has a unique one, so a React Native
 text label cannot hide it and its Swift class needs no module. Without an id, or with an id that other views have too, it is
 the class or the id narrowed to the views inside the nearest view with a unique id (each scroll view has its own offset). Views that
 agree on all of these are paired by position, which works when they sit in the same scroll view; if they do not, they are
-indistinguishable and the find fails with `unsupported operation` (select them by `@id` or `@label`, or with a narrower
+indistinguishable (this is retried within the implicit wait) and the find fails with `unsupported operation` (select them by `@id` or `@label`, or with a narrower
 expression). A view is left out of the result, and the others are kept, when:
 
 - Detox cannot match its class: many system classes written in Swift, and the Swift classes of the app that have no id (Detox
@@ -67,8 +71,8 @@ expression). A view is left out of the result, and the others are kept, when:
 - its look-alikes are not as many in Detox as in the XML: retried too, and reported as `unsupported operation` when nothing else was
   found.
 
-The expression runs on the Appium server's event loop, so one that does a lot of work (a huge range in a filter, say) blocks every
-session until it ends; the plugin limits only the number of results. The page source falls back to the XML as the app wrote it
+The expression runs on the Appium server's event loop, so one that does a lot of work (a filter inside a filter over every view,
+say) blocks every session until it ends. The page source falls back to the XML as the app wrote it
 when the plugin cannot read it.
 
 A matcher with a class and no id asks Detox for the attributes of every view of that class and its subclasses. Reading a few

@@ -5,14 +5,13 @@ import {DOMParser} from '@xmldom/xmldom';
 import {errors} from 'appium/driver.js';
 import fontoxpath from 'fontoxpath';
 
-import {viewPredicate} from '../../lib/elements.js';
-import {Hierarchy, keyOf, pairViews, sameKey, type Frame, type ViewKey} from '../../lib/hierarchy.js';
+import {viewPredicate} from '../../../lib/elements.js';
+import {Hierarchy} from '../../../lib/hierarchy/index.js';
+import {sameKey} from '../../../lib/matching/view-key.js';
 
 /** Hierarchy text as Detox writes it: the children of the root, one tag per line, values not escaped. */
 const detox = (...tags: string[]) =>
   `<?xml version="1.0" encoding="utf-8"?>\n<ViewHierarchy>\n${tags.join('\n')}\n</ViewHierarchy>`;
-const frame = (x: number, y: number, width = 1, height = 1): Frame => ({x, y, width, height});
-const key = (className: string, id = '', label = '', at = frame(0, 0)): ViewKey => ({className, id, label, frame: at});
 
 describe('Hierarchy', () => {
   it('lists the views with the position of each in the coordinates of the root', () => {
@@ -125,12 +124,29 @@ describe('Hierarchy', () => {
     );
   });
 
+  it('reads text that looks like tags when it does not have the layout of Detox', async () => {
+    const text = '<a href="x">\n<b>hi</b></a>\n" />\n<UIButton id="pay" />';
+    const hierarchy = Hierarchy.parse(
+      detox(
+        ` <UITextView alpha="1.0" class="UITextView" height="9" text="${text}" width="9" x="0" y="0">`,
+        '  <UIButton alpha="1.0" class="UIButton" height="1" id="ok" width="1" x="0" y="0" />',
+        ' </UITextView>',
+      ),
+    );
+    assert.deepEqual(
+      hierarchy.views.map((view) => view.className),
+      ['UITextView', 'UIButton'],
+    );
+    assert.equal((await hierarchy.select("//UITextView[contains(@text, '<b>hi</b>')]")).length, 1);
+    assert.equal((await hierarchy.select("//UIButton[@id='pay']")).length, 0);
+  });
+
   it('keeps the page of a web view as text', async () => {
     const html = '<html><!-- a > <b c="d --><p>]]></p></html>';
     const hierarchy = Hierarchy.parse(
       detox(
         ' <WKWebView alpha="1.0" class="WKWebView" height="9" width="9" x="0" y="0">',
-        `  \t<![CDATA[${html}]]>`,
+        ` \t<![CDATA[${html}]]>`,
         ' </WKWebView>',
         ' <UIButton alpha="1.0" class="UIButton" height="1" id="after" width="1" x="0" y="0" />',
       ),
@@ -175,17 +191,7 @@ describe('Hierarchy', () => {
     }
   });
 
-  it('tells the views of a Swift app from Detox despite the module, and matches them by id when it can', () => {
-    assert.ok(sameKey(key('CheckoutButton'), key('MyApp.CheckoutButton')));
-    assert.ok(sameKey(key('Box<Item>'), key('MyApp.Box<Item>')));
-    assert.ok(!sameKey(key('CheckoutButton'), key('MyApp.OtherButton')));
-    assert.ok(!sameKey(key('A', '', '', frame(0, 0)), key('A', '', '', frame(5, 0))));
-    // Detox's sizes are cut to whole numbers as the XML's are: 201.33 is 201, not 200
-    assert.deepEqual(
-      keyOf({className: 'A', elementFrame: {x: 0, y: 0, width: 201.33, height: 60.9}})?.frame,
-      frame(0, 0, 201, 60),
-    );
-    assert.ok(!sameKey(key('A', '', '', frame(0, 0, 200, 60)), key('A', '', '', frame(0, 0, 201, 60))));
+  it('builds the matcher of a view from its id, its class and the view it keeps to', () => {
     assert.deepEqual(viewPredicate('A', 'save'), {type: 'id', value: 'save', isRegex: false});
     assert.deepEqual(viewPredicate('A', ''), {type: 'type', value: 'A'});
     assert.deepEqual(viewPredicate('A', 'save', 'card'), {
@@ -202,47 +208,5 @@ describe('Hierarchy', () => {
         {type: 'ancestor', predicate: {type: 'id', value: 'card', isRegex: false}},
       ],
     });
-  });
-});
-
-describe('pairViews', () => {
-  const [first, second] = Hierarchy.parse(
-    detox(
-      ' <V alpha="1.0" class="V" height="1" width="1" x="0" y="0" />',
-      ' <V alpha="1.0" class="V" height="1" width="1" x="0" y="50" />',
-    ),
-  ).views;
-
-  it('pairs views that one shift puts onto Detox positions, whatever the order', () => {
-    const pairs = pairViews([first, second], [frame(0, 250), frame(0, 200)]);
-    assert.deepEqual([pairs?.get(first), pairs?.get(second)], [1, 0]);
-  });
-
-  it('gives up when no shift fits or several do', () => {
-    assert.equal(pairViews([first, second], [frame(0, 200), frame(0, 400)]), undefined);
-    assert.equal(pairViews([first, first], [frame(0, 0), frame(0, 0)]), undefined);
-    assert.equal(pairViews([first], []), undefined);
-  });
-
-  it('gives up when the shift leaves two views with the same two positions', () => {
-    const rows = Hierarchy.parse(
-      detox(
-        ' <V alpha="1.0" class="V" height="1" width="1" x="0" y="100" />',
-        ' <V alpha="1.0" class="V" height="1" width="1" x="0" y="200" />',
-        ' <V alpha="1.0" class="V" height="1" width="1" x="0" y="200" />',
-      ),
-    ).views;
-    // The first view fixes the shift, but which of the other two is which is a guess
-    assert.equal(pairViews(rows, [frame(0, 100), frame(0, 200), frame(0, 200)]), undefined);
-  });
-
-  it('pairs many look-alikes', () => {
-    const rows = Array.from(
-      {length: 600},
-      (_, i) => ` <V alpha="1.0" class="V" height="1" width="1" x="0" y="${i * 10}" />`,
-    );
-    const {views} = Hierarchy.parse(detox(...rows));
-    const pairs = pairViews(views, views.map((view) => frame(view.origin.x + 7, view.origin.y + 100)).reverse());
-    assert.equal(pairs?.get(views[0]), 599);
   });
 });

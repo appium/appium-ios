@@ -169,6 +169,49 @@ describe('DetoxXcuitestPlugin XPath', () => {
     await assert.rejects(all('//UIStackView'), errors.UnsupportedOperationError);
   });
 
+  it('refuses expressions that could build huge sequences instead of running them', async () => {
+    for (const xpath of [
+      '//*[some $i in 1 to 100000000 satisfies $i = -1]',
+      '//*[reverse(1 to 200000000)[1] = 0]',
+      '//*[count(for $a in //*, $b in //* return $a) > 1]',
+      '//*[array:size(array:join((1, 2))) = 2]',
+    ]) {
+      await assert.rejects(all(xpath), errors.InvalidSelectorError, xpath);
+    }
+    assert.equal(
+      (await all("//UITableViewCell[contains(@label, 'Row') and xs:integer(string-length(@id)) > 1]")).length,
+      2,
+    );
+  });
+
+  it('waits for look-alikes that cannot be told apart yet to settle', async () => {
+    const twin = {type: 'UIStackView', elementFrame: frame(0, 0, 10, 10), frame: frame(0, 500, 10, 10)};
+    elements.push({identifier: 'twin', ...twin}, {identifier: 'twin', ...twin});
+    setTimeout(() => elements.pop(), 300);
+    try {
+      driver.implicitWaitMs = 3000;
+      assert.equal((await all('//UIStackView')).length, 1);
+    } finally {
+      driver.implicitWaitMs = 0;
+    }
+  });
+
+  it('tells a gone parent from one that the hierarchy does not show as Detox does', async () => {
+    elements.push({
+      identifier: 'tilted',
+      type: 'UIView',
+      within: 'list',
+      elementFrame: frame(0, 300, 50, 20),
+      frame: frame(0, 400, 50, 20),
+      xmlFrame: frame(0, 300, 40, 20),
+    });
+    const tilted = await plugin.findElement(noNext, driver, 'id', 'tilted');
+    await assert.rejects(
+      plugin.findElementsFromElement(noNext, driver, 'xpath', './/*', idOf(tilted)),
+      errors.UnsupportedOperationError,
+    );
+  });
+
   describe('against how Detox matches', () => {
     let app: FakeApp;
     const matchers = () =>
@@ -217,6 +260,19 @@ describe('DetoxXcuitestPlugin XPath', () => {
         frame: frame(0, 400, 5, 5),
       });
       assert.deepEqual(await all('//Plain'), []);
+    });
+
+    it('finds a view by id although Detox names its class by the mangled Swift name', async () => {
+      elements.push({
+        within: 'list',
+        identifier: 'generic',
+        type: '_TtGC5MyApp3GenSi_',
+        xmlClass: 'Gen<Int>',
+        elementFrame: frame(0, 300, 50, 20),
+        frame: frame(0, 300, 50, 20),
+      });
+      const [view] = await all("//*[@id='generic']");
+      assert.deepEqual(await plugin.findElementsFromElement(noNext, driver, 'xpath', './/*', view), []);
     });
 
     it('narrows the match of a view without an id to what is inside a view with a unique id', async () => {

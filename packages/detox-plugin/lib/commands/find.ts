@@ -11,10 +11,10 @@ import {
   locatorToPredicate,
   matchesInvocation,
 } from '../elements.js';
-import type {ViewNode} from '../hierarchy.js';
+import {Hierarchy, type ViewNode} from '../hierarchy/index.js';
+import {type Matches, toRefs, viewOfElement} from '../matching/index.js';
 import type {DetoxXcuitestPlugin} from '../plugin.js';
 import type {Next} from '../types.js';
-import {type Matches, toRefs, viewOfElement} from '../view-matching.js';
 
 /** Pause between two polls while waiting for an element (implicit wait). */
 const POLL_INTERVAL_MS = 200;
@@ -185,30 +185,34 @@ async function locateByXpath(
   let refs: ElementRef[] = [];
   // Why nothing was found although views were selected: the app and its XML may still settle within the wait
   let problem: Error | undefined;
+  // The last XML that selected nothing: while it does not change, the expression is not evaluated again
+  let empty: {xml: string; hierarchy: Hierarchy; context?: number} | undefined;
   await waitForCondition(
     async () => {
-      const hierarchy = await plugin._viewHierarchy();
+      const xml = await plugin._viewHierarchyXml();
+      const hierarchy = empty?.xml === xml ? empty.hierarchy : Hierarchy.parse(xml);
       let context: ViewNode | undefined;
       if (parentId !== undefined) {
         const parent = plugin._elements.require(parentId);
         const answer = await plugin._invoke(actionInvocation(parent, 'getAttributes'), {element: true});
-        context = await viewOfElement(
+        const found = await viewOfElement(
           hierarchy,
           parent.predicate,
           Array.isArray(answer.elements) ? (answer.elements[0] ?? {}) : answer,
           matches,
         );
-        if (!context) {
-          problem = new errors.StaleElementReferenceError();
+        if (found instanceof Error) {
+          problem = found;
           return false;
         }
+        context = found;
       }
-      ({refs, problem} = await toRefs(
-        hierarchy,
-        await hierarchy.select(selector, context),
-        multiple ? Infinity : 1,
-        matches,
-      ));
+      if (empty?.xml === xml && empty.context === context?.index) {
+        return false;
+      }
+      const views = await hierarchy.select(selector, context);
+      empty = views.length === 0 ? {xml, hierarchy, context: context?.index} : undefined;
+      ({refs, problem} = await toRefs(hierarchy, views, multiple ? Infinity : 1, matches));
       return refs.length > 0;
     },
     {waitMs: (driver as {implicitWaitMs?: number}).implicitWaitMs ?? 0, intervalMs: POLL_INTERVAL_MS},

@@ -10,7 +10,7 @@ import {ElementRegistry} from './elements.js';
 import {toW3CError} from './error-mapping.js';
 import {DetoxConnectTimeoutError} from './errors.js';
 import {resolveFramework} from './framework.js';
-import {Hierarchy} from './hierarchy.js';
+import {Hierarchy} from './hierarchy/index.js';
 import {appDataContainer, isSimulatorUdid} from './simulator.js';
 import type {Next} from './types.js';
 

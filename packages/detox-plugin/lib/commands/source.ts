@@ -1,4 +1,4 @@
-import {Hierarchy} from '../hierarchy.js';
+import {Hierarchy} from '../hierarchy/index.js';
 import type {DetoxXcuitestPlugin} from '../plugin.js';
 import type {Next} from '../types.js';
 
