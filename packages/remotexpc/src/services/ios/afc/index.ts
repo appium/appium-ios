@@ -1,3 +1,4 @@
+import {once} from 'node:events';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import type net from 'node:net';
@@ -9,6 +10,7 @@ import picomatch from 'picomatch';
 
 import {getLogger} from '../../../lib/logger.js';
 import {type ServiceTransport, TUNNEL_TRANSPORT, UsbmuxServiceTransport} from '../../../lib/service-transport/index.js';
+import {watchStreamUntilConsumed} from '../../../lib/stream-watch.js';
 import {DEFAULT_TUNNEL_SERVICE_WAIT_MS, resolveTunnelService} from '../../../lib/tunnel/tunnel-service-resolver.js';
 import type {BaseServiceOptions} from '../base-service.js';
 import {
@@ -301,14 +303,35 @@ export class AfcService {
     return stream;
   }
 
+  /**
+   * Write the contents of a readable stream to a file on the device.
+   *
+   * The stream is watched from the start of this call until the write takes it over, so a
+   * source that fails while the remote file is being opened rejects this call instead of
+   * raising an unhandled 'error' event. On any failure the stream is destroyed and stays
+   * watched until it has closed, because a source destroyed before it finished opening
+   * reports its failure afterwards. A failure after the remote file was opened also attempts
+   * to remove the incomplete remote file; a removal that fails is ignored.
+   *
+   * @param filePath - Remote destination path on the device
+   * @param stream - Source of the bytes to write
+   */
   async writeFromStream(filePath: string, stream: Readable): Promise<void> {
     log.debug(`Writing stream to file: ${filePath}`);
-    const handle = await this.fopen(filePath, 'w');
-    const writeStream = this.createWriteStream(handle);
+    const claimStream = watchStreamUntilConsumed(stream);
+    let handle: bigint;
     try {
-      await pipeline(stream, writeStream);
+      handle = await this.fopen(filePath, 'w');
+    } catch (error) {
+      stream.destroy();
+      throw error;
+    }
+    try {
+      claimStream();
+      await pipeline(stream, this.createWriteStream(handle));
       log.debug(`Successfully wrote file: ${filePath}`);
     } catch (error) {
+      stream.destroy();
       await this.rmSingle(filePath, true);
       throw error;
     } finally {
@@ -475,11 +498,23 @@ export class AfcService {
     }
   }
 
+  /**
+   * Push a local file to the device.
+   *
+   * The local file is opened before the device is asked for anything, so a source that
+   * cannot be opened (missing, or not permitted) rejects without creating or truncating the
+   * destination. A source that opens but cannot be read, such as a directory, fails later:
+   * the destination is opened first and its removal is attempted afterwards.
+   *
+   * @param localSrc - Local path of the file to push
+   * @param remoteDst - Remote destination path on the device
+   */
   async push(localSrc: string, remoteDst: string): Promise<void> {
     log.debug(`Pushing file from '${localSrc}' to '${remoteDst}'`);
     const readStream = fs.createReadStream(localSrc, {
       highWaterMark: MAXIMUM_WRITE_SIZE,
     });
+    await once(readStream, 'open');
     await this.writeFromStream(remoteDst, readStream);
     log.debug(`Successfully pushed file to '${remoteDst}'`);
   }

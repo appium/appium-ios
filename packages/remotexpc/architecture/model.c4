@@ -6,8 +6,8 @@
 model {
   appium-ios-remotexpc = container 'appium-ios-remotexpc' {
     util = component 'util' {
-      description 'Logger, error formatting, dictionary and background-task helpers, shared constants.'
-      metadata { paths ['src/lib/logger.ts', 'src/lib/format-error.ts', 'src/lib/dictionary.ts', 'src/lib/background.ts', 'src/constants.ts'] }
+      description 'Logger, error formatting, dictionary, background-task and stream helpers, shared constants.'
+      metadata { paths ['src/lib/logger.ts', 'src/lib/format-error.ts', 'src/lib/dictionary.ts', 'src/lib/background.ts', 'src/lib/stream-watch.ts', 'src/constants.ts'] }
     }
     types = component 'types' {
       description 'Foundation types: plist, XPC, tunnel registry and lockdown info. Depends on nothing.'
