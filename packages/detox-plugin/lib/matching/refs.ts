@@ -46,7 +46,7 @@ export async function toRefs(
     // Views that look the same share a group; they are the same up to a rounding of the position
     const name = [JSON.stringify(target.predicate), target.anchor?.index, target.view.className, shapeOf(target.view)];
     const group = await memo(groups, `${name.join('|')}|${target.view.frame.x},${target.view.frame.y}`, () =>
-      groupOf(target, lookups, twins),
+      groupOf(target, hierarchy, lookups, twins),
     );
     const outcome = refOf(target, group);
     if (outcome instanceof Error) {
@@ -76,15 +76,17 @@ export async function viewOfElement(
     throw new errors.UnknownError('Detox did not report the class and frame of the element');
   }
   const anchor = anchorOf(hierarchy, predicate);
+  // A unique id names the view, whatever Detox calls its class (a mangled name, or the name an `@objc` class has for Objective-C)
+  const anyClass = key.id !== '' && hierarchy.isUniqueId(key.id);
   const found = (await matches(anchor ? predicate : viewPredicate(key.className, key.id))).filter((match) => {
     const own = keyOf(match);
-    return own !== undefined && sameKey(own, key);
+    return own !== undefined && sameKey(own, key, anyClass);
   });
   const mine = found.findIndex((match) => match.layer === attrs.layer);
   if (mine < 0) {
     return new errors.StaleElementReferenceError();
   }
-  const twins = new Twins(hierarchy).of(key, anchor);
+  const twins = new Twins(hierarchy).of(key, anyClass, anchor);
   const cannot = (reason: string) =>
     new errors.UnsupportedOperationError(`Cannot search inside the element: ${reason}`);
   if (twins.length !== found.length) {
@@ -106,12 +108,18 @@ function targetOf(hierarchy: Hierarchy, view: ViewNode): Target {
   return {view, anchor, predicate: viewPredicate(view.className, view.id, anchor?.id)};
 }
 
-async function groupOf({view, anchor, predicate}: Target, lookups: Lookups, twins: Twins): Promise<Group | undefined> {
-  const found = await lookups.like(predicate, view);
+async function groupOf(
+  {view, anchor, predicate}: Target,
+  hierarchy: Hierarchy,
+  lookups: Lookups,
+  twins: Twins,
+): Promise<Group | undefined> {
+  const anyClass = view.id !== '' && hierarchy.isUniqueId(view.id);
+  const found = await lookups.like(predicate, view, anyClass);
   if (found.length === 0) {
     return undefined;
   }
-  const group = twins.of(view, anchor);
+  const group = twins.of(view, anyClass, anchor);
   return {
     found,
     twins: group,

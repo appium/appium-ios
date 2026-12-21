@@ -27,8 +27,7 @@ const ALLOWED_FUNCTIONS = new Set(
 );
 
 /**
- * Rejects what could exhaust the memory of the Appium server, where XPath runs: without it, sequences stay as long as the
- * screen has views times the length of the expression.
+ * Rejects what builds huge sequences in the Appium server, where XPath runs; it is no limit (nested paths still multiply).
  * @throws {errors.InvalidSelectorError} If the expression uses what is not supported
  */
 export function assertSupported(expression: string): void {
@@ -41,8 +40,9 @@ export function assertSupported(expression: string): void {
       {language: evaluateXPath.XPATH_3_1_LANGUAGE},
       AST_DOCUMENT as unknown as Document,
     ) as unknown as Element;
-  } catch {
-    return; // Evaluating reports the syntax error
+  } catch (err) {
+    // Also what the parser cannot take (a deep nesting overflows its stack), which the evaluator might still run
+    throw new errors.InvalidSelectorError(`Invalid XPath '${expression.slice(0, 200)}': ${(err as Error).message}`);
   }
   const reject = (what: string) =>
     new errors.InvalidSelectorError(`The XPath '${expression}' uses ${what}, which the DETOX context does not support`);

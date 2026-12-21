@@ -33,6 +33,8 @@ describe('sameKey', () => {
     assert.ok(sameKey(key('Gen<Int>'), key('_TtGC5MyApp3GenSi_')));
     assert.ok(sameKey(key('_TtC5MyApp6Nested'), key('Nested')));
     assert.ok(!sameKey(key('Gen<Int>', 'a'), key('_TtGC5MyApp3GenSi_', 'b')));
+    assert.ok(!sameKey(key('UIImageView'), key('_TtC5MyApp7Overlay')));
+    assert.ok(sameKey(key('UIImageView'), key('_TtC5MyApp7Overlay'), true));
   });
 });
 

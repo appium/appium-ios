@@ -185,12 +185,13 @@ async function locateByXpath(
   let refs: ElementRef[] = [];
   // Why nothing was found although views were selected: the app and its XML may still settle within the wait
   let problem: Error | undefined;
-  // The last XML that selected nothing: while it does not change, the expression is not evaluated again
-  let empty: {xml: string; hierarchy: Hierarchy; context?: number} | undefined;
+  // The last XML and what the expression selected in it: while the XML does not change, it is neither parsed nor evaluated again
+  let last: {xml: string; hierarchy: Hierarchy; context?: number; views: ViewNode[]} | undefined;
   await waitForCondition(
     async () => {
+      problem = undefined;
       const xml = await plugin._viewHierarchyXml();
-      const hierarchy = empty?.xml === xml ? empty.hierarchy : Hierarchy.parse(xml);
+      const hierarchy = last?.xml === xml ? last.hierarchy : Hierarchy.parse(xml);
       let context: ViewNode | undefined;
       if (parentId !== undefined) {
         const parent = plugin._elements.require(parentId);
@@ -207,11 +208,9 @@ async function locateByXpath(
         }
         context = found;
       }
-      if (empty?.xml === xml && empty.context === context?.index) {
-        return false;
-      }
-      const views = await hierarchy.select(selector, context);
-      empty = views.length === 0 ? {xml, hierarchy, context: context?.index} : undefined;
+      const views =
+        last?.xml === xml && last.context === context?.index ? last.views : await hierarchy.select(selector, context);
+      last = {xml, hierarchy, context: context?.index, views};
       ({refs, problem} = await toRefs(hierarchy, views, multiple ? Infinity : 1, matches));
       return refs.length > 0;
     },

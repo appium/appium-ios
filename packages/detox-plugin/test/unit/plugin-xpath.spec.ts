@@ -275,6 +275,18 @@ describe('DetoxXcuitestPlugin XPath', () => {
       assert.deepEqual(await plugin.findElementsFromElement(noNext, driver, 'xpath', './/*', view), []);
     });
 
+    it('finds a view by its unique id although Objective-C names its class differently', async () => {
+      elements.push({
+        within: 'list',
+        identifier: 'screen',
+        type: 'RNSScreenView',
+        xmlClass: 'ScreenView',
+        elementFrame: frame(0, 300, 50, 20),
+        frame: frame(0, 300, 50, 20),
+      });
+      assert.equal((await all("//*[@id='screen']")).length, 1);
+    });
+
     it('narrows the match of a view without an id to what is inside a view with a unique id', async () => {
       assert.equal((await all('//UIButton')).length, 2);
       assert.ok(matchers().some((matcher) => matcher.includes('"type":"ancestor"') && matcher.includes('cell-1')));

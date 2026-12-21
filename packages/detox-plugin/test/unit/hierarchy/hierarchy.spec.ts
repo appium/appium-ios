@@ -141,6 +141,21 @@ describe('Hierarchy', () => {
     assert.equal((await hierarchy.select("//UIButton[@id='pay']")).length, 0);
   });
 
+  it('does not take text that names attributes Detox does not write for the next attribute', async () => {
+    const hierarchy = Hierarchy.parse(
+      detox(
+        ' <UITextView alpha="1.0" class="UITextView" height="9" text="<a class="x" title="y">" width="9" x="0" y="0" />',
+      ),
+    );
+    assert.equal((await hierarchy.select('//UITextView[contains(@text, \'title="y"\')]')).length, 1);
+  });
+
+  it('refuses an expression the parser cannot take instead of running it unchecked', async () => {
+    const hierarchy = Hierarchy.parse(detox(' <UIView alpha="1.0" class="UIView" height="5" width="5" x="0" y="0" />'));
+    const nested = `//*[${'false() or '.repeat(20000)}reverse(1 to 200000000)[1] = 0]`;
+    await assert.rejects(hierarchy.select(nested), errors.InvalidSelectorError);
+  });
+
   it('keeps the page of a web view as text', async () => {
     const html = '<html><!-- a > <b c="d --><p>]]></p></html>';
     const hierarchy = Hierarchy.parse(

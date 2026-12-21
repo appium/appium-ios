@@ -10,7 +10,6 @@ import {ElementRegistry} from './elements.js';
 import {toW3CError} from './error-mapping.js';
 import {DetoxConnectTimeoutError} from './errors.js';
 import {resolveFramework} from './framework.js';
-import {Hierarchy} from './hierarchy/index.js';
 import {appDataContainer, isSimulatorUdid} from './simulator.js';
 import type {Next} from './types.js';
 
@@ -215,14 +214,6 @@ export class DetoxXcuitestPlugin extends BasePlugin {
   async _viewHierarchyXml(): Promise<string> {
     const res = await (await this._activeDetox()).send('generateViewHierarchyXml', {shouldInjectTestIds: false});
     return String(res.params?.viewHierarchy ?? '');
-  }
-
-  /**
-   * Detox's view hierarchy, which is what XPath runs on.
-   * @internal For the command mixins.
-   */
-  async _viewHierarchy(): Promise<Hierarchy> {
-    return Hierarchy.parse(await this._viewHierarchyXml());
   }
 
   private async stopDetox(): Promise<void> {

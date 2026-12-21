@@ -34,17 +34,18 @@ of the parent that appears later is not noticed.
 
 Detox has no XPath, so the plugin takes Detox's view hierarchy (the page source), evaluates the expression on it (XPath 3.1, with
 [fontoxpath](https://github.com/FontoXML/fontoxpath)) and finds the Detox element for each selected view. The expression must
-select elements, and no more of them than the screen has views. To keep a request from exhausting the memory of the Appium
+select elements, and no more of them than the screen has views. To make it harder for a request to exhaust the memory of the Appium
 server, ranges (`1 to 9`), `for`/`let` expressions, `!`, inline functions, function references and every function other than the
 common ones for text, numbers and sequences (`contains`, `starts-with`, `matches`, `count`, `string-length`, `not`, `xs:` constructors and
-the like) are refused as `invalid selector`.
+the like) are refused as `invalid selector`, and so is an expression too deeply nested to be checked. This is a guard, not a limit: an expression can still use a lot of memory or time (nested path steps, repeated `replace`, a regular expression that backtracks), and no single request is stopped.
 
 Detox's own XML is not well-formed (Swift types such as `Hosting<A, B>` as names, values that are not escaped), so the plugin
 reads it by its layout and writes well-formed XML again: that is the page source, and the document XPath runs on. There is no space between the elements, so a parser that reads the page source finds the same nodes. A character that XML 1.0 forbids (a form feed, say) becomes U+FFFD there. A name has every character
 other than letters, digits, `_`, `.` and `-` replaced by `_` (`Hosting_A__B_`), and `@class` keeps the original text. Values are
 as the app has them, new lines included. A value is told from the next attribute by the layout alone: where Detox puts
-the indentation, a quote followed by the end of the tag and a new line ends the value. Text that imitates exactly that (`" />`, a
-new line, the indentation of a view and `<`) is cut short, and can make up a view.
+the indentation, a quote followed by the end of the tag and a new line ends the value, and so does a quote followed by one of the
+attributes Detox writes that comes later in its order. Text that imitates exactly that (`" />`, a new line, the indentation of a
+view and `<`, or ` tag="x"`) is cut short, and can make up a view or an attribute.
 
 The attributes are the ones Detox writes: `class`, `id` (the `testID`), `label`, `value`, `text`, `tag`, `x`, `y`, `width`,
 `height`, `alpha`, `visibility` and `focused`. An attribute with an empty value is left out, and `text` is only written for
@@ -56,7 +57,7 @@ whole points and relative to the superview. `visibility` only says that the view
 Searching inside an element evaluates the expression with that element as the context node (`.//UIButton`), and the element
 itself is not returned. An element that is gone is `stale element reference`; one that the XML shows differently than Detox (a transformed view) is `unsupported operation`. XPath needs no unique parent, unlike the other strategies.
 
-A view of the XML is told from Detox's by its class (the module of a Swift class is ignored, and a mangled name `_Tt…`, which Detox gives to nested, private and generic classes, matches any class), `id`, `label`, size (the XML has
+A view of the XML is told from Detox's by its class (the module of a Swift class is ignored, and a mangled name `_Tt…`, which Detox gives to nested, private and generic classes, matches the class it holds; a unique id names the view whatever its class, so a Swift class that an `@objc` name changes for Objective-C is found by its id), `id`, `label`, size (the XML has
 whole numbers, Detox's are cut to them) and position to a point. The matcher is the `id` alone when the view has a unique one, so a React Native
 text label cannot hide it and its Swift class needs no module. Without an id, or with an id that other views have too, it is
 the class or the id narrowed to the views inside the nearest view with a unique id (each scroll view has its own offset). Views that
