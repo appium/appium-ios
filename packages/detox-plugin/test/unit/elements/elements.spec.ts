@@ -71,18 +71,36 @@ describe('ElementRegistry', () => {
     assert.ok((registry as unknown as {entries: {calculatedSize: number}}).entries.calculatedSize <= 300);
   });
 
-  it('keeps the ids of one response together, or refuses it', () => {
-    const registry = new ElementRegistry({maxElements: 3, maxChars: 300, maxMatcherChars: 200});
+  it('keeps the ids of one response together, without a warning', () => {
+    const warnings: string[] = [];
+    const registry = new ElementRegistry({maxElements: 3, warn: (message) => warnings.push(message)});
     const ids = registry.addAll([0, 1, 2].map((index) => byId('a', index)));
     assert.deepEqual(
       ids.map((id) => registry.get(id)?.index),
       [0, 1, 2],
     );
-    assert.throws(() => registry.addAll([0, 1, 2, 3].map((index) => byId('a', index))), /more than the 3/);
-    assert.throws(
-      () => registry.addAll([0, 1, 2].map((index) => byId('x'.repeat(80), index))),
-      /more than the 3 \(300\)/,
+    assert.deepEqual(warnings, []);
+  });
+
+  it('warns about too many elements in one response and remembers the first ones', () => {
+    const warnings: string[] = [];
+    const registry = new ElementRegistry({maxElements: 3, warn: (message) => warnings.push(message)});
+    const ids = registry.addAll([0, 1, 2, 3].map((index) => byId('a', index)));
+    assert.deepEqual(
+      ids.map((id) => registry.get(id)?.index),
+      [0, 1, 2, undefined],
     );
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0], /more than the 3/);
+  });
+
+  it('warns when the matchers of one response are too large together', () => {
+    const warnings: string[] = [];
+    const registry = new ElementRegistry({maxChars: 300, warn: (message) => warnings.push(message)});
+    const ids = registry.addAll([0, 1, 2].map((index) => byId('x'.repeat(80), index)));
+    assert.ok(registry.get(ids[0]));
+    assert.equal(registry.get(ids[2]), undefined);
+    assert.equal(warnings.length, 1);
   });
 
   it('refuses a matcher that is too large to remember, instead of issuing an id that does not resolve', () => {
