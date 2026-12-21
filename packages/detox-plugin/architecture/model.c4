@@ -12,7 +12,7 @@ model {
       metadata { paths 'lib/constants.ts' }
     }
     launch = component 'launch' {
-      description 'Getting Detox into the app: `appium:detox` parsing and merging of the launch arguments, the bundled Detox.framework binary to inject, and the simulator check.'
+      description 'Getting Detox into the app: `appium:detox` parsing and merging of the launch arguments, the bundled Detox.framework binary to inject, and what is asked of the simulator (whether a udid is one, the data container of an app).'
       metadata { paths 'lib/launch/**' }
     }
     session = component 'session' {
