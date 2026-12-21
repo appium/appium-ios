@@ -1156,6 +1156,36 @@ describe('CoreDeviceFileService', function () {
       assert.deepStrictEqual(proposals(service), []);
     });
 
+    it('handles a late source error even when validation rejects the push', async function () {
+      const service = newService();
+      for (const [target, options, message] of [
+        ['tmp/x.txt', {}, /size of the data to push/],
+        ['tmp/x.txt', {size: -1}, /size of the data to push/],
+        ['tmp/x.txt', {size: 1, permissions: 0}, /permissions of a pushed file/],
+        ['tmp/x.txt', {size: 1, modifiedAt: new Date(0)}, /modification time of a pushed file/],
+        ['tmp/', {size: 1}, /must be a file path/],
+        ['x.txt', {size: 1}, /Access restricted/],
+      ] as const) {
+        const source = fs.createReadStream(path.join(tmpDir, 'missing.bin'));
+        const closed = waitForClose(source);
+        await assert.rejects(service.push(source, target, options), {name: 'TypeError', message});
+        await closed;
+        assert.strictEqual(source.listenerCount('error'), 0);
+      }
+      assert.strictEqual(service.fake.sent.length, 0);
+    });
+
+    it('lets the caller correct invalid options and retry with the same stream', async function () {
+      const service = newService();
+      const payload = Buffer.from('retry');
+      const source = Readable.from([payload]);
+      await assert.rejects(service.push(source, 'tmp/x.txt'), /size of the data to push/);
+      await assert.rejects(service.push(source, 'tmp/x.txt', {size: -1}), /size of the data to push/);
+      assert.strictEqual(source.listenerCount('error'), 1);
+      await service.push(source, 'tmp/x.txt', {size: payload.length});
+      assert.deepStrictEqual(received.data, payload);
+    });
+
     it('rejects with the source error when a source stream fails while the data channel is opening', async function () {
       const service = newService();
       const source = fs.createReadStream(path.join(tmpDir, 'missing.bin'));

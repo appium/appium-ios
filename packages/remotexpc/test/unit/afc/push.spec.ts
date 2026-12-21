@@ -75,6 +75,12 @@ describe('AfcService uploads', function () {
       assert.deepStrictEqual(sent, []);
     });
 
+    it('should reject a local directory without opening the destination', async function () {
+      const {service, sent} = createService(async () => OPENED);
+      await assert.rejects(service.push(tmpDir, REMOTE_DST), {code: 'EISDIR'});
+      assert.deepStrictEqual(sent, []);
+    });
+
     it('should write the local file contents to the destination', async function () {
       const {service, sent, written} = createService(async () => OPENED);
       await service.push(localSrc, REMOTE_DST);
@@ -105,14 +111,35 @@ describe('AfcService uploads', function () {
       assert.strictEqual(source.destroyed, true);
     });
 
-    it('should destroy the source and stop listening to it when the device refuses to open the destination', async function () {
+    it('should leave the source unread for a retry when the device refuses the destination', async function () {
       const source = fs.createReadStream(localSrc);
+      let refuse = true;
+      const {service, written} = createService(async () => (refuse ? REFUSED : OPENED));
+      try {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          await assert.rejects(service.writeFromStream(REMOTE_DST, source), /FILE_OPEN failed with PERM_DENIED/);
+          assert.strictEqual(source.destroyed, false);
+          assert.strictEqual(source.bytesRead, 0);
+          assert.strictEqual(source.listenerCount('error'), 1);
+        }
+        refuse = false;
+        await service.writeFromStream(REMOTE_DST, source);
+        assert.deepStrictEqual(Buffer.concat(written), CONTENT);
+      } finally {
+        source.destroy();
+      }
+    });
+
+    it('should reject a destroyed source without opening the destination', async function () {
+      const {service, sent} = createService(async () => OPENED);
+      const source = new Readable({read() {}});
       const closed = waitForClose(source);
-      const {service} = createService(async () => REFUSED);
-      await assert.rejects(service.writeFromStream(REMOTE_DST, source), /FILE_OPEN failed with PERM_DENIED/);
-      assert.strictEqual(source.destroyed, true);
+      source.destroy(new Error('queued source error'));
+      await assert.rejects(service.writeFromStream(REMOTE_DST, source), /source stream has already been destroyed/);
       await closed;
+      await assert.rejects(service.writeFromStream(REMOTE_DST, source), /source stream has already been destroyed/);
       assert.strictEqual(source.listenerCount('error'), 0);
+      assert.deepStrictEqual(sent, []);
     });
 
     it('should not leave a source failure unhandled when the device has already refused the destination', async function () {

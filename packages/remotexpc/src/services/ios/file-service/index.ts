@@ -471,6 +471,8 @@ export class CoreDeviceFileService extends CoreDeviceService {
     options: FileServicePushOptions,
     signal: AbortSignal,
   ): Promise<void> {
+    // A caller's stream may still be opening when a path or option check rejects the push.
+    const claimStream = isReadableStream(source) ? watchStreamUntilConsumed(source) : undefined;
     const {
       size: declaredSize,
       permissions,
@@ -488,7 +490,7 @@ export class CoreDeviceFileService extends CoreDeviceService {
     if (this.sessionOptions.domain === 'appDataContainer') {
       assertInWritableAppContainerDirectory(target);
     }
-    const upload = await openUploadSource(source, {size: declaredSize, permissions, modifiedAt});
+    const upload = await openUploadSource(source, {size: declaredSize, permissions, modifiedAt}, claimStream);
     const abortUpload = (): void => {
       upload.stream.destroy(signal.reason as Error);
     };
@@ -819,13 +821,13 @@ async function waitForDrain(output: Writable, signal: AbortSignal): Promise<void
 
 /**
  * Resolves what to upload: its bytes as a stream, their size and the metadata
- * of the new file. The stream is watched from here until `claimStream` hands it
- * to the transfer, so a failure or an abort while the device is being prepared
- * fails the push instead of raising an unhandled 'error' event.
+ * of the new file. Caller-supplied streams are already watched before validation.
+ * Watch streams created here until the transfer starts consuming them.
  */
 async function openUploadSource(
   source: string | Buffer | Readable,
   options: Pick<FileServicePushOptions, 'size' | 'permissions' | 'modifiedAt'>,
+  claimStream?: () => void,
 ): Promise<UploadSource> {
   assertValidPushMetadata(options);
   let stream: Readable;
@@ -862,7 +864,7 @@ async function openUploadSource(
   }
   return {
     stream,
-    claimStream: watchStreamUntilConsumed(stream),
+    claimStream: claimStream ?? watchStreamUntilConsumed(stream),
     size,
     permissions: permissions ?? DEFAULT_PUSHED_FILE_PERMISSIONS,
     modifiedAtSeconds: Math.floor((modifiedAt ?? new Date()).getTime() / 1000),

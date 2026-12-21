@@ -1,4 +1,3 @@
-import {once} from 'node:events';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import type net from 'node:net';
@@ -306,26 +305,22 @@ export class AfcService {
   /**
    * Write the contents of a readable stream to a file on the device.
    *
-   * The stream is watched from the start of this call until the write takes it over, so a
-   * source that fails while the remote file is being opened rejects this call instead of
-   * raising an unhandled 'error' event. On any failure the stream is destroyed and stays
-   * watched until it has closed, because a source destroyed before it finished opening
-   * reports its failure afterwards. A failure after the remote file was opened also attempts
-   * to remove the incomplete remote file; a removal that fails is ignored.
+   * If the device refuses to open the destination, the caller can retry with the
+   * same unread stream or destroy it. Source errors are handled while waiting
+   * for the device. A failed write destroys the source and attempts to remove
+   * the incomplete remote file.
    *
    * @param filePath - Remote destination path on the device
    * @param stream - Source of the bytes to write
+   * @throws {TypeError} If the source stream has already been destroyed.
    */
   async writeFromStream(filePath: string, stream: Readable): Promise<void> {
     log.debug(`Writing stream to file: ${filePath}`);
     const claimStream = watchStreamUntilConsumed(stream);
-    let handle: bigint;
-    try {
-      handle = await this.fopen(filePath, 'w');
-    } catch (error) {
-      stream.destroy();
-      throw error;
+    if (stream.destroyed) {
+      throw new TypeError('The source stream has already been destroyed');
     }
+    const handle = await this.fopen(filePath, 'w');
     try {
       claimStream();
       await pipeline(stream, this.createWriteStream(handle));
@@ -501,21 +496,27 @@ export class AfcService {
   /**
    * Push a local file to the device.
    *
-   * The local file is opened before the device is asked for anything, so a source that
-   * cannot be opened (missing, or not permitted) rejects without creating or truncating the
-   * destination. A source that opens but cannot be read, such as a directory, fails later:
-   * the destination is opened first and its removal is attempted afterwards.
+   * The local file is opened and checked before contacting the device. A directory
+   * or a source that cannot be opened leaves the destination untouched.
    *
    * @param localSrc - Local path of the file to push
    * @param remoteDst - Remote destination path on the device
+   * @throws {Error} With code `EISDIR` if `localSrc` is a directory.
    */
   async push(localSrc: string, remoteDst: string): Promise<void> {
     log.debug(`Pushing file from '${localSrc}' to '${remoteDst}'`);
-    const readStream = fs.createReadStream(localSrc, {
-      highWaterMark: MAXIMUM_WRITE_SIZE,
-    });
-    await once(readStream, 'open');
-    await this.writeFromStream(remoteDst, readStream);
+    const file = await fsp.open(localSrc, 'r');
+    try {
+      if ((await file.stat()).isDirectory()) {
+        throw Object.assign(new Error(`EISDIR: illegal operation on a directory, open '${localSrc}'`), {
+          code: 'EISDIR',
+        });
+      }
+      const stream = file.createReadStream({highWaterMark: MAXIMUM_WRITE_SIZE, autoClose: false});
+      await this.writeFromStream(remoteDst, stream);
+    } finally {
+      await file.close();
+    }
     log.debug(`Successfully pushed file to '${remoteDst}'`);
   }
 

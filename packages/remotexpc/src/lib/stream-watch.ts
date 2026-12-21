@@ -1,4 +1,8 @@
-import type {Readable} from 'node:stream';
+import {isErrored, type Readable} from 'node:stream';
+
+// A rejected upload can be retried with the same unread stream. Keep just one
+// listener pair until the caller retries successfully or closes the stream.
+const PENDING_CLAIMS = new WeakMap<Readable, () => void>();
 
 /**
  * Watches `stream` through a wait in which nothing else listens for its 'error' event, so a
@@ -10,20 +14,31 @@ import type {Readable} from 'node:stream';
  * since that reports its failure only afterwards.
  */
 export function watchStreamUntilConsumed(stream: Readable): () => void {
+  const pending = PENDING_CLAIMS.get(stream);
+  if (pending) {
+    return pending;
+  }
   let failure: Error | undefined;
   const onError = (error: Error): void => {
     failure ??= error;
   };
   const stopWatching = (): void => {
+    PENDING_CLAIMS.delete(stream);
     stream.off('error', onError);
     stream.off('close', stopWatching);
   };
-  stream.on('error', onError);
-  stream.once('close', stopWatching);
-  return () => {
+  const claim = (): void => {
     if (failure) {
       throw failure;
     }
     stopWatching();
   };
+  // destroy(error) can mark the stream closed before emitting the queued error.
+  // Once both events have fired, there is no future close to remove the listeners.
+  if (!stream.closed || (stream.errored && !isErrored(stream))) {
+    PENDING_CLAIMS.set(stream, claim);
+    stream.on('error', onError);
+    stream.once('close', stopWatching);
+  }
+  return claim;
 }
