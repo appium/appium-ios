@@ -73,7 +73,7 @@ export class DetoxXcuitestPlugin extends BasePlugin {
   /** @internal See {@link DetoxXcuitestPlugin._detox}. */
   _inDetoxContext = false;
   /** @internal Ids of the elements found in the `DETOX` context. */
-  readonly _elements = new ElementRegistry();
+  readonly _elements = new ElementRegistry({warn: (message) => this.log.warn(message)});
   private xpath?: XPathRunner;
   private options?: DetoxOptions;
   private readyLogin?: number;

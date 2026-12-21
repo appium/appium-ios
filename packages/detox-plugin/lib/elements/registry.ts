@@ -27,6 +27,11 @@ export interface ElementRegistryLimits {
   maxMatcherChars: number;
 }
 
+export interface ElementRegistryOptions extends Partial<ElementRegistryLimits> {
+  /** Receives warnings about ids that cannot all be remembered. */
+  warn?: (message: string) => void;
+}
+
 /** Element ids handed out in the `DETOX` context, in bounded memory; cleared when the session ends. */
 export class ElementRegistry {
   private readonly entries: LRUCache<string, Entry>;
@@ -35,12 +40,15 @@ export class ElementRegistry {
   private readonly maxMatcherChars: number;
   private readonly maxElements: number;
   private readonly maxChars: number;
+  private readonly warn: (message: string) => void;
 
   constructor({
     maxElements = MAX_REGISTERED_ELEMENTS,
     maxChars = MAX_REGISTERED_CHARS,
     maxMatcherChars = MAX_MATCHER_CHARS,
-  }: Partial<ElementRegistryLimits> = {}) {
+    warn = () => {},
+  }: ElementRegistryOptions = {}) {
+    this.warn = warn;
     this.maxMatcherChars = maxMatcherChars;
     this.maxElements = maxElements;
     this.maxChars = maxChars;
@@ -75,19 +83,23 @@ export class ElementRegistry {
   }
 
   /**
-   * Registers the references of one response, which all stay remembered together.
-   * @throws {errors.InvalidSelectorError} If the references are too many or too large to be remembered together
+   * Registers the references of one response. If they exceed the limits, warns and keeps only the first ones.
+   * @throws {errors.InvalidSelectorError} If a matcher is too large to remember
    */
   addAll(refs: ElementRef[]): string[] {
-    const keys = refs.map((ref) => JSON.stringify([ref.predicate, ref.index]));
-    const chars = keys.reduce((sum, key) => sum + key.length, 0);
-    if (keys.length > this.maxElements || chars > this.maxChars) {
-      throw new errors.InvalidSelectorError(
-        `The locator matches ${keys.length} elements (${chars} characters of matchers), more than the ` +
-          `${this.maxElements} (${this.maxChars}) that can be remembered at once. Narrow it down.`,
+    const chars = refs.reduce((sum, {predicate, index}) => sum + JSON.stringify([predicate, index]).length, 0);
+    if (refs.length > this.maxElements || chars > this.maxChars) {
+      this.warn(
+        `The locator matches ${refs.length} elements (${chars} characters of matchers), more than the ` +
+          `${this.maxElements} (${this.maxChars}) that can be remembered at once. ` +
+          `The ids of the last matches will not resolve; narrow the locator down.`,
       );
     }
-    return refs.map((ref) => this.add(ref));
+    // Added last to first, so that eviction drops the last matches rather than the first ones
+    return refs
+      .toReversed()
+      .map((ref) => this.add(ref))
+      .reverse();
   }
 
   /** The reference behind an id, if the id was issued by this registry and is remembered. */
