@@ -233,7 +233,10 @@ class PredicateParser {
       try {
         new RegExp(literal);
       } catch (err) {
-        this.fail(at, `Invalid regular expression '${literal}': ${(err as Error).message}`);
+        this.fail(
+          at,
+          `Invalid regular expression '${literal}': ${(err as Error).message}${literal.includes('(?i)') ? ' (use [c] for case-insensitive)' : ''}`,
+        );
       }
     }
     const plain = (operator === 'eq' || operator === 'ne') && !caseInsensitive;
@@ -327,10 +330,27 @@ function combine(type: 'and' | 'or', parts: DetoxPredicate[]): DetoxPredicate {
   };
 }
 
-/** The same matcher with the Detox `not` modifier turned on or off. */
+/**
+ * The matcher for NOT of this one. A compound is negated through its parts (De Morgan), because Detox applies `not` to a
+ * `label` inside the matcher and an outer one would not agree with `!=`; a `text` keeps its `not` outside.
+ */
 function negate(predicate: DetoxPredicate): DetoxPredicate {
   const {modifiers, ...rest} = predicate;
-  return modifiers?.includes('not') ? rest : {...rest, modifiers: ['not']};
+  if (modifiers?.includes('not')) {
+    return rest;
+  }
+  if (predicate.type === 'and' || predicate.type === 'or') {
+    const predicates: DetoxPredicate[] = predicate.predicates.map(negateInside);
+    return {type: predicate.type === 'and' ? 'or' : 'and', predicates};
+  }
+  return {...rest, modifiers: ['not']};
+}
+
+function negateInside(predicate: DetoxPredicate): DetoxPredicate {
+  // A `not` of a `text` matcher is not the complement; an `or` with a branch that matches nothing has the outer one
+  return predicate.type === 'text'
+    ? {type: 'or', predicates: [predicate, NEVER], modifiers: ['not']}
+    : negate(predicate);
 }
 
 /** Matches no value: pads an `or`, see `guardOrs`. */

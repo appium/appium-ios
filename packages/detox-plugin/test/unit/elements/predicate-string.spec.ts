@@ -60,12 +60,26 @@ describe('-detox predicate', () => {
     assert.deepEqual(parse("id != 'a'"), {...a, modifiers: ['not']});
     assert.deepEqual(parse("NOT id == 'a'"), {...a, modifiers: ['not']});
     assert.deepEqual(parse("!(id != 'a')"), a);
+    const button = {type: 'type', value: 'UIButton'};
     assert.deepEqual(parse("NOT (id == 'a' AND type == 'UIButton')"), {
-      type: 'and',
-      predicates: [a, {type: 'type', value: 'UIButton'}],
-      modifiers: ['not'],
+      type: 'or',
+      predicates: [{...a, modifiers: ['not']}, {...button, modifiers: ['not']}, never, never],
     });
     assert.deepEqual(parse("type != 'UIButton'"), {type: 'type', value: 'UIButton', modifiers: ['not']});
+  });
+
+  it('negates a compound through its parts, but a text outside', () => {
+    const not = (matcher: object) => ({...matcher, modifiers: ['not']});
+    const save = {type: 'label', value: 'Save', isRegex: false};
+    const ok = {type: 'label', value: 'OK', isRegex: false};
+    assert.deepEqual(parse("NOT label IN {'Save', 'OK'}"), {type: 'and', predicates: [not(save), not(ok)]});
+    assert.deepEqual(parse("NOT (label != 'Save' AND NOT label == 'OK')"), {type: 'or', predicates: [save, ok]});
+    const text = {type: 'text', value: 'a', isRegex: false};
+    assert.deepEqual(parse("NOT (text == 'a' OR label == 'Save')"), {
+      type: 'and',
+      predicates: [{type: 'or', predicates: [text, never], modifiers: ['not']}, not(save)],
+    });
+    assert.deepEqual(parse("NOT text == 'a'"), not(text));
   });
 
   it('turns the string operators into whole-string regexes', () => {
@@ -113,10 +127,9 @@ describe('-detox predicate', () => {
     const id = {type: 'id', value: 'a', isRegex: false};
     const button = {type: 'type', value: 'UIButton'};
     assert.deepEqual(parse("type IN {'UIButton', 'UILabel'}").predicates.slice(2), [never, never]);
-    assert.deepEqual(parse("NOT (type == 'UIButton' OR id == 'a')"), {
+    assert.deepEqual(parse("type == 'UIButton' OR id == 'a'"), {
       type: 'or',
       predicates: [button, id, never, never],
-      modifiers: ['not'],
     });
     assert.deepEqual(parse("id == 'a' AND (id == 'a' OR (id == 'a' AND type == 'UIButton'))"), {
       type: 'and',
