@@ -186,10 +186,10 @@ describe('native helpers', function () {
         const proc = Object.assign(new EventEmitter(), {stderr: new EventEmitter(), kill: sinon.stub()});
         const nativeSimctl = {spawnProcess: sinon.stub().resolves(proc)} as unknown as NativeSimctl;
 
-        const result = assert.rejects(
-          spawnAndWait(nativeSimctl, UDID, DEFAULTS_PATH),
-          /'\/usr\/bin\/defaults' timed out after 60000 ms: busy$/,
-        );
+        const result = assert.rejects(spawnAndWait(nativeSimctl, UDID, DEFAULTS_PATH), {
+          name: 'TimeoutError',
+          message: /'\/usr\/bin\/defaults' timed out after 60000 ms: busy$/,
+        });
         await clock.tickAsync(59_999);
         sinon.assert.notCalled(proc.kill);
         proc.stderr.emit('data', Buffer.from(' busy\n'));

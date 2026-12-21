@@ -139,6 +139,19 @@ describe('keychain extension', function () {
   });
 
   for (const operation of [clearKeychains, restoreKeychains]) {
+    it(`preserves the first error if reloading securityd also fails in ${operation.name}`, async function () {
+      await fs.writeFile(securitydPlist, '<plist/>');
+      sim._keychainsBackupPath = path.join(tmpRoot, 'backup.zip');
+      await fs.writeFile(sim._keychainsBackupPath, 'zip');
+      sim.isRunning.resolves(true);
+      const original = new Error('unload failed');
+      sim._native.spawnProcess.onFirstCall().rejects(original);
+      sim._native.spawnProcess.onSecondCall().rejects(new Error('load failed'));
+
+      await assert.rejects(operation.bind(sim)(), (err) => err === original);
+      sinon.assert.calledOnceWithMatch(sim.log.warn, /load failed/);
+    });
+
     it(`reloads securityd without modifying keychains if unload fails in ${operation.name}`, async function () {
       await fs.writeFile(securitydPlist, '<plist/>');
       sim._keychainsBackupPath = path.join(tmpRoot, 'backup.zip');
@@ -283,6 +296,12 @@ describe('keychain extension', function () {
         {arguments: [LAUNCHCTL_PATH, 'load', securitydPlist]},
       ]);
     });
+  });
+
+  it('propagates a standalone reload failure', async function () {
+    await fs.writeFile(securitydPlist, '<plist/>');
+    sim._native.spawnProcess.onSecondCall().rejects(new Error('load failed'));
+    await assert.rejects(clearKeychains.call(sim), /load failed/);
   });
 
   describe('clearKeychains', function () {

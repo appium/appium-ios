@@ -59,13 +59,16 @@ export async function spawnAndWait(
       throw err;
     }
     const message = `'${path}' timed out after ${GUEST_PROCESS_TIMEOUT_MS} ms${stderrSuffix()}`;
+    let cause: unknown = err;
     try {
       proc.kill('SIGKILL');
-    } catch (cause) {
+    } catch (killError) {
       // The process may have exited before its termination callback reached us.
-      throw new Error(message, {cause});
+      cause = killError;
     }
-    throw new Error(message, {cause: err});
+    const timeout = new Error(message, {cause});
+    timeout.name = 'TimeoutError';
+    throw timeout;
   } finally {
     clearTimeout(timer);
     proc.stderr.off('data', onStderr);

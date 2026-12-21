@@ -25,13 +25,15 @@ With it you can:
 
 ### Guest command timeouts
 
-Internal `defaults` and `launchctl` commands have 60 seconds to exit after the simulator
-returns a process handle. On timeout the library sends `SIGKILL` and rejects the operation.
-A slow preferences write can therefore fail session startup even if it would eventually
-have succeeded. Callers that can tolerate missing preferences can handle that error.
+The internal `spawnAndWait` helper gives `defaults` and `launchctl` commands 60 seconds
+to exit after the simulator returns a process handle. On timeout it sends `SIGKILL`
+and rejects with an error whose `name` is `TimeoutError`. A slow preferences write
+can therefore fail session startup. Callers that can tolerate missing preferences
+can check the error name.
 
-This deadline does not cover container lookup, the native spawn itself, or commands
-started through the public `spawnProcess` API.
+This deadline does not cover container lookup, the native spawn itself, the public
+`spawnProcess` API, or coresim's own `launchctl` calls for process listing and
+SpringBoard restart.
 
 ### Requirements
 

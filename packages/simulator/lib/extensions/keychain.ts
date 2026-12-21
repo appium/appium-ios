@@ -86,10 +86,7 @@ export async function restoreKeychains(
       throw new Error(`Cannot clear keychains because '${plistPath}' does not exist`);
     }
   }
-  try {
-    if (plistPath) {
-      await spawnAndWait(this._native, this.udid, LAUNCHCTL_PATH, ['unload', plistPath]);
-    }
+  await withSecuritydStopped(this, plistPath, async () => {
     await fs.rimraf(this.keychainPath);
     await fs.mkdirp(this.keychainPath);
     const backupPath = this._keychainsBackupPath;
@@ -109,11 +106,7 @@ export async function restoreKeychains(
     }
     await fs.unlink(backupPath);
     this._keychainsBackupPath = null;
-  } finally {
-    if (plistPath) {
-      await spawnAndWait(this._native, this.udid, LAUNCHCTL_PATH, ['load', plistPath]);
-    }
-  }
+  });
   return true;
 }
 
@@ -128,13 +121,34 @@ export async function clearKeychains(this: CoreSimulatorWithKeychain): Promise<v
   if (!(await fs.exists(plistPath))) {
     throw new Error(`Cannot clear keychains because '${plistPath}' does not exist`);
   }
-  try {
-    await spawnAndWait(this._native, this.udid, LAUNCHCTL_PATH, ['unload', plistPath]);
+  await withSecuritydStopped(this, plistPath, async () => {
     if (await fs.exists(this.keychainPath)) {
       await fs.rimraf(this.keychainPath);
       await fs.mkdirp(this.keychainPath);
     }
-  } finally {
-    await spawnAndWait(this._native, this.udid, LAUNCHCTL_PATH, ['load', plistPath]);
+  });
+}
+
+async function withSecuritydStopped(
+  sim: CoreSimulatorWithKeychain,
+  plistPath: string | undefined,
+  operation: () => Promise<void>,
+): Promise<void> {
+  if (!plistPath) {
+    return await operation();
   }
+  const reload = () => spawnAndWait(sim._native, sim.udid, LAUNCHCTL_PATH, ['load', plistPath]);
+  try {
+    await spawnAndWait(sim._native, sim.udid, LAUNCHCTL_PATH, ['unload', plistPath]);
+    await operation();
+  } catch (err) {
+    // Even a timed-out unload may have taken effect. Keep the first error if reloading also fails.
+    try {
+      await reload();
+    } catch (reloadError) {
+      sim.log.warn(`Failed to reload securityd: ${String(reloadError)}`);
+    }
+    throw err;
+  }
+  await reload();
 }
