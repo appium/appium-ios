@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.11](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.10...appium-ios-remotexpc@6.2.11) (2026-12-21)
+
+### Bug Fixes
+
+* **remotexpc:** write integers past INT64_MAX and huge whole numbers in binary plists ([#292](https://github.com/appium/appium-ios/issues/292)) ([aeaa716](https://github.com/appium/appium-ios/commit/aeaa7162980340d250a064a6773b86da60f89724))
+
+
 ## [6.2.10](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.9...appium-ios-remotexpc@6.2.10) (2026-12-20)
 
 ### Bug Fixes
