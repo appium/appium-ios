@@ -5,7 +5,7 @@ import {DOMParser} from '@xmldom/xmldom';
 import {errors} from 'appium/driver.js';
 import fontoxpath from 'fontoxpath';
 
-import {viewPredicate} from '../../../lib/elements.js';
+import {viewPredicate} from '../../../lib/elements/index.js';
 import {Hierarchy, XPathRunner} from '../../../lib/hierarchy/index.js';
 import {sameKey} from '../../../lib/matching/view-key.js';
 

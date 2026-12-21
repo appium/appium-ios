@@ -1,4 +1,4 @@
-import type {DetoxPredicate} from '../elements.js';
+import type {DetoxPredicate} from '../elements/index.js';
 import type {Hierarchy, ViewKey, ViewNode} from '../hierarchy/index.js';
 import {cellOf, keyOf, sameKey, shapeOf} from './view-key.js';
 

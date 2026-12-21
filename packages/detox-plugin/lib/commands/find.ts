@@ -10,7 +10,7 @@ import {
   type ElementRef,
   locatorToPredicate,
   matchesInvocation,
-} from '../elements.js';
+} from '../elements/index.js';
 import {Hierarchy, type ViewNode} from '../hierarchy/index.js';
 import {type Matches, toRefs, viewOfElement} from '../matching/index.js';
 import type {DetoxXcuitestPlugin} from '../plugin.js';

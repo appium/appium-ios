@@ -1,8 +1,8 @@
 import type {ExternalDriver} from '@appium/types';
 import {errors} from 'appium/driver.js';
 
-import {DETOX_CAP} from '../capabilities.js';
 import {DETOX_CONTEXT, NATIVE_CONTEXT} from '../constants.js';
+import {DETOX_CAP} from '../launch/index.js';
 import type {DetoxXcuitestPlugin} from '../plugin.js';
 import type {Next} from '../types.js';
 

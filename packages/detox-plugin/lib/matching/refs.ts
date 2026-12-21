@@ -1,7 +1,7 @@
 import {errors} from 'appium/driver.js';
 import {asyncmap} from 'asyncbox';
 
-import {type DetoxPredicate, type ElementRef, viewPredicate} from '../elements.js';
+import {type DetoxPredicate, type ElementRef, viewPredicate} from '../elements/index.js';
 import type {Hierarchy, ViewNode} from '../hierarchy/index.js';
 import {type Candidate, type Matches, Lookups, memo, Twins} from './candidates.js';
 import {pairViews} from './pairing.js';

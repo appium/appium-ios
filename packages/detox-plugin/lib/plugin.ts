@@ -2,16 +2,21 @@ import type {ExecuteMethodMap, ExternalDriver} from '@appium/types';
 import {errors} from 'appium/driver.js';
 import {BasePlugin} from 'appium/plugin.js';
 
-import {DETOX_CAP, extractDetoxCaps, mergeProcessArguments, type DetoxOptions, type W3CCaps} from './capabilities.js';
 import {commands} from './commands/index.js';
 import {DETOX_CONTEXT} from './constants.js';
-import {DetoxSession} from './detox-session.js';
-import {ElementRegistry} from './elements.js';
-import {toW3CError} from './error-mapping.js';
-import {DetoxConnectTimeoutError} from './errors.js';
-import {resolveFramework} from './framework.js';
+import {ElementRegistry} from './elements/index.js';
 import {XPathRunner} from './hierarchy/index.js';
-import {appDataContainer, isSimulatorUdid} from './simulator.js';
+import {
+  DETOX_CAP,
+  appDataContainer,
+  extractDetoxCaps,
+  isSimulatorUdid,
+  mergeProcessArguments,
+  resolveFramework,
+  type DetoxOptions,
+  type W3CCaps,
+} from './launch/index.js';
+import {DetoxConnectTimeoutError, DetoxSession, toW3CError} from './session/index.js';
 import type {Next} from './types.js';
 
 /** Adds a `DETOX` context to XCUITest simulator sessions; commands there go to Detox's in-app client. */
