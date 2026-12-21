@@ -1,5 +1,3 @@
-import type {Element} from '@xmldom/xmldom';
-
 /** A rectangle in points. */
 export interface Frame {
   x: number;
@@ -19,7 +17,6 @@ export interface ViewKey {
 
 /** A view of the hierarchy XML. */
 export interface ViewNode extends ViewKey {
-  element: Element;
   /** Position among the views of the hierarchy (document order). */
   index: number;
   parent?: ViewNode;

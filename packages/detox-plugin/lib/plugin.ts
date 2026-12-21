@@ -10,6 +10,7 @@ import {ElementRegistry} from './elements.js';
 import {toW3CError} from './error-mapping.js';
 import {DetoxConnectTimeoutError} from './errors.js';
 import {resolveFramework} from './framework.js';
+import {XPathRunner} from './hierarchy/index.js';
 import {appDataContainer, isSimulatorUdid} from './simulator.js';
 import type {Next} from './types.js';
 
@@ -68,6 +69,8 @@ export class DetoxXcuitestPlugin extends BasePlugin {
   _inDetoxContext = false;
   /** @internal Ids of the elements found in the `DETOX` context. */
   readonly _elements = new ElementRegistry();
+  /** Runs XPath on Detox's view hierarchy. @internal For the command mixins. */
+  readonly _xpath = new XPathRunner();
   private options?: DetoxOptions;
   private readyLogin?: number;
 
@@ -222,6 +225,7 @@ export class DetoxXcuitestPlugin extends BasePlugin {
     this._elements.clear();
     this._inDetoxContext = false;
     this.readyLogin = undefined;
+    await this._xpath.close();
     await detox?.stop().catch((err) => this.log.warn(`Could not stop the Detox session cleanly: ${err}`));
   }
 }

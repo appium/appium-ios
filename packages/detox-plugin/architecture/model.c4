@@ -36,7 +36,7 @@ model {
       metadata { paths 'lib/framework.ts' }
     }
     hierarchy = component 'hierarchy' {
-      description 'Detox view hierarchy domain: reading its layout, well-formed XML, and XPath on it (limited to what cannot exhaust memory).'
+      description 'Detox view hierarchy domain: reading its layout, well-formed XML, and XPath on it in a worker thread with limits.'
       metadata { paths 'lib/hierarchy/**' }
     }
     matching = component 'matching' {
@@ -90,6 +90,7 @@ model {
   appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.error-mapping
   appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.errors
   appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.framework
+  appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.hierarchy
   appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.simulator
   appium-detox-xcuitest-plugin.plugin -> appium-detox-xcuitest-plugin.types
   appium-detox-xcuitest-plugin.matching -> appium-detox-xcuitest-plugin.elements

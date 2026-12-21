@@ -169,15 +169,7 @@ describe('DetoxXcuitestPlugin XPath', () => {
     await assert.rejects(all('//UIStackView'), errors.UnsupportedOperationError);
   });
 
-  it('refuses expressions that could build huge sequences instead of running them', async () => {
-    for (const xpath of [
-      '//*[some $i in 1 to 100000000 satisfies $i = -1]',
-      '//*[reverse(1 to 200000000)[1] = 0]',
-      '//*[count(for $a in //*, $b in //* return $a) > 1]',
-      '//*[array:size(array:join((1, 2))) = 2]',
-    ]) {
-      await assert.rejects(all(xpath), errors.InvalidSelectorError, xpath);
-    }
+  it('supports the functions of XPath 3.1', async () => {
     assert.equal(
       (await all("//UITableViewCell[contains(@label, 'Row') and xs:integer(string-length(@id)) > 1]")).length,
       2,

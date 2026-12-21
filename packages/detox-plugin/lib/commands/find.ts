@@ -209,7 +209,9 @@ async function locateByXpath(
         context = found;
       }
       const views =
-        last?.xml === xml && last.context === context?.index ? last.views : await hierarchy.select(selector, context);
+        last?.xml === xml && last.context === context?.index
+          ? last.views
+          : await plugin._xpath.select(hierarchy, selector, context);
       last = {xml, hierarchy, context: context?.index, views};
       ({refs, problem} = await toRefs(hierarchy, views, multiple ? Infinity : 1, matches));
       return refs.length > 0;

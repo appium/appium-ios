@@ -34,10 +34,9 @@ of the parent that appears later is not noticed.
 
 Detox has no XPath, so the plugin takes Detox's view hierarchy (the page source), evaluates the expression on it (XPath 3.1, with
 [fontoxpath](https://github.com/FontoXML/fontoxpath)) and finds the Detox element for each selected view. The expression must
-select elements, and no more of them than the screen has views. To make it harder for a request to exhaust the memory of the Appium
-server, ranges (`1 to 9`), `for`/`let` expressions, `!`, inline functions, function references and every function other than the
-common ones for text, numbers and sequences (`contains`, `starts-with`, `matches`, `count`, `string-length`, `not`, `xs:` constructors and
-the like) are refused as `invalid selector`, and so is an expression too deeply nested to be checked. This is a guard, not a limit: an expression can still use a lot of memory or time (nested path steps, repeated `replace`, a regular expression that backtracks), and no single request is stopped.
+select elements, and no more of them than the screen has views. The expression runs in a worker thread with a time limit of 10 seconds and a heap limit of 256 MB, so that one that takes too long or
+too much memory, or is too deeply nested, is stopped and fails with `invalid selector` and does not harm the Appium server. The worker
+stays up between expressions and starts anew after one is stopped.
 
 Detox's own XML is not well-formed (Swift types such as `Hosting<A, B>` as names, values that are not escaped), so the plugin
 reads it by its layout and writes well-formed XML again: that is the page source, and the document XPath runs on. There is no space between the elements, so a parser that reads the page source finds the same nodes. A character that XML 1.0 forbids (a form feed, say) becomes U+FFFD there. A name has every character
@@ -72,8 +71,7 @@ expression). A view is left out of the result, and the others are kept, when:
 - its look-alikes are not as many in Detox as in the XML: retried too, and reported as `unsupported operation` when nothing else was
   found.
 
-The expression runs on the Appium server's event loop, so one that does a lot of work (a filter inside a filter over every view,
-say) blocks every session until it ends. The page source falls back to the XML as the app wrote it
+The page source falls back to the XML as the app wrote it
 when the plugin cannot read it.
 
 A matcher with a class and no id asks Detox for the attributes of every view of that class and its subclasses. Reading a few
