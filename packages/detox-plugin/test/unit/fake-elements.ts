@@ -193,14 +193,14 @@ function hierarchyXml(elements: FakeElement[]): string {
       alpha: '1.0',
       class: el.xmlClass ?? el.type ?? 'UIView',
       focused: 'false',
-      height: String(height),
+      height: String(Math.trunc(height)),
       id: el.identifier ?? '',
       label: el.label ?? '',
       text: el.type === 'UILabel' || el.type === 'UITextView' ? (el.text ?? '') : '',
       value: el.value ?? '',
       visibility: 'visible',
-      width: String(width),
-      ...(parent ? {x: String(x), y: String(y)} : {}),
+      width: String(Math.trunc(width)),
+      ...(parent ? {x: String(Math.trunc(x)), y: String(Math.trunc(y))} : {}),
     };
     const written = Object.entries(attrs)
       .filter(([, value]) => value !== '')

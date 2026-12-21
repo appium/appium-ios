@@ -37,7 +37,7 @@ Detox has no XPath, so the plugin takes Detox's view hierarchy (the page source)
 select elements, and no more of them than the screen has views.
 
 Detox's own XML is not well-formed (Swift types such as `Hosting<A, B>` as names, values that are not escaped), so the plugin
-reads it by its layout and writes well-formed XML again: that is the page source, and the document XPath runs on. A name has every character
+reads it by its layout and writes well-formed XML again: that is the page source, and the document XPath runs on. There is no space between the elements, so a parser that reads the page source finds the same nodes. A character that XML 1.0 forbids (a form feed, say) becomes U+FFFD there. A name has every character
 other than letters, digits, `_`, `.` and `-` replaced by `_` (`Hosting_A__B_`), and `@class` keeps the original text. Values are
 as the app has them, new lines included. A value is told from the next attribute by the layout alone, so a value that imitates
 the attributes after it (`a" width="1`) is cut short; it cannot add views.
@@ -52,9 +52,10 @@ whole points and relative to the superview. `visibility` only says that the view
 Searching inside an element evaluates the expression with that element as the context node (`.//UIButton`), and the element
 itself is not returned. XPath needs no unique parent, unlike the other strategies.
 
-A view of the XML is told from Detox's by its class (the module of a Swift class is ignored), `id`, `label` and frame to a
-point. The matcher is the `id` alone when the view has one, so a React Native text label cannot hide it and its Swift class
-needs no module. Without an id it is the class, narrowed to the views inside the nearest view with a unique id. Views that
+A view of the XML is told from Detox's by its class (the module of a Swift class is ignored), `id`, `label`, size (the XML has
+whole numbers, Detox's are cut to them) and position to a point. The matcher is the `id` alone when the view has a unique one, so a React Native
+text label cannot hide it and its Swift class needs no module. Without an id, or with an id that other views have too, it is
+the class or the id narrowed to the views inside the nearest view with a unique id (each scroll view has its own offset). Views that
 agree on all of these are paired by position, which works when they sit in the same scroll view; if they do not, they are
 indistinguishable and the find fails with `unsupported operation` (select them by `@id` or `@label`, or with a narrower
 expression). A view is left out of the result, and the others are kept, when:

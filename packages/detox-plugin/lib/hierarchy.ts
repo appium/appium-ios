@@ -71,10 +71,10 @@ export class Hierarchy {
       const frame = {x: number('x'), y: number('y'), width: number('width'), height: number('height')};
       const element = this.doc.createElement(toName(raw.name));
       for (const [key, value] of raw.attributes) {
-        element.setAttribute(key, value);
+        element.setAttribute(key, clean(value));
       }
       if (raw.html !== undefined) {
-        element.appendChild(this.doc.createTextNode(raw.html));
+        element.appendChild(this.doc.createTextNode(clean(raw.html)));
       }
       container.appendChild(element);
       const view: ViewNode = {
@@ -102,30 +102,22 @@ export class Hierarchy {
     return new Hierarchy(new Parser(text).parse());
   }
 
-  /** Well-formed XML of the hierarchy, laid out as Detox writes it. */
+  /**
+   * Well-formed XML of the hierarchy, the document XPath runs on. There is no space between elements, so that a parser that
+   * reads it finds the same nodes (`node()[1]`, `text()`) as the plugin does.
+   */
   toXml(): string {
-    const lines = ['<?xml version="1.0" encoding="utf-8"?>', '<ViewHierarchy>'];
-    const write = (raw: RawView, depth: number) => {
-      const indent = ' '.repeat(depth);
+    const write = (raw: RawView): string => {
       const name = toName(raw.name);
       const attributes = raw.attributes.map(([key, value]) => ` ${key}="${escapeText(value, true)}"`).join('');
       if (raw.html !== undefined) {
-        lines.push(
-          `${indent}<${name}${attributes}>`,
-          `${indent} ${escapeText(raw.html, false)}`,
-          `${indent}</${name}>`,
-        );
-      } else if (raw.children.length === 0) {
-        lines.push(`${indent}<${name}${attributes} />`);
-      } else {
-        lines.push(`${indent}<${name}${attributes}>`);
-        raw.children.forEach((child) => write(child, depth + 1));
-        lines.push(`${indent}</${name}>`);
+        return `<${name}${attributes}>${escapeText(raw.html, false)}</${name}>`;
       }
+      return raw.children.length === 0
+        ? `<${name}${attributes}/>`
+        : `<${name}${attributes}>${raw.children.map(write).join('')}</${name}>`;
     };
-    this.windows.forEach((raw) => write(raw, 1));
-    lines.push('</ViewHierarchy>');
-    return lines.join('\n');
+    return `<?xml version="1.0" encoding="utf-8"?>\n<ViewHierarchy>${this.windows.map(write).join('')}</ViewHierarchy>`;
   }
 
   /**
@@ -171,10 +163,15 @@ export class Hierarchy {
     return this.views.filter((view) => sameKey(view, key) && (!within || isDescendant(view, within)));
   }
 
+  /** Whether exactly one view has the id. */
+  isUniqueId(id: string): boolean {
+    return this.idCounts.get(id) === 1;
+  }
+
   /** A view with a unique id that contains the view, to narrow the search for a view that has no id. */
   anchorOf(view: ViewNode): ViewNode | undefined {
     for (let parent = view.parent; parent; parent = parent.parent) {
-      if (parent.id && this.idCounts.get(parent.id) === 1) {
+      if (parent.id && this.isUniqueId(parent.id)) {
         return parent;
       }
     }
@@ -205,17 +202,25 @@ export function keyOf(attrs: Record<string, any>): ViewKey | undefined {
     className: attrs.className,
     id: attrs.identifier ?? '',
     label: attrs.label ?? '',
-    frame: {x: frame.x, y: frame.y, width: frame.width, height: frame.height},
+    // The XML has the sizes as whole numbers, cut as Swift's `Int(_:)` does
+    frame: {x: frame.x, y: frame.y, width: Math.trunc(frame.width), height: Math.trunc(frame.height)},
   };
 }
 
-/** Whether the views are the same one, as far as the XML and Detox's attributes tell (frames to a point, classes to the module). */
+/**
+ * Whether the views are the same one, as far as the XML and Detox's attributes tell: the class to the module, the id and
+ * label as the XML can hold them, the size exactly (both come from the same frame, `keyOf` cuts Detox's to whole numbers) and
+ * the position to a point (the XML takes it from the bounds, converted to the superview).
+ */
 export function sameKey(a: ViewKey, b: ViewKey): boolean {
   return (
     sameClass(a.className, b.className) &&
-    a.id === b.id &&
-    a.label === b.label &&
-    (['x', 'y', 'width', 'height'] as const).every((side) => Math.abs(a.frame[side] - b.frame[side]) <= FRAME_TOLERANCE)
+    clean(a.id) === clean(b.id) &&
+    clean(a.label) === clean(b.label) &&
+    a.frame.width === b.frame.width &&
+    a.frame.height === b.frame.height &&
+    Math.abs(a.frame.x - b.frame.x) <= FRAME_TOLERANCE &&
+    Math.abs(a.frame.y - b.frame.y) <= FRAME_TOLERANCE
   );
 }
 
@@ -293,6 +298,11 @@ export function pairViews(views: ViewNode[], screenFrames: Frame[]): Map<ViewNod
   return found;
 }
 
+/** Characters that XML 1.0 forbids, even as references (form feed, say), become U+FFFD. */
+function clean(text: string): string {
+  return text.replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '\uFFFD');
+}
+
 /** A valid XML name for the name of a Swift type: every other character becomes `_`. */
 function toName(name: string): string {
   const valid = name.replace(/[^\p{L}\p{N}_.-]/gu, '_');
@@ -300,7 +310,7 @@ function toName(name: string): string {
 }
 
 function escapeText(text: string, attribute: boolean): string {
-  const escaped = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const escaped = clean(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return attribute
     ? escaped.replace(/"/g, '&quot;').replace(/\n/g, '&#10;').replace(/\r/g, '&#13;').replace(/\t/g, '&#9;')
     : escaped;

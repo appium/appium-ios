@@ -39,7 +39,8 @@ export async function toRefs(
     return answer;
   };
   const targets = views.map((view) => {
-    const anchor = view.id ? undefined : hierarchy.anchorOf(view);
+    // An id that other views have too does not tell the view apart, and the scroll offsets of the others differ
+    const anchor = view.id && hierarchy.isUniqueId(view.id) ? undefined : hierarchy.anchorOf(view);
     return {view, anchor, predicate: viewPredicate(view.className, view.id, anchor?.id)};
   });
   if (limit === Infinity) {

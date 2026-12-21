@@ -131,7 +131,7 @@ describe('DetoxXcuitestPlugin', () => {
     await app.connect();
     await plugin.setContext(noNext, driver, 'DETOX');
     assert.equal(await plugin.getCurrentContext(noNext), 'DETOX');
-    assert.match(await plugin.getPageSource(noNext), /<UIWindow alpha="1.0" class="UIWindow" height="2" width="1" \/>/);
+    assert.match(await plugin.getPageSource(noNext), /<UIWindow alpha="1.0" class="UIWindow" height="2" width="1"\/>/);
     assert.deepEqual(await plugin.detoxStatus(noNext, driver), {app_status: 'idle'});
 
     assert.equal(await plugin.setContext(async () => 'native', driver, 'NATIVE_APP'), 'native');

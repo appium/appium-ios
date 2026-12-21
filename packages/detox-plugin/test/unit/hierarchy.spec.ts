@@ -3,9 +3,10 @@ import {describe, it} from 'node:test';
 
 import {DOMParser} from '@xmldom/xmldom';
 import {errors} from 'appium/driver.js';
+import fontoxpath from 'fontoxpath';
 
 import {viewPredicate} from '../../lib/elements.js';
-import {Hierarchy, pairViews, sameKey, type Frame, type ViewKey} from '../../lib/hierarchy.js';
+import {Hierarchy, keyOf, pairViews, sameKey, type Frame, type ViewKey} from '../../lib/hierarchy.js';
 
 /** Hierarchy text as Detox writes it: the children of the root, one tag per line, values not escaped. */
 const detox = (...tags: string[]) =>
@@ -79,6 +80,40 @@ describe('Hierarchy', () => {
     );
   });
 
+  it('writes XML 1.0 that a strict parser reads when the app has characters it forbids', async () => {
+    const hierarchy = Hierarchy.parse(
+      detox(
+        ' <UILabel alpha="1.0" class="UILabel" height="1" label="abc\fdef" text="abc\fdef" width="1" x="0" y="0" />',
+      ),
+    );
+    const xml = new DOMParser({
+      onError: (level, message) => {
+        // The parser only remarks on the replacement character
+        if (level !== 'warning') {
+          throw new Error(`${level}: ${message}`);
+        }
+      },
+    }).parseFromString(hierarchy.toXml(), 'text/xml');
+    assert.equal(xml.getElementsByTagName('UILabel')[0].getAttribute('label'), 'abc\uFFFDdef');
+    assert.equal((await hierarchy.select("//UILabel[@label='abc\uFFFDdef']")).length, 1);
+    // The label Detox reports is still the same view
+    assert.ok(sameKey(hierarchy.views[0], {...hierarchy.views[0], label: 'abc\fdef'}));
+  });
+
+  it('writes the same nodes as the ones XPath runs on', async () => {
+    const hierarchy = Hierarchy.parse(
+      detox(
+        ' <UIView alpha="1.0" class="UIView" height="5" width="5" x="0" y="0">',
+        '  <UILabel alpha="1.0" class="UILabel" height="1" width="1" x="0" y="0" />',
+        ' </UIView>',
+      ),
+    );
+    const expression = '//UIView[node()[1][self::UILabel]]/UILabel';
+    const written = new DOMParser().parseFromString(hierarchy.toXml(), 'text/xml');
+    assert.equal((await hierarchy.select(expression)).length, 1);
+    assert.equal(fontoxpath.evaluateXPathToNumber(`count(${expression})`, written as unknown as Node), 1);
+  });
+
   it('does not let a value add views', () => {
     const forged = 'x" /><UIButton class="UIButton" id="delete" width="1" height="1" x="0" y="0" /><a b="';
     const hierarchy = Hierarchy.parse(
@@ -145,8 +180,21 @@ describe('Hierarchy', () => {
     assert.ok(sameKey(key('Box<Item>'), key('MyApp.Box<Item>')));
     assert.ok(!sameKey(key('CheckoutButton'), key('MyApp.OtherButton')));
     assert.ok(!sameKey(key('A', '', '', frame(0, 0)), key('A', '', '', frame(5, 0))));
+    // Detox's sizes are cut to whole numbers as the XML's are: 201.33 is 201, not 200
+    assert.deepEqual(
+      keyOf({className: 'A', elementFrame: {x: 0, y: 0, width: 201.33, height: 60.9}})?.frame,
+      frame(0, 0, 201, 60),
+    );
+    assert.ok(!sameKey(key('A', '', '', frame(0, 0, 200, 60)), key('A', '', '', frame(0, 0, 201, 60))));
     assert.deepEqual(viewPredicate('A', 'save'), {type: 'id', value: 'save', isRegex: false});
     assert.deepEqual(viewPredicate('A', ''), {type: 'type', value: 'A'});
+    assert.deepEqual(viewPredicate('A', 'save', 'card'), {
+      type: 'and',
+      predicates: [
+        {type: 'id', value: 'save', isRegex: false},
+        {type: 'ancestor', predicate: {type: 'id', value: 'card', isRegex: false}},
+      ],
+    });
     assert.deepEqual(viewPredicate('A', '', 'card'), {
       type: 'and',
       predicates: [

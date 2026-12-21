@@ -4,6 +4,7 @@ import {afterEach, beforeEach, describe, it} from 'node:test';
 import {DOMParser} from '@xmldom/xmldom';
 import {errors} from 'appium/driver.js';
 import {util} from 'appium/support.js';
+import fontoxpath from 'fontoxpath';
 
 import {defaultReply, FakeApp} from './fake-app.js';
 import {elementsReply, type FakeElement} from './fake-elements.js';
@@ -299,6 +300,60 @@ describe('DetoxXcuitestPlugin XPath', () => {
       const [label] = (await plugin.findElementsFromElement(noNext, driver, 'xpath', './/UILabel', panel)).map(idOf);
       assert.equal(await plugin.getText(noNext, driver, label), 'row3');
       assert.equal(await screenY(label), 60);
+    });
+
+    it('keeps a repeated id to the scroll view it is in, whatever the offsets of the others', async () => {
+      // The positions of the XML, shifted by one scroll offset, fit the two screen positions the wrong way round
+      elements.push(
+        {
+          within: 'list',
+          identifier: 'row3',
+          type: 'UIScrollView',
+          elementFrame: frame(0, 100, 100, 100),
+          frame: frame(0, 100, 100, 100),
+        },
+        {
+          within: 'row3',
+          identifier: 'repeated',
+          type: 'UIPanel',
+          elementFrame: frame(0, 90, 50, 20),
+          frame: frame(0, 190, 50, 20),
+        },
+        {
+          within: 'list',
+          identifier: 'row4',
+          type: 'UIScrollView',
+          elementFrame: frame(0, 140, 100, 100),
+          frame: frame(0, 140, 100, 100),
+        },
+        {
+          within: 'row4',
+          identifier: 'repeated',
+          type: 'UIPanel',
+          elementFrame: frame(0, 90, 50, 20),
+          frame: frame(0, 150, 50, 20),
+        },
+      );
+      const [third] = await all("//*[@id='row3']/*[@id='repeated']");
+      const [fourth] = await all("//*[@id='row4']/*[@id='repeated']");
+      assert.equal(await screenY(third), 190);
+      assert.equal(await screenY(fourth), 150);
+    });
+
+    it('tells views of nearly the same size apart as the XML does, with whole numbers', async () => {
+      elements.push(
+        {within: 'list', type: 'UIPanel', elementFrame: frame(0, 500, 200, 60), frame: frame(0, 500, 200, 60)},
+        {within: 'list', type: 'UIPanel', elementFrame: frame(0, 590, 201.33, 60), frame: frame(0, 590, 201.33, 60)},
+      );
+      assert.equal((await all('//UIPanel')).length, 2);
+      assert.equal((await all('//UIPanel[@width="200"]')).length, 1);
+    });
+
+    it('returns a page source that XPath reads as it does here', async () => {
+      const expression = '//UITableViewCell[node()[1][self::UIButton]]/UIButton';
+      const xml = new DOMParser().parseFromString(await plugin.getPageSource(noNext), 'text/xml');
+      assert.equal(fontoxpath.evaluateXPathToNumber(`count(${expression})`, xml as unknown as Node), 2);
+      assert.equal((await all(expression)).length, 2);
     });
 
     it('pairs many look-alikes at once', async () => {
