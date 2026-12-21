@@ -8,6 +8,7 @@ import {describe, it, type TestContext} from 'node:test';
 import {WebDriverAgent} from '../../lib/webdriveragent.js';
 
 async function startFakeWda(t: TestContext, onDelete?: (res: ServerResponse) => void) {
+  let accepted = 0;
   const sockets = new Map<number, Socket>();
   const clients = new Map<number, Socket>();
   const server = createServer((req, res) => {
@@ -25,9 +26,13 @@ async function startFakeWda(t: TestContext, onDelete?: (res: ServerResponse) => 
   });
   server.keepAliveTimeout = 0;
   server.on('connection', (socket) => {
+    ++accepted;
     const port = socket.remotePort!;
     sockets.set(port, socket);
-    socket.once('close', () => sockets.delete(port));
+    socket.once('close', () => {
+      sockets.delete(port);
+      clients.delete(port);
+    });
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -54,6 +59,7 @@ async function startFakeWda(t: TestContext, onDelete?: (res: ServerResponse) => 
   });
 
   return {
+    acceptedConnections: () => accepted,
     createAgent: () => new WebDriverAgent({device: {udid: 'test'}, webDriverAgentUrl}),
     async openSockets() {
       // Only wait for close events already initiated by the client. A leaked
@@ -90,6 +96,8 @@ describe('external WDA proxy connections', function () {
     }
     t.diagnostic(`Open sockets after each quit: ${counts.join(', ')}`);
     assert.deepEqual(counts, Array(10).fill(0));
+    // Each POST and DELETE should share one connection throughout the session.
+    assert.equal(wda.acceptedConnections(), 20);
   });
 
   it('lets the same session and sessionless proxies reconnect after quit', async function (t) {
@@ -106,7 +114,25 @@ describe('external WDA proxy connections', function () {
     }
   });
 
-  it('allows an outstanding DELETE to finish before closing its socket', async function (t) {
+  it('retires replaced proxies on a second launch and preserves pooling on the new ones', async function (t) {
+    const wda = await startFakeWda(t);
+    const agent = wda.createAgent();
+    await agent.launch('first');
+    assert.ok(agent.jwproxy && agent.noSessionProxy);
+    await agent.jwproxy.command('/status', 'GET');
+    await agent.noSessionProxy.command('/status', 'GET');
+    assert.equal(await wda.openSockets(), 2);
+
+    await agent.launch('test');
+    assert.equal(await wda.openSockets(), 0);
+    await agent.jwproxy.command('/session', 'POST', {capabilities: {}});
+    await agent.jwproxy.command('/session/test', 'DELETE');
+    assert.equal(await wda.openSockets(), 1);
+    await agent.quit();
+    assert.equal(await wda.openSockets(), 0);
+  });
+
+  it('releases idle sockets and returns while DELETE still owns a busy socket', async function (t) {
     const {promise, resolve} = Promise.withResolvers<ServerResponse>();
     const wda = await startFakeWda(t, resolve);
     const agent = wda.createAgent();
@@ -114,10 +140,46 @@ describe('external WDA proxy connections', function () {
     assert.ok(agent.jwproxy);
     const deletion = agent.jwproxy.command('/session/test', 'DELETE');
     const response = await promise;
-    const quitting = agent.quit();
+    // Leave one idle socket in the busy pool and another in the second proxy.
+    await agent.jwproxy.command('/status', 'GET');
+    assert.ok(agent.noSessionProxy);
+    await agent.noSessionProxy.command('/status', 'GET');
+    const beforeQuit = await wda.openSockets();
+
+    const order: string[] = [];
+    const quitting = agent.quit().then(() => order.push('quit'));
+    // An independent startup completes while the old response is held open.
+    const next = wda.createAgent();
+    await next.launch('next');
+    const remaining = await wda.openSockets();
+    order.push('respond');
     response.end(JSON.stringify({value: null}));
     assert.equal(await deletion, null);
     await quitting;
+    assert.equal(beforeQuit, 3);
+    assert.deepEqual(order, ['quit', 'respond']);
+    assert.equal(remaining, 1);
+    assert.equal(await wda.openSockets(), 0);
+  });
+
+  it('lets a queued request use the last busy socket and closes it afterwards', async function (t) {
+    const {promise, resolve} = Promise.withResolvers<ServerResponse>();
+    const wda = await startFakeWda(t, resolve);
+    const agent = wda.createAgent();
+    await agent.launch('test');
+    assert.ok(agent.jwproxy);
+    agent.jwproxy.httpAgent.maxSockets = 1;
+    const deletion = agent.jwproxy.command('/session/test', 'DELETE');
+    const response = await promise;
+    const queued = agent.jwproxy.command('/status', 'GET');
+    const queueLength = Object.values(agent.jwproxy.httpAgent.requests).flat().length;
+    const quitting = agent.quit();
+    response.end(JSON.stringify({value: null}));
+    assert.equal(await deletion, null);
+    assert.deepEqual(await queued, {ready: true});
+    await quitting;
+    assert.equal(queueLength, 1);
+    assert.equal(wda.acceptedConnections(), 2);
     assert.equal(await wda.openSockets(), 0);
   });
 });

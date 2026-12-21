@@ -31,26 +31,22 @@ const SHARED_RESOURCES_GUARD = new AsyncLock();
 const RECENT_MODULE_VERSION_ITEM_NAME = 'recentWdaModuleVersion';
 const URL_PROTOCOL_SEPARATOR = '://';
 
-async function destroyProxyAgents(proxy: WebDriverProxy): Promise<void> {
+function releaseProxyAgents(proxy: WebDriverProxy): void {
   for (const agent of [proxy.httpAgent, proxy.httpsAgent]) {
-    // Agent.destroy() also closes busy sockets. A freed socket can be handed
-    // straight to a queued request, so check the active pool again after each event.
-    for (;;) {
-      const socket = Object.values(agent.sockets).flat()[0];
-      if (!socket) {
-        break;
-      }
-      await new Promise<void>((resolve) => {
-        const done = () => {
-          socket.off('free', done);
-          socket.off('close', done);
-          resolve();
-        };
-        socket.once('free', done);
-        socket.once('close', done);
-      });
+    // Node serves queued requests before applying the idle socket limit.
+    // Retired proxies can still reconnect, but will no longer pool idle sockets.
+    agent.maxFreeSockets = 0;
+    if (Object.keys(agent.sockets).length === 0) {
+      agent.destroy();
+      continue;
     }
-    agent.destroy();
+
+    // Agent.destroy() would abort in-flight requests, including a pending DELETE.
+    for (const sockets of Object.values(agent.freeSockets)) {
+      for (const socket of sockets ?? []) {
+        socket.destroy();
+      }
+    }
   }
 }
 
@@ -342,11 +338,7 @@ export class WebDriverAgent {
     try {
       await (this.activeStartupStrategy ?? this.createStartupStrategy()).quit();
     } finally {
-      for (const proxy of [this.jwproxy, this.noSessionProxy]) {
-        if (proxy) {
-          await destroyProxyAgents(proxy);
-        }
-      }
+      this.releaseProxies();
     }
 
     if (this.jwproxy) {
@@ -487,7 +479,17 @@ export class WebDriverAgent {
     return createWdaStartupStrategy(context);
   }
 
+  private releaseProxies(): void {
+    for (const proxy of [this.jwproxy, this.noSessionProxy]) {
+      if (proxy) {
+        releaseProxyAgents(proxy);
+      }
+    }
+  }
+
   private setupProxies(sessionId: string): void {
+    // A startup retry can replace the proxies before quit has run.
+    this.releaseProxies();
     const proxyOpts: any = {
       log: this.log,
       server: this.url.hostname ?? undefined,
@@ -598,7 +600,7 @@ export class WebDriverAgent {
       );
       throw new Error(`WDA was not ready in ${timeoutMs} ms.`, {cause: err});
     } finally {
-      await destroyProxyAgents(noSessionProxy);
+      releaseProxyAgents(noSessionProxy);
     }
     return status;
   }
