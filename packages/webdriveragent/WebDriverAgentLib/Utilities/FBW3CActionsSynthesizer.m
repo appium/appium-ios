@@ -70,6 +70,7 @@ static NSString *const FB_KEY_ACTIONS = @"actions";
 
 @property (nullable, readonly, nonatomic) FBW3CGestureItem *previousItem;
 @property (readonly, nonatomic) CGPoint screenPoint;
+@property (readonly, nonatomic) BOOL pointerLifted;
 @property (nonatomic) FBGestureCoordinateContext *coordinateContext;
 
 @end
@@ -132,6 +133,8 @@ static NSString *const FB_KEY_ACTIONS = @"actions";
     self.application = application;
     self.offset = offset;
     _previousItem = previousItem;
+    _pointerLifted = [self isKindOfClass:FBPointerUpItem.class]
+      || (previousItem.pointerLifted && ![self isKindOfClass:FBPointerDownItem.class]);
     _coordinateContext = coordinateContext;
     NSNumber *durationObj = FBOptDuration(actionItem, @0, error);
     if (nil == durationObj) {
@@ -348,6 +351,11 @@ static NSString *const FB_KEY_ACTIONS = @"actions";
   if (nil == eventPath) {
     return @[[[XCPointerEventPath alloc] initForTouchAtPoint:self.screenPoint
                                                       offset:FBMillisToSeconds(self.offset + self.duration)]];
+  }
+  // Between contacts a move only updates the position and time for the next
+  // down. Appending it to the lifted XCTest path can cause an extra tap.
+  if (self.pointerLifted) {
+    return @[];
   }
   [eventPath moveToPoint:self.screenPoint
                 atOffset:FBMillisToSeconds(self.offset + self.duration)];
