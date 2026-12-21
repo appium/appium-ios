@@ -10,7 +10,8 @@ Locator notes:
   client send `id`, `name` and `class name` as they are.
 - `accessibility id` and `id` match Detox's `id` (the `testID` or `accessibilityIdentifier`), `name` matches the
   accessibility label, and `class name` the native class (`UIButton`, not `XCUIElementTypeButton`). `-detox predicate` is
-  a custom strategy: `driver.find_element('-detox predicate', "label CONTAINS 'Save'")` in Python (see [Elements](elements.md#predicate)).
+  a custom strategy that the client has to send under that name: `driver.find_element('-detox predicate', "label CONTAINS 'Save'")` in
+  Python (see [Elements](elements.md#predicate)). Java's `AppiumBy.custom()` sends `-custom` instead, which the `DETOX` context rejects.
 
 ## Python
 

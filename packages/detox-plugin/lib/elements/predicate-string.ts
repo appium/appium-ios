@@ -3,15 +3,18 @@ import {errors} from 'appium/driver.js';
 import type {DetoxPredicate} from './types.js';
 
 /** Attributes of a predicate string and the Detox matcher each one becomes. */
-const ATTRIBUTES: Record<string, 'id' | 'label' | 'text' | 'value' | 'type' | 'traits'> = {
-  id: 'id',
-  identifier: 'id',
-  label: 'label',
-  text: 'text',
-  value: 'value',
-  type: 'type',
-  traits: 'traits',
-};
+type Attribute = 'id' | 'label' | 'text' | 'value' | 'type' | 'traits';
+const ATTRIBUTES = new Map<string, Attribute>(
+  Object.entries({
+    id: 'id',
+    identifier: 'id',
+    label: 'label',
+    text: 'text',
+    value: 'value',
+    type: 'type',
+    traits: 'traits',
+  }),
+);
 
 /** The accessibility traits Detox knows. */
 const TRAITS = new Set([
@@ -39,18 +42,20 @@ const MAX_DEPTH = 64;
 
 type Operator = 'eq' | 'ne' | 'matches' | 'beginswith' | 'endswith' | 'contains' | 'like' | 'in';
 
-const OPERATORS: Record<string, Operator> = {
-  '==': 'eq',
-  '=': 'eq',
-  '!=': 'ne',
-  '<>': 'ne',
-  matches: 'matches',
-  beginswith: 'beginswith',
-  endswith: 'endswith',
-  contains: 'contains',
-  like: 'like',
-  in: 'in',
-};
+const OPERATORS = new Map<string, Operator>(
+  Object.entries({
+    '==': 'eq',
+    '=': 'eq',
+    '!=': 'ne',
+    '<>': 'ne',
+    matches: 'matches',
+    beginswith: 'beginswith',
+    endswith: 'endswith',
+    contains: 'contains',
+    like: 'like',
+    in: 'in',
+  } as Record<string, Operator>),
+);
 
 interface Token {
   kind: 'string' | 'word' | 'symbol' | 'modifier' | 'end';
@@ -67,7 +72,7 @@ const TOKEN =
  *
  * Comparisons `attribute OPERATOR 'literal'`, joined by `AND`, `OR`, `NOT` and parentheses. Attributes: `id`
  * (`identifier`), `label`, `text`, `value`, `type`, `traits`. Operators: `==`, `!=`, `MATCHES`, `BEGINSWITH`,
- * `ENDSWITH`, `CONTAINS`, `LIKE`, each with `[c]` (case-insensitive) except where Detox has no regex.
+ * `ENDSWITH`, `CONTAINS`, `LIKE`, `IN`, each with `[c]` (case-insensitive) except where Detox has no regex.
  * @throws {errors.InvalidSelectorError} If the string is not in the subset
  */
 export function predicateStringToPredicate(source: string): DetoxPredicate {
@@ -89,7 +94,7 @@ class PredicateParser {
     if (rest.kind !== 'end') {
       this.fail(rest, `Unexpected '${rest.text}'`);
     }
-    return predicate;
+    return guardOrs(predicate);
   }
 
   private or(): DetoxPredicate {
@@ -111,25 +116,33 @@ class PredicateParser {
   }
 
   private unary(): DetoxPredicate {
-    const token = this.peek();
-    if (++this.depth > MAX_DEPTH) {
-      this.fail(token, `The predicate is nested more than ${MAX_DEPTH} levels deep`);
-    }
-    try {
-      if (this.isWord('not') || this.isSymbol('!')) {
+    if (this.isWord('not') || this.isSymbol('!')) {
+      return this.nested(() => {
         this.at++;
         return negate(this.unary());
-      }
-      if (this.isSymbol('(')) {
+      });
+    }
+    if (this.isSymbol('(')) {
+      return this.nested(() => {
         this.at++;
         const inner = this.or();
         if (!this.isSymbol(')')) {
-          this.fail(this.peek(), `Expected ')' but found '${this.peek().text}'`);
+          this.fail(this.peek(), `Expected ')' but found '${this.peek().text || 'the end'}'`);
         }
         this.at++;
         return inner;
-      }
-      return this.comparison();
+      });
+    }
+    return this.comparison();
+  }
+
+  /** Runs one level of NOT or parentheses. */
+  private nested(read: () => DetoxPredicate): DetoxPredicate {
+    if (++this.depth > MAX_DEPTH) {
+      this.fail(this.peek(), `The predicate is nested more than ${MAX_DEPTH} levels deep`);
+    }
+    try {
+      return read();
     } finally {
       this.depth--;
     }
@@ -137,18 +150,18 @@ class PredicateParser {
 
   private comparison(): DetoxPredicate {
     const attribute = this.next();
-    const kind = attribute.kind === 'word' ? ATTRIBUTES[attribute.text] : undefined;
+    const kind = attribute.kind === 'word' ? ATTRIBUTES.get(attribute.text) : undefined;
     if (!kind) {
       this.fail(
         attribute,
-        `Expected an attribute (${Object.keys(ATTRIBUTES).join(', ')}) but found '${attribute.text || 'the end'}'`,
+        `Expected an attribute (${[...ATTRIBUTES.keys()].join(', ')}) but found '${attribute.text || 'the end'}'`,
       );
     }
     const operatorToken = this.next();
     if (operatorToken.text.toLowerCase() === 'not') {
       this.fail(operatorToken, `'NOT' is only supported as a prefix, e.g. NOT (label CONTAINS 'a')`);
     }
-    const operator = OPERATORS[operatorToken.text.toLowerCase()];
+    const operator = OPERATORS.get(operatorToken.text.toLowerCase());
     if (!operator || (operatorToken.kind !== 'word' && operatorToken.kind !== 'symbol')) {
       this.fail(operatorToken, `Expected an operator but found '${operatorToken.text || 'the end'}'`);
     }
@@ -195,7 +208,7 @@ class PredicateParser {
 
   private leaf(
     at: Token,
-    kind: (typeof ATTRIBUTES)[string],
+    kind: Attribute,
     operator: Operator,
     caseInsensitive: boolean,
     literal: string,
@@ -215,6 +228,13 @@ class PredicateParser {
       }
       const matcher = {type: kind, value: literal};
       return operator === 'ne' ? negate(matcher) : matcher;
+    }
+    if (operator === 'matches') {
+      try {
+        new RegExp(literal);
+      } catch (err) {
+        this.fail(at, `Invalid regular expression '${literal}': ${(err as Error).message}`);
+      }
     }
     const plain = (operator === 'eq' || operator === 'ne') && !caseInsensitive;
     const matcher = plain
@@ -276,7 +296,14 @@ function tokenize(source: string): Token[] {
   return tokens;
 }
 
-const ESCAPES: Record<string, string> = {'\\': '\\', "'": "'", '"': '"', n: '\n', r: '\r', t: '\t'};
+const ESCAPES = new Map([
+  ['\\', '\\'],
+  ["'", "'"],
+  ['"', '"'],
+  ['n', '\n'],
+  ['r', '\r'],
+  ['t', '\t'],
+]);
 
 function unquote(quoted: string, fail: (message: string) => never): string {
   return quoted
@@ -285,7 +312,7 @@ function unquote(quoted: string, fail: (message: string) => never): string {
       if (x || u) {
         return String.fromCharCode(parseInt(xs ?? us, 16));
       }
-      return ESCAPES[char] ?? fail(`Unsupported escape '\\${char}'. Use '\\\\' for a backslash`);
+      return ESCAPES.get(char) ?? fail(`Unsupported escape '\\${char}'. Use '\\\\' for a backslash`);
     });
 }
 
@@ -306,30 +333,58 @@ function negate(predicate: DetoxPredicate): DetoxPredicate {
   return modifiers?.includes('not') ? rest : {...rest, modifiers: ['not']};
 }
 
-/** Detox takes a JS-style `/pattern/flags` that must match the whole string. */
-function toJsRegex(operator: Operator, literal: string, caseInsensitive: boolean): string {
-  let body: string;
-  switch (operator) {
-    case 'matches':
-      body = literal;
-      break;
-    case 'beginswith':
-      body = `${escapeRegex(literal)}.*`;
-      break;
-    case 'endswith':
-      body = `.*${escapeRegex(literal)}`;
-      break;
-    case 'contains':
-      body = `.*${escapeRegex(literal)}.*`;
-      break;
-    case 'like':
-      body = Array.from(literal, (char) => (char === '*' ? '.*' : char === '?' ? '.' : escapeRegex(char))).join('');
-      break;
-    default:
-      body = escapeRegex(literal);
+/** Matches no value: pads an `or`, see `guardOrs`. */
+const NEVER: DetoxPredicate = {type: 'id', value: '/(?!)/', isRegex: true};
+
+function hasType(predicate: DetoxPredicate): boolean {
+  return (
+    predicate.type === 'type' ||
+    (Array.isArray(predicate.predicates) && predicate.predicates.some(hasType)) ||
+    (predicate.predicate !== undefined && hasType(predicate.predicate))
+  );
+}
+
+/** Detox drops an `or` branch it cannot build (an unknown class), traps with none left, and loses the `not` with one: two never-matching ones prevent it. */
+function guardOrs(predicate: DetoxPredicate): DetoxPredicate {
+  if (!Array.isArray(predicate.predicates)) {
+    return predicate;
   }
-  const dotAll = operator === 'beginswith' || operator === 'endswith' || operator === 'contains' || operator === 'like';
-  return `/${body}/${caseInsensitive ? 'i' : ''}${dotAll ? 's' : ''}`;
+  const predicates: DetoxPredicate[] = predicate.predicates.map(guardOrs);
+  return {
+    ...predicate,
+    predicates: predicate.type === 'or' && predicates.some(hasType) ? [...predicates, NEVER, NEVER] : predicates,
+  };
+}
+
+/** Detox tries an unanchored pattern at every position and takes the first match (`a|ab` misses `ab`); `.` takes a new line. */
+function toJsRegex(operator: Operator, literal: string, caseInsensitive: boolean): string {
+  const escaped = escapeRegex(literal);
+  const body = {
+    matches: literal,
+    beginswith: `${escaped}.*`,
+    endswith: `.*${escaped}`,
+    contains: `.*${escaped}.*`,
+    like: likeToRegex(literal),
+    eq: escaped,
+    ne: escaped,
+    in: escaped,
+  }[operator];
+  return `/^(?:${body})\\z/${caseInsensitive ? 'i' : ''}s`;
+}
+
+/** `*` and `?` are wildcards, and a backslash makes the next character itself. */
+function likeToRegex(pattern: string): string {
+  let regex = '';
+  const chars = Array.from(pattern);
+  for (let i = 0; i < chars.length; i++) {
+    const char = chars[i];
+    if (char === '\\' && i + 1 < chars.length) {
+      regex += escapeRegex(chars[++i]);
+    } else {
+      regex += char === '*' ? '.*' : char === '?' ? '.' : escapeRegex(char);
+    }
+  }
+  return regex;
 }
 
 function escapeRegex(text: string): string {

@@ -28,8 +28,8 @@ Locator strategies: `id` and `accessibility id` (Detox `id`, i.e. `testID`), `na
 ### Predicate
 
 `-detox predicate` takes a subset of the NSPredicate syntax of `-ios predicate string` that Detox can match. It is
-lighter than XPath: Detox does the matching and the page source is not read. In `AppiumBy` it is a custom strategy
-(`-detox predicate`); the client sends it as it is.
+lighter than XPath: Detox does the matching and the page source is not read. The strategy is
+`-detox predicate`: a client has to send that name as it is (the Python client takes it as a string).
 
 ```text
 type == 'UIButton' AND label BEGINSWITH[c] 'save'
@@ -53,10 +53,16 @@ nested 64 levels. Quote a literal with `'` or `"`; escapes are `\\`, `\'`, `\"`,
 The left side is an attribute and the right side a literal. Anything else (`name`, numbers, `SELF`, `%@`, `[d]`) fails with
 `invalid selector` and the position of the problem.
 
-The string operators are sent to Detox as a regular expression, which Detox compares with the whole value and, being
-the ICU one, may read differently than the JavaScript one in a `MATCHES` pattern. A value that is not set (a view with
-no label) matches `!=` and `NOT`, as in NSPredicate. `NOT text == 'a'` only finds the text views that have another text,
-because Detox adds the text types to the matcher. As for the other strategies, searching inside an element needs a parent
+The string operators are sent to Detox as an anchored regular expression for the whole value, in which `.` takes a new line.
+A `MATCHES` pattern has to be a valid JavaScript regular expression (otherwise `invalid selector`), and Detox reads it
+with ICU, which may differ on the rarer syntax. In `LIKE` a backslash makes the next character itself (`'a\\*b'`).
+A value that is not set (a view with no label) matches `!=` and `NOT`, as in NSPredicate, with two exceptions of Detox.
+`NOT text == 'a'` only finds the text views that have another text, because Detox adds the text types to the matcher. In a
+React Native app, `label` matches a view only if no React Native text inside it matches too, so `!=` and `NOT` on `label`
+leave out a view that contains a text with another label than the one named (read from Detox's source, not run; `id == 'toolbar' AND label != 'Save'` finds
+nothing when the toolbar has a "Cancel" text). A `type` that the app does not have fails the find with no element, unless
+it is in an `OR` or `IN`, where it simply does not match; the plugin keeps Detox from stopping the app in that case.
+As for the other strategies, searching inside an element needs a parent
 that is the only view its matcher finds.
 
 Finding inside another element returns its descendants at any depth (not the element itself). Detox matches a parent by its
