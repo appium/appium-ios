@@ -55,15 +55,16 @@ The left side is an attribute and the right side a literal. Anything else (`name
 
 The string operators are sent to Detox as an anchored regular expression for the whole value, in which `.` takes a new line.
 A `MATCHES` pattern is checked as a JavaScript regular expression (otherwise `invalid selector`), but Detox reads it
-with ICU, and the two differ. `(?i)` and `a++` are rejected here though ICU has them (use `[c]` for case-insensitive). A literal brace
-(`Total: }`, `{name}.*`) or `[^]` is accepted here but is invalid in ICU, so it matches nothing, and everything under `NOT`: escape the brace. In `LIKE` a backslash makes the next character itself (`'a\\*b'`).
+with ICU, and the two differ. `(?i)` and `a++` are rejected here though ICU has them (use `[c]` for case-insensitive). Some are accepted here but invalid in ICU, such as a literal brace
+(`Total: }`, `{name}.*`), `[^]` or a `[` inside a class (`[[]draft[]].*`): the pattern then matches nothing, and everything under `NOT`. Escape the brace and the bracket. In `LIKE` a backslash makes the next character itself (`'a\\*b'`).
 A value that is not set (a view with no label) matches `!=` and `NOT`, as in NSPredicate, with two exceptions of Detox.
-`NOT text == 'a'` only finds the text views that have another text, because Detox adds the text types to the matcher. In a
+`!=` and `NOT` on `text`, in whatever form, only find the text views that have another text, because Detox adds the text types to the matcher. In a
 React Native app, `label` matches a view only if no React Native text inside it matches too, so `!=` and `NOT` on `label`
 leave out a view that contains a text with another label than the one named (read from Detox's source, not run; `id == 'toolbar' AND label != 'Save'` finds
 nothing when the toolbar has a "Cancel" text). A `type` that the app does not have fails the find with no element. Detox leaves such a branch out of an `OR` or `IN`, and
-the plugin keeps it from stopping the app, so there it does not match: `type != 'Nope' OR id == 'b'` finds only `b`. `NOT` is
-applied to the parts (`NOT type IN {'Nope', 'Other'}` is `type != 'Nope' AND type != 'Other'`), so there the class fails the find as it does alone. As for the other strategies, searching inside an element needs a parent
+the plugin keeps it from stopping the app, so there it does not match: `type != 'Nope' OR id == 'b'` finds only `b`.
+`NOT` is applied to the parts (`NOT type IN {'Nope', 'Other'}` is `type != 'Nope' AND type != 'Other'`, and the class fails the find as it does alone), so an `AND` becomes an `OR`
+under `NOT` and drops the class: `NOT (type == 'Nope' AND id == 'a')` finds the views whose id is not `a`. As for the other strategies, searching inside an element needs a parent
 that is the only view its matcher finds.
 
 Finding inside another element returns its descendants at any depth (not the element itself). Detox matches a parent by its

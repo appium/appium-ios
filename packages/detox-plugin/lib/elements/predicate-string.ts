@@ -331,8 +331,8 @@ function combine(type: 'and' | 'or', parts: DetoxPredicate[]): DetoxPredicate {
 }
 
 /**
- * The matcher for NOT of this one. A compound is negated through its parts (De Morgan), because Detox applies `not` to a
- * `label` inside the matcher and an outer one would not agree with `!=`; a `text` keeps its `not` outside.
+ * The matcher for NOT of this one: a compound is negated through its parts (De Morgan), because Detox applies `not` to a
+ * `label` inside the matcher and an outer one would not agree with `!=`.
  */
 function negate(predicate: DetoxPredicate): DetoxPredicate {
   const {modifiers, ...rest} = predicate;
@@ -340,20 +340,13 @@ function negate(predicate: DetoxPredicate): DetoxPredicate {
     return rest;
   }
   if (predicate.type === 'and' || predicate.type === 'or') {
-    const predicates: DetoxPredicate[] = predicate.predicates.map(negateInside);
+    const predicates: DetoxPredicate[] = predicate.predicates.map(negate);
     return {type: predicate.type === 'and' ? 'or' : 'and', predicates};
   }
   return {...rest, modifiers: ['not']};
 }
 
-function negateInside(predicate: DetoxPredicate): DetoxPredicate {
-  // A `not` of a `text` matcher is not the complement; an `or` with a branch that matches nothing has the outer one
-  return predicate.type === 'text'
-    ? {type: 'or', predicates: [predicate, NEVER], modifiers: ['not']}
-    : negate(predicate);
-}
-
-/** Matches no value: pads an `or`, see `guardOrs`. */
+/** Matches no value: the branch that is left when Detox drops the others, see `guardOrs`. */
 const NEVER: DetoxPredicate = {type: 'id', value: '/(?!)/', isRegex: true};
 
 function hasType(predicate: DetoxPredicate): boolean {
@@ -364,7 +357,7 @@ function hasType(predicate: DetoxPredicate): boolean {
   );
 }
 
-/** Detox drops an `or` branch it cannot build (an unknown class), traps with none left, and loses the `not` with one: two never-matching ones prevent it. */
+/** Detox drops an `or` branch it cannot build (an unknown class) and traps when none is left: one that never matches stays. */
 function guardOrs(predicate: DetoxPredicate): DetoxPredicate {
   if (!Array.isArray(predicate.predicates)) {
     return predicate;
@@ -372,7 +365,7 @@ function guardOrs(predicate: DetoxPredicate): DetoxPredicate {
   const predicates: DetoxPredicate[] = predicate.predicates.map(guardOrs);
   return {
     ...predicate,
-    predicates: predicate.type === 'or' && predicates.some(hasType) ? [...predicates, NEVER, NEVER] : predicates,
+    predicates: predicate.type === 'or' && predicates.some(hasType) ? [...predicates, NEVER] : predicates,
   };
 }
 

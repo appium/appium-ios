@@ -39,7 +39,7 @@ describe('-detox predicate', () => {
     assert.deepEqual(parse("id IN {'a'}"), one('a'));
     assert.deepEqual(parse("type IN {'UIButton', 'UILabel'}"), {
       type: 'or',
-      predicates: [{type: 'type', value: 'UIButton'}, {type: 'type', value: 'UILabel'}, never, never],
+      predicates: [{type: 'type', value: 'UIButton'}, {type: 'type', value: 'UILabel'}, never],
     });
     assert.equal((parse("id IN[c] {'a', 'b'}") as any).predicates[1].isRegex, true);
   });
@@ -49,7 +49,7 @@ describe('-detox predicate', () => {
     const b = {type: 'label', value: 'b', isRegex: false};
     const c = {type: 'type', value: 'UIButton'};
     assert.deepEqual(parse("id == 'a' AND label == 'b' && type == 'UIButton'"), {type: 'and', predicates: [a, b, c]});
-    const either = {type: 'or', predicates: [a, {type: 'and', predicates: [b, c]}, never, never]};
+    const either = {type: 'or', predicates: [a, {type: 'and', predicates: [b, c]}, never]};
     assert.deepEqual(parse("id == 'a' or (label == 'b' AND type == 'UIButton')"), either);
     assert.deepEqual(parse("id == 'a' OR label == 'b' AND type == 'UIButton'"), either);
     assert.deepEqual(parse("id == 'a' OR label == 'b'"), {type: 'or', predicates: [a, b]});
@@ -63,23 +63,22 @@ describe('-detox predicate', () => {
     const button = {type: 'type', value: 'UIButton'};
     assert.deepEqual(parse("NOT (id == 'a' AND type == 'UIButton')"), {
       type: 'or',
-      predicates: [{...a, modifiers: ['not']}, {...button, modifiers: ['not']}, never, never],
+      predicates: [{...a, modifiers: ['not']}, {...button, modifiers: ['not']}, never],
     });
     assert.deepEqual(parse("type != 'UIButton'"), {type: 'type', value: 'UIButton', modifiers: ['not']});
   });
 
-  it('negates a compound through its parts, but a text outside', () => {
+  it('negates a compound through its parts, a text too', () => {
     const not = (matcher: object) => ({...matcher, modifiers: ['not']});
     const save = {type: 'label', value: 'Save', isRegex: false};
     const ok = {type: 'label', value: 'OK', isRegex: false};
     assert.deepEqual(parse("NOT label IN {'Save', 'OK'}"), {type: 'and', predicates: [not(save), not(ok)]});
     assert.deepEqual(parse("NOT (label != 'Save' AND NOT label == 'OK')"), {type: 'or', predicates: [save, ok]});
     const text = {type: 'text', value: 'a', isRegex: false};
-    assert.deepEqual(parse("NOT (text == 'a' OR label == 'Save')"), {
-      type: 'and',
-      predicates: [{type: 'or', predicates: [text, never], modifiers: ['not']}, not(save)],
-    });
-    assert.deepEqual(parse("NOT text == 'a'"), not(text));
+    const same = parse("NOT text IN {'a', 'b'}");
+    assert.deepEqual(same, parse("text != 'a' AND text != 'b'"));
+    assert.deepEqual(parse("NOT (text == 'a' OR label == 'Save')"), {type: 'and', predicates: [not(text), not(save)]});
+    assert.deepEqual(parse("NOT (text != 'a' OR id == 'x')"), parse("text == 'a' AND id != 'x'"));
   });
 
   it('turns the string operators into whole-string regexes', () => {
@@ -126,14 +125,14 @@ describe('-detox predicate', () => {
   it('keeps two branches of an OR that has a class, which Detox may drop', () => {
     const id = {type: 'id', value: 'a', isRegex: false};
     const button = {type: 'type', value: 'UIButton'};
-    assert.deepEqual(parse("type IN {'UIButton', 'UILabel'}").predicates.slice(2), [never, never]);
+    assert.deepEqual(parse("type IN {'UIButton', 'UILabel'}").predicates.slice(2), [never]);
     assert.deepEqual(parse("type == 'UIButton' OR id == 'a'"), {
       type: 'or',
-      predicates: [button, id, never, never],
+      predicates: [button, id, never],
     });
     assert.deepEqual(parse("id == 'a' AND (id == 'a' OR (id == 'a' AND type == 'UIButton'))"), {
       type: 'and',
-      predicates: [id, {type: 'or', predicates: [id, {type: 'and', predicates: [id, button]}, never, never]}],
+      predicates: [id, {type: 'or', predicates: [id, {type: 'and', predicates: [id, button]}, never]}],
     });
     assert.equal(parse("id IN {'a', 'b'}").predicates.length, 2);
   });
