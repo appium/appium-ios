@@ -176,6 +176,18 @@ describe('pairViews', () => {
     assert.equal(pairViews([first], []), undefined);
   });
 
+  it('gives up when the shift leaves two views with the same two positions', () => {
+    const rows = Hierarchy.parse(
+      detox(
+        ' <V alpha="1.0" class="V" height="1" width="1" x="0" y="100" />',
+        ' <V alpha="1.0" class="V" height="1" width="1" x="0" y="200" />',
+        ' <V alpha="1.0" class="V" height="1" width="1" x="0" y="200" />',
+      ),
+    ).views;
+    // The first view fixes the shift, but which of the other two is which is a guess
+    assert.equal(pairViews(rows, [frame(0, 100), frame(0, 200), frame(0, 200)]), undefined);
+  });
+
   it('copes with many look-alikes', () => {
     const rows = Array.from(
       {length: 600},

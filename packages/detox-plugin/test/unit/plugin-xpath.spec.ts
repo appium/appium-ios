@@ -259,6 +259,48 @@ describe('DetoxXcuitestPlugin XPath', () => {
       await assert.rejects(all('//UIStepper'), /the hierarchy has 1, Detox 2/);
     });
 
+    it('searches inside a view found within a scroll view, whatever the offsets of the others', async () => {
+      // Two scroll views with the same content: the second one is scrolled by 40 points, which the XML does not tell
+      const content = (scroll: string, shown: number) => [
+        {
+          key: `${scroll}-panel`,
+          type: 'UIPanel',
+          within: scroll,
+          elementFrame: frame(0, 0, 50, 50),
+          frame: frame(0, shown, 50, 50),
+        },
+        {
+          type: 'UILabel',
+          text: scroll,
+          within: `${scroll}-panel`,
+          elementFrame: frame(0, 0, 20, 10),
+          frame: frame(0, shown, 20, 10),
+        },
+      ];
+      elements.push(
+        {
+          within: 'list',
+          identifier: 'row1',
+          type: 'UIScrollView',
+          elementFrame: frame(0, 0, 100, 100),
+          frame: frame(0, 0, 100, 100),
+        },
+        ...content('row1', 0),
+        {
+          within: 'list',
+          identifier: 'row3',
+          type: 'UIScrollView',
+          elementFrame: frame(0, 100, 100, 100),
+          frame: frame(0, 100, 100, 100),
+        },
+        ...content('row3', 60),
+      );
+      const [panel] = await all("//*[@id='row3']/UIPanel");
+      const [label] = (await plugin.findElementsFromElement(noNext, driver, 'xpath', './/UILabel', panel)).map(idOf);
+      assert.equal(await plugin.getText(noNext, driver, label), 'row3');
+      assert.equal(await screenY(label), 60);
+    });
+
     it('pairs many look-alikes at once', async () => {
       for (let i = 0; i < 200; i++) {
         elements.push(

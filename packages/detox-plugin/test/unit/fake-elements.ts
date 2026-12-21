@@ -17,7 +17,9 @@ export interface FakeElement {
   elementFrame?: {x: number; y: number; width: number; height: number};
   /** Superclasses, nearest first; Detox's `type` matcher also matches subclasses. */
   kinds?: string[];
-  /** Identifier of the containing element (its superview). */
+  /** Name for `within` to point at when the element has no identifier. */
+  key?: string;
+  /** Identifier (or key) of the containing element (its superview). */
   within?: string;
   /** Identity of the view; defaults to one derived from the element's position. */
   layer?: string;
@@ -59,7 +61,8 @@ export function elementsReply(
       case 'or':
         return p.predicates.some((sub: any) => matches(el, sub));
       case 'ancestor': {
-        const parents = el.within === undefined ? [] : elements.filter((other) => other.identifier === el.within);
+        const parents =
+          el.within === undefined ? [] : elements.filter((other) => (other.key ?? other.identifier) === el.within);
         return parents.some(
           (parent) => matches(parent, p.predicate) || matches(parent, {type: 'ancestor', predicate: p.predicate}),
         );
@@ -207,7 +210,10 @@ function hierarchyXml(elements: FakeElement[]): string {
     const indent = ' '.repeat(depth);
     const tag = attrs.class;
     const children = elements
-      .filter((child) => !child.hidden && el.identifier !== undefined && child.within === el.identifier)
+      .filter(
+        (child) =>
+          !child.hidden && (el.key ?? el.identifier) !== undefined && child.within === (el.key ?? el.identifier),
+      )
       .reverse();
     if (el.html !== undefined) {
       return `\n${indent}<${tag}${written}>\n${indent}\t<![CDATA[${el.html}]]>\n${indent}</${tag}>`;

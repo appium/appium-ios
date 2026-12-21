@@ -94,10 +94,13 @@ export async function toRefs(
 /**
  * The view of the hierarchy that is the element with the attributes, told from its look-alikes by its layer; `undefined` when
  * it is not there (gone, or moved since the hierarchy was read).
+ * @param predicate - The matcher the element was found with: when it keeps to the views inside a view with a unique id, so
+ *   do the look-alikes, as they did when the element was found (each scroll view has its own offset)
  * @throws {errors.UnsupportedOperationError} If its look-alikes cannot be told apart
  */
 export async function viewOfElement(
   hierarchy: Hierarchy,
+  predicate: DetoxPredicate,
   attrs: Record<string, any>,
   matches: Matches,
 ): Promise<ViewNode | undefined> {
@@ -105,8 +108,9 @@ export async function viewOfElement(
   if (!key) {
     throw new errors.UnknownError('Detox did not report the class and frame of the element');
   }
-  const twins = hierarchy.twins(key);
-  const found = (await matches(viewPredicate(key.className, key.id))).filter((match) => {
+  const anchor = anchorOf(hierarchy, predicate);
+  const twins = hierarchy.twins(key, anchor);
+  const found = (await matches(anchor ? predicate : viewPredicate(key.className, key.id))).filter((match) => {
     const own = keyOf(match);
     return own !== undefined && sameKey(own, key);
   });
@@ -125,4 +129,16 @@ export async function viewOfElement(
     );
   }
   return view;
+}
+
+/** The view with a unique id that the matcher keeps to (`and(…, ancestor(id))`), if it has one. */
+function anchorOf(hierarchy: Hierarchy, predicate: DetoxPredicate): ViewNode | undefined {
+  const inside =
+    predicate.type === 'and' ? predicate.predicates?.find((p: DetoxPredicate) => p.type === 'ancestor') : undefined;
+  const id = inside?.predicate;
+  if (id?.type !== 'id') {
+    return undefined;
+  }
+  const views = hierarchy.views.filter((view) => view.id === id.value);
+  return views.length === 1 ? views[0] : undefined;
 }

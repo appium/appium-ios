@@ -190,11 +190,11 @@ async function locateByXpath(
       const hierarchy = await plugin._viewHierarchy();
       let context: ViewNode | undefined;
       if (parentId !== undefined) {
-        const answer = await plugin._invoke(actionInvocation(plugin._elements.require(parentId), 'getAttributes'), {
-          element: true,
-        });
+        const parent = plugin._elements.require(parentId);
+        const answer = await plugin._invoke(actionInvocation(parent, 'getAttributes'), {element: true});
         context = await viewOfElement(
           hierarchy,
+          parent.predicate,
           Array.isArray(answer.elements) ? (answer.elements[0] ?? {}) : answer,
           matches,
         );

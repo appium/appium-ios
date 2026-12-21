@@ -235,7 +235,8 @@ function sameClass(a: string, b: string): boolean {
  *
  * @param views - Look-alikes in the XML
  * @param screenFrames - Frames of the look-alikes in the screen's coordinates, as Detox reports them
- * @returns The position in `screenFrames` of every view, or `undefined` when there is not exactly one such shift
+ * @returns The position in `screenFrames` of every view, or `undefined` when there is not exactly one such shift, or when
+ *   the shift leaves a view with more than one position
  */
 export function pairViews(views: ViewNode[], screenFrames: Frame[]): Map<ViewNode, number> | undefined {
   if (views.length !== screenFrames.length || views.length === 0) {
@@ -257,43 +258,37 @@ export function pairViews(views: ViewNode[], screenFrames: Frame[]): Map<ViewNod
       grid.set(key, [i]);
     }
   });
-  const nearest = (x: number, y: number, taken: Set<number>): number => {
+  const near = (x: number, y: number): number[] => {
+    const hits: number[] = [];
     for (let cx = cellOf(x) - 1; cx <= cellOf(x) + 1; cx++) {
       for (let cy = cellOf(y) - 1; cy <= cellOf(y) + 1; cy++) {
-        const hit = grid
-          .get(`${cx},${cy}`)
-          ?.find(
-            (i) =>
-              !taken.has(i) &&
-              Math.abs(screenFrames[i].x - x) <= ORIGIN_TOLERANCE &&
-              Math.abs(screenFrames[i].y - y) <= ORIGIN_TOLERANCE,
-          );
-        if (hit !== undefined) {
-          return hit;
+        for (const i of grid.get(`${cx},${cy}`) ?? []) {
+          if (
+            Math.abs(screenFrames[i].x - x) <= ORIGIN_TOLERANCE &&
+            Math.abs(screenFrames[i].y - y) <= ORIGIN_TOLERANCE
+          ) {
+            hits.push(i);
+          }
         }
       }
     }
-    return -1;
+    return hits;
   };
   let found: Map<ViewNode, number> | undefined;
   for (const anchor of screenFrames) {
     const [dx, dy] = [anchor.x - views[0].origin.x, anchor.y - views[0].origin.y];
-    const taken = new Set<number>();
-    const pairs = new Map<ViewNode, number>();
-    for (const view of views) {
-      const at = nearest(view.origin.x + dx, view.origin.y + dy, taken);
-      if (at < 0) {
-        break;
-      }
-      taken.add(at);
-      pairs.set(view, at);
+    const options = views.map((view) => near(view.origin.x + dx, view.origin.y + dy));
+    if (options.some((hits) => hits.length === 0)) {
+      continue; // This shift leaves a view without a position
     }
-    if (pairs.size === views.length) {
-      if (found) {
-        return undefined;
-      }
-      found = pairs;
+    // A shift fits when every view has exactly one position and no two share it: with more, which view is which is a guess
+    if (options.some((hits) => hits.length > 1) || new Set(options.map(([i]) => i)).size < views.length) {
+      return undefined;
     }
+    if (found) {
+      return undefined;
+    }
+    found = new Map(views.map((view, i) => [view, options[i][0]]));
   }
   return found;
 }
