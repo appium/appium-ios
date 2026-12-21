@@ -14,7 +14,7 @@ export interface ElementRef {
 }
 
 /** Locator strategies the `DETOX` context understands. */
-export const SUPPORTED_STRATEGIES = ['id', 'accessibility id', 'name', 'class name'] as const;
+export const SUPPORTED_STRATEGIES = ['id', 'accessibility id', 'name', 'class name', 'xpath'] as const;
 
 /** Translates a W3C/Appium locator into a Detox matcher. */
 export function locatorToPredicate(strategy: string, selector: string): DetoxPredicate {
@@ -32,6 +32,14 @@ export function locatorToPredicate(strategy: string, selector: string): DetoxPre
           `Supported strategies: ${SUPPORTED_STRATEGIES.join(', ')}`,
       );
   }
+}
+
+/** Matcher for a view of the hierarchy XML: by id, else by class; kept to the views inside `ancestorId` if given. */
+export function viewPredicate(className: string, id: string, ancestorId?: string): DetoxPredicate {
+  const own = id ? {type: 'id', value: id, isRegex: false} : {type: 'type', value: className};
+  return ancestorId === undefined
+    ? own
+    : {type: 'and', predicates: [own, {type: 'ancestor', predicate: {type: 'id', value: ancestorId, isRegex: false}}]};
 }
 
 /** Element ids handed out in the `DETOX` context; cleared when the session ends. */

@@ -131,7 +131,7 @@ describe('DetoxXcuitestPlugin', () => {
     await app.connect();
     await plugin.setContext(noNext, driver, 'DETOX');
     assert.equal(await plugin.getCurrentContext(noNext), 'DETOX');
-    assert.equal(await plugin.getPageSource(noNext), '<UIWindow/>');
+    assert.match(await plugin.getPageSource(noNext), /<UIWindow alpha="1.0" class="UIWindow" height="2" width="1"\/>/);
     assert.deepEqual(await plugin.detoxStatus(noNext, driver), {app_status: 'idle'});
 
     assert.equal(await plugin.setContext(async () => 'native', driver, 'NATIVE_APP'), 'native');
@@ -202,7 +202,7 @@ describe('DetoxXcuitestPlugin', () => {
     const second = FakeApp.fromArgs(launchArgs());
     const source = plugin.getPageSource(noNext);
     await second.connect();
-    assert.equal(await source, '<UIWindow/>');
+    assert.match(await source, /<UIWindow /);
     assert.ok(second.received.some((m) => m.type === 'isReady'));
     assert.deepEqual(second.received.find((m) => m.type === 'setSyncSettings')?.params, {disabled: true});
   });

@@ -17,7 +17,9 @@ export interface FakeElement {
   elementFrame?: {x: number; y: number; width: number; height: number};
   /** Superclasses, nearest first; Detox's `type` matcher also matches subclasses. */
   kinds?: string[];
-  /** Identifier of the containing element (its superview). */
+  /** Name for `within` to point at when the element has no identifier. */
+  key?: string;
+  /** Identifier (or key) of the containing element (its superview). */
   within?: string;
   /** Identity of the view; defaults to one derived from the element's position. */
   layer?: string;
@@ -25,6 +27,14 @@ export interface FakeElement {
   screenshot?: 'file' | 'missing' | 'no-path' | 'directory' | 'outside' | 'symlink';
   /** Where the fake app saved the last screenshot. */
   savedTo?: string;
+  /** The class as the hierarchy XML writes it, when it is not `type` (a Swift class has no module there). */
+  xmlClass?: string;
+  /** The frame the XML has, when it is not `elementFrame` (a transformed view). */
+  xmlFrame?: {x: number; y: number; width: number; height: number};
+  /** The hierarchy XML does not list the view (it changed since). */
+  hidden?: boolean;
+  /** The page of a web view, as the XML has it. */
+  html?: string;
   /** How many times a tap reached the element (also when Detox taps it to focus). */
   taps?: number;
 }
@@ -51,7 +61,8 @@ export function elementsReply(
       case 'or':
         return p.predicates.some((sub: any) => matches(el, sub));
       case 'ancestor': {
-        const parents = el.within === undefined ? [] : elements.filter((other) => other.identifier === el.within);
+        const parents =
+          el.within === undefined ? [] : elements.filter((other) => (other.key ?? other.identifier) === el.within);
         return parents.some(
           (parent) => matches(parent, p.predicate) || matches(parent, {type: 'ancestor', predicate: p.predicate}),
         );
@@ -61,6 +72,9 @@ export function elementsReply(
     }
   };
   return async (msg: any) => {
+    if (msg.type === 'generateViewHierarchyXml') {
+      return {type: 'generateViewHierarchyXmlResult', params: {viewHierarchy: hierarchyXml(elements)}};
+    }
     if (msg.type !== 'invoke') {
       return base(msg);
     }
@@ -169,4 +183,45 @@ export function elementsReply(
         return {type: 'error', params: {error: `fake app: unsupported action ${action}`}};
     }
   };
+}
+
+/** The view hierarchy as Detox writes it: raw values, empty ones left out, sorted attributes, siblings in reverse. */
+function hierarchyXml(elements: FakeElement[]): string {
+  const render = (el: FakeElement, depth: number, parent?: FakeElement): string => {
+    const {x, y, width, height} = el.xmlFrame ?? el.elementFrame ?? {x: 0, y: 0, width: 0, height: 0};
+    const attrs: Record<string, string> = {
+      alpha: '1.0',
+      class: el.xmlClass ?? el.type ?? 'UIView',
+      focused: 'false',
+      height: String(Math.trunc(height)),
+      id: el.identifier ?? '',
+      label: el.label ?? '',
+      text: el.type === 'UILabel' || el.type === 'UITextView' ? (el.text ?? '') : '',
+      value: el.value ?? '',
+      visibility: 'visible',
+      width: String(Math.trunc(width)),
+      ...(parent ? {x: String(Math.trunc(x)), y: String(Math.trunc(y))} : {}),
+    };
+    const written = Object.entries(attrs)
+      .filter(([, value]) => value !== '')
+      .map(([key, value]) => ` ${key}="${value}"`)
+      .sort()
+      .join('');
+    const indent = ' '.repeat(depth);
+    const tag = attrs.class;
+    const children = elements
+      .filter(
+        (child) =>
+          !child.hidden && (el.key ?? el.identifier) !== undefined && child.within === (el.key ?? el.identifier),
+      )
+      .reverse();
+    if (el.html !== undefined) {
+      return `\n${indent}<${tag}${written}>\n${indent}\t<![CDATA[${el.html}]]>\n${indent}</${tag}>`;
+    }
+    return children.length === 0
+      ? `\n${indent}<${tag}${written} />`
+      : `\n${indent}<${tag}${written}>${children.map((child) => render(child, depth + 1, el)).join('')}\n${indent}</${tag}>`;
+  };
+  const roots = elements.filter((el) => !el.hidden && el.within === undefined).reverse();
+  return `<?xml version="1.0" encoding="utf-8"?>\n<ViewHierarchy>${roots.map((el) => render(el, 1)).join('')}\n</ViewHierarchy>`;
 }

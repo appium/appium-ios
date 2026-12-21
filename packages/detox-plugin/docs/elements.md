@@ -22,13 +22,59 @@ Send keys and clear first check that the element is a `UITextField` or `UITextVi
 taps the element before it finds out and that tap could trigger a button. Any other element fails with `invalid element state`
 and is not tapped. The check costs two extra requests to the app.
 
-Locator strategies: `id` and `accessibility id` (Detox `id`, i.e. `testID`), `name` (accessibility label) and `class name`
-(native class, such as `UIButton`). Other strategies fail with `invalid selector`.
+Locator strategies: `id` and `accessibility id` (Detox `id`, i.e. `testID`), `name` (accessibility label), `class name`
+(native class, such as `UIButton`) and `xpath` (see below). Other strategies fail with `invalid selector`.
 
 Finding inside another element returns its descendants at any depth (not the element itself). Detox matches a parent by its
 locator, not by handle, so this works only when the parent's locator matches a single view; otherwise it fails with
 `unsupported operation` rather than return the children of its look-alikes. A parent that is gone is `stale element reference`. As for every element, the check is made when the element is found: a look-alike
 of the parent that appears later is not noticed.
+
+### XPath
+
+Detox has no XPath, so the plugin takes Detox's view hierarchy (the page source), evaluates the expression on it (XPath 3.1, with
+[fontoxpath](https://github.com/FontoXML/fontoxpath)) and finds the Detox element for each selected view. The expression must
+select elements, and no more of them than the screen has views. The expression runs in a child process with a time limit of 10 seconds and a heap limit of 256 MB, so that one that takes too long or too much memory, or is too deeply nested, is stopped and fails with `invalid selector` and does not harm the Appium server. The process stays up between expressions and starts anew after one is stopped.
+
+Detox's own XML is not well-formed (Swift types such as `Hosting<A, B>` as names, values that are not escaped), so the plugin
+reads it by its layout and writes well-formed XML again: that is the page source, and the document XPath runs on. There is no space between the elements, so a parser that reads the page source finds the same nodes. A character that XML 1.0 forbids (a form feed, say) becomes U+FFFD there. A name has every character
+other than letters, digits, `_`, `.` and `-` replaced by `_` (`Hosting_A__B_`), and `@class` keeps the original text. Values are
+as the app has them, new lines included. A value is told from the next attribute by the layout alone: where Detox puts
+the indentation, a quote followed by the end of the tag and a new line ends the value, and so does a quote followed by one of the
+attributes Detox writes that comes later in its order. Text that imitates exactly that (`" />`, a new line, the indentation of a
+view and `<`, or ` tag="x"`) is cut short, and can make up a view or an attribute.
+
+The attributes are the ones Detox writes: `class`, `id` (the `testID`), `label`, `value`, `text`, `tag`, `x`, `y`, `width`,
+`height`, `alpha`, `visibility` and `focused`. An attribute with an empty value is left out, and `text` is only written for
+`UILabel` and `UITextView` (not for a `UITextField` or a React Native text, although Get Text works on them). The frame is in
+whole points and relative to the superview. `visibility` only says that the view is not hidden: Detox's
+`visible`, `hittable` and `enabled` are not in the XML. Names differ from Get Attribute's: `class` is `className`, `id` is
+`identifier`, and `x`, `y`, `width`, `height` are `elementFrame`.
+
+Searching inside an element evaluates the expression with that element as the context node (`.//UIButton`), and the element
+itself is not returned. An element that is gone is `stale element reference`; one that the XML shows differently than Detox (a transformed view) is `unsupported operation`. XPath needs no unique parent, unlike the other strategies.
+
+A view of the XML is told from Detox's by its class (the module of a Swift class is ignored, and a mangled name `_Tt…`, which Detox gives to nested, private and generic classes, matches the class it holds; a unique id names the view whatever its class, so a Swift class that an `@objc` name changes for Objective-C is found by its id), `id`, `label`, size (the XML has
+whole numbers, Detox's are cut to them) and position to a point. The matcher is the `id` alone when the view has a unique one, so a React Native
+text label cannot hide it and its Swift class needs no module. Without an id, or with an id that other views have too, it is
+the class or the id narrowed to the views inside the nearest view with a unique id (each scroll view has its own offset). Views that
+agree on all of these are paired by position, which works when they sit in the same scroll view; if they do not, they are
+indistinguishable (this is retried within the implicit wait) and the find fails with `unsupported operation` (select them by `@id` or `@label`, or with a narrower
+expression). A view is left out of the result, and the others are kept, when:
+
+- Detox cannot match its class: many system classes written in Swift, and the Swift classes of the app that have no id (Detox
+  needs the class with its module);
+- Detox sees it differently than the XML does, as for a transformed view such as a cell of an inverted list, or because the app
+  changed since the XML was read: this is retried within the implicit wait;
+- its look-alikes are not as many in Detox as in the XML: retried too, and reported as `unsupported operation` when nothing else was
+  found.
+
+The page source falls back to the XML as the app wrote it
+when the plugin cannot read it.
+
+A matcher with a class and no id asks Detox for the attributes of every view of that class and its subclasses. Reading a few
+system views makes Detox crash the app: selecting a plain `UIView` (Detox matches its subclasses too), such as with `//*`, can do so;
+select a narrower class, or views with an id.
 
 Detox has no element handles, so an element id stands for "the Nth match of this matcher" and is re-matched on every command.
 Consequently an element that disappears is reported as `stale element reference`, but another element that matches the

@@ -3,7 +3,16 @@ import {errors} from 'appium/driver.js';
 import {util} from 'appium/support.js';
 import {ConditionUnmetError, waitForCondition} from 'asyncbox';
 
-import {countMatches, type DetoxPredicate, locatorToPredicate, matchesInvocation} from '../elements.js';
+import {
+  actionInvocation,
+  countMatches,
+  type DetoxPredicate,
+  type ElementRef,
+  locatorToPredicate,
+  matchesInvocation,
+} from '../elements.js';
+import {Hierarchy, type ViewNode} from '../hierarchy/index.js';
+import {type Matches, toRefs, viewOfElement} from '../matching/index.js';
 import type {DetoxXcuitestPlugin} from '../plugin.js';
 import type {Next} from '../types.js';
 
@@ -124,6 +133,9 @@ async function locate(
   multiple: boolean,
   parentId?: string,
 ): Promise<string[]> {
+  if (strategy === 'xpath') {
+    return await locateByXpath(plugin, driver, selector, multiple, parentId);
+  }
   const own = locatorToPredicate(strategy, selector);
   const parent = parentId === undefined ? undefined : await requireUniqueParent(plugin, parentId);
   const predicate = parent ? {type: 'and', predicates: [own, {type: 'ancestor', predicate: parent}]} : own;
@@ -156,6 +168,74 @@ async function countNow(plugin: DetoxXcuitestPlugin, predicate: Record<string, a
     // A failed match arrives as the mapped W3C error
     if (err instanceof errors.NoSuchElementError) {
       return 0;
+    }
+    throw err;
+  }
+}
+
+/** XPath runs on Detox's hierarchy; every selected view is then matched to a Detox element (see `view-matching`). */
+async function locateByXpath(
+  plugin: DetoxXcuitestPlugin,
+  driver: ExternalDriver,
+  selector: string,
+  multiple: boolean,
+  parentId?: string,
+): Promise<string[]> {
+  const matches: Matches = (predicate) => viewsMatching(plugin, predicate);
+  let refs: ElementRef[] = [];
+  // Why nothing was found although views were selected: the app and its XML may still settle within the wait
+  let problem: Error | undefined;
+  // The last XML and what the expression selected in it: while the XML does not change, it is neither parsed nor evaluated again
+  let last: {xml: string; hierarchy: Hierarchy; context?: number; views: ViewNode[]} | undefined;
+  await waitForCondition(
+    async () => {
+      problem = undefined;
+      const xml = await plugin._viewHierarchyXml();
+      const hierarchy = last?.xml === xml ? last.hierarchy : Hierarchy.parse(xml);
+      let context: ViewNode | undefined;
+      if (parentId !== undefined) {
+        const parent = plugin._elements.require(parentId);
+        const answer = await plugin._invoke(actionInvocation(parent, 'getAttributes'), {element: true});
+        const found = await viewOfElement(
+          hierarchy,
+          parent.predicate,
+          Array.isArray(answer.elements) ? (answer.elements[0] ?? {}) : answer,
+          matches,
+        );
+        if (found instanceof Error) {
+          problem = found;
+          return false;
+        }
+        context = found;
+      }
+      const views =
+        last?.xml === xml && last.context === context?.index
+          ? last.views
+          : await plugin._xpath.select(hierarchy, selector, context);
+      last = {xml, hierarchy, context: context?.index, views};
+      ({refs, problem} = await toRefs(hierarchy, views, multiple ? Infinity : 1, matches));
+      return refs.length > 0;
+    },
+    {waitMs: (driver as {implicitWaitMs?: number}).implicitWaitMs ?? 0, intervalMs: POLL_INTERVAL_MS},
+  ).catch((err) => {
+    if (!(err instanceof ConditionUnmetError)) {
+      throw err;
+    }
+  });
+  if (refs.length === 0 && problem) {
+    throw problem;
+  }
+  return refs.map((ref) => plugin._elements.add(ref));
+}
+
+/** Detox's attributes of the views a matcher finds (all matches, in Detox's order). */
+async function viewsMatching(plugin: DetoxXcuitestPlugin, predicate: DetoxPredicate): Promise<Record<string, any>[]> {
+  try {
+    const answer = await plugin._invoke(matchesInvocation(predicate));
+    return Array.isArray(answer.elements) ? answer.elements : [answer];
+  } catch (err) {
+    if (err instanceof errors.NoSuchElementError) {
+      return [];
     }
     throw err;
   }
