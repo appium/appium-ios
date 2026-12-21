@@ -31,6 +31,29 @@ const SHARED_RESOURCES_GUARD = new AsyncLock();
 const RECENT_MODULE_VERSION_ITEM_NAME = 'recentWdaModuleVersion';
 const URL_PROTOCOL_SEPARATOR = '://';
 
+async function destroyProxyAgents(proxy: WebDriverProxy): Promise<void> {
+  for (const agent of [proxy.httpAgent, proxy.httpsAgent]) {
+    // Agent.destroy() also closes busy sockets. A freed socket can be handed
+    // straight to a queued request, so check the active pool again after each event.
+    for (;;) {
+      const socket = Object.values(agent.sockets).flat()[0];
+      if (!socket) {
+        break;
+      }
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          socket.off('free', done);
+          socket.off('close', done);
+          resolve();
+        };
+        socket.once('free', done);
+        socket.once('close', done);
+      });
+    }
+    agent.destroy();
+  }
+}
+
 export class WebDriverAgent {
   bootstrapPath!: string;
   agentPath!: string;
@@ -316,7 +339,15 @@ export class WebDriverAgent {
    * Handles both preinstalled WDA and xcodebuild-based sessions.
    */
   async quit(): Promise<void> {
-    await (this.activeStartupStrategy ?? this.createStartupStrategy()).quit();
+    try {
+      await (this.activeStartupStrategy ?? this.createStartupStrategy()).quit();
+    } finally {
+      for (const proxy of [this.jwproxy, this.noSessionProxy]) {
+        if (proxy) {
+          await destroyProxyAgents(proxy);
+        }
+      }
+    }
 
     if (this.jwproxy) {
       this.jwproxy.sessionId = null;
@@ -534,18 +565,13 @@ export class WebDriverAgent {
 
     const sendGetStatus = async () => (await noSessionProxy.command('/status', 'GET')) as StringRecord;
 
-    if (timeoutMs == null || timeoutMs <= 0) {
-      try {
-        return await sendGetStatus();
-      } catch (err: any) {
-        this.log.debug(`WDA is not listening at '${this.url.href}'. Original error:: ${err.message}`);
-        return null;
-      }
-    }
-
+    const probeOnce = timeoutMs == null || timeoutMs <= 0;
     let lastError: any = null;
     let status: StringRecord | null = null;
     try {
+      if (probeOnce) {
+        return await sendGetStatus();
+      }
       await waitForCondition(
         async () => {
           try {
@@ -562,11 +588,17 @@ export class WebDriverAgent {
         },
       );
     } catch (err: any) {
+      if (probeOnce) {
+        this.log.debug(`WDA is not listening at '${this.url.href}'. Original error:: ${err.message}`);
+        return null;
+      }
       this.log.debug(
         `Failed to get the status endpoint in ${timeoutMs} ms. ` +
           `The last error while accessing ${this.url.href}: ${lastError}. Original error:: ${err.message}.`,
       );
       throw new Error(`WDA was not ready in ${timeoutMs} ms.`, {cause: err});
+    } finally {
+      await destroyProxyAgents(noSessionProxy);
     }
     return status;
   }
