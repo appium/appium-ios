@@ -82,24 +82,24 @@ describe('ElementRegistry', () => {
     assert.deepEqual(warnings, []);
   });
 
-  it('warns about too many elements in one response and remembers the first ones', () => {
+  it('returns only the first elements of a response that is too large, all of them usable', () => {
     const warnings: string[] = [];
     const registry = new ElementRegistry({maxElements: 3, warn: (message) => warnings.push(message)});
     const ids = registry.addAll([0, 1, 2, 3].map((index) => byId('a', index)));
     assert.deepEqual(
       ids.map((id) => registry.get(id)?.index),
-      [0, 1, 2, undefined],
+      [0, 1, 2],
     );
     assert.equal(warnings.length, 1);
-    assert.match(warnings[0], /more than the 3/);
+    assert.match(warnings[0], /more than the 3 elements.*first 3 are returned/);
   });
 
-  it('warns when the matchers of one response are too large together', () => {
+  it('returns only the first elements whose matchers fit together', () => {
     const warnings: string[] = [];
     const registry = new ElementRegistry({maxChars: 300, warn: (message) => warnings.push(message)});
     const ids = registry.addAll([0, 1, 2].map((index) => byId('x'.repeat(80), index)));
-    assert.ok(registry.get(ids[0]));
-    assert.equal(registry.get(ids[2]), undefined);
+    assert.ok(ids.length > 0 && ids.length < 3);
+    assert.ok(ids.every((id) => registry.get(id)));
     assert.equal(warnings.length, 1);
   });
 

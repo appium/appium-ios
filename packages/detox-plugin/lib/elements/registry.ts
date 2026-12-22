@@ -83,23 +83,25 @@ export class ElementRegistry {
   }
 
   /**
-   * Registers the references of one response. If they exceed the limits, warns and keeps only the first ones.
+   * Registers the references of one response. If they exceed the limits, warns and returns only the first ones,
+   * so that every returned id resolves.
    * @throws {errors.InvalidSelectorError} If a matcher is too large to remember
    */
   addAll(refs: ElementRef[]): string[] {
-    const chars = refs.reduce((sum, {predicate, index}) => sum + JSON.stringify([predicate, index]).length, 0);
-    if (refs.length > this.maxElements || chars > this.maxChars) {
+    const sizes = refs.map(({predicate, index}) => JSON.stringify([predicate, index]).length);
+    let kept = 0;
+    let chars = 0;
+    while (kept < refs.length && kept < this.maxElements && chars + sizes[kept] <= this.maxChars) {
+      chars += sizes[kept++];
+    }
+    if (kept < refs.length) {
       this.warn(
-        `The locator matches ${refs.length} elements (${chars} characters of matchers), more than the ` +
-          `${this.maxElements} (${this.maxChars}) that can be remembered at once. ` +
-          `The ids of the last matches will not resolve; narrow the locator down.`,
+        `The locator matches ${refs.length} elements, more than the ${this.maxElements} elements ` +
+          `(${this.maxChars} characters of matchers) that can be remembered at once. ` +
+          `Only the first ${kept} are returned; narrow the locator down.`,
       );
     }
-    // Added last to first, so that eviction drops the last matches rather than the first ones
-    return refs
-      .toReversed()
-      .map((ref) => this.add(ref))
-      .reverse();
+    return refs.slice(0, kept).map((ref) => this.add(ref));
   }
 
   /** The reference behind an id, if the id was issued by this registry and is remembered. */
