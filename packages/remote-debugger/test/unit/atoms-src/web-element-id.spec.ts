@@ -3,7 +3,7 @@ import {describe, it} from 'node:test';
 
 import {JSDOM} from 'jsdom';
 
-import {WEB_ELEMENT_ID_PREFIX, isWebElementId} from '../../../lib/index.js';
+import {WEB_ELEMENT_ID_PREFIX, isWebElementId} from '../../../lib/utils/element.js';
 import {importAtomsModule} from '../helpers/atoms-module.js';
 
 describe('web element id', function () {
