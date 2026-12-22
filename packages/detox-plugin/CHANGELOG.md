@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.1.1](https://github.com/appium/appium-ios/compare/@appium/detox-xcuitest-plugin@1.1.0...@appium/detox-xcuitest-plugin@1.1.1) (2026-12-22)
+
+### Bug Fixes
+
+* **detox-plugin:** return only the element ids that can be resolved ([#348](https://github.com/appium/appium-ios/issues/348)) ([077259a](https://github.com/appium/appium-ios/commit/077259a7c279e02d694a324ccece2251c08982ec))
+
+
 ## 1.1.0 (2026-12-21)
 
 ### Features
