@@ -121,7 +121,8 @@ id<FBResponsePayload> FBResponseWithCachedElements(NSArray<XCUIElement *> *eleme
     // Store in reverse, so the last matches are evicted first
     for (XCUIElement *element in elements.reverseObjectEnumerator) {
       [elementCache storeElement:maybeStable(element)];
-      [elementsResponse addObject:FBDictionaryResponseWithElement(element, compact)];
+      // NSMutableArray is deque-backed, so inserting at the head is cheap
+      [elementsResponse insertObject:FBDictionaryResponseWithElement(element, compact) atIndex:0];
       element.lastSnapshot = nil;
     }
   } @catch (NSException *exception) {
@@ -131,7 +132,6 @@ id<FBResponsePayload> FBResponseWithCachedElements(NSArray<XCUIElement *> *eleme
     }
     @throw;
   }
-  elementsResponse = [[[elementsResponse reverseObjectEnumerator] allObjects] mutableCopy];
   return FBResponseWithStatus([FBCommandStatus okWithValue:elementsResponse]);
 }
 
