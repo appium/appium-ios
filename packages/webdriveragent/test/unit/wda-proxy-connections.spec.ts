@@ -82,6 +82,39 @@ describe('external WDA proxy connections', function () {
     assert.equal(await wda.openSockets(), 0);
   });
 
+  it('releases both proxies independently of the WDA and session lifecycle', async function (t) {
+    const wda = await startFakeWda(t);
+    const agent = wda.createAgent();
+    agent.releaseProxies();
+    await agent.launch('test');
+    agent.fullyStarted = true;
+    const {jwproxy, noSessionProxy, webDriverAgentUrl} = agent;
+    assert.ok(jwproxy && noSessionProxy);
+    await jwproxy.command('/session', 'POST', {capabilities: {}});
+    await noSessionProxy.command('/status', 'GET');
+    assert.equal(await wda.openSockets(), 2);
+
+    agent.releaseProxies();
+    assert.equal(await wda.openSockets(), 0);
+    agent.releaseProxies();
+    assert.equal(await wda.openSockets(), 0);
+    assert.equal(agent.fullyStarted, true);
+    assert.equal(jwproxy.sessionId, 'test');
+    assert.equal(agent.webDriverAgentUrl, webDriverAgentUrl);
+
+    // The server stays available and a new launch gets fresh pools.
+    assert.deepEqual(await agent.launch('next'), {ready: true});
+    assert.ok(agent.jwproxy && agent.noSessionProxy);
+    assert.notEqual(agent.jwproxy.httpAgent, jwproxy.httpAgent);
+    assert.notEqual(agent.noSessionProxy.httpAgent, noSessionProxy.httpAgent);
+    const before = wda.acceptedConnections();
+    await agent.jwproxy.command('/session', 'POST', {capabilities: {}});
+    await agent.jwproxy.command('/session/test', 'DELETE');
+    assert.equal(wda.acceptedConnections() - before, 1);
+    await agent.quit();
+    assert.equal(await wda.openSockets(), 0);
+  });
+
   it('returns to zero open sockets after each session', async function (t) {
     const wda = await startFakeWda(t);
     const counts = [];
@@ -121,10 +154,11 @@ describe('external WDA proxy connections', function () {
     assert.ok(agent.jwproxy && agent.noSessionProxy);
     await agent.jwproxy.command('/status', 'GET');
     await agent.noSessionProxy.command('/status', 'GET');
-    assert.equal(await wda.openSockets(), 2);
-
+    const beforeRelaunch = await wda.openSockets();
     await agent.launch('test');
-    assert.equal(await wda.openSockets(), 0);
+    const afterRelaunch = await wda.openSockets();
+    t.diagnostic(`Open sockets before and after relaunch: ${beforeRelaunch}, ${afterRelaunch}`);
+    assert.deepEqual([beforeRelaunch, afterRelaunch], [2, 0]);
     await agent.jwproxy.command('/session', 'POST', {capabilities: {}});
     await agent.jwproxy.command('/session/test', 'DELETE');
     assert.equal(await wda.openSockets(), 1);
@@ -156,10 +190,12 @@ describe('external WDA proxy connections', function () {
     response.end(JSON.stringify({value: null}));
     assert.equal(await deletion, null);
     await quitting;
-    assert.equal(beforeQuit, 3);
+    const afterResponse = await wda.openSockets();
+    t.diagnostic(
+      `Open sockets before quit, at next launch, after DELETE: ${beforeQuit}, ${remaining}, ${afterResponse}`,
+    );
     assert.deepEqual(order, ['quit', 'respond']);
-    assert.equal(remaining, 1);
-    assert.equal(await wda.openSockets(), 0);
+    assert.deepEqual([beforeQuit, remaining, afterResponse], [3, 1, 0]);
   });
 
   it('lets a queued request use the last busy socket and closes it afterwards', async function (t) {

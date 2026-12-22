@@ -26,6 +26,15 @@ and start sending [requests](https://github.com/facebook/WebDriverAgent/wiki/Que
 
 More about how to start WebDriverAgent [here](https://github.com/facebook/WebDriverAgent/wiki/Starting-WebDriverAgent).
 
+## Releasing proxy connections
+
+When keeping WDA running for another session, call `wda.releaseProxies()` after
+the last command (normally the session DELETE). This synchronous method closes
+idle HTTP and HTTPS connections and lets active and queued requests finish.
+It leaves the WDA process and session state intact. Repeated calls are safe.
+The next `launch()` creates fresh connection pools. `quit()` already releases
+the proxies as part of shutdown.
+
 ## Multiple displays
 
 See [Multiple displays](docs/multiple-displays.md) for display selection, capture,

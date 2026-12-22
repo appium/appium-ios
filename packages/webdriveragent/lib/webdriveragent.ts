@@ -31,25 +31,6 @@ const SHARED_RESOURCES_GUARD = new AsyncLock();
 const RECENT_MODULE_VERSION_ITEM_NAME = 'recentWdaModuleVersion';
 const URL_PROTOCOL_SEPARATOR = '://';
 
-function releaseProxyAgents(proxy: WebDriverProxy): void {
-  for (const agent of [proxy.httpAgent, proxy.httpsAgent]) {
-    // Node serves queued requests before applying the idle socket limit.
-    // Retired proxies can still reconnect, but will no longer pool idle sockets.
-    agent.maxFreeSockets = 0;
-    if (Object.keys(agent.sockets).length === 0) {
-      agent.destroy();
-      continue;
-    }
-
-    // Agent.destroy() would abort in-flight requests, including a pending DELETE.
-    for (const sockets of Object.values(agent.freeSockets)) {
-      for (const socket of sockets ?? []) {
-        socket.destroy();
-      }
-    }
-  }
-}
-
 export class WebDriverAgent {
   bootstrapPath!: string;
   agentPath!: string;
@@ -331,6 +312,20 @@ export class WebDriverAgent {
   }
 
   /**
+   * Retire the current proxy pools while keeping WDA and its session state intact.
+   * Idle connections close immediately. Active and queued requests can finish
+   * before their connections close. Repeated calls are safe.
+   * Call this after the final command when keeping WDA for another session.
+   */
+  releaseProxies(): void {
+    for (const proxy of [this.jwproxy, this.noSessionProxy]) {
+      if (proxy) {
+        releaseProxyAgents(proxy);
+      }
+    }
+  }
+
+  /**
    * Stops the WebDriverAgent session and cleans up resources.
    * Handles both preinstalled WDA and xcodebuild-based sessions.
    */
@@ -477,14 +472,6 @@ export class WebDriverAgent {
       },
     };
     return createWdaStartupStrategy(context);
-  }
-
-  private releaseProxies(): void {
-    for (const proxy of [this.jwproxy, this.noSessionProxy]) {
-      if (proxy) {
-        releaseProxyAgents(proxy);
-      }
-    }
   }
 
   private setupProxies(sessionId: string): void {
@@ -651,6 +638,25 @@ export class WebDriverAgent {
       await boxItem.write(packageInfo.version);
     } catch (e: any) {
       this.log.warn(`Cannot perform WebDriverAgent project cleanup. Original error: ${e.message}`);
+    }
+  }
+}
+
+function releaseProxyAgents(proxy: WebDriverProxy): void {
+  for (const agent of [proxy.httpAgent, proxy.httpsAgent]) {
+    // Node serves queued requests before applying the idle socket limit.
+    // Retired proxies can still reconnect, but will no longer pool idle sockets.
+    agent.maxFreeSockets = 0;
+    if (Object.keys(agent.sockets).length === 0) {
+      agent.destroy();
+      continue;
+    }
+
+    // Agent.destroy() would abort in-flight requests, including a pending DELETE.
+    for (const sockets of Object.values(agent.freeSockets)) {
+      for (const socket of sockets ?? []) {
+        socket.destroy();
+      }
     }
   }
 }
