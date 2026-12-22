@@ -503,6 +503,25 @@ static id (^FBSystemApplicationLookup)(void);
   XCTAssertNil(self.session.alertFilter);
 }
 
+- (void)testElementsCacheOverflowPolicyValidation
+{
+  NSString *key = FB_SETTING_ELEMENTS_CACHE_OVERFLOW_POLICY;
+  FBConfiguration *configuration = FBConfiguration.sharedInstance;
+  XCTAssertEqualObjects([FBSettingsHandler currentSettingsForSession:self.session][key], @"truncate");
+  XCTAssertNil([FBSettingsHandler applySettings:@{key: @"THROW"} toSession:self.session]);
+  XCTAssertEqual(configuration.elementsCacheOverflowPolicy, FBElementsCacheOverflowPolicyThrow);
+  XCTAssertEqualObjects([FBSettingsHandler currentSettingsForSession:self.session][key], @"throw");
+  for (id invalid in @[@"grow", @"", @42, @YES]) {
+    FBCommandStatus *status = [FBSettingsHandler applySettings:@{key: invalid} toSession:self.session];
+    XCTAssertEqualObjects(status.error, @"invalid argument", @"%@", invalid);
+    XCTAssertTrue([status.message containsString:key], @"%@: got '%@'", invalid, status.message);
+    XCTAssertEqual(configuration.elementsCacheOverflowPolicy, FBElementsCacheOverflowPolicyThrow, @"%@", invalid);
+  }
+  XCTAssertNil([FBSettingsHandler applySettings:@{key: @"truncate"} toSession:self.session]);
+  XCTAssertEqual(configuration.elementsCacheOverflowPolicy, FBElementsCacheOverflowPolicyTruncate);
+  [configuration resetSessionSettings];
+}
+
 - (void)testSheetFilterAcrossMonitorPolls
 {
   FBAlertsMonitor *monitor = [self alertMonitor];

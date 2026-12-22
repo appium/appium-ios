@@ -22,6 +22,7 @@ NSString* const FB_SETTING_SNAPSHOT_MAX_DEPTH = @"snapshotMaxDepth";
 NSString* const FB_SETTING_SNAPSHOT_MAX_CHILDREN = @"snapshotMaxChildren";
 NSString* const FB_SETTING_ACCESSIBILITY_DEADLINE = @"accessibilityDeadline";
 NSString* const FB_SETTING_USE_FIRST_MATCH = @"useFirstMatch";
+NSString* const FB_SETTING_ELEMENTS_CACHE_OVERFLOW_POLICY = @"elementsCacheOverflowPolicy";
 NSString* const FB_SETTING_BOUND_ELEMENTS_BY_INDEX = @"boundElementsByIndex";
 NSString* const FB_SETTING_REDUCE_MOTION = @"reduceMotion";
 NSString* const FB_SETTING_DEFAULT_ACTIVE_APPLICATION = @"defaultActiveApplication";

@@ -12,6 +12,7 @@
 #import "FBElementCache.h"
 #import "FBResponsePayload.h"
 #import "FBResponseJSONPayload.h"
+#import "FBSettings.h"
 #import "FBSnapshotTreeDouble.h"
 #import "RouteResponse.h"
 #import "XCTestPrivateSymbols.h"
@@ -76,6 +77,7 @@ static NSString *const ELEMENT_UID = @"test-uid";
 - (void)tearDown
 {
   FBConfiguration.sharedInstance.elementResponseAttributes = self.originalResponseAttributes;
+  FBConfiguration.sharedInstance.elementsCacheOverflowPolicy = FBElementsCacheOverflowPolicyTruncate;
   [super tearDown];
 }
 
@@ -224,6 +226,32 @@ static NSString *const ELEMENT_UID = @"test-uid";
   }
   NSString *firstDropped = [NSString stringWithFormat:@"uid-%d", ELEMENT_CACHE_SIZE];
   XCTAssertFalse([cache hasElementWithUUID:firstDropped]);
+}
+
+- (void)testCachedElementsBeyondCacheSizeFailIfConfiguredToThrow
+{
+  FBConfiguration.sharedInstance.elementsCacheOverflowPolicy = FBElementsCacheOverflowPolicyThrow;
+  FBElementCache *cache = [FBElementCache new];
+  NSArray *elements = [self boundElementsWithCount:ELEMENT_CACHE_SIZE + 1];
+  RouteResponse *response = [RouteResponse new];
+  [FBResponseWithCachedElements(elements, cache, YES) dispatchWithResponse:response];
+  XCTAssertEqual(response.statusCode, 400);
+  NSDictionary *parsed = [NSJSONSerialization JSONObjectWithData:response.responseData options:0 error:nil];
+  XCTAssertEqualObjects(parsed[@"value"][@"error"], @"invalid argument");
+  NSString *message = parsed[@"value"][@"message"];
+  NSString *found = [NSString stringWithFormat:@"Found %d elements", ELEMENT_CACHE_SIZE + 1];
+  XCTAssertTrue([message containsString:found]);
+  XCTAssertTrue([message containsString:FB_SETTING_ELEMENTS_CACHE_OVERFLOW_POLICY]);
+  XCTAssertFalse([cache hasElementWithUUID:@"uid-0"], @"nothing is cached if the find fails");
+}
+
+- (void)testCachedElementsWithinCacheSizeAreReturnedIfConfiguredToThrow
+{
+  FBConfiguration.sharedInstance.elementsCacheOverflowPolicy = FBElementsCacheOverflowPolicyThrow;
+  FBElementCache *cache = [FBElementCache new];
+  NSArray *elements = [self boundElementsWithCount:ELEMENT_CACHE_SIZE];
+  NSArray<NSString *> *ids = [self returnedIdsOf:FBResponseWithCachedElements(elements, cache, YES)];
+  XCTAssertEqual(ids.count, (NSUInteger)ELEMENT_CACHE_SIZE);
 }
 
 - (void)testLastMatchesAreEvictedFirst

@@ -15,6 +15,7 @@
 #import "FBConfiguration.h"
 #import "FBLogger.h"
 #import "FBMacros.h"
+#import "FBSettings.h"
 #import "FBProtocolHelpers.h"
 #import "XCUIElementQuery.h"
 #import "XCUIElement+FBCaching.h"
@@ -109,6 +110,14 @@ id<FBResponsePayload> FBResponseWithCachedElements(NSArray<XCUIElement *> *eleme
 {
   const NSUInteger maxCount = (NSUInteger)ELEMENT_CACHE_SIZE;
   if (elements.count > maxCount) {
+    if (FBElementsCacheOverflowPolicyThrow == FBConfiguration.sharedInstance.elementsCacheOverflowPolicy) {
+      NSString *message = [NSString stringWithFormat:
+                           @"Found %lu elements, but the cache holds only %d. Use a narrower locator "
+                           "or set the %@ setting to 'truncate'",
+                           (unsigned long)elements.count, ELEMENT_CACHE_SIZE,
+                           FB_SETTING_ELEMENTS_CACHE_OVERFLOW_POLICY];
+      return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:message traceback:nil]);
+    }
     // Anything past the cache size would evict the earlier ids before the response is sent
     [FBLogger logFmt:@"Found %lu elements, but only the first %d are returned. Use a narrower locator",
      (unsigned long)elements.count, ELEMENT_CACHE_SIZE];

@@ -24,6 +24,9 @@
 typedef FBCommandStatus * _Nullable (^FBSettingApplyBlock)(FBSession *session, id value);
 typedef id _Nonnull (^FBSettingGetBlock)(FBSession *session);
 
+static NSString *const FBElementsCacheOverflowPolicyTruncateName = @"truncate";
+static NSString *const FBElementsCacheOverflowPolicyThrowName = @"throw";
+
 static id FBNormalizedSettingValue(id value)
 {
   return value == NSNull.null ? nil : value;
@@ -119,6 +122,21 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
     };
     map[FB_SETTING_USE_FIRST_MATCH] = ^FBCommandStatus *(FBSession *session, id value) {
       FBConfiguration.sharedInstance.useFirstMatch = [value boolValue];
+      return nil;
+    };
+    map[FB_SETTING_ELEMENTS_CACHE_OVERFLOW_POLICY] = ^FBCommandStatus *(FBSession *session, id value) {
+      NSString *policy = [value isKindOfClass:NSString.class] ? [(NSString *)value lowercaseString] : nil;
+      if ([policy isEqualToString:FBElementsCacheOverflowPolicyTruncateName]) {
+        FBConfiguration.sharedInstance.elementsCacheOverflowPolicy = FBElementsCacheOverflowPolicyTruncate;
+      } else if ([policy isEqualToString:FBElementsCacheOverflowPolicyThrowName]) {
+        FBConfiguration.sharedInstance.elementsCacheOverflowPolicy = FBElementsCacheOverflowPolicyThrow;
+      } else {
+        return [FBCommandStatus invalidArgumentErrorWithMessage:
+                [NSString stringWithFormat:@"%@ must be either '%@' or '%@'. Got: '%@'",
+                 FB_SETTING_ELEMENTS_CACHE_OVERFLOW_POLICY,
+                 FBElementsCacheOverflowPolicyTruncateName, FBElementsCacheOverflowPolicyThrowName, value]
+                                                      traceback:nil];
+      }
       return nil;
     };
     map[FB_SETTING_BOUND_ELEMENTS_BY_INDEX] = ^FBCommandStatus *(FBSession *session, id value) {
@@ -318,6 +336,11 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
     };
     map[FB_SETTING_USE_FIRST_MATCH] = ^id(FBSession *session) {
       return @(FBConfiguration.sharedInstance.useFirstMatch);
+    };
+    map[FB_SETTING_ELEMENTS_CACHE_OVERFLOW_POLICY] = ^id(FBSession *session) {
+      return FBConfiguration.sharedInstance.elementsCacheOverflowPolicy == FBElementsCacheOverflowPolicyThrow
+        ? FBElementsCacheOverflowPolicyThrowName
+        : FBElementsCacheOverflowPolicyTruncateName;
     };
     map[FB_SETTING_WAIT_FOR_IDLE_TIMEOUT] = ^id(FBSession *session) {
       return @(FBConfiguration.sharedInstance.waitForIdleTimeout);
