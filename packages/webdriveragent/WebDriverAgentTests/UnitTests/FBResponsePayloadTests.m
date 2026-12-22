@@ -222,4 +222,18 @@ static NSString *const ELEMENT_UID = @"test-uid";
   XCTAssertFalse([cache hasElementWithUUID:firstDropped]);
 }
 
+- (void)testLastMatchesAreEvictedFirst
+{
+  FBElementCache *cache = [FBElementCache new];
+  NSArray *elements = [self boundElementsWithCount:ELEMENT_CACHE_SIZE];
+  [self returnedIdsOf:FBResponseWithCachedElements(elements, cache, YES)];
+  FBResponseElementDouble *extra = [FBResponseElementDouble new];
+  extra.fb_boundAccessibilityElement = [NSObject new];
+  extra.fb_cacheId = @"extra";
+  [cache storeElement:(XCUIElement *)extra];
+  NSString *last = [NSString stringWithFormat:@"uid-%d", ELEMENT_CACHE_SIZE - 1];
+  XCTAssertFalse([cache hasElementWithUUID:last]);
+  XCTAssertTrue([cache hasElementWithUUID:@"uid-0"]);
+}
+
 @end

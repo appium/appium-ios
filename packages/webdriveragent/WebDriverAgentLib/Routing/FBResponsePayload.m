@@ -116,9 +116,10 @@ id<FBResponsePayload> FBResponseWithCachedElements(NSArray<XCUIElement *> *eleme
   if (!compact) {
     FBAttachSnapshots(elements);
   }
-  NSMutableArray *elementsResponse = [NSMutableArray array];
+  NSMutableArray *elementsResponse = [NSMutableArray arrayWithCapacity:elements.count];
   @try {
-    for (XCUIElement *element in elements) {
+    // Store in reverse, so the last matches are evicted first
+    for (XCUIElement *element in elements.reverseObjectEnumerator) {
       [elementCache storeElement:maybeStable(element)];
       [elementsResponse addObject:FBDictionaryResponseWithElement(element, compact)];
       element.lastSnapshot = nil;
@@ -129,6 +130,7 @@ id<FBResponsePayload> FBResponseWithCachedElements(NSArray<XCUIElement *> *eleme
       element.lastSnapshot = nil;
     }
   }
+  elementsResponse = [[[elementsResponse reverseObjectEnumerator] allObjects] mutableCopy];
   return FBResponseWithStatus([FBCommandStatus okWithValue:elementsResponse]);
 }
 
