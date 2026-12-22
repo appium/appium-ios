@@ -9,8 +9,11 @@
 #import <XCTest/XCTest.h>
 
 #import "FBConfiguration.h"
+#import "FBElementCache.h"
 #import "FBResponsePayload.h"
+#import "FBResponseJSONPayload.h"
 #import "FBSnapshotTreeDouble.h"
+#import "RouteResponse.h"
 #import "XCTestPrivateSymbols.h"
 #import "XCUIElement+FBCaching.h"
 #import "XCUIElement+FBUID.h"
@@ -167,6 +170,56 @@ static NSString *const ELEMENT_UID = @"test-uid";
 
   self.element.fb_cachedSnapshot = nil;
   XCTAssertEqualObjects([self responseWithCompact:NO][@"label"], @"custom", @"custom snapshot is the last resort");
+}
+
+- (NSArray *)boundElementsWithCount:(NSUInteger)count
+{
+  NSMutableArray *elements = [NSMutableArray arrayWithCapacity:count];
+  for (NSUInteger i = 0; i < count; i++) {
+    FBResponseElementDouble *element = [FBResponseElementDouble new];
+    element.fb_boundAccessibilityElement = [NSObject new];
+    element.fb_cacheId = [NSString stringWithFormat:@"uid-%lu", (unsigned long)i];
+    [elements addObject:element];
+  }
+  return elements;
+}
+
+- (NSArray<NSString *> *)returnedIdsOf:(id<FBResponsePayload>)payload
+{
+  RouteResponse *response = [RouteResponse new];
+  [payload dispatchWithResponse:response];
+  NSDictionary *parsed = [NSJSONSerialization JSONObjectWithData:response.responseData options:0 error:nil];
+  NSMutableArray *ids = [NSMutableArray array];
+  for (NSDictionary *item in parsed[@"value"]) {
+    [ids addObject:item[W3C_KEY]];
+  }
+  return ids;
+}
+
+- (void)testCachedElementsWithinCacheSizeAreAllReturned
+{
+  FBElementCache *cache = [FBElementCache new];
+  NSArray *elements = [self boundElementsWithCount:ELEMENT_CACHE_SIZE];
+  NSArray<NSString *> *ids = [self returnedIdsOf:FBResponseWithCachedElements(elements, cache, YES)];
+  XCTAssertEqual(ids.count, (NSUInteger)ELEMENT_CACHE_SIZE);
+  for (NSString *uid in ids) {
+    XCTAssertTrue([cache hasElementWithUUID:uid]);
+  }
+}
+
+- (void)testCachedElementsBeyondCacheSizeAreTruncatedToTheFirstOnes
+{
+  FBElementCache *cache = [FBElementCache new];
+  NSArray *elements = [self boundElementsWithCount:ELEMENT_CACHE_SIZE + 50];
+  NSArray<NSString *> *ids = [self returnedIdsOf:FBResponseWithCachedElements(elements, cache, YES)];
+  XCTAssertEqual(ids.count, (NSUInteger)ELEMENT_CACHE_SIZE);
+  for (NSUInteger i = 0; i < ids.count; i++) {
+    NSString *uid = ids[i];
+    XCTAssertEqualObjects(uid, ([NSString stringWithFormat:@"uid-%lu", (unsigned long)i]));
+    XCTAssertTrue([cache hasElementWithUUID:uid]);
+  }
+  NSString *firstDropped = [NSString stringWithFormat:@"uid-%d", ELEMENT_CACHE_SIZE];
+  XCTAssertFalse([cache hasElementWithUUID:firstDropped]);
 }
 
 @end
