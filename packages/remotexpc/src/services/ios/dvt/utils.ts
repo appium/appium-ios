@@ -1,3 +1,5 @@
+import {inspect} from 'node:util';
+
 import {setDictionaryEntry} from '../../../lib/dictionary.js';
 import {PlistUID} from '../../../lib/plist/plist-uid.js';
 import type {PlistDictionary, PlistValue} from '../../../lib/types.js';
@@ -59,6 +61,16 @@ export function hasNSErrorIndicators(obj: unknown): boolean {
 
   const errorProps = ['NSCode', 'NSUserInfo', 'NSDomain'];
   return errorProps.some((prop) => prop in obj);
+}
+
+/**
+ * Describe an NSError for an error message: its localized description, or all of it if it has none.
+ */
+export function describeNSError(error: unknown): string {
+  const userInfo = isPlainObject(error) ? error.NSUserInfo : undefined;
+  const description = isPlainObject(userInfo) ? userInfo.NSLocalizedDescription : undefined;
+  // The default depth would hide the details of a nested NSUnderlyingError
+  return typeof description === 'string' && description ? description : inspect(error, {depth: null});
 }
 
 /**

@@ -2,7 +2,7 @@ import {formatValue} from '../../../../lib/format-error.js';
 import {getLogger} from '../../../../lib/logger.js';
 import type {ConditionGroup} from '../../../types.js';
 import {MessageAux} from '../dtx-message.js';
-import {hasNSErrorIndicators} from '../utils.js';
+import {describeNSError, hasNSErrorIndicators} from '../utils.js';
 import {BaseInstrument} from './base-instrument.js';
 
 const log = getLogger('ConditionInducer');
@@ -65,11 +65,15 @@ export class ConditionInducer extends BaseInstrument {
 
         const messageId = await channel.call('enableConditionWithIdentifier_profileIdentifier_')(args);
 
-        // The device answers with an NSError if the condition cannot be enabled, e.g. when another one is active
+        // Response can be:
+        // - true (successfully enabled condition)
+        // - NSError object, when the condition cannot be enabled
         const response = await channel.receiveReply(messageId);
-        if (hasNSErrorIndicators(response)) {
-          const description = response.NSUserInfo?.NSLocalizedDescription ?? formatValue(response);
-          throw new Error(`Failed to enable condition profile '${profileIdentifier}': ${description}`);
+        if (response !== true) {
+          const reason = hasNSErrorIndicators(response)
+            ? describeNSError(response)
+            : `unexpected response ${formatValue(response)}`;
+          throw new Error(`Failed to enable condition profile '${profileIdentifier}': ${reason}`);
         }
 
         log.info(`Successfully enabled condition profile: ${profileIdentifier}`);

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
+import {inspect} from 'node:util';
 
 import {Channel} from '../../../../src/services/ios/dvt/channel.js';
 import type {MessageAux} from '../../../../src/services/ios/dvt/dtx-message.js';
@@ -32,7 +33,7 @@ const THERMAL_GROUP = {
 const GROUPS = [NETWORK_GROUP, THERMAL_GROUP];
 
 /** An NSError as the NSKeyedArchiver decoder returns it. The domain and the code are made up. */
-function nsError(userInfo: Record<string, unknown> | null): Record<string, unknown> {
+function nsError(userInfo: Record<string, unknown>): Record<string, unknown> {
   return {NSCode: 1, NSDomain: 'ConditionErrorDomain', NSUserInfo: userInfo};
 }
 
@@ -120,11 +121,21 @@ describe('ConditionInducer', function () {
       await assert.rejects(inducer.set('ThermalFair'), /'ThermalFair': A condition is already active\./);
     });
 
-    it('should reject with the whole device error when it has no description', async function () {
-      const {inducer} = setup({[LIST]: GROUPS, [ENABLE]: nsError(null)});
+    for (const [description, reply] of [
+      ['false', false],
+      ['no payload', null],
+      ['an unknown object', {unexpected: 'reply'}],
+    ] as const) {
+      it(`should reject when the device answers with ${description}`, async function () {
+        const {inducer} = setup({[LIST]: GROUPS, [ENABLE]: reply});
 
-      await assert.rejects(inducer.set('ThermalFair'), /'ThermalFair': .*ConditionErrorDomain/s);
-    });
+        await assert.rejects(inducer.set('ThermalFair'), (err: Error) => {
+          assert.ok(err.message.includes(`'ThermalFair'`));
+          assert.ok(err.message.includes(inspect(reply)));
+          return true;
+        });
+      });
+    }
 
     it('should reject an unknown profile with the available ones and enable nothing', async function () {
       const {inducer, selectors} = setup({[LIST]: [{identifier: 'EmptyCondition'}, ...GROUPS]});

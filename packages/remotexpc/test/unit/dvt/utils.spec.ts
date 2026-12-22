@@ -3,12 +3,38 @@ import {describe, it} from 'node:test';
 
 import {PlistUID, createBinaryPlist, parseBinaryPlist} from '../../../src/lib/plist/index.js';
 import {
+  describeNSError,
   extractCapabilityStrings,
   extractNSDictionary,
   extractNSKeyedArchiverObjects,
 } from '../../../src/services/ios/dvt/utils.js';
 
 describe('DVT utils', () => {
+  describe('describeNSError', () => {
+    it('should return the localized description', () => {
+      const error = {NSCode: 1, NSDomain: 'TestDomain', NSUserInfo: {NSLocalizedDescription: 'Not allowed'}};
+
+      assert.strictEqual(describeNSError(error), 'Not allowed');
+    });
+
+    for (const [description, userInfo] of [
+      ['no user info', null],
+      ['an empty description', {NSLocalizedDescription: ''}],
+      ['a description that is not a string', {NSLocalizedDescription: {key: 'value'}}],
+    ] as const) {
+      it(`should return the whole error if it has ${description}`, () => {
+        assert.match(describeNSError({NSCode: 42, NSDomain: 'TestDomain', NSUserInfo: userInfo}), /42.*TestDomain/s);
+      });
+    }
+
+    it('should include the details of an underlying error', () => {
+      const underlying = {NSCode: 2, NSDomain: 'RootDomain', NSUserInfo: {NSLocalizedDescription: 'The root cause'}};
+      const error = {NSCode: 1, NSDomain: 'TestDomain', NSUserInfo: {NSUnderlyingError: underlying}};
+
+      assert.match(describeNSError(error), /The root cause/);
+    });
+  });
+
   describe('extractNSDictionary', () => {
     it('should resolve UID keys and values from a binary plist archive', () => {
       const archive = parseBinaryPlist(
