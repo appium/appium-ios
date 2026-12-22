@@ -13,6 +13,7 @@
 #import "FBSession.h"
 #import "FBMathUtils.h"
 #import "FBConfiguration.h"
+#import "FBLogger.h"
 #import "FBMacros.h"
 #import "FBProtocolHelpers.h"
 #import "XCUIElementQuery.h"
@@ -106,6 +107,12 @@ static void FBAttachSnapshots(NSArray<XCUIElement *> *elements)
 
 id<FBResponsePayload> FBResponseWithCachedElements(NSArray<XCUIElement *> *elements, FBElementCache *elementCache, BOOL compact)
 {
+  if (elements.count > ELEMENT_CACHE_SIZE) {
+    // Anything past the cache size would evict the earlier ids before the response is sent
+    [FBLogger logFmt:@"Found %lu elements, but only the first %d are returned. Use a narrower locator",
+     (unsigned long)elements.count, ELEMENT_CACHE_SIZE];
+    elements = [elements subarrayWithRange:NSMakeRange(0, ELEMENT_CACHE_SIZE)];
+  }
   if (!compact) {
     FBAttachSnapshots(elements);
   }
