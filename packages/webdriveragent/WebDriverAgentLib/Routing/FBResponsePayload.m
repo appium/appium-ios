@@ -107,11 +107,12 @@ static void FBAttachSnapshots(NSArray<XCUIElement *> *elements)
 
 id<FBResponsePayload> FBResponseWithCachedElements(NSArray<XCUIElement *> *elements, FBElementCache *elementCache, BOOL compact)
 {
-  if (elements.count > ELEMENT_CACHE_SIZE) {
+  const NSUInteger maxCount = (NSUInteger)ELEMENT_CACHE_SIZE;
+  if (elements.count > maxCount) {
     // Anything past the cache size would evict the earlier ids before the response is sent
     [FBLogger logFmt:@"Found %lu elements, but only the first %d are returned. Use a narrower locator",
      (unsigned long)elements.count, ELEMENT_CACHE_SIZE];
-    elements = [elements subarrayWithRange:NSMakeRange(0, ELEMENT_CACHE_SIZE)];
+    elements = [elements subarrayWithRange:NSMakeRange(0, maxCount)];
   }
   if (!compact) {
     FBAttachSnapshots(elements);
@@ -125,7 +126,7 @@ id<FBResponsePayload> FBResponseWithCachedElements(NSArray<XCUIElement *> *eleme
       [elementsResponse insertObject:FBDictionaryResponseWithElement(element, compact) atIndex:0];
       element.lastSnapshot = nil;
     }
-  } @catch (NSException *exception) {
+  } @catch (...) {
     // Cached elements must not keep the attached snapshots if building a response throws
     for (XCUIElement *element in elements) {
       element.lastSnapshot = nil;
