@@ -93,6 +93,22 @@ describe('pairViews', () => {
     );
   });
 
+  it('takes a shift within the rounding of a deep tree for no shift', () => {
+    const scrolls = Hierarchy.parse(
+      detox(
+        ' <UIScrollView alpha="1.0" class="UIScrollView" height="160" width="300" x="10" y="340">',
+        '  <P alpha="1.0" class="P" height="60" width="200" x="0" y="90" />',
+        ' </UIScrollView>',
+        ' <UIScrollView alpha="1.0" class="UIScrollView" height="160" width="300" x="10" y="380">',
+        '  <P alpha="1.0" class="P" height="60" width="200" x="0" y="90" />',
+        ' </UIScrollView>',
+      ),
+    ).views.filter((view) => view.className === 'P');
+    // The frames are 5 off from the XML, which is the error of the offsets cut on the way, not a scroll
+    const pairs = pairViews(scrolls, [frame(10, 435, 200, 60), frame(10, 475, 200, 60)]);
+    assert.deepEqual([...(pairs?.values() ?? [])], [0, 1]);
+  });
+
   it('gives up when the shift leaves two views with the same two positions', () => {
     const rows = Hierarchy.parse(
       detox(

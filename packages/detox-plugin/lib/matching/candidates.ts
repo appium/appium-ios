@@ -1,5 +1,5 @@
 import type {DetoxPredicate} from '../elements/index.js';
-import type {Hierarchy, ViewKey, ViewNode} from '../hierarchy/index.js';
+import {type Hierarchy, type ViewKey, type ViewNode, ancestorsOf} from '../hierarchy/index.js';
 import {cellOf, keyOf, sameKey, shapeOf} from './view-key.js';
 
 /** Detox's attributes of every view a matcher finds, in Detox's order (none when it finds nothing). */
@@ -99,7 +99,7 @@ function isInside(view: ViewNode, ancestor?: ViewNode): boolean {
   if (!ancestor) {
     return true;
   }
-  for (let parent = view.parent; parent; parent = parent.parent) {
+  for (const parent of ancestorsOf(view)) {
     if (parent === ancestor) {
       return true;
     }
