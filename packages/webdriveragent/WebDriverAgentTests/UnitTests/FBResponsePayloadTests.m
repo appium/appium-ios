@@ -30,11 +30,15 @@ static NSString *const ELEMENT_UID = @"test-uid";
 @property (nonatomic, strong, nullable) id lastSnapshot;
 @property (nonatomic, strong, nullable) id fb_cachedSnapshot;
 @property (nonatomic, strong, nullable) id customSnapshot;
+@property (nonatomic, assign) BOOL failsOnSnapshot;
 @end
 
 @implementation FBResponseElementDouble
 - (id)fb_customSnapshot
 {
+  if (self.failsOnSnapshot) {
+    @throw [NSException exceptionWithName:@"FBTestException" reason:@"snapshot failure" userInfo:nil];
+  }
   return self.customSnapshot;
 }
 @end
@@ -172,7 +176,7 @@ static NSString *const ELEMENT_UID = @"test-uid";
   XCTAssertEqualObjects([self responseWithCompact:NO][@"label"], @"custom", @"custom snapshot is the last resort");
 }
 
-- (NSArray *)boundElementsWithCount:(NSUInteger)count
+- (NSArray<FBResponseElementDouble *> *)boundElementsWithCount:(NSUInteger)count
 {
   NSMutableArray *elements = [NSMutableArray arrayWithCapacity:count];
   for (NSUInteger i = 0; i < count; i++) {
@@ -234,6 +238,24 @@ static NSString *const ELEMENT_UID = @"test-uid";
   NSString *last = [NSString stringWithFormat:@"uid-%d", ELEMENT_CACHE_SIZE - 1];
   XCTAssertFalse([cache hasElementWithUUID:last]);
   XCTAssertTrue([cache hasElementWithUUID:@"uid-0"]);
+}
+
+- (void)testCachedElementsDropSnapshotsWhenBuildingResponseThrows
+{
+  FBElementCache *cache = [FBElementCache new];
+  NSArray<FBResponseElementDouble *> *elements = [self boundElementsWithCount:10];
+  for (FBResponseElementDouble *element in elements) {
+    element.lastSnapshot = self.snapshot;
+  }
+  // Elements are processed in reverse, so 0-4 are still pending when this one throws
+  FBResponseElementDouble *failing = elements[5];
+  failing.fb_boundAccessibilityElement = nil;
+  failing.lastSnapshot = nil;
+  failing.failsOnSnapshot = YES;
+  XCTAssertThrowsSpecificNamed(FBResponseWithCachedElements(elements, cache, YES), NSException, @"FBTestException");
+  for (FBResponseElementDouble *element in elements) {
+    XCTAssertNil(element.lastSnapshot);
+  }
 }
 
 @end
