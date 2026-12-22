@@ -1,7 +1,8 @@
+import {formatValue} from '../../../../lib/format-error.js';
 import {getLogger} from '../../../../lib/logger.js';
 import type {ConditionGroup} from '../../../types.js';
 import {MessageAux} from '../dtx-message.js';
-import {isPlainObject} from '../utils.js';
+import {hasNSErrorIndicators} from '../utils.js';
 import {BaseInstrument} from './base-instrument.js';
 
 const log = getLogger('ConditionInducer');
@@ -64,8 +65,12 @@ export class ConditionInducer extends BaseInstrument {
 
         const messageId = await channel.call('enableConditionWithIdentifier_profileIdentifier_')(args);
 
-        // Wait for response which may be a raised NSError
-        await channel.receiveReply(messageId);
+        // The device answers with an NSError if the condition cannot be enabled, e.g. when another one is active
+        const response = await channel.receiveReply(messageId);
+        if (hasNSErrorIndicators(response)) {
+          const description = response.NSUserInfo?.NSLocalizedDescription ?? formatValue(response);
+          throw new Error(`Failed to enable condition profile '${profileIdentifier}': ${description}`);
+        }
 
         log.info(`Successfully enabled condition profile: ${profileIdentifier}`);
         return;
@@ -97,14 +102,10 @@ export class ConditionInducer extends BaseInstrument {
     // - NSError object, when no condition is active
     if (response === true) {
       log.info('Disabled active condition');
-    } else if (this.isNSError(response)) {
-      log.debug('No active condition to disable');
+    } else if (hasNSErrorIndicators(response)) {
+      log.debug('No active condition to disable:', formatValue(response));
     } else {
       throw new Error(`Unexpected response from disableActiveCondition: ${JSON.stringify(response)}`);
     }
-  }
-
-  private isNSError(obj: unknown): boolean {
-    return isPlainObject(obj) && ['NSCode', 'NSUserInfo', 'NSDomain'].some((prop) => obj[prop] !== undefined);
   }
 }
