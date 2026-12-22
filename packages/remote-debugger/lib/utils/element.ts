@@ -8,7 +8,8 @@ const WEB_ELEMENT_ID_REGEX = new RegExp(`^${WEB_ELEMENT_ID_PREFIX}\\d+$`);
 
 /**
  * Checks whether a value has the format of a web element id made by the atoms.
- * It does not tell whether the element is still in the page.
+ * It does not tell whether the element is still in the page. Only the canonical form the atoms
+ * return is recognized, not a URL-encoded one (e.g. `%3Awdc%3A1`).
  *
  * @param id - The value to check
  * @returns True if the value is a web element id
