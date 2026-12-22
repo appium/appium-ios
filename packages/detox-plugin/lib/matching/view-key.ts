@@ -20,8 +20,13 @@ export function keyOf(attrs: Record<string, any>): ViewKey | undefined {
     className: attrs.className,
     id: attrs.identifier ?? '',
     label: attrs.label ?? '',
-    // The XML has the sizes as whole numbers, cut as Swift's `Int(_:)` does
-    frame: {x: frame.x, y: frame.y, width: Math.trunc(frame.width), height: Math.trunc(frame.height)},
+    // The XML has the frame as whole numbers, cut as Swift's `Int(_:)` does
+    frame: {
+      x: Math.trunc(frame.x),
+      y: Math.trunc(frame.y),
+      width: Math.trunc(frame.width),
+      height: Math.trunc(frame.height),
+    },
   };
 }
 

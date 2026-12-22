@@ -1,13 +1,17 @@
-import type {Frame} from '../hierarchy/index.js';
+import type {Frame, ViewNode} from '../hierarchy/index.js';
 
 /** Rounding of the sums of the offsets in the XML. */
 const ORIGIN_TOLERANCE = 3;
 
+/** Classes of the views that scroll their content (`UIScrollView`, `UITableView`, `MyApp.FeedCollectionView`, ...). */
+const SCROLLING = /(Scroll|Table|Collection)View(?![A-Za-z])/;
+
 /**
  * Pairs look-alike views of the XML with those of Detox when exactly one shift (the scroll offsets) puts each onto one frame.
+ * A shift other than none is the scroll offset of one container, so it is not trusted for views in different scroll views.
  * @returns The position in `screenFrames` of every view, or `undefined` when there is not exactly one such shift
  */
-export function pairViews<T extends {origin: {x: number; y: number}}>(
+export function pairViews<T extends Pick<ViewNode, 'origin' | 'parent'>>(
   views: T[],
   screenFrames: Frame[],
 ): Map<T, number> | undefined {
@@ -52,6 +56,7 @@ export function pairViews<T extends {origin: {x: number; y: number}}>(
   const fromX = least(views.map((view) => view.origin.x)) - first.origin.x - least(screenFrames.map((f) => f.x));
   const fromY = least(views.map((view) => view.origin.y)) - first.origin.y - least(screenFrames.map((f) => f.y));
   let found: Map<T, number> | undefined;
+  let shifted = false;
   for (const anchor of screenFrames) {
     if (Math.abs(anchor.x + fromX) > ORIGIN_TOLERANCE * 2 || Math.abs(anchor.y + fromY) > ORIGIN_TOLERANCE * 2) {
       continue;
@@ -69,6 +74,20 @@ export function pairViews<T extends {origin: {x: number; y: number}}>(
       return undefined;
     }
     found = new Map(views.map((view, i) => [view, options[i][0]]));
+    shifted = Math.abs(dx) > ORIGIN_TOLERANCE || Math.abs(dy) > ORIGIN_TOLERANCE;
   }
-  return found;
+  return shifted && inSeparateScrollViews(views) ? undefined : found;
+}
+
+/** Whether a view has a scroll view of its own, that the others are not in. */
+function inSeparateScrollViews(views: Pick<ViewNode, 'parent'>[]): boolean {
+  const ancestors = views.map((view) => {
+    const list: ViewNode[] = [];
+    for (let parent = view.parent; parent; parent = parent.parent) {
+      list.push(parent);
+    }
+    return list;
+  });
+  const shared = new Set(ancestors[0].filter((view) => ancestors.every((list) => list.includes(view))));
+  return ancestors.some((list) => list.some((view) => !shared.has(view) && SCROLLING.test(view.className)));
 }

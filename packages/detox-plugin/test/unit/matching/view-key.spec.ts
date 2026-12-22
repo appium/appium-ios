@@ -29,6 +29,19 @@ describe('sameKey', () => {
     assert.ok(!sameKey(key('A', '', '', frame(0, 0, 200, 60)), key('A', '', '', frame(0, 0, 201, 60))));
   });
 
+  it('cuts the position of Detox to whole numbers as the XML has it', () => {
+    assert.deepEqual(
+      keyOf({className: 'A', elementFrame: {x: 1.33, y: 2.9, width: 5, height: 5}})?.frame,
+      frame(1, 2, 5, 5),
+    );
+    assert.ok(
+      sameKey(
+        key('A', '', '', frame(0, 0)),
+        keyOf({className: 'A', elementFrame: {x: 1.33, y: 0, width: 1, height: 1}}) as ViewKey,
+      ),
+    );
+  });
+
   it('cannot compare a mangled Swift class name, so it takes it for any class', () => {
     assert.ok(sameKey(key('Gen<Int>'), key('_TtGC5MyApp3GenSi_')));
     assert.ok(sameKey(key('_TtC5MyApp6Nested'), key('Nested')));
@@ -57,6 +70,27 @@ describe('pairViews', () => {
     assert.equal(pairViews([first, second], [frame(0, 200), frame(0, 400)]), undefined);
     assert.equal(pairViews([first, first], [frame(0, 0), frame(0, 0)]), undefined);
     assert.equal(pairViews([first], []), undefined);
+  });
+
+  it('does not trust a shift for views in scroll views of their own', () => {
+    const scrolls = (inner: string) =>
+      Hierarchy.parse(
+        detox(
+          ' <UIScrollView alpha="1.0" class="UIScrollView" height="160" width="300" x="10" y="340">',
+          `  ${inner.replace('@Y', '90')}`,
+          ' </UIScrollView>',
+          ' <UIScrollView alpha="1.0" class="UIScrollView" height="160" width="300" x="10" y="380">',
+          `  ${inner.replace('@Y', '90')}`,
+          ' </UIScrollView>',
+        ),
+      ).views.filter((view) => view.className === 'P');
+    const panels = scrolls('<P alpha="1.0" class="P" height="60" width="200" x="0" y="@Y" />');
+    // One shift of -40 fits, but the scroll views are scrolled on their own; no shift is a position as it is
+    assert.equal(pairViews(panels, [frame(10, 430, 200, 60), frame(10, 390, 200, 60)]), undefined);
+    assert.deepEqual(
+      [...(pairViews(panels, [frame(10, 430, 200, 60), frame(10, 470, 200, 60)])?.values() ?? [])],
+      [0, 1],
+    );
   });
 
   it('gives up when the shift leaves two views with the same two positions', () => {
