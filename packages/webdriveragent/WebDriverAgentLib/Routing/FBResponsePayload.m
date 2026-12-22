@@ -124,11 +124,12 @@ id<FBResponsePayload> FBResponseWithCachedElements(NSArray<XCUIElement *> *eleme
       [elementsResponse addObject:FBDictionaryResponseWithElement(element, compact)];
       element.lastSnapshot = nil;
     }
-  } @finally {
+  } @catch (NSException *exception) {
     // Cached elements must not keep the attached snapshots if building a response throws
     for (XCUIElement *element in elements) {
       element.lastSnapshot = nil;
     }
+    @throw;
   }
   elementsResponse = [[[elementsResponse reverseObjectEnumerator] allObjects] mutableCopy];
   return FBResponseWithStatus([FBCommandStatus okWithValue:elementsResponse]);
