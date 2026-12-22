@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.12](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.11...appium-ios-remotexpc@6.2.12) (2026-12-22)
+
+### Bug Fixes
+
+* **remotexpc:** reject a failed upload source instead of raising an unhandled error ([#343](https://github.com/appium/appium-ios/issues/343)) ([10f780e](https://github.com/appium/appium-ios/commit/10f780e60e5588f876cacbceed680528320cb250))
+
+
 ## [6.2.11](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.10...appium-ios-remotexpc@6.2.11) (2026-12-21)
 
 ### Bug Fixes
