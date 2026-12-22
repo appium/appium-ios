@@ -108,32 +108,34 @@ static void FBAttachSnapshots(NSArray<XCUIElement *> *elements)
 
 id<FBResponsePayload> FBResponseWithCachedElements(NSArray<XCUIElement *> *elements, FBElementCache *elementCache, BOOL compact)
 {
-  const NSUInteger maxCount = (NSUInteger)ELEMENT_CACHE_SIZE;
-  if (elements.count > maxCount) {
+  BOOL overflow = NO;
+  NSArray<XCUIElement *> *fitting = [elementCache takeFittingElements:elements overflow:&overflow];
+  if (overflow) {
     if (FBElementsCacheOverflowPolicyThrow == FBConfiguration.sharedInstance.elementsCacheOverflowPolicy) {
       NSString *message = [NSString stringWithFormat:
-                           @"Found %lu elements, but the cache holds only %d. Use a narrower locator "
+                           @"Found %lu elements, but the cache holds only %lu. Use a narrower locator "
                            "or set the %@ setting to '%@'",
-                           (unsigned long)elements.count, ELEMENT_CACHE_SIZE,
+                           (unsigned long)elements.count, (unsigned long)fitting.count,
                            FB_SETTING_ELEMENTS_CACHE_OVERFLOW_POLICY,
                            FB_ELEMENTS_CACHE_OVERFLOW_POLICY_TRUNCATE];
       return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:message traceback:nil]);
     }
-    // Anything past the cache size would evict the earlier ids before the response is sent
-    [FBLogger logFmt:@"Found %lu elements, but only the first %d are returned. Use a narrower locator",
-     (unsigned long)elements.count, ELEMENT_CACHE_SIZE];
-    elements = [elements subarrayWithRange:NSMakeRange(0, maxCount)];
+    [FBLogger logFmt:@"Found %lu elements, but only the first %lu are returned. Use a narrower locator",
+     (unsigned long)elements.count, (unsigned long)fitting.count];
   }
+  elements = fitting;
   if (!compact) {
     FBAttachSnapshots(elements);
   }
   NSMutableArray *elementsResponse = [NSMutableArray arrayWithCapacity:elements.count];
   @try {
-    // Store in reverse, so the last matches are evicted first
-    for (XCUIElement *element in elements.reverseObjectEnumerator) {
-      [elementCache storeElement:maybeStable(element)];
-      // NSMutableArray is deque-backed, so inserting at the head is cheap
-      [elementsResponse insertObject:FBDictionaryResponseWithElement(element, compact) atIndex:0];
+    NSMutableArray<XCUIElement *> *stable = [NSMutableArray arrayWithCapacity:elements.count];
+    for (XCUIElement *element in elements) {
+      [stable addObject:maybeStable(element)];
+    }
+    [elementCache storeElements:stable];
+    for (XCUIElement *element in elements) {
+      [elementsResponse addObject:FBDictionaryResponseWithElement(element, compact)];
       element.lastSnapshot = nil;
     }
   } @catch (...) {

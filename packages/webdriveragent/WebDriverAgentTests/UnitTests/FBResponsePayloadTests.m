@@ -275,7 +275,7 @@ static NSString *const ELEMENT_UID = @"test-uid";
   for (FBResponseElementDouble *element in elements) {
     element.lastSnapshot = self.snapshot;
   }
-  // Elements are processed in reverse, so 0-4 are still pending when this one throws
+  // The ones after the failing element have not been processed yet when it throws
   FBResponseElementDouble *failing = elements[5];
   failing.fb_boundAccessibilityElement = nil;
   failing.lastSnapshot = nil;
