@@ -852,7 +852,7 @@ async function openUploadSource(
     // Mirrors the pull side's check of the destination, and fails before the
     // device is asked for anything instead of inside the upload
     if (source.destroyed) {
-      throw new TypeError('The source stream has already been destroyed');
+      throw source.errored ?? new TypeError('The source stream has already been destroyed');
     }
     size = options.size;
     stream = source;

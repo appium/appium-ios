@@ -312,13 +312,14 @@ export class AfcService {
    *
    * @param filePath - Remote destination path on the device
    * @param stream - Source of the bytes to write
-   * @throws {TypeError} If the source stream has already been destroyed.
+   * @throws {Error} The source's own error if it has already failed.
+   * @throws {TypeError} If the source stream has already been destroyed without an error.
    */
   async writeFromStream(filePath: string, stream: Readable): Promise<void> {
     log.debug(`Writing stream to file: ${filePath}`);
     const claimStream = watchStreamUntilConsumed(stream);
     if (stream.destroyed) {
-      throw new TypeError('The source stream has already been destroyed');
+      throw stream.errored ?? new TypeError('The source stream has already been destroyed');
     }
     const handle = await this.fopen(filePath, 'w');
     try {

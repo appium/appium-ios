@@ -1132,6 +1132,14 @@ describe('CoreDeviceFileService', function () {
       assert.deepStrictEqual(renames(service), [[temporaryPathOf(service), 'tmp/empty.txt']]);
     });
 
+    it('rejects with the original error of a source stream that has already failed', async function () {
+      const service = newService();
+      const source = fs.createReadStream(path.join(tmpDir, 'missing.bin'));
+      await assert.rejects(once(source, 'open'), {code: 'ENOENT'});
+      await assert.rejects(service.push(source, 'tmp/x.txt', {size: 1}), {code: 'ENOENT'});
+      assert.deepStrictEqual(proposals(service), []);
+    });
+
     it('refuses a source stream that has already been destroyed', async function () {
       const service = newService();
       const dead = Readable.from([Buffer.from('x')]);

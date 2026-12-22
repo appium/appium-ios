@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {once} from 'node:events';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import type net from 'node:net';
@@ -134,11 +135,32 @@ describe('AfcService uploads', function () {
       const {service, sent} = createService(async () => OPENED);
       const source = new Readable({read() {}});
       const closed = waitForClose(source);
-      source.destroy(new Error('queued source error'));
+      source.destroy();
       await assert.rejects(service.writeFromStream(REMOTE_DST, source), /source stream has already been destroyed/);
       await closed;
       await assert.rejects(service.writeFromStream(REMOTE_DST, source), /source stream has already been destroyed/);
       assert.strictEqual(source.listenerCount('error'), 0);
+      assert.deepStrictEqual(sent, []);
+    });
+
+    it('should reject with the original error of a source that has already failed', async function () {
+      const {service, sent} = createService(async () => OPENED);
+      const source = new Readable({read() {}});
+      const closed = waitForClose(source);
+      const failure = new Error('queued source error');
+      source.destroy(failure);
+      await assert.rejects(service.writeFromStream(REMOTE_DST, source), failure);
+      await closed;
+      await assert.rejects(service.writeFromStream(REMOTE_DST, source), failure);
+      assert.strictEqual(source.listenerCount('error'), 0);
+      assert.deepStrictEqual(sent, []);
+    });
+
+    it('should reject with ENOENT when the source has already failed to open', async function () {
+      const {service, sent} = createService(async () => OPENED);
+      const source = fs.createReadStream(missingSrc);
+      await assert.rejects(once(source, 'open'), {code: 'ENOENT'});
+      await assert.rejects(service.writeFromStream(REMOTE_DST, source), {code: 'ENOENT'});
       assert.deepStrictEqual(sent, []);
     });
 
