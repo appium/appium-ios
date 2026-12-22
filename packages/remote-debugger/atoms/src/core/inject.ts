@@ -334,14 +334,16 @@ export function addElement(el: Element | Window): string {
  * open, for a Window) before returning it.
  */
 export function getElement(key: string, doc?: Document): Element | Window {
-  key = decodeURIComponent(key);
   const d = doc || document;
   const cache = getCache(d);
-  if (!(key in cache)) {
+  const decodedKey = tryDecodeKey(key);
+  // Only own entries count: `nextId` and inherited keys (e.g. `constructor`) are not elements.
+  if (decodedKey === undefined || decodedKey === 'nextId' || !Object.prototype.hasOwnProperty.call(cache, decodedKey)) {
     // Throw STALE_ELEMENT_REFERENCE instead of NO_SUCH_ELEMENT, since the key may have been
     // defined by a prior document's cache.
     throw new BotError(ErrorCode.STALE_ELEMENT_REFERENCE, 'Element does not exist in cache');
   }
+  key = decodedKey;
 
   const el = cache[key] as Element | Window;
 
@@ -354,6 +356,15 @@ export function getElement(key: string, doc?: Document): Element | Window {
     throw new BotError(ErrorCode.NO_SUCH_WINDOW, 'Window has been closed.');
   }
   throw new BotError(ErrorCode.STALE_ELEMENT_REFERENCE, 'Element is no longer attached to the DOM');
+}
+
+/** Decodes a cache key, or gives `undefined` if it is malformed (e.g. `bad%`). */
+function tryDecodeKey(key: string): string | undefined {
+  try {
+    return decodeURIComponent(key);
+  } catch {
+    return undefined;
+  }
 }
 
 function isPlainObjectLike(value: unknown): value is Record<string, unknown> {
