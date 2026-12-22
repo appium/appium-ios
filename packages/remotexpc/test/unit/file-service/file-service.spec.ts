@@ -14,6 +14,7 @@ import {decodeMessage} from '../../../src/lib/remote-xpc/xpc-protocol.js';
 import type {XPCDictionary, XPCValue} from '../../../src/lib/types.js';
 import {DATA_CHANNEL_MESSAGE_TYPE} from '../../../src/services/ios/file-service/constants.js';
 import {decodeDataChannelHeader, encodeDataChannelHeader} from '../../../src/services/ios/file-service/data-channel.js';
+import {waitForClose} from '../../helpers/stream-events.js';
 
 interface SentMessage {
   streamId: number;
@@ -165,6 +166,7 @@ class FakeFileServiceTransport extends EventEmitter {
 class TestFileService extends CoreDeviceFileService {
   dataPort = 0;
   createTransportCalls = 0;
+  beforeDataChannel: () => Promise<void> = async () => {};
   /** Transports handed out after the first one, e.g. for reconnects. */
   readonly nextFakes: FakeFileServiceTransport[] = [];
 
@@ -185,6 +187,7 @@ class TestFileService extends CoreDeviceFileService {
   }
 
   protected override async resolveServiceAddress(): Promise<[string, number]> {
+    await this.beforeDataChannel();
     return ['127.0.0.1', this.dataPort];
   }
 }
@@ -1129,6 +1132,14 @@ describe('CoreDeviceFileService', function () {
       assert.deepStrictEqual(renames(service), [[temporaryPathOf(service), 'tmp/empty.txt']]);
     });
 
+    it('rejects with the original error of a source stream that has already failed', async function () {
+      const service = newService();
+      const source = fs.createReadStream(path.join(tmpDir, 'missing.bin'));
+      await assert.rejects(once(source, 'open'), {code: 'ENOENT'});
+      await assert.rejects(service.push(source, 'tmp/x.txt', {size: 1}), {code: 'ENOENT'});
+      assert.deepStrictEqual(proposals(service), []);
+    });
+
     it('refuses a source stream that has already been destroyed', async function () {
       const service = newService();
       const dead = Readable.from([Buffer.from('x')]);
@@ -1151,6 +1162,100 @@ describe('CoreDeviceFileService', function () {
         /must be a local file path, a Buffer or a readable stream/,
       );
       assert.deepStrictEqual(proposals(service), []);
+    });
+
+    it('handles a late source error even when validation rejects the push', async function () {
+      const service = newService();
+      for (const [target, options, message] of [
+        ['tmp/x.txt', {}, /size of the data to push/],
+        ['tmp/x.txt', {size: -1}, /size of the data to push/],
+        ['tmp/x.txt', {size: 1, permissions: 0}, /permissions of a pushed file/],
+        ['tmp/x.txt', {size: 1, modifiedAt: new Date(0)}, /modification time of a pushed file/],
+        ['tmp/', {size: 1}, /must be a file path/],
+        ['x.txt', {size: 1}, /Access restricted/],
+      ] as const) {
+        const source = fs.createReadStream(path.join(tmpDir, 'missing.bin'));
+        const closed = waitForClose(source);
+        await assert.rejects(service.push(source, target, options), {name: 'TypeError', message});
+        await closed;
+        assert.strictEqual(source.listenerCount('error'), 0);
+      }
+      assert.strictEqual(service.fake.sent.length, 0);
+    });
+
+    it('lets the caller correct invalid options and retry with the same stream', async function () {
+      const service = newService();
+      const payload = Buffer.from('retry');
+      const source = Readable.from([payload]);
+      await assert.rejects(service.push(source, 'tmp/x.txt'), /size of the data to push/);
+      await assert.rejects(service.push(source, 'tmp/x.txt', {size: -1}), /size of the data to push/);
+      assert.strictEqual(source.listenerCount('error'), 1);
+      await service.push(source, 'tmp/x.txt', {size: payload.length});
+      assert.deepStrictEqual(received.data, payload);
+    });
+
+    it('rejects with the source error when a source stream fails while the data channel is opening', async function () {
+      const service = newService();
+      const source = fs.createReadStream(path.join(tmpDir, 'missing.bin'));
+      service.beforeDataChannel = async () => await waitForClose(source);
+
+      await assert.rejects(service.push(source, 'tmp/x.txt', {size: 1}), {code: 'ENOENT'});
+      assert.deepStrictEqual(removals(service), [temporaryPathOf(service)]);
+      assert.deepStrictEqual(renames(service), []);
+    });
+
+    it('keeps a source failure handled when the device has already refused the file', async function () {
+      const service = newService();
+      service.fake.proposeReply = {Response: 1};
+      let failOpening!: (error: Error) => void;
+      const source = new Readable({
+        construct(callback) {
+          failOpening = callback;
+        },
+        read() {},
+      });
+      const closed = waitForClose(source);
+
+      await assert.rejects(service.push(source, 'tmp/x.txt', {size: 1}), /refused to create 'tmp\/x.txt'/);
+      failOpening(new Error('source failed'));
+      await closed;
+    });
+
+    it('keeps the abort of the source handled when close() cuts a push short while the data channel is opening', async function () {
+      const service = newService();
+      const reached = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      service.beforeDataChannel = async () => {
+        reached.resolve();
+        await release.promise;
+      };
+      const outcome = assert.rejects(service.push(Buffer.from('abc'), 'tmp/c.txt'), /closed during the transfer/);
+      await reached.promise;
+
+      const closing = service.close();
+      release.resolve();
+
+      await outcome;
+      await closing;
+      assert.deepStrictEqual(proposals(service), []);
+    });
+
+    it('handles cancellation after the device accepts a file but before the source is read', async function () {
+      const service = newService();
+      const source = Readable.from([Buffer.from('abc')]);
+      const closed = waitForClose(source);
+      let closing: Promise<void> | undefined;
+      service.fake.on('message', (reply: XPCDictionary) => {
+        if (reply.NewFileID !== undefined) {
+          closing = service.close();
+        }
+      });
+
+      await assert.rejects(service.push(source, 'tmp/c.txt', {size: 3}), /closed during the transfer/);
+      await closing;
+      await closed;
+      assert.deepStrictEqual(removals(service), [temporaryPathOf(service)]);
+      assert.deepStrictEqual(renames(service), []);
     });
 
     it('sends a push on the session of the connection it goes out on', async function () {
