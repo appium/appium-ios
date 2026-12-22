@@ -57,6 +57,7 @@ model {
   appium-remote-debugger.index -> appium-remote-debugger.remote-debugger-real-device
   appium-remote-debugger.index -> appium-remote-debugger.rpc
   appium-remote-debugger.index -> appium-remote-debugger.types
+  appium-remote-debugger.index -> appium-remote-debugger.utils
   appium-remote-debugger.mixins -> appium-remote-debugger.atoms
   appium-remote-debugger.mixins -> appium-remote-debugger.page-overrides
   appium-remote-debugger.mixins -> appium-remote-debugger.remote-debugger

@@ -159,6 +159,17 @@ describe('atoms/src/core/inject.ts', function () {
       assert.throws(() => getElement(':wdc:does-not-exist', window.document));
     });
 
+    for (const key of ['bad%', 'nextId', 'constructor', '__proto__', 'hasOwnProperty', '']) {
+      it(`getElement throws a stale element error for the reserved or malformed key '${key}'`, async function () {
+        const {getElement} = await importAtomsModule(['core', 'inject.ts']);
+        const {window} = new JSDOM('<div></div>');
+        assert.throws(
+          () => getElement(key, window.document),
+          (err: any) => err.code === 10,
+        );
+      });
+    }
+
     it('getElement throws and evicts the entry once the element is detached', async function () {
       const {addElement, getElement} = await importAtomsModule(['core', 'inject.ts']);
       const {window} = new JSDOM('<body></body>');
