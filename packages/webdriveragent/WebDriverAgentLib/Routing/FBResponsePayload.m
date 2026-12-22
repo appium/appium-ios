@@ -113,9 +113,10 @@ id<FBResponsePayload> FBResponseWithCachedElements(NSArray<XCUIElement *> *eleme
     if (FBElementsCacheOverflowPolicyThrow == FBConfiguration.sharedInstance.elementsCacheOverflowPolicy) {
       NSString *message = [NSString stringWithFormat:
                            @"Found %lu elements, but the cache holds only %d. Use a narrower locator "
-                           "or set the %@ setting to 'truncate'",
+                           "or set the %@ setting to '%@'",
                            (unsigned long)elements.count, ELEMENT_CACHE_SIZE,
-                           FB_SETTING_ELEMENTS_CACHE_OVERFLOW_POLICY];
+                           FB_SETTING_ELEMENTS_CACHE_OVERFLOW_POLICY,
+                           FB_ELEMENTS_CACHE_OVERFLOW_POLICY_TRUNCATE];
       return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:message traceback:nil]);
     }
     // Anything past the cache size would evict the earlier ids before the response is sent
