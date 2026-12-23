@@ -38,6 +38,7 @@ const int ELEMENT_CACHE_SIZE = 1024;
 
 @interface FBElementCache ()
 @property (nonatomic, strong) LRUCache *elementCache;
+@property (nonatomic, strong) NSHashTable<XCUIElement *> *resolvedElements;
 - (XCUIElement *)resolveUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness forSearchScope:(BOOL)forSearchScope;
 /// Stores the reference under its WebDriver UUID with the modal policy active at insertion.
 - (void)storeElement:(XCUIElement *)element forUUID:(NSString *)uuid;
@@ -54,6 +55,7 @@ const int ELEMENT_CACHE_SIZE = 1024;
     return nil;
   }
   _elementCache = [[LRUCache alloc] initWithCapacity:ELEMENT_CACHE_SIZE];
+  _resolvedElements = [NSHashTable hashTableWithOptions:NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPointerPersonality];
   return self;
 }
 
@@ -90,7 +92,7 @@ const int ELEMENT_CACHE_SIZE = 1024;
 
 - (XCUIElement *)elementForUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness
 {
-  return [self resolveUUID:uuid checkStaleness:checkStaleness forSearchScope:NO];
+  return [self trackResolvedElement:[self resolveUUID:uuid checkStaleness:checkStaleness forSearchScope:NO]];
 }
 
 - (XCUIElement *)searchScopeForUUID:(NSString *)uuid
@@ -100,7 +102,7 @@ const int ELEMENT_CACHE_SIZE = 1024;
 
 - (XCUIElement *)searchScopeForUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness
 {
-  return [self resolveUUID:uuid checkStaleness:checkStaleness forSearchScope:YES];
+  return [self trackResolvedElement:[self resolveUUID:uuid checkStaleness:checkStaleness forSearchScope:YES]];
 }
 
 - (BOOL)hasElementWithUUID:(NSString *)uuid
@@ -113,7 +115,29 @@ const int ELEMENT_CACHE_SIZE = 1024;
   }
 }
 
+- (void)releaseResolvedSnapshots
+{
+  NSArray<XCUIElement *> *elements;
+  @synchronized (self.resolvedElements) {
+    elements = self.resolvedElements.allObjects;
+    [self.resolvedElements removeAllObjects];
+  }
+  for (XCUIElement *element in elements) {
+    [element fb_releaseQuerySnapshots];
+  }
+}
+
 #pragma mark - Private
+
+- (XCUIElement *)trackResolvedElement:(XCUIElement *)element
+{
+  if (![element isKindOfClass:XCUIApplication.class]) {
+    @synchronized (self.resolvedElements) {
+      [self.resolvedElements addObject:element];
+    }
+  }
+  return element;
+}
 
 - (XCUIElement *)resolveUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness forSearchScope:(BOOL)forSearchScope
 {

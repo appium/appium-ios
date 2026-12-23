@@ -10,6 +10,7 @@
 
 @interface XCUIElementDouble ()
 @property (nonatomic, assign, readwrite) BOOL didResolve;
+@property (nonatomic, assign, readwrite) NSUInteger releasedQuerySnapshotsCount;
 @end
 
 @implementation XCUIElementDouble
@@ -61,6 +62,11 @@
 - (id)fb_customSnapshot
 {
   return [self lastSnapshot];
+}
+
+- (void)fb_releaseQuerySnapshots
+{
+  self.releasedQuerySnapshotsCount++;
 }
 
 - (void)resolve

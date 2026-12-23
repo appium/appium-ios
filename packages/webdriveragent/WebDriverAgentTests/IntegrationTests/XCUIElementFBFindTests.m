@@ -26,6 +26,7 @@
 #import "XCUIElement+FBClassChain.h"
 #import "XCUIElement+FBResolve.h"
 #import "FBXPath.h"
+#import "XCUIElementQuery.h"
 #import "FBXCodeCompatibility.h"
 #import "XCUIElement+FBUtilities.h"
 
@@ -579,6 +580,40 @@
     XCTAssertEqualObjects([matches valueForKey:@"label"], FBMainViewButtonLabels);
   } @finally {
     FBConfiguration.sharedInstance.boundElementsByIndex = previousBinding;
+  }
+}
+
+
+static BOOL FBQueryHoldsSnapshot(XCUIElement *element)
+{
+  for (XCUIElementQuery *query = element.query; nil != query; query = query.inputQuery) {
+    if (nil != query.rootElementSnapshot) {
+      return YES;
+    }
+  }
+  return NO;
+}
+
+- (void)testReleasingResolvedSnapshotsDropsTheTreeKeptByTheQuery
+{
+  FBSession *session = [FBSession initWithApplication:self.testedApplication];
+  @try {
+    NSString *uuid = [session.elementCache storeElement:self.testedView];
+    XCUIElement *element = [session.elementCache elementForUUID:uuid checkStaleness:YES];
+    NSString *name = element.wdName;
+    XCTAssertTrue(FBQueryHoldsSnapshot(element));
+
+    [session.elementCache releaseResolvedSnapshots];
+    XCTAssertFalse(FBQueryHoldsSnapshot(element));
+
+    // The element is still cached and works, taking a new snapshot
+    XCUIElement *again = [session.elementCache elementForUUID:uuid checkStaleness:YES];
+    XCTAssertEqual(again, element);
+    XCTAssertEqualObjects(again.wdName, name);
+    XCTAssertTrue(FBQueryHoldsSnapshot(again));
+    [session.elementCache releaseResolvedSnapshots];
+  } @finally {
+    [session kill];
   }
 }
 
