@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.1.2](https://github.com/appium/appium-ios/compare/@appium/detox-xcuitest-plugin@1.1.1...@appium/detox-xcuitest-plugin@1.1.2) (2026-12-23)
+
+### Bug Fixes
+
+* **detox-plugin:** do not pair look-alikes across scroll views, cut positions like the XML ([#347](https://github.com/appium/appium-ios/issues/347)) ([31833a6](https://github.com/appium/appium-ios/commit/31833a6de1e05455ecc0d880f51675e29daf9a74))
+
+
 ## [1.1.1](https://github.com/appium/appium-ios/compare/@appium/detox-xcuitest-plugin@1.1.0...@appium/detox-xcuitest-plugin@1.1.1) (2026-12-22)
 
 ### Bug Fixes
