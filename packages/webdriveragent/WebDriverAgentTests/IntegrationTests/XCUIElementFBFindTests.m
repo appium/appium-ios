@@ -595,7 +595,7 @@ static BOOL FBQueryHoldsSnapshot(XCUIElement *element)
 
 - (void)testReleasingResolvedSnapshotsDropsTheSnapshotsKeptByTheElement
 {
-  FBSession *session = [FBSession initWithApplication:self.testedApplication];
+  FBSession *session = [FBSession initWithApplication:nil];
   @try {
     NSString *uuid = [session.elementCache storeElement:self.testedView];
     XCUIElement *element = [session.elementCache elementForUUID:uuid checkStaleness:YES];
@@ -622,7 +622,7 @@ static BOOL FBQueryHoldsSnapshot(XCUIElement *element)
 {
   BOOL previousBinding = FBConfiguration.sharedInstance.boundElementsByIndex;
   FBConfiguration.sharedInstance.boundElementsByIndex = YES;
-  FBSession *session = [FBSession initWithApplication:self.testedApplication];
+  FBSession *session = [FBSession initWithApplication:nil];
   @try {
     NSPredicate *predicate = [NSPredicate predicateWithFormat:@"type == 'XCUIElementTypeButton'"];
     NSArray<XCUIElement *> *matches = [self.testedApplication fb_descendantsMatchingPredicate:predicate

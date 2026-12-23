@@ -219,6 +219,22 @@
   XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)2);
 }
 
+- (void)testTrackingDoesNotKeepEvictedElementsAlive
+{
+  NSPointerArray *weakElements = [NSPointerArray weakObjectsPointerArray];
+  @autoreleasepool {
+    for (XCUIElement *element in [self elementsWithCount:ELEMENT_CACHE_SIZE * 2]) {
+      [weakElements addPointer:(__bridge void *)element];
+      [self.cache storeElement:element];
+    }
+  }
+  NSUInteger alive = 0;
+  for (NSUInteger i = 0; i < weakElements.count; i++) {
+    alive += nil == [weakElements pointerAtIndex:i] ? 0 : 1;
+  }
+  XCTAssertEqual(alive, (NSUInteger)ELEMENT_CACHE_SIZE);
+}
+
 - (void)testReleasingSnapshotsKeepsElementsCached
 {
   NSArray<XCUIElementDouble *> *doubles = [self storedDoublesWithCount:1];

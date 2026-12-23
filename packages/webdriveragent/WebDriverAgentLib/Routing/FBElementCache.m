@@ -55,7 +55,7 @@ const int ELEMENT_CACHE_SIZE = 1024;
     return nil;
   }
   _elementCache = [[LRUCache alloc] initWithCapacity:ELEMENT_CACHE_SIZE];
-  _resolvedElements = [NSHashTable hashTableWithOptions:(NSPointerFunctionsOptions)(NSPointerFunctionsStrongMemory | NSPointerFunctionsObjectPointerPersonality)];
+  _resolvedElements = [NSHashTable hashTableWithOptions:(NSPointerFunctionsOptions)(NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality)];
   return self;
 }
 
