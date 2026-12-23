@@ -1,7 +1,10 @@
+import {inspect} from 'node:util';
+
+import {formatValue} from '../../../../lib/format-error.js';
 import {getLogger} from '../../../../lib/logger.js';
 import type {ConditionGroup} from '../../../types.js';
 import {MessageAux} from '../dtx-message.js';
-import {isPlainObject} from '../utils.js';
+import {describeNSError, hasNSErrorIndicators} from '../utils.js';
 import {BaseInstrument} from './base-instrument.js';
 
 const log = getLogger('ConditionInducer');
@@ -35,7 +38,8 @@ export class ConditionInducer extends BaseInstrument {
       return result as ConditionGroup[];
     }
 
-    throw new Error(`Unexpected response format from availableConditionInducers: ${JSON.stringify(result)}`);
+    const reason = hasNSErrorIndicators(result) ? describeNSError(result) : formatValue(result);
+    throw new Error(`Unexpected response format from availableConditionInducers: ${reason}`);
   }
 
   /**
@@ -64,8 +68,16 @@ export class ConditionInducer extends BaseInstrument {
 
         const messageId = await channel.call('enableConditionWithIdentifier_profileIdentifier_')(args);
 
-        // Wait for response which may be a raised NSError
-        await channel.receiveReply(messageId);
+        // Response can be:
+        // - true (successfully enabled condition)
+        // - NSError object, when the condition cannot be enabled
+        const response = await channel.receiveReply(messageId);
+        if (response !== true) {
+          const reason = hasNSErrorIndicators(response)
+            ? describeNSError(response)
+            : `unexpected response ${inspect(response)}`;
+          throw new Error(`Failed to enable condition profile '${profileIdentifier}': ${reason}`);
+        }
 
         log.info(`Successfully enabled condition profile: ${profileIdentifier}`);
         return;
@@ -97,14 +109,10 @@ export class ConditionInducer extends BaseInstrument {
     // - NSError object, when no condition is active
     if (response === true) {
       log.info('Disabled active condition');
-    } else if (this.isNSError(response)) {
-      log.debug('No active condition to disable');
+    } else if (hasNSErrorIndicators(response)) {
+      log.debug('No active condition to disable:', formatValue(response));
     } else {
-      throw new Error(`Unexpected response from disableActiveCondition: ${JSON.stringify(response)}`);
+      throw new Error(`Unexpected response from disableActiveCondition: ${inspect(response)}`);
     }
-  }
-
-  private isNSError(obj: unknown): boolean {
-    return isPlainObject(obj) && ['NSCode', 'NSUserInfo', 'NSDomain'].some((prop) => obj[prop] !== undefined);
   }
 }

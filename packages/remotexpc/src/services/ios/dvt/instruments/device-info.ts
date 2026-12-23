@@ -3,7 +3,7 @@ import {getLogger} from '../../../../lib/logger.js';
 import {parseBinaryPlist} from '../../../../lib/plist/index.js';
 import type {ProcessInfo} from '../../../types.js';
 import {MessageAux} from '../dtx-message.js';
-import {hasNSErrorIndicators} from '../utils.js';
+import {describeNSError, hasNSErrorIndicators} from '../utils.js';
 import {BaseInstrument} from './base-instrument.js';
 
 const log = getLogger('DeviceInfo');
@@ -212,10 +212,7 @@ export class DeviceInfo extends BaseInstrument {
     }
 
     if (hasNSErrorIndicators(result)) {
-      const description =
-        (result as {NSUserInfo?: {NSLocalizedDescription?: string}}).NSUserInfo?.NSLocalizedDescription ??
-        JSON.stringify(result);
-      throw new Error(`${context}: ${description}`);
+      throw new Error(`${context}: ${describeNSError(result)}`);
     }
 
     throw new Error(`${context}: expected string array, got ${typeof result} (${JSON.stringify(result)})`);
@@ -227,10 +224,7 @@ export class DeviceInfo extends BaseInstrument {
     }
 
     if (hasNSErrorIndicators(result)) {
-      const description =
-        (result as {NSUserInfo?: {NSLocalizedDescription?: string}}).NSUserInfo?.NSLocalizedDescription ??
-        JSON.stringify(result);
-      throw new Error(`${context}: ${description}`);
+      throw new Error(`${context}: ${describeNSError(result)}`);
     }
 
     throw new Error(`${context}: expected string, got ${typeof result} (${JSON.stringify(result)})`);
