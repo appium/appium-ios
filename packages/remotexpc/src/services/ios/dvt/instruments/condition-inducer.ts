@@ -36,7 +36,7 @@ export class ConditionInducer extends BaseInstrument {
       return result as ConditionGroup[];
     }
 
-    throw new Error(`Unexpected response format from availableConditionInducers: ${JSON.stringify(result)}`);
+    throw new Error(`Unexpected response format from availableConditionInducers: ${formatValue(result)}`);
   }
 
   /**
@@ -109,7 +109,7 @@ export class ConditionInducer extends BaseInstrument {
     } else if (hasNSErrorIndicators(response)) {
       log.debug('No active condition to disable:', formatValue(response));
     } else {
-      throw new Error(`Unexpected response from disableActiveCondition: ${JSON.stringify(response)}`);
+      throw new Error(`Unexpected response from disableActiveCondition: ${formatValue(response)}`);
     }
   }
 }

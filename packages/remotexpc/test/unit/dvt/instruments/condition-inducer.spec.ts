@@ -83,6 +83,12 @@ describe('ConditionInducer', function () {
 
       await assert.rejects(inducer.list(), /Not supported/);
     });
+
+    it('should include a reply that JSON cannot represent in the error', async function () {
+      const {inducer} = setup({[LIST]: {unexpected: 1n}});
+
+      await assert.rejects(inducer.list(), /unexpected: 1n/);
+    });
   });
 
   describe('set', function () {
@@ -171,6 +177,12 @@ describe('ConditionInducer', function () {
       const {inducer} = setup({[DISABLE]: {unexpected: 'reply'}});
 
       await assert.rejects(inducer.disable(), /unexpected.*reply/);
+    });
+
+    it('should include a reply that JSON cannot represent in the error', async function () {
+      const {inducer} = setup({[DISABLE]: {unexpected: 1n}});
+
+      await assert.rejects(inducer.disable(), /unexpected: 1n/);
     });
   });
 });

@@ -33,6 +33,19 @@ describe('DVT utils', () => {
 
       assert.match(describeNSError(error), /The root cause/);
     });
+
+    it('should not expand shared references without a limit', () => {
+      // Each level refers to the next one twice, so printing all of them would repeat the last one 1024 times
+      let userInfo: Record<string, unknown> = {last: true};
+      for (let level = 0; level < 10; level++) {
+        userInfo = {first: userInfo, second: userInfo};
+      }
+
+      const description = describeNSError({NSCode: 1, NSDomain: 'TestDomain', NSUserInfo: userInfo});
+
+      assert.match(description, /TestDomain/);
+      assert.doesNotMatch(description, /last/);
+    });
   });
 
   describe('extractNSDictionary', () => {

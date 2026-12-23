@@ -69,8 +69,9 @@ export function hasNSErrorIndicators(obj: unknown): boolean {
 export function describeNSError(error: unknown): string {
   const userInfo = isPlainObject(error) ? error.NSUserInfo : undefined;
   const description = isPlainObject(userInfo) ? userInfo.NSLocalizedDescription : undefined;
-  // The default depth would hide the details of a nested NSUnderlyingError
-  return typeof description === 'string' && description ? description : inspect(error, {depth: null});
+  // The default depth would hide the details of a nested NSUnderlyingError. It must have a limit, because
+  // decoded objects can share references, and inspect() prints a shared object again for each reference.
+  return typeof description === 'string' && description ? description : inspect(error, {depth: 6});
 }
 
 /**
