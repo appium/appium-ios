@@ -1,13 +1,17 @@
-import type {Frame} from '../hierarchy/index.js';
+import {type Frame, type ViewNode, ancestorsOf, isScrollView} from '../hierarchy/index.js';
 
 /** Rounding of the sums of the offsets in the XML. */
 const ORIGIN_TOLERANCE = 3;
 
 /**
  * Pairs look-alike views of the XML with those of Detox when exactly one shift (the scroll offsets) puts each onto one frame.
+ * Every scroll view has an offset of its own, which the XML does not tell, so no position (not even the one as it is)
+ * tells look-alikes apart when they are in different scroll views.
+ * Scroll views are known by their class name (see `isScrollView`), so one with another name is not noticed
+ * and such views may still be paired the wrong way round.
  * @returns The position in `screenFrames` of every view, or `undefined` when there is not exactly one such shift
  */
-export function pairViews<T extends {origin: {x: number; y: number}}>(
+export function pairViews<T extends Pick<ViewNode, 'origin' | 'parent'>>(
   views: T[],
   screenFrames: Frame[],
 ): Map<T, number> | undefined {
@@ -70,5 +74,12 @@ export function pairViews<T extends {origin: {x: number; y: number}}>(
     }
     found = new Map(views.map((view, i) => [view, options[i][0]]));
   }
-  return found;
+  return found && !inSeparateScrollViews(views) ? found : undefined;
+}
+
+/** Whether a view has a scroll view of its own, that the others are not in. */
+function inSeparateScrollViews(views: Pick<ViewNode, 'parent'>[]): boolean {
+  const ancestors = views.map((view) => [...ancestorsOf(view)]);
+  const shared = new Set(ancestors[0].filter((view) => ancestors.every((list) => list.includes(view))));
+  return ancestors.some((list) => list.some((view) => !shared.has(view) && isScrollView(view.className)));
 }

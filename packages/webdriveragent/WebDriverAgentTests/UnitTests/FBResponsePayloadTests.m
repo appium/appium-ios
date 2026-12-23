@@ -9,8 +9,12 @@
 #import <XCTest/XCTest.h>
 
 #import "FBConfiguration.h"
+#import "FBElementCache.h"
 #import "FBResponsePayload.h"
+#import "FBResponseJSONPayload.h"
+#import "FBSettings.h"
 #import "FBSnapshotTreeDouble.h"
+#import "RouteResponse.h"
 #import "XCTestPrivateSymbols.h"
 #import "XCUIElement+FBCaching.h"
 #import "XCUIElement+FBUID.h"
@@ -27,11 +31,15 @@ static NSString *const ELEMENT_UID = @"test-uid";
 @property (nonatomic, strong, nullable) id lastSnapshot;
 @property (nonatomic, strong, nullable) id fb_cachedSnapshot;
 @property (nonatomic, strong, nullable) id customSnapshot;
+@property (nonatomic, assign) BOOL failsOnSnapshot;
 @end
 
 @implementation FBResponseElementDouble
 - (id)fb_customSnapshot
 {
+  if (self.failsOnSnapshot) {
+    @throw [NSException exceptionWithName:@"FBTestException" reason:@"snapshot failure" userInfo:nil];
+  }
   return self.customSnapshot;
 }
 @end
@@ -69,6 +77,7 @@ static NSString *const ELEMENT_UID = @"test-uid";
 - (void)tearDown
 {
   FBConfiguration.sharedInstance.elementResponseAttributes = self.originalResponseAttributes;
+  FBConfiguration.sharedInstance.elementsCacheOverflowPolicy = FBElementsCacheOverflowPolicyTruncate;
   [super tearDown];
 }
 
@@ -167,6 +176,133 @@ static NSString *const ELEMENT_UID = @"test-uid";
 
   self.element.fb_cachedSnapshot = nil;
   XCTAssertEqualObjects([self responseWithCompact:NO][@"label"], @"custom", @"custom snapshot is the last resort");
+}
+
+- (NSArray<FBResponseElementDouble *> *)boundElementsWithCount:(NSUInteger)count
+{
+  NSMutableArray *elements = [NSMutableArray arrayWithCapacity:count];
+  for (NSUInteger i = 0; i < count; i++) {
+    FBResponseElementDouble *element = [FBResponseElementDouble new];
+    element.fb_boundAccessibilityElement = [NSObject new];
+    element.fb_cacheId = [NSString stringWithFormat:@"uid-%lu", (unsigned long)i];
+    [elements addObject:element];
+  }
+  return elements;
+}
+
+- (NSArray<NSString *> *)returnedIdsOf:(id<FBResponsePayload>)payload
+{
+  RouteResponse *response = [RouteResponse new];
+  [payload dispatchWithResponse:response];
+  NSDictionary *parsed = [NSJSONSerialization JSONObjectWithData:response.responseData options:0 error:nil];
+  NSMutableArray *ids = [NSMutableArray array];
+  for (NSDictionary *item in parsed[@"value"]) {
+    [ids addObject:item[W3C_KEY]];
+  }
+  return ids;
+}
+
+- (void)testCachedElementsWithinCacheSizeAreAllReturned
+{
+  FBElementCache *cache = [FBElementCache new];
+  NSArray *elements = [self boundElementsWithCount:ELEMENT_CACHE_SIZE];
+  NSArray<NSString *> *ids = [self returnedIdsOf:FBResponseWithCachedElements(elements, cache, YES)];
+  XCTAssertEqual(ids.count, (NSUInteger)ELEMENT_CACHE_SIZE);
+  for (NSString *uid in ids) {
+    XCTAssertTrue([cache hasElementWithUUID:uid]);
+  }
+}
+
+- (void)testCachedElementsBeyondCacheSizeAreTruncatedToTheFirstOnes
+{
+  FBElementCache *cache = [FBElementCache new];
+  NSArray *elements = [self boundElementsWithCount:ELEMENT_CACHE_SIZE + 50];
+  NSArray<NSString *> *ids = [self returnedIdsOf:FBResponseWithCachedElements(elements, cache, YES)];
+  XCTAssertEqual(ids.count, (NSUInteger)ELEMENT_CACHE_SIZE);
+  for (NSUInteger i = 0; i < ids.count; i++) {
+    NSString *uid = ids[i];
+    XCTAssertEqualObjects(uid, ([NSString stringWithFormat:@"uid-%lu", (unsigned long)i]));
+    XCTAssertTrue([cache hasElementWithUUID:uid]);
+  }
+  NSString *firstDropped = [NSString stringWithFormat:@"uid-%d", ELEMENT_CACHE_SIZE];
+  XCTAssertFalse([cache hasElementWithUUID:firstDropped]);
+}
+
+- (void)testCachedElementsBeyondCacheSizeFailIfConfiguredToThrow
+{
+  FBConfiguration.sharedInstance.elementsCacheOverflowPolicy = FBElementsCacheOverflowPolicyThrow;
+  FBElementCache *cache = [FBElementCache new];
+  NSArray *elements = [self boundElementsWithCount:ELEMENT_CACHE_SIZE + 1];
+  RouteResponse *response = [RouteResponse new];
+  [FBResponseWithCachedElements(elements, cache, YES) dispatchWithResponse:response];
+  XCTAssertEqual(response.statusCode, 400);
+  NSDictionary *parsed = [NSJSONSerialization JSONObjectWithData:response.responseData options:0 error:nil];
+  XCTAssertEqualObjects(parsed[@"value"][@"error"], @"invalid argument");
+  NSString *message = parsed[@"value"][@"message"];
+  NSString *found = [NSString stringWithFormat:@"Found %d elements", ELEMENT_CACHE_SIZE + 1];
+  XCTAssertTrue([message containsString:found]);
+  XCTAssertTrue([message containsString:FB_SETTING_ELEMENTS_CACHE_OVERFLOW_POLICY]);
+  XCTAssertFalse([cache hasElementWithUUID:@"uid-0"], @"nothing is cached if the find fails");
+}
+
+- (void)testCachedElementsWithinCacheSizeAreReturnedIfConfiguredToThrow
+{
+  FBConfiguration.sharedInstance.elementsCacheOverflowPolicy = FBElementsCacheOverflowPolicyThrow;
+  FBElementCache *cache = [FBElementCache new];
+  NSArray *elements = [self boundElementsWithCount:ELEMENT_CACHE_SIZE];
+  NSArray<NSString *> *ids = [self returnedIdsOf:FBResponseWithCachedElements(elements, cache, YES)];
+  XCTAssertEqual(ids.count, (NSUInteger)ELEMENT_CACHE_SIZE);
+}
+
+- (void)testLastMatchesAreEvictedFirst
+{
+  FBElementCache *cache = [FBElementCache new];
+  NSArray *elements = [self boundElementsWithCount:ELEMENT_CACHE_SIZE];
+  [self returnedIdsOf:FBResponseWithCachedElements(elements, cache, YES)];
+  FBResponseElementDouble *extra = [FBResponseElementDouble new];
+  extra.fb_boundAccessibilityElement = [NSObject new];
+  extra.fb_cacheId = @"extra";
+  [cache storeElement:(XCUIElement *)extra];
+  NSString *last = [NSString stringWithFormat:@"uid-%d", ELEMENT_CACHE_SIZE - 1];
+  XCTAssertFalse([cache hasElementWithUUID:last]);
+  XCTAssertTrue([cache hasElementWithUUID:@"uid-0"]);
+}
+
+- (void)testCachedElementsDropSnapshotsWhenBuildingResponseThrows
+{
+  FBElementCache *cache = [FBElementCache new];
+  NSArray<FBResponseElementDouble *> *elements = [self boundElementsWithCount:10];
+  for (FBResponseElementDouble *element in elements) {
+    element.lastSnapshot = self.snapshot;
+  }
+  // The ones after the failing element have not been processed yet when it throws
+  FBResponseElementDouble *failing = elements[5];
+  failing.fb_boundAccessibilityElement = nil;
+  failing.lastSnapshot = nil;
+  failing.failsOnSnapshot = YES;
+  XCTAssertThrowsSpecificNamed(FBResponseWithCachedElements(elements, cache, YES), NSException, @"FBTestException");
+  for (FBResponseElementDouble *element in elements) {
+    XCTAssertNil(element.lastSnapshot);
+  }
+}
+
+- (void)testCachedIdsSurviveWhenBuildingResponseThrows
+{
+  FBElementCache *cache = [FBElementCache new];
+  NSArray<FBResponseElementDouble *> *earlier = [self boundElementsWithCount:ELEMENT_CACHE_SIZE];
+  for (FBResponseElementDouble *element in earlier) {
+    element.fb_cacheId = [@"earlier-" stringByAppendingString:element.fb_cacheId];
+    [cache storeElement:(XCUIElement *)element];
+  }
+  NSArray<FBResponseElementDouble *> *elements = [self boundElementsWithCount:ELEMENT_CACHE_SIZE];
+  FBResponseElementDouble *failing = elements.lastObject;
+  failing.fb_boundAccessibilityElement = nil;
+  failing.failsOnSnapshot = YES;
+  XCTAssertThrowsSpecificNamed(FBResponseWithCachedElements(elements, cache, YES), NSException, @"FBTestException");
+  for (FBResponseElementDouble *element in earlier) {
+    XCTAssertTrue([cache hasElementWithUUID:element.fb_cacheId]);
+  }
+  XCTAssertFalse([cache hasElementWithUUID:@"uid-0"]);
 }
 
 @end

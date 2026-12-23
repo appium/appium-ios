@@ -38,6 +38,11 @@ labels:
     matcher:
       files: ['packages/coresim/**']
 
+  - label: 'package:detox-plugin'
+    sync: true
+    matcher:
+      files: ['packages/detox-plugin/**']
+
   - label: 'package:devicectl'
     sync: true
     matcher:

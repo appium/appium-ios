@@ -43,6 +43,8 @@ export type {
   LocatorStrategy,
 };
 
+export {isWebElementId} from './utils/element.js';
+
 export {
   PAGE_SETTING_NAMES,
   USER_PREFERENCE_VALUES,

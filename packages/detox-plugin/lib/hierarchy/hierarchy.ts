@@ -1,6 +1,7 @@
 import {type RawView, Parser} from './parser.js';
 import {escapeText, toName} from './text.js';
 import type {ViewNode} from './types.js';
+import {ancestorsOf} from './views.js';
 
 /** Detox's view hierarchy XML, read by its layout (it is not well-formed XML), as the views and as well-formed XML. */
 export class Hierarchy {
@@ -61,7 +62,7 @@ export class Hierarchy {
 
   /** A view with a unique id that contains the view, to narrow the search for a view that has no id. */
   anchorOf(view: ViewNode): ViewNode | undefined {
-    for (let parent = view.parent; parent; parent = parent.parent) {
+    for (const parent of ancestorsOf(view)) {
       if (parent.id && this.isUniqueId(parent.id)) {
         return parent;
       }

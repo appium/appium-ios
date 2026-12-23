@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.6.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.6.0...appium-webdriveragent@17.6.1) (2026-12-23)
+
+### Bug Fixes
+
+* **webdriveragent:** return only the first 1024 elements of a find that exceeds the element cache ([#349](https://github.com/appium/appium-ios/issues/349)) ([1de683f](https://github.com/appium/appium-ios/commit/1de683f8c95d6805627174354d9d41e348d72f24))
+
+
 ## [17.6.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.5.1...appium-webdriveragent@17.6.0) (2026-12-21)
 
 ### Features

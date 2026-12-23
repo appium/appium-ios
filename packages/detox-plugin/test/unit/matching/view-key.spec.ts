@@ -29,6 +29,19 @@ describe('sameKey', () => {
     assert.ok(!sameKey(key('A', '', '', frame(0, 0, 200, 60)), key('A', '', '', frame(0, 0, 201, 60))));
   });
 
+  it('cuts the position of Detox to whole numbers as the XML has it', () => {
+    assert.deepEqual(
+      keyOf({className: 'A', elementFrame: {x: 1.33, y: 2.9, width: 5, height: 5}})?.frame,
+      frame(1, 2, 5, 5),
+    );
+    assert.ok(
+      sameKey(
+        key('A', '', '', frame(0, 0)),
+        keyOf({className: 'A', elementFrame: {x: 1.33, y: 0, width: 1, height: 1}}) as ViewKey,
+      ),
+    );
+  });
+
   it('cannot compare a mangled Swift class name, so it takes it for any class', () => {
     assert.ok(sameKey(key('Gen<Int>'), key('_TtGC5MyApp3GenSi_')));
     assert.ok(sameKey(key('_TtC5MyApp6Nested'), key('Nested')));
@@ -57,6 +70,36 @@ describe('pairViews', () => {
     assert.equal(pairViews([first, second], [frame(0, 200), frame(0, 400)]), undefined);
     assert.equal(pairViews([first, first], [frame(0, 0), frame(0, 0)]), undefined);
     assert.equal(pairViews([first], []), undefined);
+  });
+
+  describe('in scroll views of their own', () => {
+    // Two id-less scroll views, a panel in each, at the given y of the scroll views and of the panels
+    const panelsAt = (...ys: number[]) =>
+      Hierarchy.parse(
+        detox(
+          ...ys.flatMap((y) => [
+            ` <UIScrollView alpha="1.0" class="UIScrollView" height="160" width="300" x="10" y="${y}">`,
+            '  <P alpha="1.0" class="P" height="60" width="200" x="0" y="90" />',
+            ' </UIScrollView>',
+          ]),
+        ),
+      ).views.filter((view) => view.className === 'P');
+
+    it('does not trust a large shift', () => {
+      // One shift of -40 fits, but each scroll view is scrolled on its own
+      assert.equal(pairViews(panelsAt(340, 380), [frame(10, 430, 200, 60), frame(10, 390, 200, 60)]), undefined);
+    });
+
+    it('does not trust a small shift', () => {
+      // Origins 430 and 435, scroll offsets 0 and 10: the screen has 430 and 425, which a shift of -5 swaps
+      assert.equal(pairViews(panelsAt(340, 345), [frame(10, 430, 200, 60), frame(10, 425, 200, 60)]), undefined);
+    });
+
+    it('does not trust no shift', () => {
+      // Origins 430 and 470, scroll offsets -40 and +40: the screen has 470 and 430, which no shift swaps
+      assert.equal(pairViews(panelsAt(340, 380), [frame(10, 470, 200, 60), frame(10, 430, 200, 60)]), undefined);
+      assert.equal(pairViews(panelsAt(340, 380), [frame(10, 430, 200, 60), frame(10, 470, 200, 60)]), undefined);
+    });
   });
 
   it('gives up when the shift leaves two views with the same two positions', () => {

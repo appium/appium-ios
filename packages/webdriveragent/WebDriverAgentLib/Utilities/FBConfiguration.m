@@ -356,6 +356,7 @@ static NSString *const axSettingsClassName = @"AXSettings";
   self.keyboardWaitTimeout = 0;
   self.screenshotQuality = 3;
   self.useFirstMatch = NO;
+  self.elementsCacheOverflowPolicy = FBElementsCacheOverflowPolicyTruncate;
   self.boundElementsByIndex = NO;
   self.acceptAlertButtonSelector = @"";
   self.dismissAlertButtonSelector = @"";

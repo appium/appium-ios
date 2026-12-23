@@ -41,6 +41,12 @@ export interface WDASettings {
   snapshotMaxDepth?: number;
   snapshotMaxChildren?: number;
   useFirstMatch?: boolean;
+  /**
+   * What a find does if it has more matches than the element cache holds (1024).
+   * `truncate` (default) logs a warning and returns the first matches that fit,
+   * `throw` fails the find with `invalid argument`.
+   */
+  elementsCacheOverflowPolicy?: 'truncate' | 'throw';
   boundElementsByIndex?: boolean;
   reduceMotion?: boolean;
   defaultActiveApplication?: string;

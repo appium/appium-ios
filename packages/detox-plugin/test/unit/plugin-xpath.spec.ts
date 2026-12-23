@@ -400,6 +400,58 @@ describe('DetoxXcuitestPlugin XPath', () => {
       assert.equal(await screenY(fourth), 150);
     });
 
+    it('does not pair look-alikes across scroll views that have no unique id', async () => {
+      // One shift of -40 fits the XML positions the wrong way round, but the scroll views are scrolled on their own
+      const scroll = (key: string, y: number, shown: number, child: string): FakeElement[] => [
+        {
+          key,
+          within: 'list',
+          type: 'UIScrollView',
+          elementFrame: frame(10, y, 300, 160),
+          frame: frame(10, y, 300, 160),
+        },
+        {
+          key: `${key}-panel`,
+          within: key,
+          identifier: 'repeated',
+          type: 'UIPanel',
+          elementFrame: frame(0, 90, 200, 60),
+          frame: frame(10, y + 90 - shown, 200, 60),
+        },
+        {
+          within: `${key}-panel`,
+          identifier: child,
+          type: 'UILabel',
+          elementFrame: frame(0, 0, 20, 10),
+          frame: frame(10, y + 90 - shown, 20, 10),
+        },
+      ];
+      elements.push(...scroll('s1', 340, 0, 'child3'), ...scroll('s2', 380, 80, 'child4'));
+      await assert.rejects(all("//UIPanel[UILabel[@id='child3']]"), /look the same/);
+      await assert.rejects(all("//UIPanel[UILabel[@id='child4']]"), /look the same/);
+    });
+
+    it('tells views whose position has a fraction apart as the XML does, with whole numbers', async () => {
+      const row = (key: string, y: number, x: number): FakeElement[] => [
+        {key, within: 'group', type: 'UIView', elementFrame: frame(10, y, 300, 80), frame: frame(10, y, 300, 80)},
+        {within: key, type: 'UIPanel', elementFrame: frame(x, 0, 200, 60), frame: frame(10 + x, y, 200, 60)},
+      ];
+      elements.push(
+        {
+          identifier: 'group',
+          within: 'list',
+          type: 'UIView',
+          elementFrame: frame(0, 0, 400, 400),
+          frame: frame(0, 0, 400, 400),
+        },
+        ...row('r1', 240, 0),
+        ...row('r2', 330, 1.33),
+      );
+      assert.equal((await all('//UIPanel')).length, 2);
+      assert.equal((await all('//UIPanel[@x="0"]')).length, 1);
+      assert.equal((await all('//UIPanel[@x="1"]')).length, 1);
+    });
+
     it('tells views of nearly the same size apart as the XML does, with whole numbers', async () => {
       elements.push(
         {within: 'list', type: 'UIPanel', elementFrame: frame(0, 500, 200, 60), frame: frame(0, 500, 200, 60)},

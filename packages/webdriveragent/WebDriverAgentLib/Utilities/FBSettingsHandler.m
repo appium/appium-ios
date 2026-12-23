@@ -121,6 +121,21 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
       FBConfiguration.sharedInstance.useFirstMatch = [value boolValue];
       return nil;
     };
+    map[FB_SETTING_ELEMENTS_CACHE_OVERFLOW_POLICY] = ^FBCommandStatus *(FBSession *session, id value) {
+      NSString *policy = [value isKindOfClass:NSString.class] ? [(NSString *)value lowercaseString] : nil;
+      if ([policy isEqualToString:FB_ELEMENTS_CACHE_OVERFLOW_POLICY_TRUNCATE]) {
+        FBConfiguration.sharedInstance.elementsCacheOverflowPolicy = FBElementsCacheOverflowPolicyTruncate;
+      } else if ([policy isEqualToString:FB_ELEMENTS_CACHE_OVERFLOW_POLICY_THROW]) {
+        FBConfiguration.sharedInstance.elementsCacheOverflowPolicy = FBElementsCacheOverflowPolicyThrow;
+      } else {
+        return [FBCommandStatus invalidArgumentErrorWithMessage:
+                [NSString stringWithFormat:@"%@ must be either '%@' or '%@'. Got: '%@'",
+                 FB_SETTING_ELEMENTS_CACHE_OVERFLOW_POLICY,
+                 FB_ELEMENTS_CACHE_OVERFLOW_POLICY_TRUNCATE, FB_ELEMENTS_CACHE_OVERFLOW_POLICY_THROW, value]
+                                                      traceback:nil];
+      }
+      return nil;
+    };
     map[FB_SETTING_BOUND_ELEMENTS_BY_INDEX] = ^FBCommandStatus *(FBSession *session, id value) {
       FBConfiguration.sharedInstance.boundElementsByIndex = [value boolValue];
       return nil;
@@ -318,6 +333,11 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
     };
     map[FB_SETTING_USE_FIRST_MATCH] = ^id(FBSession *session) {
       return @(FBConfiguration.sharedInstance.useFirstMatch);
+    };
+    map[FB_SETTING_ELEMENTS_CACHE_OVERFLOW_POLICY] = ^id(FBSession *session) {
+      return FBConfiguration.sharedInstance.elementsCacheOverflowPolicy == FBElementsCacheOverflowPolicyThrow
+        ? FB_ELEMENTS_CACHE_OVERFLOW_POLICY_THROW
+        : FB_ELEMENTS_CACHE_OVERFLOW_POLICY_TRUNCATE;
     };
     map[FB_SETTING_WAIT_FOR_IDLE_TIMEOUT] = ^id(FBSession *session) {
       return @(FBConfiguration.sharedInstance.waitForIdleTimeout);
