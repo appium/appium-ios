@@ -129,21 +129,18 @@ id<FBResponsePayload> FBResponseWithCachedElements(NSArray<XCUIElement *> *eleme
   }
   NSMutableArray *elementsResponse = [NSMutableArray arrayWithCapacity:elements.count];
   @try {
+    // Nothing is cached before the response is built, so a failure does not evict the earlier ids
     NSMutableArray<XCUIElement *> *stable = [NSMutableArray arrayWithCapacity:elements.count];
     for (XCUIElement *element in elements) {
+      [elementsResponse addObject:FBDictionaryResponseWithElement(element, compact)];
       [stable addObject:maybeStable(element)];
     }
     [elementCache storeElements:stable];
-    for (XCUIElement *element in elements) {
-      [elementsResponse addObject:FBDictionaryResponseWithElement(element, compact)];
-      element.lastSnapshot = nil;
-    }
-  } @catch (...) {
-    // Cached elements must not keep the attached snapshots if building a response throws
+  } @finally {
+    // Cached elements must not keep the attached snapshots
     for (XCUIElement *element in elements) {
       element.lastSnapshot = nil;
     }
-    @throw;
   }
   return FBResponseWithStatus([FBCommandStatus okWithValue:elementsResponse]);
 }

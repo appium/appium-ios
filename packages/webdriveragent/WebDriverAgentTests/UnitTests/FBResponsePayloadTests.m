@@ -286,4 +286,23 @@ static NSString *const ELEMENT_UID = @"test-uid";
   }
 }
 
+- (void)testCachedIdsSurviveWhenBuildingResponseThrows
+{
+  FBElementCache *cache = [FBElementCache new];
+  NSArray<FBResponseElementDouble *> *earlier = [self boundElementsWithCount:ELEMENT_CACHE_SIZE];
+  for (FBResponseElementDouble *element in earlier) {
+    element.fb_cacheId = [@"earlier-" stringByAppendingString:element.fb_cacheId];
+    [cache storeElement:(XCUIElement *)element];
+  }
+  NSArray<FBResponseElementDouble *> *elements = [self boundElementsWithCount:ELEMENT_CACHE_SIZE];
+  FBResponseElementDouble *failing = elements.lastObject;
+  failing.fb_boundAccessibilityElement = nil;
+  failing.failsOnSnapshot = YES;
+  XCTAssertThrowsSpecificNamed(FBResponseWithCachedElements(elements, cache, YES), NSException, @"FBTestException");
+  for (FBResponseElementDouble *element in earlier) {
+    XCTAssertTrue([cache hasElementWithUUID:element.fb_cacheId]);
+  }
+  XCTAssertFalse([cache hasElementWithUUID:@"uid-0"]);
+}
+
 @end
