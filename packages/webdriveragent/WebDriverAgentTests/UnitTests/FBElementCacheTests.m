@@ -176,9 +176,9 @@
   [self.cache elementForUUID:doubles[0].wdUID];
   [self.cache elementForUUID:doubles[1].wdUID checkStaleness:NO];
   [self.cache releaseResolvedSnapshots];
-  XCTAssertEqual(doubles[0].releasedQuerySnapshotsCount, (NSUInteger)1);
-  XCTAssertEqual(doubles[1].releasedQuerySnapshotsCount, (NSUInteger)1);
-  XCTAssertEqual(doubles[2].releasedQuerySnapshotsCount, (NSUInteger)0);
+  XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)1);
+  XCTAssertEqual(doubles[1].releasedSnapshotsCount, (NSUInteger)1);
+  XCTAssertEqual(doubles[2].releasedSnapshotsCount, (NSUInteger)0);
 }
 
 - (void)testReleasingSnapshotsCoversSearchScopes
@@ -186,7 +186,7 @@
   NSArray<XCUIElementDouble *> *doubles = [self storedDoublesWithCount:1];
   [self.cache searchScopeForUUID:doubles[0].wdUID];
   [self.cache releaseResolvedSnapshots];
-  XCTAssertEqual(doubles[0].releasedQuerySnapshotsCount, (NSUInteger)1);
+  XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)1);
 }
 
 - (void)testReleasingSnapshotsOfAnElementResolvedTwiceHappensOnce
@@ -195,7 +195,7 @@
   [self.cache elementForUUID:doubles[0].wdUID];
   [self.cache elementForUUID:doubles[0].wdUID];
   [self.cache releaseResolvedSnapshots];
-  XCTAssertEqual(doubles[0].releasedQuerySnapshotsCount, (NSUInteger)1);
+  XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)1);
 }
 
 - (void)testReleasingSnapshotsForgetsTheElementsAfterwards
@@ -204,10 +204,10 @@
   [self.cache elementForUUID:doubles[0].wdUID];
   [self.cache releaseResolvedSnapshots];
   [self.cache releaseResolvedSnapshots];
-  XCTAssertEqual(doubles[0].releasedQuerySnapshotsCount, (NSUInteger)1);
+  XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)1);
   [self.cache elementForUUID:doubles[0].wdUID];
   [self.cache releaseResolvedSnapshots];
-  XCTAssertEqual(doubles[0].releasedQuerySnapshotsCount, (NSUInteger)2);
+  XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)2);
 }
 
 - (void)testReleasingSnapshotsKeepsElementsCached

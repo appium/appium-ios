@@ -23,10 +23,10 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)fb_cacheSnapshot:(id<FBXCElementSnapshot>)snapshot;
 
 /**
- Drops the application tree that the element's query chain keeps after each resolution.
- Later lookups take a fresh snapshot instead of reusing it.
+ Drops the snapshots the element keeps after a resolution: its own `lastSnapshot` and
+ the application tree held by its query chain. Later lookups take a fresh snapshot.
  */
-- (void)fb_releaseQuerySnapshots;
+- (void)fb_releaseSnapshots;
 
 @end
 

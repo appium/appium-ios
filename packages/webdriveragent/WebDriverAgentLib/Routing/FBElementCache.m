@@ -123,7 +123,7 @@ const int ELEMENT_CACHE_SIZE = 1024;
     [self.resolvedElements removeAllObjects];
   }
   for (XCUIElement *element in elements) {
-    [element fb_releaseQuerySnapshots];
+    [element fb_releaseSnapshots];
   }
 }
 

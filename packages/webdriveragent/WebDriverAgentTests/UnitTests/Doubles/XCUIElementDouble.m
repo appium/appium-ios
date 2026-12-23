@@ -10,7 +10,7 @@
 
 @interface XCUIElementDouble ()
 @property (nonatomic, assign, readwrite) BOOL didResolve;
-@property (nonatomic, assign, readwrite) NSUInteger releasedQuerySnapshotsCount;
+@property (nonatomic, assign, readwrite) NSUInteger releasedSnapshotsCount;
 @property (nonatomic, copy, readwrite, nonnull) NSArray<NSString *> *typedKeys;
 @property (nonatomic, assign, readwrite) NSUInteger lastTypedModifierFlags;
 @end
@@ -72,9 +72,9 @@
   return nil;
 }
 
-- (void)fb_releaseQuerySnapshots
+- (void)fb_releaseSnapshots
 {
-  self.releasedQuerySnapshotsCount++;
+  self.releasedSnapshotsCount++;
 }
 
 - (void)resolve

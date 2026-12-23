@@ -594,7 +594,7 @@ static BOOL FBQueryHoldsSnapshot(XCUIElement *element)
   return NO;
 }
 
-- (void)testReleasingResolvedSnapshotsDropsTheTreeKeptByTheQuery
+- (void)testReleasingResolvedSnapshotsDropsTheSnapshotsKeptByTheElement
 {
   FBSession *session = [FBSession initWithApplication:self.testedApplication];
   @try {
@@ -602,9 +602,11 @@ static BOOL FBQueryHoldsSnapshot(XCUIElement *element)
     XCUIElement *element = [session.elementCache elementForUUID:uuid checkStaleness:YES];
     NSString *name = element.wdName;
     XCTAssertTrue(FBQueryHoldsSnapshot(element));
+    XCTAssertNotNil(element.lastSnapshot);
 
     [session.elementCache releaseResolvedSnapshots];
     XCTAssertFalse(FBQueryHoldsSnapshot(element));
+    XCTAssertNil(element.lastSnapshot);
 
     // The element is still cached and works, taking a new snapshot
     XCUIElement *again = [session.elementCache elementForUUID:uuid checkStaleness:YES];

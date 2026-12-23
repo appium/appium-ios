@@ -44,8 +44,9 @@ static char XCUIELEMENT_CACHE_ID_KEY;
   }
 }
 
-- (void)fb_releaseQuerySnapshots
+- (void)fb_releaseSnapshots
 {
+  self.lastSnapshot = nil;
   XCUIElementQuery *query = self.query;
   while (nil != query) {
     query.rootElementSnapshot = nil;
