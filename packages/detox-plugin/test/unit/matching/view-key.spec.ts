@@ -72,41 +72,34 @@ describe('pairViews', () => {
     assert.equal(pairViews([first], []), undefined);
   });
 
-  it('does not trust a shift for views in scroll views of their own', () => {
-    const scrolls = (inner: string) =>
+  describe('in scroll views of their own', () => {
+    // Two id-less scroll views, a panel in each, at the given y of the scroll views and of the panels
+    const panelsAt = (...ys: number[]) =>
       Hierarchy.parse(
         detox(
-          ' <UIScrollView alpha="1.0" class="UIScrollView" height="160" width="300" x="10" y="340">',
-          `  ${inner.replace('@Y', '90')}`,
-          ' </UIScrollView>',
-          ' <UIScrollView alpha="1.0" class="UIScrollView" height="160" width="300" x="10" y="380">',
-          `  ${inner.replace('@Y', '90')}`,
-          ' </UIScrollView>',
+          ...ys.flatMap((y) => [
+            ` <UIScrollView alpha="1.0" class="UIScrollView" height="160" width="300" x="10" y="${y}">`,
+            '  <P alpha="1.0" class="P" height="60" width="200" x="0" y="90" />',
+            ' </UIScrollView>',
+          ]),
         ),
       ).views.filter((view) => view.className === 'P');
-    const panels = scrolls('<P alpha="1.0" class="P" height="60" width="200" x="0" y="@Y" />');
-    // One shift of -40 fits, but the scroll views are scrolled on their own; no shift is a position as it is
-    assert.equal(pairViews(panels, [frame(10, 430, 200, 60), frame(10, 390, 200, 60)]), undefined);
-    assert.deepEqual(
-      [...(pairViews(panels, [frame(10, 430, 200, 60), frame(10, 470, 200, 60)])?.values() ?? [])],
-      [0, 1],
-    );
-  });
 
-  it('takes a shift within the rounding of a deep tree for no shift', () => {
-    const scrolls = Hierarchy.parse(
-      detox(
-        ' <UIScrollView alpha="1.0" class="UIScrollView" height="160" width="300" x="10" y="340">',
-        '  <P alpha="1.0" class="P" height="60" width="200" x="0" y="90" />',
-        ' </UIScrollView>',
-        ' <UIScrollView alpha="1.0" class="UIScrollView" height="160" width="300" x="10" y="380">',
-        '  <P alpha="1.0" class="P" height="60" width="200" x="0" y="90" />',
-        ' </UIScrollView>',
-      ),
-    ).views.filter((view) => view.className === 'P');
-    // The frames are 5 off from the XML, which is the error of the offsets cut on the way, not a scroll
-    const pairs = pairViews(scrolls, [frame(10, 435, 200, 60), frame(10, 475, 200, 60)]);
-    assert.deepEqual([...(pairs?.values() ?? [])], [0, 1]);
+    it('does not trust a large shift', () => {
+      // One shift of -40 fits, but each scroll view is scrolled on its own
+      assert.equal(pairViews(panelsAt(340, 380), [frame(10, 430, 200, 60), frame(10, 390, 200, 60)]), undefined);
+    });
+
+    it('does not trust a small shift', () => {
+      // Origins 430 and 435, scroll offsets 0 and 10: the screen has 430 and 425, which a shift of -5 swaps
+      assert.equal(pairViews(panelsAt(340, 345), [frame(10, 430, 200, 60), frame(10, 425, 200, 60)]), undefined);
+    });
+
+    it('does not trust no shift', () => {
+      // Origins 430 and 470, scroll offsets -40 and +40: the screen has 470 and 430, which no shift swaps
+      assert.equal(pairViews(panelsAt(340, 380), [frame(10, 470, 200, 60), frame(10, 430, 200, 60)]), undefined);
+      assert.equal(pairViews(panelsAt(340, 380), [frame(10, 430, 200, 60), frame(10, 470, 200, 60)]), undefined);
+    });
   });
 
   it('gives up when the shift leaves two views with the same two positions', () => {

@@ -3,12 +3,10 @@ import {type Frame, type ViewNode, ancestorsOf, isScrollView} from '../hierarchy
 /** Rounding of the sums of the offsets in the XML. */
 const ORIGIN_TOLERANCE = 3;
 
-/** Rounding of an absolute position: Detox cuts every offset on the way to the view, so the error adds up. */
-const SHIFT_TOLERANCE = ORIGIN_TOLERANCE * 2;
-
 /**
  * Pairs look-alike views of the XML with those of Detox when exactly one shift (the scroll offsets) puts each onto one frame.
- * A shift other than none is the scroll offset of one container, so it is not trusted for views in different scroll views.
+ * Every scroll view has an offset of its own, which the XML does not tell, so no position (not even the one as it is)
+ * tells look-alikes apart when they are in different scroll views.
  * Scroll views are known by their class name (see `isScrollView`), so one with another name is not noticed
  * and such views may still be paired the wrong way round.
  * @returns The position in `screenFrames` of every view, or `undefined` when there is not exactly one such shift
@@ -58,9 +56,8 @@ export function pairViews<T extends Pick<ViewNode, 'origin' | 'parent'>>(
   const fromX = least(views.map((view) => view.origin.x)) - first.origin.x - least(screenFrames.map((f) => f.x));
   const fromY = least(views.map((view) => view.origin.y)) - first.origin.y - least(screenFrames.map((f) => f.y));
   let found: Map<T, number> | undefined;
-  let shifted = false;
   for (const anchor of screenFrames) {
-    if (Math.abs(anchor.x + fromX) > SHIFT_TOLERANCE || Math.abs(anchor.y + fromY) > SHIFT_TOLERANCE) {
+    if (Math.abs(anchor.x + fromX) > ORIGIN_TOLERANCE * 2 || Math.abs(anchor.y + fromY) > ORIGIN_TOLERANCE * 2) {
       continue;
     }
     const [dx, dy] = [anchor.x - first.origin.x, anchor.y - first.origin.y];
@@ -76,9 +73,8 @@ export function pairViews<T extends Pick<ViewNode, 'origin' | 'parent'>>(
       return undefined;
     }
     found = new Map(views.map((view, i) => [view, options[i][0]]));
-    shifted = Math.abs(dx) > SHIFT_TOLERANCE || Math.abs(dy) > SHIFT_TOLERANCE;
   }
-  return shifted && inSeparateScrollViews(views) ? undefined : found;
+  return found && !inSeparateScrollViews(views) ? found : undefined;
 }
 
 /** Whether a view has a scroll view of its own, that the others are not in. */
