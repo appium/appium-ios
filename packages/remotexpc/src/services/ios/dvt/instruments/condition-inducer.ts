@@ -1,3 +1,5 @@
+import {inspect} from 'node:util';
+
 import {formatValue} from '../../../../lib/format-error.js';
 import {getLogger} from '../../../../lib/logger.js';
 import type {ConditionGroup} from '../../../types.js';
@@ -36,7 +38,8 @@ export class ConditionInducer extends BaseInstrument {
       return result as ConditionGroup[];
     }
 
-    throw new Error(`Unexpected response format from availableConditionInducers: ${formatValue(result)}`);
+    const reason = hasNSErrorIndicators(result) ? describeNSError(result) : formatValue(result);
+    throw new Error(`Unexpected response format from availableConditionInducers: ${reason}`);
   }
 
   /**
@@ -72,7 +75,7 @@ export class ConditionInducer extends BaseInstrument {
         if (response !== true) {
           const reason = hasNSErrorIndicators(response)
             ? describeNSError(response)
-            : `unexpected response ${formatValue(response)}`;
+            : `unexpected response ${inspect(response)}`;
           throw new Error(`Failed to enable condition profile '${profileIdentifier}': ${reason}`);
         }
 
@@ -109,7 +112,7 @@ export class ConditionInducer extends BaseInstrument {
     } else if (hasNSErrorIndicators(response)) {
       log.debug('No active condition to disable:', formatValue(response));
     } else {
-      throw new Error(`Unexpected response from disableActiveCondition: ${formatValue(response)}`);
+      throw new Error(`Unexpected response from disableActiveCondition: ${inspect(response)}`);
     }
   }
 }

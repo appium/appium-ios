@@ -42,8 +42,13 @@ function setup(replies: Record<string, unknown>) {
   const sent: {selector: string; args: unknown[]}[] = [];
   const channelNames: string[] = [];
   const service = {
-    async sendMessage(channel: number, selector: string, {args}: {args?: MessageAux} = {}) {
+    async sendMessage(
+      channel: number,
+      selector: string,
+      {args, expectsReply}: {args?: MessageAux; expectsReply?: boolean} = {},
+    ) {
       assert.strictEqual(channel, CHANNEL_CODE);
+      assert.strictEqual(expectsReply, true);
       sent.push({selector, args: (args?.getValues() ?? []).map(({value}) => value)});
       return FIRST_MESSAGE_ID + sent.length - 1;
     },
@@ -82,6 +87,14 @@ describe('ConditionInducer', function () {
       const {inducer} = setup({[LIST]: nsError({NSLocalizedDescription: 'Not supported'})});
 
       await assert.rejects(inducer.list(), /Not supported/);
+    });
+
+    it('should include the description of an underlying error', async function () {
+      const {inducer} = setup({
+        [LIST]: nsError({NSUnderlyingError: nsError({NSLocalizedDescription: 'The root cause'})}),
+      });
+
+      await assert.rejects(inducer.list(), /The root cause/);
     });
 
     it('should include a reply that JSON cannot represent in the error', async function () {
@@ -129,6 +142,9 @@ describe('ConditionInducer', function () {
 
     for (const [description, reply] of [
       ['false', false],
+      ['the number 1', 1],
+      ['the string true', 'true'],
+      ['an empty string', ''],
       ['no payload', null],
       ['an unknown object', {unexpected: 'reply'}],
     ] as const) {
@@ -177,6 +193,12 @@ describe('ConditionInducer', function () {
       const {inducer} = setup({[DISABLE]: {unexpected: 'reply'}});
 
       await assert.rejects(inducer.disable(), /unexpected.*reply/);
+    });
+
+    it('should reject the string true and quote it in the error', async function () {
+      const {inducer} = setup({[DISABLE]: 'true'});
+
+      await assert.rejects(inducer.disable(), /'true'/);
     });
 
     it('should include a reply that JSON cannot represent in the error', async function () {
