@@ -23,6 +23,16 @@ typedef NS_ENUM(NSInteger, FBConfigurationKeyboardPreference) {
 };
 
 /**
+ What a find does if it has more matches than the element cache holds
+ */
+typedef NS_ENUM(NSInteger, FBElementsCacheOverflowPolicy) {
+    /// Log a warning and return only the first matches that fit into the cache
+    FBElementsCacheOverflowPolicyTruncate = 0,
+    /// Fail the find with an invalid argument error
+    FBElementsCacheOverflowPolicyThrow = 1,
+};
+
+/**
  Accessors for Global Constants.
  */
 @interface FBConfiguration : NSObject
@@ -216,6 +226,13 @@ typedef NS_ENUM(NSInteger, FBConfigurationKeyboardPreference) {
  * but it still makes sense to enable it for views containing large counts of elements
  */
 @property (atomic, assign) BOOL useFirstMatch;
+
+/**
+ * What a find does if it has more matches than the element cache holds (ELEMENT_CACHE_SIZE).
+ * Truncate (default) logs a warning and returns only the first matches that fit,
+ * Throw fails the find with an invalid argument error.
+ */
+@property (atomic, assign) FBElementsCacheOverflowPolicy elementsCacheOverflowPolicy;
 
 /**
  * Whether to bound the lookup results by index.
