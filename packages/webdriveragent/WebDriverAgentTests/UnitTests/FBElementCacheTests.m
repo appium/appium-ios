@@ -162,7 +162,6 @@
   }
 }
 
-
 - (NSArray<XCUIElementDouble *> *)storedDoublesWithCount:(NSUInteger)count
 {
   NSArray<XCUIElement *> *elements = [self elementsWithCount:count];
@@ -170,38 +169,48 @@
   return (NSArray<XCUIElementDouble *> *)elements;
 }
 
-- (void)testReleasingSnapshotsOnlyAffectsResolvedElements
+- (void)testReleasingSnapshotsCoversStoredElements
 {
-  NSArray<XCUIElementDouble *> *doubles = [self storedDoublesWithCount:3];
-  [self.cache elementForUUID:doubles[0].wdUID];
-  [self.cache elementForUUID:doubles[1].wdUID checkStaleness:NO];
+  NSArray<XCUIElementDouble *> *doubles = [self storedDoublesWithCount:2];
   [self.cache releaseResolvedSnapshots];
   XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)1);
   XCTAssertEqual(doubles[1].releasedSnapshotsCount, (NSUInteger)1);
-  XCTAssertEqual(doubles[2].releasedSnapshotsCount, (NSUInteger)0);
+}
+
+- (void)testReleasingSnapshotsOnlyAffectsElementsTouchedSinceTheLastRelease
+{
+  NSArray<XCUIElementDouble *> *doubles = [self storedDoublesWithCount:3];
+  [self.cache releaseResolvedSnapshots];
+  [self.cache elementForUUID:doubles[0].wdUID];
+  [self.cache elementForUUID:doubles[1].wdUID checkStaleness:NO];
+  [self.cache releaseResolvedSnapshots];
+  XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)2);
+  XCTAssertEqual(doubles[1].releasedSnapshotsCount, (NSUInteger)2);
+  XCTAssertEqual(doubles[2].releasedSnapshotsCount, (NSUInteger)1);
 }
 
 - (void)testReleasingSnapshotsCoversSearchScopes
 {
   NSArray<XCUIElementDouble *> *doubles = [self storedDoublesWithCount:1];
+  [self.cache releaseResolvedSnapshots];
   [self.cache searchScopeForUUID:doubles[0].wdUID];
   [self.cache releaseResolvedSnapshots];
-  XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)1);
+  XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)2);
 }
 
-- (void)testReleasingSnapshotsOfAnElementResolvedTwiceHappensOnce
+- (void)testReleasingSnapshotsOfAnElementTouchedTwiceHappensOnce
 {
   NSArray<XCUIElementDouble *> *doubles = [self storedDoublesWithCount:1];
+  [self.cache releaseResolvedSnapshots];
   [self.cache elementForUUID:doubles[0].wdUID];
   [self.cache elementForUUID:doubles[0].wdUID];
   [self.cache releaseResolvedSnapshots];
-  XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)1);
+  XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)2);
 }
 
 - (void)testReleasingSnapshotsForgetsTheElementsAfterwards
 {
   NSArray<XCUIElementDouble *> *doubles = [self storedDoublesWithCount:1];
-  [self.cache elementForUUID:doubles[0].wdUID];
   [self.cache releaseResolvedSnapshots];
   [self.cache releaseResolvedSnapshots];
   XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)1);
@@ -220,4 +229,3 @@
 }
 
 @end
-

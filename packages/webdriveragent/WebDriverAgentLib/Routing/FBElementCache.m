@@ -92,7 +92,7 @@ const int ELEMENT_CACHE_SIZE = 1024;
 
 - (XCUIElement *)elementForUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness
 {
-  return [self trackResolvedElement:[self resolveUUID:uuid checkStaleness:checkStaleness forSearchScope:NO]];
+  return [self trackElement:[self resolveUUID:uuid checkStaleness:checkStaleness forSearchScope:NO]];
 }
 
 - (XCUIElement *)searchScopeForUUID:(NSString *)uuid
@@ -102,7 +102,7 @@ const int ELEMENT_CACHE_SIZE = 1024;
 
 - (XCUIElement *)searchScopeForUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness
 {
-  return [self trackResolvedElement:[self resolveUUID:uuid checkStaleness:checkStaleness forSearchScope:YES]];
+  return [self trackElement:[self resolveUUID:uuid checkStaleness:checkStaleness forSearchScope:YES]];
 }
 
 - (BOOL)hasElementWithUUID:(NSString *)uuid
@@ -129,8 +129,9 @@ const int ELEMENT_CACHE_SIZE = 1024;
 
 #pragma mark - Private
 
-- (XCUIElement *)trackResolvedElement:(XCUIElement *)element
+- (XCUIElement *)trackElement:(XCUIElement *)element
 {
+  // The app is long-lived and keeps at most one tree, so it does not grow with the cache
   if (![element isKindOfClass:XCUIApplication.class]) {
     @synchronized (self.resolvedElements) {
       [self.resolvedElements addObject:element];
@@ -206,6 +207,8 @@ const int ELEMENT_CACHE_SIZE = 1024;
     objc_setAssociatedObject(element, &FBModalBindingKey, binding, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [self.elementCache setObject:element forKey:uuid];
   }
+  // Find responses store elements whose queries still hold the matched tree
+  [self trackElement:element];
 }
 
 - (XCUIElement *)rebindElement:(XCUIElement *)element forUUID:(NSString *)uuid

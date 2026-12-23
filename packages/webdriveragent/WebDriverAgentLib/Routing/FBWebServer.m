@@ -14,7 +14,6 @@
 
 #import "FBCommandHandler.h"
 #import "FBCommandStatus.h"
-#import "FBElementCache.h"
 #import "FBErrorBuilder.h"
 #import "FBExceptionHandler.h"
 #import "FBResponsePayload.h"
@@ -258,7 +257,7 @@ static NSString *const FBServerURLEndMarker = @"<-ServerURLHere";
           [strongSelf handleException:exception forResponse:response];
         }
         @finally {
-          [routeParams.session.elementCache releaseResolvedSnapshots];
+          [route finishRequest:routeParams];
         }
       }];
     }

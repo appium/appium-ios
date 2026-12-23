@@ -583,7 +583,6 @@
   }
 }
 
-
 static BOOL FBQueryHoldsSnapshot(XCUIElement *element)
 {
   for (XCUIElementQuery *query = element.query; nil != query; query = query.inputQuery) {
@@ -614,6 +613,32 @@ static BOOL FBQueryHoldsSnapshot(XCUIElement *element)
     XCTAssertEqualObjects(again.wdName, name);
     XCTAssertTrue(FBQueryHoldsSnapshot(again));
     [session.elementCache releaseResolvedSnapshots];
+  } @finally {
+    [session kill];
+  }
+}
+
+- (void)testReleasingSnapshotsDropsTheTreeKeptByElementsStoredByAFind
+{
+  FBSession *session = [FBSession initWithApplication:self.testedApplication];
+  @try {
+    NSPredicate *predicate = [NSPredicate predicateWithFormat:@"type == 'XCUIElementTypeButton'"];
+    NSArray<XCUIElement *> *matches = [self.testedApplication fb_descendantsMatchingPredicate:predicate
+                                                                   shouldReturnAfterFirstMatch:NO];
+    XCTAssertGreaterThan(matches.count, (NSUInteger)1);
+    id<FBResponsePayload> payload = FBResponseWithCachedElements(matches, session.elementCache, NO);
+    NSArray *values = [(NSObject *)payload valueForKey:@"dictionary"][@"value"];
+    NSMutableArray<XCUIElement *> *cached = [NSMutableArray array];
+    for (NSDictionary *value in values) {
+      [cached addObject:[session.elementCache elementForUUID:value[@"element-6066-11e4-a52e-4f735466cecf"]]];
+    }
+    XCTAssertTrue([cached.firstObject isKindOfClass:XCUIElement.class]);
+    XCTAssertTrue(FBQueryHoldsSnapshot(cached.firstObject));
+
+    [session.elementCache releaseResolvedSnapshots];
+    for (XCUIElement *element in cached) {
+      XCTAssertFalse(FBQueryHoldsSnapshot(element));
+    }
   } @finally {
     [session kill];
   }

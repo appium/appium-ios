@@ -67,7 +67,7 @@ extern const int ELEMENT_CACHE_SIZE;
 - (XCUIElement *)elementForUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness;
 
 /**
- Drops the application trees kept by the queries of the elements resolved since the last call.
+ Drops the application trees kept by the elements stored or resolved since the last call.
  A tree is only valid for the command that resolved the element, so call it when the command ends.
  The elements stay cached and usable, they take a new snapshot when needed.
  */
