@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.13](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.12...appium-ios-remotexpc@6.2.13) (2026-12-23)
+
+### Bug Fixes
+
+* **remotexpc:** reject when the device refuses to enable a condition ([#345](https://github.com/appium/appium-ios/issues/345)) ([611c636](https://github.com/appium/appium-ios/commit/611c636d76d7ad9af8fbbe91d1bdf36af83d72f4))
+
+
 ## [6.2.12](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.11...appium-ios-remotexpc@6.2.12) (2026-12-22)
 
 ### Bug Fixes
