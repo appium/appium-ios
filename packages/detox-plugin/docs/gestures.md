@@ -55,6 +55,30 @@ driver.execute_script('mobile: detoxSetDatePicker', {'elementId': date, 'date': 
 
 Detox synchronizes with the app around each action, so a sleep between gestures should not be needed.
 
-## Not covered
+## W3C Actions on an element
 
-W3C Actions are not translated to Detox gestures: they keep going to WebDriverAgent.
+In `DETOX`, a `pointerMove` whose `origin` is an element is rewritten to viewport coordinates: the center of the part of the element that is
+on the screen, rounded down as in the W3C in-view center point (from Get Element Rect and the window size, read once per call), plus the `x` and `y` offset.
+An element entirely off the screen fails with `move target out of bounds`; another view that covers the element, such as a tab bar,
+is not taken into account. WebDriverAgent then performs the actions
+as usual, so everything it supports works: taps, long presses, drags, several pointers, pauses. Actions without an element origin
+are not touched.
+
+```python
+from selenium.webdriver import ActionChains
+
+ActionChains(driver).click_and_hold(button).pause(0.1).release().perform()
+```
+
+These actions run in WebDriverAgent, which Detox does not synchronize with, and the position is read before they start, so an
+element that moves meanwhile is missed. For a gesture that Detox waits for, use the commands above. WebDriverAgent can miss an
+instantaneous tap on some controls (a `UISwitch`): add a short pause (100 ms) between `pointerDown` and `pointerUp`, or use Element
+Click or `mobile: detoxTap`.
+
+Get Element Rect in `DETOX` is in the same screen points as the viewport (checked in portrait and landscape), so you can also compute viewport
+coordinates yourself:
+
+```python
+rect = button.rect
+x, y = rect['x'] + rect['width'] / 2, rect['y'] + rect['height'] / 2
+```

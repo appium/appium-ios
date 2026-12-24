@@ -82,6 +82,31 @@
   XCTAssertEqualObjects(textField.value, text);
 }
 
+- (void)testClearWhenFieldRejectsDeletion
+{
+  XCTAssertFalse(FBConfiguration.sharedInstance.verifyClearText);
+  self.testedApplication.launchArguments = @[@"--reject-edits"];
+  [self.testedApplication launch];
+  XCUIElement *field = self.testedApplication.textFields[@"rejectEdits"];
+  [field tap];
+  BOOL previousShortcut = FBConfiguration.sharedInstance.useClearTextShortcut;
+  @try {
+    FBConfiguration.sharedInstance.useClearTextShortcut = NO;
+    NSError *error = nil;
+    XCTAssertTrue([field fb_clearTextWithError:&error]);
+    XCTAssertNil(error);
+    XCTAssertEqualObjects(field.value, @"abc");
+
+    FBConfiguration.sharedInstance.verifyClearText = YES;
+    XCTAssertFalse([field fb_clearTextWithError:&error]);
+    XCTAssertEqualObjects(error.localizedDescription, @"The element still contains text after clearing");
+    XCTAssertEqualObjects(field.value, @"abc");
+  } @finally {
+    FBConfiguration.sharedInstance.verifyClearText = NO;
+    FBConfiguration.sharedInstance.useClearTextShortcut = previousShortcut;
+  }
+}
+
 - (void)testTextClearing
 {
   XCUIElement *textField = self.testedApplication.textFields[@"aIdentifier"];

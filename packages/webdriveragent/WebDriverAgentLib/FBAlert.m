@@ -6,9 +6,10 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-#import "FBAlert.h"
+#import "FBAlert-Private.h"
 
 #import "FBConfiguration.h"
+#import "FBElementTypeTransformer.h"
 #import "FBExceptions.h"
 #import "FBLogger.h"
 #import "FBXCElementSnapshotWrapper+Helpers.h"
@@ -24,7 +25,7 @@
 
 
 @interface FBAlert ()
-@property (nonatomic, strong) XCUIApplication *application;
+@property (nonatomic, strong, nullable) XCUIApplication *application;
 @property (nonatomic, nullable) XCUIElement *cachedAlertElement;
 @property (nonatomic) BOOL hasCachedAlertElement;
 @property (nonatomic, nullable) id<FBXCElementSnapshot> cachedAlertSnapshot;
@@ -35,9 +36,99 @@
 
 + (instancetype)alertWithApplication:(XCUIApplication *)application
 {
-  FBAlert *alert = [FBAlert new];
+  FBAlert *alert = [self new];
   alert.application = application;
   return alert;
+}
+
++ (instancetype)alertWithElement:(XCUIElement *)element
+                        snapshot:(nullable id<FBXCElementSnapshot>)snapshot
+{
+  FBAlert *alert = [self new];
+  alert.cachedAlertElement = element;
+  alert.hasCachedAlertElement = YES;
+  if (nil != snapshot) {
+    alert.cachedAlertSnapshot = snapshot;
+    alert.hasCachedAlertSnapshot = YES;
+  }
+  return alert;
+}
+
++ (void)enumerateCandidateAlertsForApplications:(NSArray<XCUIApplication *> *)applications
+                                     usingBlock:(FBAlertCandidateHandler)block
+{
+  XCUIApplication *systemApp = nil;
+  @try {
+    systemApp = XCUIApplication.fb_systemApplication;
+  } @catch (NSException *e) {
+    [FBLogger logFmt:@"Got an unexpected exception while resolving the system application: %@\n%@",
+                     e.reason, e.callStackSymbols];
+  }
+  [self enumerateCandidateAlertsWithSystemApplication:systemApp
+                                         applications:applications
+                             limitedAccessApplication:^XCUIApplication *(void) {
+    return XCUIApplication.fb_limitedAccessPromptApplication;
+  }
+                                           usingBlock:block];
+}
+
+// Single source of truth for alert candidate ordering and de-duplication:
+// checks SpringBoard first, then each deduplicated application in applications,
+// then lazily resolves the iOS 18+ limited-access prompt application only if
+// earlier candidates did not stop enumeration. Each candidate is queried via
+// targeted, predicate-filtered live queries (see
+// XCUIApplication.fb_alertElementWithSnapshot:) instead of snapshotting and
+// walking the whole application tree.
++ (void)enumerateCandidateAlertsWithSystemApplication:(nullable XCUIApplication *)systemApp
+                                         applications:(NSArray<XCUIApplication *> *)applications
+                             limitedAccessApplication:(nullable FBAlertApplicationProvider)limitedAccessApplication
+                                           usingBlock:(FBAlertCandidateHandler)block
+{
+  NSMutableArray<XCUIApplication *> *checkedApps = [NSMutableArray array];
+  BOOL (^visitCandidate)(XCUIApplication *) = ^BOOL(XCUIApplication *candidate) {
+    id<FBXCElementSnapshot> snapshot = nil;
+    XCUIElement *element = nil;
+    @try {
+      for (XCUIApplication *checked in checkedApps) {
+        if ([checked fb_isSameAppAs:candidate]) {
+          return NO;
+        }
+      }
+      [checkedApps addObject:candidate];
+      element = [candidate fb_alertElementWithSnapshot:&snapshot];
+    } @catch (NSException *e) {
+      [FBLogger logFmt:@"Got an unexpected exception while checking alerts in %@: %@\n%@",
+                       candidate, e.reason, e.callStackSymbols];
+    }
+    if (nil == element) {
+      return NO;
+    }
+    BOOL stop = NO;
+    block([self alertWithElement:element snapshot:snapshot], &stop);
+    return stop;
+  };
+
+  if (nil != systemApp && visitCandidate(systemApp)) {
+    return;
+  }
+  for (XCUIApplication *app in applications) {
+    if (visitCandidate(app)) {
+      return;
+    }
+  }
+  if (nil == limitedAccessApplication) {
+    return;
+  }
+  XCUIApplication *promptApp = nil;
+  @try {
+    promptApp = limitedAccessApplication();
+  } @catch (NSException *e) {
+    [FBLogger logFmt:@"Got an unexpected exception while resolving the limited-access prompt application: %@\n%@",
+                     e.reason, e.callStackSymbols];
+  }
+  if (nil != promptApp) {
+    (void)visitCandidate(promptApp);
+  }
 }
 
 // Resolved (and, if found, snapshotted) at most once per instance and then
@@ -84,6 +175,20 @@
 - (BOOL)isPresent
 {
   return nil != self.alertElement;
+}
+
+- (nullable NSString *)fb_nativeAlertType
+{
+  XCUIElementType type = self.alertElement.elementType;
+  return type == XCUIElementTypeAlert || type == XCUIElementTypeSheet
+    ? [FBElementTypeTransformer stringWithElementType:type]
+    : nil;
+}
+
+- (BOOL)matchesPredicate:(NSPredicate *)predicate
+{
+  id<FBXCElementSnapshot> snapshot = self.alertSnapshot;
+  return nil != snapshot && [predicate evaluateWithObject:[FBXCElementSnapshotWrapper ensureWrapped:snapshot]];
 }
 
 + (NSArray<id<FBXCElementSnapshot>> *)fb_buttonSnapshotsInSnapshot:(id<FBXCElementSnapshot>)snapshot
@@ -418,38 +523,27 @@
   [matchedElement tap];
 }
 
-// Single source of truth for alert detection: checks each candidate
-// application (systemApp, then self.application if different, then the iOS
-// 18+ limited access prompt app) via targeted, predicate-filtered live
-// queries (see XCUIApplication.fb_alertElementWithSnapshot:) instead of
-// snapshotting and walking the whole application tree - the cost stays
-// proportional to the number of alert-shaped elements rather than the
-// size/depth of the app, which matters a lot for deeply nested view
-// hierarchies. Only ever invoked once per instance, by the alertElement
-// getter above, which caches both the element and (if one comes back) the
-// snapshot obtained as a side effect of resolving it.
+// Only ever invoked once per instance, by the alertElement getter above,
+// which caches both the element and (if one comes back) the snapshot obtained
+// as a side effect of resolving it. Delegates candidate ordering,
+// de-duplication, and lazy limited-access prompt resolution to the shared
+// candidate enumerator and takes the first detected alert.
 - (nullable XCUIElement *)alertElementFromApplication:(id<FBXCElementSnapshot> _Nullable *)snapshotOut
 {
-  @try {
-    XCUIApplication *systemApp = XCUIApplication.fb_systemApplication;
-    NSMutableArray<XCUIApplication *> *candidates = [NSMutableArray arrayWithObject:systemApp];
-    if (![systemApp fb_isSameAppAs:self.application]) {
-      [candidates addObject:self.application];
-    }
-    XCUIApplication *promptApp = XCUIApplication.fb_limitedAccessPromptApplication;
-    if (nil != promptApp) {
-      [candidates addObject:promptApp];
-    }
-    for (XCUIApplication *candidate in candidates) {
-      XCUIElement *element = [candidate fb_alertElementWithSnapshot:snapshotOut];
-      if (nil != element) {
-        return element;
-      }
-    }
-  } @catch (NSException *) {
-    return nil;
+  __block XCUIElement *alertElement = nil;
+  __block id<FBXCElementSnapshot> alertSnapshot = nil;
+  XCUIApplication *application = self.application;
+  NSArray<XCUIApplication *> *applications = nil == application ? @[] : @[application];
+  [self.class enumerateCandidateAlertsForApplications:applications
+                                           usingBlock:^(FBAlert *alert, BOOL *stop) {
+    alertElement = alert.cachedAlertElement;
+    alertSnapshot = alert.cachedAlertSnapshot;
+    *stop = YES;
+  }];
+  if (NULL != snapshotOut && nil != alertSnapshot) {
+    *snapshotOut = alertSnapshot;
   }
-  return nil;
+  return alertElement;
 }
 
 @end

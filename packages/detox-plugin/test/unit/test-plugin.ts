@@ -8,6 +8,11 @@ export class TestPlugin extends DetoxXcuitestPlugin {
   protected override async resolveFrameworkBinary(): Promise<string> {
     return FRAMEWORK;
   }
+  /** Stands in for the app's data container. */
+  dataDir = '';
+  override async _appDataDir(): Promise<string> {
+    return this.dataDir;
+  }
   protected override async isSimulator(udid: string): Promise<boolean> {
     return typeof this.simulator === 'function' ? this.simulator(udid) : this.simulator;
   }

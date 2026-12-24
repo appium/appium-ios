@@ -1,6 +1,12 @@
+import {inspect} from 'node:util';
+
 import {setDictionaryEntry} from '../../../lib/dictionary.js';
+import {formatValue} from '../../../lib/format-error.js';
 import {PlistUID} from '../../../lib/plist/plist-uid.js';
 import type {PlistDictionary, PlistValue} from '../../../lib/types.js';
+
+/** How many errors of an NSUnderlyingError chain describeNSError() includes */
+const MAX_DESCRIBED_ERRORS = 5;
 
 /**
  * Check whether a value is a non-null plain object.
@@ -59,6 +65,33 @@ export function hasNSErrorIndicators(obj: unknown): boolean {
 
   const errorProps = ['NSCode', 'NSUserInfo', 'NSDomain'];
   return errorProps.some((prop) => prop in obj);
+}
+
+/**
+ * Describe an NSError for an error message: its localized description, or its domain and code followed by
+ * the same for the underlying error if it has none. An error without a domain or code is printed instead.
+ * Nested details are left out, because decoded objects can share references, so printing all of them could
+ * produce a huge message.
+ */
+export function describeNSError(error: unknown): string {
+  const parts: string[] = [];
+  let current = error;
+  while (isPlainObject(current) && parts.length < MAX_DESCRIBED_ERRORS) {
+    const userInfo = isPlainObject(current.NSUserInfo) ? current.NSUserInfo : {};
+    const description = userInfo.NSLocalizedDescription;
+    if (typeof description === 'string' && description.trim()) {
+      parts.push(description);
+      break;
+    }
+    const {NSDomain: domain, NSCode: code} = current;
+    parts.push(
+      typeof domain === 'string' && code !== null && code !== undefined
+        ? `${domain} error ${formatValue(code)}`
+        : inspect(current, {depth: 1}),
+    );
+    current = userInfo.NSUnderlyingError;
+  }
+  return parts.join(', caused by ');
 }
 
 /**

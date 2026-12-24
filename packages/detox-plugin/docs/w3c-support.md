@@ -7,16 +7,23 @@ XCUITest driver. Element ids from one context are not valid in the other.
 
 | Command | Notes |
 |---|---|
-| Get Contexts / Get Current Context / Set Context | `DETOX` is added to the driver's contexts. Switching to it waits for the app. |
-| Find Element / Find Elements | Strategies `id`, `accessibility id`, `name`, `class name`; honours the implicit wait. |
+| Get Contexts / Get Current Context / Set Context | `DETOX` is added to the driver's contexts. Switching to it waits for the app, and is refused (`invalid context`) unless XCUITest is in `NATIVE_APP`, for example in a web view. |
+| Find Element / Find Elements | Strategies `id`, `accessibility id`, `name`, `class name`, `-detox predicate` ([Predicate](elements.md#predicate)) and `xpath` ([XPath](elements.md#xpath)); honours the implicit wait. |
+| Find Element(s) From Element | The same strategies, among the descendants of an element. For the locator strategies other than `xpath` the element's locator must match one view (otherwise `unsupported operation`). |
 | Element Click | `tap` |
+| Perform Actions | an element origin becomes the center of the visible part of the element, in viewport coordinates, and WebDriverAgent performs the actions ([Gestures](gestures.md#w3c-actions-on-an-element)); the plugin hands them to the driver itself, so the `performActions` hooks of plugins after it do not see these calls |
 | Element Send Keys | `typeText` |
 | Element Clear | `clearText` |
 | Get Element Text | `text`, else `label`, else `value` |
 | Get Element Attribute | any attribute Detox reports; `name` is the `identifier` |
 | Is Element Displayed | `toBeVisible` expectation (Detox's 75 % visibility threshold) |
 | Is Element Enabled | `enabled` attribute |
-| Get Page Source | Detox's view hierarchy XML |
+| Get Element Rect | `frame` attribute, in screen points |
+| Get Element Tag Name | native class, such as `UIButton` |
+| Get Element Property | same as Get Element Attribute |
+| Take Element Screenshot | `takeScreenshot` action; the PNG the app saves on the simulator's disk, returned as base64 |
+| Is Element Selected | on/off state of a `UISwitch`; `unsupported operation` for other elements |
+| Get Page Source | Detox's view hierarchy XML, the document that XPath runs on ([XPath](elements.md#xpath)) |
 | Execute Script | `mobile: detoxStatus`, `mobile: detoxReloadReactNative`, and the element gestures `mobile: detoxSwipe`, `detoxScroll`, `detoxScrollTo`, `detoxLongPress`, `detoxMultiTap`, `detoxPinch`, `detoxTap`, `detoxLongPressAndDrag`, `detoxAdjustSlider`, `detoxSetPickerColumn`, `detoxSetDatePicker`, `detoxPinchWithAngle`, `detoxReplaceText`, `detoxTapKey` ([Gestures](gestures.md)) |
 
 Details and error mapping: [Elements](elements.md).
@@ -27,21 +34,11 @@ These fail instead of passing a Detox element id on to XCUITest, which would rep
 
 | Command | Error |
 |---|---|
-| Find Element(s) From Element | `unsupported operation` (Detox can match a parent but not pin one) |
-| Get Element Rect, Is Element Selected, Get Element Tag Name, Get Element Property, Take Element Screenshot | `unsupported operation` |
-| Find with `xpath`, `css selector`, `link text`, `partial link text`, `tag name`, `-ios predicate string`, `-ios class chain` | `invalid selector` |
+| Find with `css selector`, `link text`, `partial link text`, `tag name`, `-ios predicate string`, `-ios class chain` | `invalid selector` |
 
 ## Passed through to XCUITest in any context
 
 The plugin does not implement these, so they run against WebDriverAgent even when the context is `DETOX`: Take Screenshot,
-W3C Actions with coordinates and the `mobile:` gestures of the XCUITest driver, alerts, window and orientation commands, timeouts and settings,
+W3C Actions (an element origin is resolved first, see above) and the `mobile:` gestures of the XCUITest driver, alerts, window and orientation commands, timeouts and settings,
 app management, device-level `mobile:` commands, and session commands.
 They act on the same app, but Detox does not know about them and does not synchronize with them.
-
-W3C Actions whose pointer origin is an element (`pointerMove` with `origin` set to a `DETOX` element) are the exception: the
-plugin's element id means nothing to WebDriverAgent, so the action fails. For an element-relative gesture, switch to
-`NATIVE_APP` and find the element again there.
-
-## Not implemented yet
-
-XPath over the Detox hierarchy, element rects and the Detox gestures listed in [Gestures](gestures.md#not-covered).

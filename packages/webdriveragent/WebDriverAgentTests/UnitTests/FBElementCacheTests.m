@@ -51,6 +51,47 @@
   XCTAssertThrows([self.cache elementForUUID:@"random"]);
 }
 
+- (NSArray<XCUIElement *> *)elementsWithCount:(NSUInteger)count
+{
+  NSMutableArray *elements = [NSMutableArray arrayWithCapacity:count];
+  for (NSUInteger i = 0; i < count; i++) {
+    XCUIElementDouble *el = XCUIElementDouble.new;
+    el.wdUID = [NSString stringWithFormat:@"%lu", (unsigned long)i];
+    [elements addObject:(XCUIElement *)el];
+  }
+  return elements;
+}
+
+- (void)testTakingFittingElementsKeepsAllThatFit
+{
+  NSArray *elements = [self elementsWithCount:ELEMENT_CACHE_SIZE];
+  BOOL overflow = YES;
+  XCTAssertEqualObjects([self.cache takeFittingElements:elements overflow:&overflow], elements);
+  XCTAssertFalse(overflow);
+}
+
+- (void)testTakingFittingElementsKeepsTheFirstOnes
+{
+  NSArray *elements = [self elementsWithCount:ELEMENT_CACHE_SIZE + 5];
+  BOOL overflow = NO;
+  NSArray *fitting = [self.cache takeFittingElements:elements overflow:&overflow];
+  XCTAssertTrue(overflow);
+  XCTAssertEqualObjects(fitting, [elements subarrayWithRange:NSMakeRange(0, ELEMENT_CACHE_SIZE)]);
+  XCTAssertEqual([self.cache takeFittingElements:elements overflow:NULL].count, (NSUInteger)ELEMENT_CACHE_SIZE);
+}
+
+- (void)testStoringElementsEvictsTheLastOnesFirst
+{
+  NSArray<XCUIElement *> *elements = [self elementsWithCount:ELEMENT_CACHE_SIZE];
+  [self.cache storeElements:elements];
+  XCUIElement *extra = (XCUIElement *)XCUIElementDouble.new;
+  ((XCUIElementDouble *)extra).wdUID = @"extra";
+  [self.cache storeElement:extra];
+  NSString *last = [NSString stringWithFormat:@"%d", ELEMENT_CACHE_SIZE - 1];
+  XCTAssertFalse([self.cache hasElementWithUUID:last]);
+  XCTAssertTrue([self.cache hasElementWithUUID:@"0"]);
+}
+
 - (void)testLinearCacheExpulsion
 {
   const int ELEMENT_COUNT = 1050;

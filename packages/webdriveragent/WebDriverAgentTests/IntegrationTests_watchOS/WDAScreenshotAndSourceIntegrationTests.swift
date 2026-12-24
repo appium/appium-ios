@@ -49,6 +49,13 @@ final class WDAScreenshotAndSourceIntegrationTests: WDAWatchInProcessTestCase {
   }
 
   func testAccessibleSource() {
-    XCTAssertFalse(app.fb_accessibilityTree().isEmpty)
+    let tree = app.fb_accessibilityTree()
+    XCTAssertFalse(tree.isEmpty)
+    let rect = tree["rect"] as? [String: Any]
+    XCTAssertNotNil(rect)
+    XCTAssertNotNil(rect?["x"])
+    XCTAssertNotNil(rect?["y"])
+    XCTAssertNotNil(rect?["width"])
+    XCTAssertNotNil(rect?["height"])
   }
 }

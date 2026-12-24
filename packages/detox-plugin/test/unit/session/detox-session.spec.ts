@@ -3,14 +3,14 @@ import {afterEach, describe, it} from 'node:test';
 
 import {WebSocket} from 'ws';
 
-import {DetoxSession} from '../../lib/detox-session.js';
+import {DetoxSession} from '../../../lib/session/detox-session.js';
 import {
   DetoxAppDisconnectedError,
   DetoxConnectTimeoutError,
   DetoxRequestTimeoutError,
   DetoxTestFailedError,
-} from '../../lib/errors.js';
-import {FakeApp} from './fake-app.js';
+} from '../../../lib/session/errors.js';
+import {DEFAULT_HIERARCHY, FakeApp} from '../fake-app.js';
 
 describe('DetoxSession', () => {
   let session: DetoxSession | undefined;
@@ -81,7 +81,7 @@ describe('DetoxSession', () => {
     await session.waitForApp(2000);
     const [status, xml] = await Promise.all([session.send('currentStatus'), session.send('generateViewHierarchyXml')]);
     assert.equal(status.type, 'currentStatusResult');
-    assert.equal(xml.params?.viewHierarchy, '<UIWindow/>');
+    assert.equal(xml.params?.viewHierarchy, DEFAULT_HIERARCHY);
   });
 
   it('maps invoke answers: result, testFailed and error', async () => {

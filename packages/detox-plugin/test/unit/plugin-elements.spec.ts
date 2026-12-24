@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import {lstat, mkdtemp, readFile, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
 import {afterEach, beforeEach, describe, it} from 'node:test';
 
 import {errors} from 'appium/driver.js';
 import {util} from 'appium/support.js';
 
 import {defaultReply, FakeApp} from './fake-app.js';
-import {elementsReply, type FakeElement} from './fake-elements.js';
+import {elementsReply, FAKE_PNG, type FakeElement} from './fake-elements.js';
 import {TestPlugin} from './test-plugin.js';
 
 const noNext = async () => {
@@ -17,10 +20,12 @@ describe('DetoxXcuitestPlugin elements', () => {
   let plugin: TestPlugin;
   let elements: FakeElement[];
   let app: FakeApp;
+  let dataDir: string;
   const driver: any = {implicitWaitMs: 0};
 
   beforeEach(async () => {
     plugin = new TestPlugin('detox-xcuitest');
+    dataDir = plugin.dataDir = await mkdtemp(path.join(tmpdir(), 'detox-data-'));
     elements = [
       {identifier: 'title', label: 'Welcome', type: 'UILabel', text: 'Welcome', visible: true},
       {identifier: 'input', label: 'Name', type: 'UITextField', text: 'ab', enabled: true, visible: true},
@@ -30,12 +35,16 @@ describe('DetoxXcuitestPlugin elements', () => {
     ];
     const args: any = {alwaysMatch: {'appium:detox': {connectTimeout: 500}}};
     await plugin.createSession(async () => ({value: ['sid', {}, 'W3C']}), driver, args);
-    app = FakeApp.fromArgs(args.alwaysMatch['appium:processArguments'].args, elementsReply(elements, defaultReply));
+    app = FakeApp.fromArgs(
+      args.alwaysMatch['appium:processArguments'].args,
+      elementsReply(elements, defaultReply, dataDir),
+    );
     await app.connect();
     await plugin.setContext(noNext, driver, 'DETOX');
   });
   afterEach(async () => {
     await plugin.deleteSession(async () => null);
+    await rm(dataDir, {recursive: true, force: true});
   });
 
   const find = async (using: string, value: string) => idOf(await plugin.findElement(noNext, driver, using, value));
@@ -46,7 +55,8 @@ describe('DetoxXcuitestPlugin elements', () => {
     assert.deepEqual(await plugin.findElements(async () => ['native'], driver, 'id', 'x'), ['native']);
     assert.equal(await plugin.click(async () => 'native', driver, 'native-id'), 'native');
     assert.equal(await plugin.getText(async () => 'native', driver, 'native-id'), 'native');
-    assert.equal(await plugin.findElementFromElement(async () => 'native', driver), 'native');
+    assert.equal(await plugin.findElementFromElement(async () => 'native', driver, 'id', 'x', 'native-id'), 'native');
+    assert.deepEqual(await plugin.findElementsFromElement(async () => ['native'], driver, 'id', 'x', 'p'), ['native']);
   });
 
   it('finds an element by accessibility id, name and class name', async () => {
@@ -80,10 +90,101 @@ describe('DetoxXcuitestPlugin elements', () => {
     assert.ok(performance.now() - start >= 350);
   });
 
-  it('refuses unsupported locators and nested searches', async () => {
-    await assert.rejects(plugin.findElement(noNext, driver, 'xpath', '//a'), errors.InvalidSelectorError);
-    await assert.rejects(plugin.findElementFromElement(noNext, driver), errors.UnsupportedOperationError);
-    await assert.rejects(plugin.findElementsFromElement(noNext, driver), errors.UnsupportedOperationError);
+  it('refuses unsupported locators', async () => {
+    await assert.rejects(plugin.findElement(noNext, driver, 'css selector', 'a'), errors.InvalidSelectorError);
+    const parent = await find('id', 'title');
+    await assert.rejects(
+      plugin.findElementFromElement(noNext, driver, 'css selector', 'a', parent),
+      errors.InvalidSelectorError,
+    );
+  });
+
+  describe('inside an element', () => {
+    beforeEach(() => {
+      elements.push(
+        {identifier: 'form', type: 'UIView'},
+        {identifier: 'name', label: 'Inner name', type: 'UITextField', within: 'form'},
+        {identifier: 'group', type: 'UIView', within: 'form'},
+        {identifier: 'deep', label: 'Deep', type: 'UILabel', within: 'group'},
+        {identifier: 'deep', label: 'Deep 2', type: 'UILabel', within: 'group'},
+      );
+    });
+
+    it('finds the descendants of the element, at any depth, and nothing outside it', async () => {
+      const form = await find('id', 'form');
+      const name = idOf(await plugin.findElementFromElement(noNext, driver, 'id', 'name', form));
+      assert.equal(await plugin.getText(noNext, driver, name), 'Inner name');
+      const deep = (await plugin.findElementsFromElement(noNext, driver, 'id', 'deep', form)).map(idOf);
+      assert.equal(deep.length, 2);
+      assert.deepEqual(await Promise.all(deep.map((id) => plugin.getText(noNext, driver, id))), ['Deep', 'Deep 2']);
+      // Neither the element itself nor views outside of it
+      assert.deepEqual(await plugin.findElementsFromElement(noNext, driver, 'id', 'form', form), []);
+      assert.deepEqual(await plugin.findElementsFromElement(noNext, driver, 'id', 'title', form), []);
+      await assert.rejects(
+        plugin.findElementFromElement(noNext, driver, 'id', 'title', form),
+        errors.NoSuchElementError,
+      );
+    });
+
+    it('searches inside an element found inside another one', async () => {
+      const form = await find('id', 'form');
+      const group = idOf(await plugin.findElementFromElement(noNext, driver, 'id', 'group', form));
+      const deep = await plugin.findElementsFromElement(noNext, driver, 'id', 'deep', group);
+      assert.equal(deep.length, 2);
+      assert.deepEqual(await plugin.findElementsFromElement(noNext, driver, 'id', 'name', group), []);
+    });
+
+    it('waits for a descendant to appear within the implicit wait', async () => {
+      const form = await find('id', 'form');
+      const found = plugin.findElementFromElement(noNext, {implicitWaitMs: 2000} as any, 'id', 'late', form);
+      setTimeout(() => elements.push({identifier: 'late', type: 'UILabel', within: 'form'}), 300);
+      assert.match(idOf(await found), /^detox-/);
+    });
+
+    it('reports a parent that goes while waiting as stale', async () => {
+      const form = await find('id', 'form');
+      const found = plugin.findElementFromElement(noNext, {implicitWaitMs: 1000} as any, 'id', 'late', form);
+      setTimeout(() => elements.splice(0, elements.length), 300);
+      await assert.rejects(found, errors.StaleElementReferenceError);
+    });
+
+    it('refuses a parent that gains a look-alike with the child while waiting', async () => {
+      const form = await find('id', 'form');
+      const waiting = {implicitWaitMs: 2000} as any;
+      const one = plugin.findElementFromElement(noNext, waiting, 'id', 'late', form);
+      const many = plugin.findElementsFromElement(noNext, waiting, 'id', 'late', form);
+      setTimeout(() => elements.push({identifier: 'form', type: 'UIView'}, {identifier: 'late', within: 'form'}), 300);
+      await assert.rejects(one, errors.UnsupportedOperationError);
+      await assert.rejects(many, errors.UnsupportedOperationError);
+    });
+
+    it('refuses to search inside an element whose locator matches several views', async () => {
+      const row = idOf((await plugin.findElements(noNext, driver, 'id', 'row'))[1]);
+      await assert.rejects(
+        plugin.findElementFromElement(noNext, driver, 'id', 'name', row),
+        errors.UnsupportedOperationError,
+      );
+      await assert.rejects(
+        plugin.findElementsFromElement(noNext, driver, 'id', 'name', row),
+        errors.UnsupportedOperationError,
+      );
+    });
+
+    it('reports a parent that is gone as stale and an unknown parent as no such element', async () => {
+      const form = await find('id', 'form');
+      elements.splice(
+        elements.findIndex((el) => el.identifier === 'form'),
+        1,
+      );
+      await assert.rejects(
+        plugin.findElementsFromElement(noNext, driver, 'id', 'name', form),
+        errors.StaleElementReferenceError,
+      );
+      await assert.rejects(
+        plugin.findElementFromElement(noNext, driver, 'id', 'name', 'nope'),
+        errors.NoSuchElementError,
+      );
+    });
   });
 
   it('taps, types and clears, targeting the matched index', async () => {
@@ -188,15 +289,143 @@ describe('DetoxXcuitestPlugin elements', () => {
     assert.equal(await plugin.getText(noNext, driver, await find('id', 'empty')), '');
   });
 
-  it('refuses element commands that are not mapped, in DETOX only', async () => {
-    const id = await find('id', 'title');
-    await assert.rejects(plugin.getElementRect(noNext, driver, id), errors.UnsupportedOperationError);
-    await assert.rejects(plugin.elementSelected(noNext, driver, id), errors.UnsupportedOperationError);
-    await assert.rejects(plugin.getName(noNext, driver, id), errors.UnsupportedOperationError);
-    await assert.rejects(plugin.getProperty(noNext, driver, 'x', id), errors.UnsupportedOperationError);
-    await assert.rejects(plugin.getElementScreenshot(noNext, driver, id), errors.UnsupportedOperationError);
+  it('reads the frame as the element rect, the class as the name, and a property like an attribute', async () => {
+    elements.push({
+      identifier: 'box',
+      type: 'UIButton',
+      frame: {x: 20.5, y: 209, width: 59.25, height: 20},
+      elementFrame: {x: 20.5, y: 5, width: 59.25, height: 20},
+    });
+    const box = await find('id', 'box');
+    assert.deepEqual(await plugin.getElementRect(noNext, driver, box), {x: 20.5, y: 209, width: 59.25, height: 20});
+    assert.equal(await plugin.getName(noNext, driver, box), 'UIButton');
+    assert.equal(await plugin.getProperty(noNext, driver, 'label', await find('id', 'input')), 'Name');
+    assert.equal(await plugin.getProperty(noNext, driver, 'nope', box), null);
+    // No frame reported
+    await assert.rejects(plugin.getElementRect(noNext, driver, await find('id', 'title')), errors.UnknownError);
+  });
+
+  it('reports the state of a switch, or a subclass of one, as selected', async () => {
+    elements.push(
+      {identifier: 'on', type: 'UISwitch', value: '1'},
+      {identifier: 'off-switch', type: 'RCTSwitch', kinds: ['UISwitch'], value: '0'},
+    );
+    assert.equal(await plugin.elementSelected(noNext, driver, await find('id', 'on')), true);
+    assert.equal(await plugin.elementSelected(noNext, driver, await find('id', 'off-switch')), false);
+    await assert.rejects(
+      plugin.elementSelected(noNext, driver, await find('id', 'title')),
+      errors.UnsupportedOperationError,
+    );
+  });
+
+  it('does not take a custom switch value for a state', async () => {
+    elements.push({identifier: 'custom', type: 'UISwitch', value: 'On'});
+    await assert.rejects(plugin.elementSelected(noNext, driver, await find('id', 'custom')), errors.UnknownError);
+  });
+
+  it('reports a switch that disappears while it is checked as stale', async () => {
+    elements.push({identifier: 'gone', type: 'UISwitch', value: '1'});
+    const id = await find('id', 'gone');
+    const invoke = plugin._invoke.bind(plugin);
+    let calls = 0;
+    plugin._invoke = async (...args) => {
+      const answer = await invoke(...args);
+      if (++calls === 1) {
+        elements.pop();
+      }
+      return answer;
+    };
+    await assert.rejects(plugin.elementSelected(noNext, driver, id), errors.StaleElementReferenceError);
+  });
+
+  it('reports a switch replaced by another view at the same locator as stale', async () => {
+    elements.push({identifier: 'swapped', type: 'UISwitch', value: '1', layer: 'switch'});
+    const id = await find('id', 'swapped');
+    const invoke = plugin._invoke.bind(plugin);
+    let calls = 0;
+    plugin._invoke = async (...args) => {
+      const answer = await invoke(...args);
+      if (++calls === 1) {
+        elements.pop();
+        elements.push({identifier: 'swapped', type: 'UIButton', layer: 'button'});
+      }
+      return answer;
+    };
+    await assert.rejects(plugin.elementSelected(noNext, driver, id), errors.StaleElementReferenceError);
+  });
+
+  it('reads the switch it was asked about when its locator matches several views', async () => {
+    elements.push(
+      {identifier: 'dup', type: 'UIButton'},
+      {identifier: 'dup', type: 'UISwitch', value: '1'},
+      {identifier: 'dup', type: 'UISwitch', value: '0'},
+    );
+    const [, second, third] = (await plugin.findElements(noNext, driver, 'id', 'dup')).map(idOf);
+    assert.equal(await plugin.elementSelected(noNext, driver, second), true);
+    assert.equal(await plugin.elementSelected(noNext, driver, third), false);
+  });
+
+  it('passes the element state commands through outside DETOX', async () => {
     await plugin.setContext(async () => null, driver, 'NATIVE_APP');
-    assert.equal(await plugin.getElementRect(async () => 'native', driver, 'x'), 'native');
+    for (const call of [
+      plugin.getElementRect(async () => 'native', driver, 'x'),
+      plugin.elementSelected(async () => 'native', driver, 'x'),
+      plugin.getName(async () => 'native', driver, 'x'),
+      plugin.getProperty(async () => 'native', driver, 'n', 'x'),
+      plugin.getElementScreenshot(async () => 'native', driver, 'x'),
+    ]) {
+      assert.equal(await call, 'native');
+    }
+  });
+
+  describe('element screenshot', () => {
+    it('returns the PNG the app saved as base64 and removes the file', async () => {
+      const shot = await plugin.getElementScreenshot(noNext, driver, await find('id', 'title'));
+      assert.equal(shot, FAKE_PNG.toString('base64'));
+      const saved = app.received.at(-1).params;
+      assert.equal(saved.action, 'takeScreenshot');
+      assert.equal(saved.params, undefined);
+      await assert.rejects(readFile(elements[0].savedTo!), {code: 'ENOENT'});
+    });
+
+    it('fails with unknown error when the file is missing or no path is reported', async () => {
+      elements.push({identifier: 'ghost', screenshot: 'missing'}, {identifier: 'mute', screenshot: 'no-path'});
+      await assert.rejects(plugin.getElementScreenshot(noNext, driver, await find('id', 'ghost')), errors.UnknownError);
+      await assert.rejects(plugin.getElementScreenshot(noNext, driver, await find('id', 'mute')), errors.UnknownError);
+    });
+
+    it('reports the read failure when the file cannot be removed either', async () => {
+      elements.push({identifier: 'dir', screenshot: 'directory'});
+      await assert.rejects(plugin.getElementScreenshot(noNext, driver, await find('id', 'dir')), (err: Error) => {
+        assert.ok(err instanceof errors.UnknownError);
+        assert.match(err.message, /Could not read the element screenshot/);
+        return true;
+      });
+    });
+
+    it('refuses a file outside the data container, or a link to one, and leaves both intact', async () => {
+      elements.push({identifier: 'out', screenshot: 'outside'}, {identifier: 'link', screenshot: 'symlink'});
+      for (const identifier of ['out', 'link']) {
+        await assert.rejects(
+          plugin.getElementScreenshot(noNext, driver, await find('id', identifier)),
+          (err: Error) => err instanceof errors.UnknownError && /outside the app's data container/.test(err.message),
+        );
+        const outside = elements.find((el) => el.identifier === identifier)!.savedTo!;
+        assert.equal((await readFile(outside)).toString('base64'), FAKE_PNG.toString('base64'));
+        if (identifier === 'link') {
+          const link = path.join(dataDir, `fake-detox-${elements.findIndex((el) => el.identifier === 'link')}.png`);
+          assert.ok((await lstat(link)).isSymbolicLink());
+        }
+        await rm(path.dirname(outside), {recursive: true});
+      }
+    });
+
+    it('reports an element that is gone as stale and an unknown id as no such element', async () => {
+      const id = await find('id', 'title');
+      elements.splice(0, 1);
+      await assert.rejects(plugin.getElementScreenshot(noNext, driver, id), errors.StaleElementReferenceError);
+      await assert.rejects(plugin.getElementScreenshot(noNext, driver, 'nope'), errors.NoSuchElementError);
+    });
   });
 
   it('does not report an app failure as not displayed', async () => {

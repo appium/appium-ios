@@ -7,6 +7,7 @@
  */
 
 #import "FBSettingsHandler.h"
+#import "FBAlertFilter.h"
 
 #import <math.h>
 
@@ -15,7 +16,7 @@
 #import "FBCommandStatus.h"
 #import "FBConfiguration.h"
 #import "FBScreen.h"
-#import "FBSession.h"
+#import "FBSession-Private.h"
 #import "FBSettings.h"
 #import "XCUIElement.h"
 #import "XCUIElementQuery.h"
@@ -38,6 +39,7 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
       FB_SETTING_ACCEPT_ALERT_BUTTON_SELECTOR,
       FB_SETTING_DISMISS_ALERT_BUTTON_SELECTOR,
       FB_SETTING_AUTO_CLICK_ALERT_SELECTOR,
+      FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE,
       FB_SETTING_CURRENT_DISPLAY_ID,
       FB_SETTING_KEYBOARD_WAIT_TIMEOUT,
       nil];
@@ -119,6 +121,21 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
       FBConfiguration.sharedInstance.useFirstMatch = [value boolValue];
       return nil;
     };
+    map[FB_SETTING_ELEMENTS_CACHE_OVERFLOW_POLICY] = ^FBCommandStatus *(FBSession *session, id value) {
+      NSString *policy = [value isKindOfClass:NSString.class] ? [(NSString *)value lowercaseString] : nil;
+      if ([policy isEqualToString:FB_ELEMENTS_CACHE_OVERFLOW_POLICY_TRUNCATE]) {
+        FBConfiguration.sharedInstance.elementsCacheOverflowPolicy = FBElementsCacheOverflowPolicyTruncate;
+      } else if ([policy isEqualToString:FB_ELEMENTS_CACHE_OVERFLOW_POLICY_THROW]) {
+        FBConfiguration.sharedInstance.elementsCacheOverflowPolicy = FBElementsCacheOverflowPolicyThrow;
+      } else {
+        return [FBCommandStatus invalidArgumentErrorWithMessage:
+                [NSString stringWithFormat:@"%@ must be either '%@' or '%@'. Got: '%@'",
+                 FB_SETTING_ELEMENTS_CACHE_OVERFLOW_POLICY,
+                 FB_ELEMENTS_CACHE_OVERFLOW_POLICY_TRUNCATE, FB_ELEMENTS_CACHE_OVERFLOW_POLICY_THROW, value]
+                                                      traceback:nil];
+      }
+      return nil;
+    };
     map[FB_SETTING_BOUND_ELEMENTS_BY_INDEX] = ^FBCommandStatus *(FBSession *session, id value) {
       FBConfiguration.sharedInstance.boundElementsByIndex = [value boolValue];
       return nil;
@@ -150,6 +167,15 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
     };
     map[FB_SETTING_AUTO_CLICK_ALERT_SELECTOR] = ^FBCommandStatus *(FBSession *session, id value) {
       return [self configureAutoClickAlertWithSelector:(NSString *)value forSession:session];
+    };
+    map[FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE] = ^FBCommandStatus *(FBSession *session, id value) {
+      NSString *error = nil;
+      FBAlertFilter *filter = [FBAlertFilter filterWithFormat:value ?: @"" error:&error];
+      if (nil != error) {
+        return [FBCommandStatus invalidArgumentErrorWithMessage:error traceback:nil];
+      }
+      session.alertFilter = filter;
+      return nil;
     };
     map[FB_SETTING_WAIT_FOR_IDLE_TIMEOUT] = ^FBCommandStatus *(FBSession *session, id value) {
       FBConfiguration.sharedInstance.waitForIdleTimeout = [value doubleValue];
@@ -195,6 +221,10 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
     };
     map[FB_SETTING_USE_CLEAR_TEXT_SHORTCUT] = ^FBCommandStatus *(FBSession *session, id value) {
       FBConfiguration.sharedInstance.useClearTextShortcut = [value boolValue];
+      return nil;
+    };
+    map[FB_SETTING_VERIFY_CLEAR_TEXT] = ^FBCommandStatus *(FBSession *session, id value) {
+      FBConfiguration.sharedInstance.verifyClearText = [value boolValue];
       return nil;
     };
     map[FB_SETTING_INCLUDE_HITTABLE_IN_PAGE_SOURCE] = ^FBCommandStatus *(FBSession *session, id value) {
@@ -304,6 +334,11 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
     map[FB_SETTING_USE_FIRST_MATCH] = ^id(FBSession *session) {
       return @(FBConfiguration.sharedInstance.useFirstMatch);
     };
+    map[FB_SETTING_ELEMENTS_CACHE_OVERFLOW_POLICY] = ^id(FBSession *session) {
+      return FBConfiguration.sharedInstance.elementsCacheOverflowPolicy == FBElementsCacheOverflowPolicyThrow
+        ? FB_ELEMENTS_CACHE_OVERFLOW_POLICY_THROW
+        : FB_ELEMENTS_CACHE_OVERFLOW_POLICY_TRUNCATE;
+    };
     map[FB_SETTING_WAIT_FOR_IDLE_TIMEOUT] = ^id(FBSession *session) {
       return @(FBConfiguration.sharedInstance.waitForIdleTimeout);
     };
@@ -334,6 +369,9 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
     map[FB_SETTING_AUTO_CLICK_ALERT_SELECTOR] = ^id(FBSession *session) {
       return FBConfiguration.sharedInstance.autoClickAlertSelector;
     };
+    map[FB_SETTING_AUTO_ALERT_IGNORE_PREDICATE] = ^id(FBSession *session) {
+      return session.alertFilter.format ?: @"";
+    };
     map[FB_SETTING_DEFAULT_ALERT_ACTION] = ^id(FBSession *session) {
       return session.defaultAlertAction ?: @"";
     };
@@ -348,6 +386,9 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
     };
     map[FB_SETTING_USE_CLEAR_TEXT_SHORTCUT] = ^id(FBSession *session) {
       return @(FBConfiguration.sharedInstance.useClearTextShortcut);
+    };
+    map[FB_SETTING_VERIFY_CLEAR_TEXT] = ^id(FBSession *session) {
+      return @(FBConfiguration.sharedInstance.verifyClearText);
     };
     map[FB_SETTING_INCLUDE_HITTABLE_IN_PAGE_SOURCE] = ^id(FBSession *session) {
       return @(FBConfiguration.sharedInstance.includeHittableInPageSource);

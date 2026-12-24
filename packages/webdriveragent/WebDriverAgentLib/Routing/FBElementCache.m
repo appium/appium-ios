@@ -67,6 +67,22 @@ const int ELEMENT_CACHE_SIZE = 1024;
   return uuid;
 }
 
+- (NSArray<XCUIElement *> *)takeFittingElements:(NSArray<XCUIElement *> *)elements overflow:(BOOL *)overflow
+{
+  BOOL exceeds = elements.count > (NSUInteger)ELEMENT_CACHE_SIZE;
+  if (nil != overflow) {
+    *overflow = exceeds;
+  }
+  return exceeds ? [elements subarrayWithRange:NSMakeRange(0, (NSUInteger)ELEMENT_CACHE_SIZE)] : elements;
+}
+
+- (void)storeElements:(NSArray<XCUIElement *> *)elements
+{
+  for (XCUIElement *element in elements.reverseObjectEnumerator) {
+    [self storeElement:element];
+  }
+}
+
 - (XCUIElement *)elementForUUID:(NSString *)uuid
 {
   return [self elementForUUID:uuid checkStaleness:NO];

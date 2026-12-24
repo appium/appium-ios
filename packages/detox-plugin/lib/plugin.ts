@@ -2,15 +2,21 @@ import type {ExecuteMethodMap, ExternalDriver} from '@appium/types';
 import {errors} from 'appium/driver.js';
 import {BasePlugin} from 'appium/plugin.js';
 
-import {DETOX_CAP, extractDetoxCaps, mergeProcessArguments, type DetoxOptions, type W3CCaps} from './capabilities.js';
 import {commands} from './commands/index.js';
 import {DETOX_CONTEXT} from './constants.js';
-import {DetoxSession} from './detox-session.js';
-import {ElementRegistry} from './elements.js';
-import {toW3CError} from './error-mapping.js';
-import {DetoxConnectTimeoutError} from './errors.js';
-import {resolveFramework} from './framework.js';
-import {isSimulatorUdid} from './simulator.js';
+import {ElementRegistry} from './elements/index.js';
+import {XPathRunner} from './hierarchy/index.js';
+import {
+  DETOX_CAP,
+  appDataContainer,
+  extractDetoxCaps,
+  isSimulatorUdid,
+  mergeProcessArguments,
+  resolveFramework,
+  type DetoxOptions,
+  type W3CCaps,
+} from './launch/index.js';
+import {DetoxConnectTimeoutError, DetoxSession, toW3CError} from './session/index.js';
 import type {Next} from './types.js';
 
 /** Adds a `DETOX` context to XCUITest simulator sessions; commands there go to Detox's in-app client. */
@@ -67,7 +73,8 @@ export class DetoxXcuitestPlugin extends BasePlugin {
   /** @internal See {@link DetoxXcuitestPlugin._detox}. */
   _inDetoxContext = false;
   /** @internal Ids of the elements found in the `DETOX` context. */
-  readonly _elements = new ElementRegistry();
+  readonly _elements = new ElementRegistry({warn: (message) => this.log.warn(message)});
+  private xpath?: XPathRunner;
   private options?: DetoxOptions;
   private readyLogin?: number;
 
@@ -140,6 +147,26 @@ export class DetoxXcuitestPlugin extends BasePlugin {
   }
 
   /**
+   * The app's data container on the host, the only place a screenshot is read from; the app and udid come from the driver.
+   * @internal For the command mixins; overridable in tests.
+   */
+  async _appDataDir(driver: ExternalDriver): Promise<string> {
+    const {udid, bundleId} = (driver as {opts?: {udid?: string; bundleId?: string}}).opts ?? {};
+    if (!udid || !bundleId) {
+      throw new errors.UnknownError('The simulator or the app of the session is not known');
+    }
+    return await appDataContainer(udid, bundleId);
+  }
+
+  /** Runs XPath on Detox's view hierarchy, for the session that is running. @internal For the command mixins. */
+  get _xpath(): XPathRunner {
+    if (!this._detox) {
+      throw new errors.InvalidContextError(`Switch to the ${DETOX_CONTEXT} context first`);
+    }
+    return (this.xpath ??= new XPathRunner());
+  }
+
+  /**
    * The session, once the app (also a relaunched one) is ready; only valid in the `DETOX` context.
    * @internal For the command mixins.
    */
@@ -195,12 +222,23 @@ export class DetoxXcuitestPlugin extends BasePlugin {
     }
   }
 
+  /**
+   * Detox's view hierarchy XML as the app wrote it.
+   * @internal For the command mixins.
+   */
+  async _viewHierarchyXml(): Promise<string> {
+    const res = await (await this._activeDetox()).send('generateViewHierarchyXml', {shouldInjectTestIds: false});
+    return String(res.params?.viewHierarchy ?? '');
+  }
+
   private async stopDetox(): Promise<void> {
     const detox = this._detox;
     this._detox = undefined;
     this._elements.clear();
     this._inDetoxContext = false;
     this.readyLogin = undefined;
+    this.xpath?.close();
+    this.xpath = undefined;
     await detox?.stop().catch((err) => this.log.warn(`Could not stop the Detox session cleanly: ${err}`));
   }
 }

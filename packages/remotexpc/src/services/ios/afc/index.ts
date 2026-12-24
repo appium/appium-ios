@@ -9,6 +9,7 @@ import picomatch from 'picomatch';
 
 import {getLogger} from '../../../lib/logger.js';
 import {type ServiceTransport, TUNNEL_TRANSPORT, UsbmuxServiceTransport} from '../../../lib/service-transport/index.js';
+import {watchStreamUntilConsumed} from '../../../lib/stream-watch.js';
 import {DEFAULT_TUNNEL_SERVICE_WAIT_MS, resolveTunnelService} from '../../../lib/tunnel/tunnel-service-resolver.js';
 import type {BaseServiceOptions} from '../base-service.js';
 import {
@@ -301,14 +302,32 @@ export class AfcService {
     return stream;
   }
 
+  /**
+   * Write the contents of a readable stream to a file on the device.
+   *
+   * If the device refuses to open the destination, the caller can retry with the
+   * same unread stream or destroy it. Source errors are handled while waiting
+   * for the device. A failed write destroys the source and attempts to remove
+   * the incomplete remote file.
+   *
+   * @param filePath - Remote destination path on the device
+   * @param stream - Source of the bytes to write
+   * @throws {Error} The source's own error if it has already failed.
+   * @throws {TypeError} If the source stream has already been destroyed without an error.
+   */
   async writeFromStream(filePath: string, stream: Readable): Promise<void> {
     log.debug(`Writing stream to file: ${filePath}`);
+    const claimStream = watchStreamUntilConsumed(stream);
+    if (stream.destroyed) {
+      throw stream.errored ?? new TypeError('The source stream has already been destroyed');
+    }
     const handle = await this.fopen(filePath, 'w');
-    const writeStream = this.createWriteStream(handle);
     try {
-      await pipeline(stream, writeStream);
+      claimStream();
+      await pipeline(stream, this.createWriteStream(handle));
       log.debug(`Successfully wrote file: ${filePath}`);
     } catch (error) {
+      stream.destroy();
       await this.rmSingle(filePath, true);
       throw error;
     } finally {
@@ -475,12 +494,30 @@ export class AfcService {
     }
   }
 
+  /**
+   * Push a local file to the device.
+   *
+   * The local file is opened and checked before contacting the device. A directory
+   * or a source that cannot be opened leaves the destination untouched.
+   *
+   * @param localSrc - Local path of the file to push
+   * @param remoteDst - Remote destination path on the device
+   * @throws {Error} With code `EISDIR` if `localSrc` is a directory.
+   */
   async push(localSrc: string, remoteDst: string): Promise<void> {
     log.debug(`Pushing file from '${localSrc}' to '${remoteDst}'`);
-    const readStream = fs.createReadStream(localSrc, {
-      highWaterMark: MAXIMUM_WRITE_SIZE,
-    });
-    await this.writeFromStream(remoteDst, readStream);
+    const file = await fsp.open(localSrc, 'r');
+    try {
+      if ((await file.stat()).isDirectory()) {
+        throw Object.assign(new Error(`EISDIR: illegal operation on a directory, open '${localSrc}'`), {
+          code: 'EISDIR',
+        });
+      }
+      const stream = file.createReadStream({highWaterMark: MAXIMUM_WRITE_SIZE, autoClose: false});
+      await this.writeFromStream(remoteDst, stream);
+    } finally {
+      await file.close();
+    }
     log.debug(`Successfully pushed file to '${remoteDst}'`);
   }
 

@@ -3,6 +3,48 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.6.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.6.0...appium-webdriveragent@17.6.1) (2026-12-23)
+
+### Bug Fixes
+
+* **webdriveragent:** return only the first 1024 elements of a find that exceeds the element cache ([#349](https://github.com/appium/appium-ios/issues/349)) ([1de683f](https://github.com/appium/appium-ios/commit/1de683f8c95d6805627174354d9d41e348d72f24))
+
+
+## [17.6.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.5.1...appium-webdriveragent@17.6.0) (2026-12-21)
+
+### Features
+
+* **webdriveragent:** add opt-in verifyClearText setting for iOS ([#327](https://github.com/appium/appium-ios/issues/327)) ([fd58a28](https://github.com/appium/appium-ios/commit/fd58a28f6fa0c2881fafced507c30af82816e132))
+
+
+## [17.5.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.5.0...appium-webdriveragent@17.5.1) (2026-12-21)
+
+### Bug Fixes
+
+* **webdriveragent:** avoid extra taps from pointer moves after lift-off ([#330](https://github.com/appium/appium-ios/issues/330)) ([ce3e1c5](https://github.com/appium/appium-ios/commit/ce3e1c5ab942fa49ebddcb118b27767e1f4eb72f))
+
+
+## [17.5.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.4.1...appium-webdriveragent@17.5.0) (2026-12-19)
+
+### Features
+
+* **webdriveragent:** allow ignoring matching alerts with autoAlertIgnorePredicate ([#301](https://github.com/appium/appium-ios/issues/301)) ([a6f988a](https://github.com/appium/appium-ios/commit/a6f988a33b2f0569b4bbcaea5ca12c1766c8f176))
+
+
+## [17.4.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.4.0...appium-webdriveragent@17.4.1) (2026-12-19)
+
+### Bug Fixes
+
+* **webdriveragent:** use display snapshot visibility in /wda/accessibleSource ([#326](https://github.com/appium/appium-ios/issues/326)) ([b598fcd](https://github.com/appium/appium-ios/commit/b598fcdeda7bf4fe8e0a117bc1337b8cd758d8c1))
+
+
+## [17.4.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.3.2...appium-webdriveragent@17.4.0) (2026-12-18)
+
+### Features
+
+* **webdriveragent:** include rect in /wda/accessibleSource ([#319](https://github.com/appium/appium-ios/issues/319)) ([fd947e2](https://github.com/appium/appium-ios/commit/fd947e268ed4cc1dd7189e0916d2bc3810e96efe))
+
+
 ## [17.3.2](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.3.1...appium-webdriveragent@17.3.2) (2026-12-15)
 
 ### Bug Fixes

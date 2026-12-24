@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {afterEach, beforeEach, describe, it} from 'node:test';
 
+import {errors} from 'appium/driver.js';
+
 import {FakeApp} from './fake-app.js';
 import {FRAMEWORK, TestPlugin} from './test-plugin.js';
 
@@ -129,12 +131,24 @@ describe('DetoxXcuitestPlugin', () => {
     await app.connect();
     await plugin.setContext(noNext, driver, 'DETOX');
     assert.equal(await plugin.getCurrentContext(noNext), 'DETOX');
-    assert.equal(await plugin.getPageSource(noNext), '<UIWindow/>');
+    assert.match(await plugin.getPageSource(noNext), /<UIWindow alpha="1.0" class="UIWindow" height="2" width="1"\/>/);
     assert.deepEqual(await plugin.detoxStatus(noNext, driver), {app_status: 'idle'});
 
     assert.equal(await plugin.setContext(async () => 'native', driver, 'NATIVE_APP'), 'native');
     assert.equal(await plugin.getPageSource(async () => '<native/>'), '<native/>');
     await assert.rejects(plugin.detoxStatus(noNext, driver), /Switch to the DETOX context/);
+  });
+
+  it('refuses DETOX while XCUITest is in another context, such as a web view', async () => {
+    await create(caps());
+    await FakeApp.fromArgs(launchArgs()).connect();
+    driver.getCurrentContext = async () => 'WEBVIEW_1';
+    await assert.rejects(plugin.setContext(noNext, driver, 'DETOX'), errors.InvalidContextError);
+    assert.equal(await plugin.getCurrentContext(async () => 'WEBVIEW_1'), 'WEBVIEW_1');
+    driver.getCurrentContext = async () => 'NATIVE_APP';
+    await plugin.setContext(noNext, driver, 'DETOX');
+    assert.equal(await plugin.getCurrentContext(noNext), 'DETOX');
+    delete driver.getCurrentContext;
   });
 
   it('fails the context switch (not the session) when the app does not connect', async () => {
@@ -188,7 +202,7 @@ describe('DetoxXcuitestPlugin', () => {
     const second = FakeApp.fromArgs(launchArgs());
     const source = plugin.getPageSource(noNext);
     await second.connect();
-    assert.equal(await source, '<UIWindow/>');
+    assert.match(await source, /<UIWindow /);
     assert.ok(second.received.some((m) => m.type === 'isReady'));
     assert.deepEqual(second.received.find((m) => m.type === 'setSyncSettings')?.params, {disabled: true});
   });

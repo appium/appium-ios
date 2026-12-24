@@ -5,13 +5,13 @@ served by [Detox](https://github.com/wix/Detox)'s in-app client (the app is driv
 WebDriverAgent. The `NATIVE_APP` context keeps using XCUITest as usual. See [When and why to use Detox](docs/why-detox.md) for what it
 adds (React Native, synchronization, no XCTest snapshot depth limit) and when it does not fit.
 
-> Work in progress. The package is `private` for now and is not published; install it from a local checkout (`appium plugin install --source=local <path>`). Implemented: session wiring, `DETOX` context switching, page source, `mobile: detoxStatus`,
-> `mobile: detoxReloadReactNative`, and basic element commands (see [Elements](docs/elements.md)). Element gestures are in [Gestures](docs/gestures.md). XPath and nested element search are not implemented yet.
+Supported: session wiring, `DETOX` context switching, page source, `mobile: detoxStatus`,
+`mobile: detoxReloadReactNative`, and basic element commands (see [Elements](docs/elements.md)). Element gestures are in [Gestures](docs/gestures.md).
 
 ## Usage
 
 ```
-appium plugin install --source=local /path/to/appium-ios/packages/detox-plugin
+appium plugin install --source=npm @appium/detox-xcuitest-plugin
 appium --use-plugins=detox-xcuitest
 ```
 

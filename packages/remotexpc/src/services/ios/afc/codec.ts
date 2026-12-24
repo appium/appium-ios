@@ -43,7 +43,8 @@ type SocketWaiter = {
 };
 
 type SocketState = {
-  buffer: Buffer;
+  chunks: Buffer[];
+  bufferedBytes: number;
   waiters: SocketWaiter[];
   onData: (chunk: Buffer) => void;
   onError: (err: Error) => void;
@@ -117,10 +118,12 @@ export function fatalizeAfcSocket(socket: net.Socket, error: Error): void {
 export async function readExact(socket: net.Socket, n: number, timeoutMs = AFC_OPERATION_TIMEOUT_MS): Promise<Buffer> {
   const state = ensureSocketState(socket);
 
-  if (state.buffer.length >= n) {
-    const out = state.buffer.subarray(0, n);
-    state.buffer = state.buffer.subarray(n);
-    return out;
+  if (n === 0) {
+    return Buffer.alloc(0);
+  }
+  // A pending read owns the front of the queue even if a later, smaller read would fit.
+  if (state.waiters.length === 0 && state.bufferedBytes >= n) {
+    return takeBufferedBytes(state, n);
   }
 
   return await new Promise<Buffer>((resolve, reject) => {
@@ -139,6 +142,35 @@ export async function readExact(socket: net.Socket, n: number, timeoutMs = AFC_O
       }
     }, timeoutMs);
   });
+}
+
+/**
+ * Consume an available prefix. Copy a fragmented read just once, keeping any
+ * bytes of the next frame as a view of the original socket chunk.
+ */
+function takeBufferedBytes(state: SocketState, n: number): Buffer {
+  const {chunks} = state;
+  const first = chunks[0];
+  const result = first.length >= n ? first.subarray(0, n) : Buffer.concat(chunks, n);
+  state.bufferedBytes -= n;
+  if (state.bufferedBytes === 0) {
+    chunks.length = 0;
+    return result;
+  }
+
+  let offset = n;
+  let consumed = 0;
+  while (offset >= chunks[consumed].length) {
+    offset -= chunks[consumed].length;
+    consumed++;
+  }
+  if (offset > 0) {
+    chunks[consumed] = chunks[consumed].subarray(offset);
+  }
+  if (consumed > 0) {
+    chunks.splice(0, consumed);
+  }
+  return result;
 }
 
 /**
@@ -453,26 +485,26 @@ function ensureSocketState(socket: net.Socket): SocketState {
   }
 
   state = {
-    buffer: Buffer.alloc(0),
+    chunks: [],
+    bufferedBytes: 0,
     waiters: [],
     onData: (chunk: Buffer) => {
       const st = SOCKET_STATES.get(socket);
-      if (!st) {
+      if (!st || chunk.length === 0) {
         return;
       }
-      st.buffer = Buffer.concat([st.buffer, chunk]);
+      st.chunks.push(chunk);
+      st.bufferedBytes += chunk.length;
 
-      while (st.waiters.length && st.buffer.length >= st.waiters[0].n) {
+      while (st.waiters.length && st.bufferedBytes >= st.waiters[0].n) {
         const w = st.waiters.shift();
         if (!w) {
           continue;
         }
-        const out = st.buffer.subarray(0, w.n);
-        st.buffer = st.buffer.subarray(w.n);
         if (w.timer) {
           clearTimeout(w.timer);
         }
-        w.resolve(out);
+        w.resolve(takeBufferedBytes(st, w.n));
       }
     },
     onError: (err: Error) => {

@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {PassThrough} from 'node:stream';
+import {PassThrough, Readable} from 'node:stream';
 import {after, before, describe, it} from 'node:test';
 
-import {CoreDeviceError, type CoreDeviceFileService} from '../../src/index.js';
+import {CoreDeviceError, CoreDeviceFileService} from '../../src/index.js';
 import * as Services from '../../src/services.js';
+import {waitForClose} from '../helpers/stream-events.js';
 import {requireDeviceUdid} from './helpers/device.js';
 
 /**
@@ -149,6 +150,45 @@ describe('CoreDeviceFileService', {timeout: 120000}, function () {
       const entries = await service!.listDirectory(root, {recursive: true});
       assert.strictEqual(entries.find((e) => e.path === 'empty.txt')?.metadata?.size, 0);
     } finally {
+      await service!.rm(root, {recursive: true});
+    }
+  });
+
+  it('recovers when a push is cancelled after the device accepts the file', async function () {
+    class CancelAfterProposal extends CoreDeviceFileService {
+      closing?: Promise<void>;
+
+      protected override async sendReceiveOnConnection(
+        ...args: Parameters<CoreDeviceFileService['sendReceiveOnConnection']>
+      ) {
+        const reply = await super.sendReceiveOnConnection(...args);
+        if (reply.NewFileID !== undefined) {
+          // Cancel before the first byte is read. close() itself waits for the push to settle.
+          this.closing = this.close();
+        }
+        return reply;
+      }
+    }
+
+    const root = `tmp/${path.basename(tmpDir)}-cancel`;
+    const target = `${root}/data.txt`;
+    const interrupted = new CancelAfterProposal(udid, {domain: 'appDataContainer', identifier: bundleId});
+    const payload = Buffer.from('retry after cancellation');
+    await service!.mkdir(root);
+    try {
+      const source = Readable.from([payload]);
+      const closed = waitForClose(source);
+      await assert.rejects(interrupted.push(source, target, {size: payload.length}), /closed during the transfer/);
+      await closed;
+      await interrupted.closing;
+      assert.deepStrictEqual(await service!.listDirectory(root), []);
+
+      await service!.push(Readable.from([payload]), target, {size: payload.length});
+      const pulled = path.join(tmpDir, 'retried');
+      await service!.pull(target, pulled);
+      assert.deepStrictEqual(await fs.promises.readFile(pulled), payload);
+    } finally {
+      await (interrupted.closing ?? interrupted.close());
       await service!.rm(root, {recursive: true});
     }
   });

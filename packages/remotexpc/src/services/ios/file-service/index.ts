@@ -12,6 +12,7 @@ import {getLogger} from '../../../lib/logger.js';
 import {connectToTunnelHost} from '../../../lib/port-forwarding/connectors.js';
 import type {RemoteXpcFramedTransport} from '../../../lib/remote-xpc/remote-xpc-framed-transport.js';
 import {asDictionary, asNumber, asString} from '../../../lib/remote-xpc/xpc-value.js';
+import {watchStreamUntilConsumed} from '../../../lib/stream-watch.js';
 import type {XPCDictionary, XPCValue} from '../../../lib/types.js';
 import {
   CoreDeviceError,
@@ -86,6 +87,7 @@ interface FileServiceSession {
 /** What a push uploads: the bytes, their size, and the metadata of the new file. */
 interface UploadSource {
   stream: Readable;
+  claimStream: () => void;
   size: number;
   permissions: number;
   modifiedAtSeconds: number;
@@ -469,6 +471,8 @@ export class CoreDeviceFileService extends CoreDeviceService {
     options: FileServicePushOptions,
     signal: AbortSignal,
   ): Promise<void> {
+    // A caller's stream may still be opening when a path or option check rejects the push.
+    const claimStream = isReadableStream(source) ? watchStreamUntilConsumed(source) : undefined;
     const {
       size: declaredSize,
       permissions,
@@ -486,7 +490,7 @@ export class CoreDeviceFileService extends CoreDeviceService {
     if (this.sessionOptions.domain === 'appDataContainer') {
       assertInWritableAppContainerDirectory(target);
     }
-    const upload = await openUploadSource(source, {size: declaredSize, permissions, modifiedAt});
+    const upload = await openUploadSource(source, {size: declaredSize, permissions, modifiedAt}, claimStream);
     const abortUpload = (): void => {
       upload.stream.destroy(signal.reason as Error);
     };
@@ -506,6 +510,7 @@ export class CoreDeviceFileService extends CoreDeviceService {
     let isTransferStarted = false;
     try {
       if (upload.size === 0) {
+        upload.claimStream();
         await assertEmptySource(upload.stream, idleTimeoutMs);
         await this.request(FILE_SERVICE_COMMAND.PROPOSE_EMPTY_FILE, fields, requestOptions);
         isFileCreated = true;
@@ -816,11 +821,13 @@ async function waitForDrain(output: Writable, signal: AbortSignal): Promise<void
 
 /**
  * Resolves what to upload: its bytes as a stream, their size and the metadata
- * of the new file.
+ * of the new file. Caller-supplied streams are already watched before validation.
+ * Watch streams created here until the transfer starts consuming them.
  */
 async function openUploadSource(
   source: string | Buffer | Readable,
   options: Pick<FileServicePushOptions, 'size' | 'permissions' | 'modifiedAt'>,
+  claimStream?: () => void,
 ): Promise<UploadSource> {
   assertValidPushMetadata(options);
   let stream: Readable;
@@ -845,7 +852,7 @@ async function openUploadSource(
     // Mirrors the pull side's check of the destination, and fails before the
     // device is asked for anything instead of inside the upload
     if (source.destroyed) {
-      throw new TypeError('The source stream has already been destroyed');
+      throw source.errored ?? new TypeError('The source stream has already been destroyed');
     }
     size = options.size;
     stream = source;
@@ -857,6 +864,7 @@ async function openUploadSource(
   }
   return {
     stream,
+    claimStream: claimStream ?? watchStreamUntilConsumed(stream),
     size,
     permissions: permissions ?? DEFAULT_PUSHED_FILE_PERMISSIONS,
     modifiedAtSeconds: Math.floor((modifiedAt ?? new Date()).getTime() / 1000),
@@ -931,6 +939,8 @@ async function sendFile(socket: Socket, upload: UploadSource, fileId: bigint, id
   async function* uploadBytes(): AsyncGenerator<Buffer> {
     yield buildFileUploadHeader(fileId, BigInt(upload.size));
     let sent = 0;
+    // The socket can close or stall on the header before the iterator starts handling source errors.
+    upload.claimStream();
     for await (const chunk of upload.stream) {
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       sent += buffer.length;

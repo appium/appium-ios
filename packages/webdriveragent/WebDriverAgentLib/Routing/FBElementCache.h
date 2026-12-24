@@ -30,6 +30,24 @@ extern const int ELEMENT_CACHE_SIZE;
 - (nullable NSString *)storeElement:(XCUIElement *)element;
 
 /**
+ Matches beyond the cache size would evict the ids of the first ones before they are returned.
+
+ @param elements all matches of a lookup
+ @param overflow set to YES if some matches were left out
+ @return the first matches, as many as the cache holds
+ */
+- (NSArray<XCUIElement *> *)takeFittingElements:(NSArray<XCUIElement *> *)elements
+                                       overflow:(nullable BOOL *)overflow;
+
+/**
+ Stores a batch so that its first elements are evicted last, as they are the most likely to be used.
+ Elements without an uid are skipped.
+
+ @param elements the matches of a lookup, at most the cache size of them
+ */
+- (void)storeElements:(NSArray<XCUIElement *> *)elements;
+
+/**
  Returns cached element resolved with default snapshot attributes
 
  @param uuid uuid of element to fetch

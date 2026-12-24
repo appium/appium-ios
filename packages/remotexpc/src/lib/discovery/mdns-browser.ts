@@ -155,9 +155,14 @@ async function openMdnsSockets(): Promise<MdnsSocketHandle[]> {
 function bindIpv4Socket(): Promise<MdnsSocketHandle> {
   return new Promise((resolve, reject) => {
     const socket = createSocket({type: 'udp4', reuseAddr: true});
-    socket.once('error', reject);
+    const onBindError = (err: Error) => {
+      socket.close();
+      reject(err);
+    };
+    socket.once('error', onBindError);
     socket.bind(MDNS_PORT, '0.0.0.0', () => {
-      socket.removeListener('error', reject);
+      socket.removeListener('error', onBindError);
+      logSocketErrors(socket, 'IPv4');
       try {
         socket.addMembership(MDNS_MCAST_V4, '0.0.0.0');
       } catch (err) {
@@ -179,6 +184,7 @@ async function bindIpv6Sockets(): Promise<MdnsSocketHandle[]> {
       socket.once('error', reject);
       socket.bind(MDNS_PORT, '::', () => {
         socket.removeListener('error', reject);
+        logSocketErrors(socket, 'IPv6');
         resolve();
       });
     });
@@ -244,6 +250,16 @@ function dedupeSrvEntries(entries: SrvEntry[]): SrvEntry[] {
     unique.push(entry);
   }
   return unique;
+}
+
+/**
+ * Keeps a bound socket's runtime errors (such as a receive error when an interface goes down) from
+ * becoming uncaught exceptions. The browse goes on, and its timeout still closes the socket.
+ */
+function logSocketErrors(socket: Socket, family: 'IPv4' | 'IPv6'): void {
+  socket.on('error', (err) => {
+    log.warn(`mDNS ${family} socket error: ${formatError(err)}`);
+  });
 }
 
 function logMdnsQuerySendError(err: Error | null): void {

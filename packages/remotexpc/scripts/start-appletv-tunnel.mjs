@@ -165,7 +165,6 @@ function attachAppleTvTunnelRegistryLifecycleWatch(registry, successfulResults, 
         registryServer?.removeTunnelEntry(removedUdid);
       },
       onTunnelDead: async ({udid: droppedUdid, address}) => {
-        await TunnelManager.closeTunnelByAddress(address).catch(() => {});
         if (callbacks.onTunnelDead) {
           await callbacks.onTunnelDead({udid: droppedUdid, address});
         }

@@ -3,6 +3,56 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.13](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.12...appium-ios-remotexpc@6.2.13) (2026-12-23)
+
+### Bug Fixes
+
+* **remotexpc:** reject when the device refuses to enable a condition ([#345](https://github.com/appium/appium-ios/issues/345)) ([611c636](https://github.com/appium/appium-ios/commit/611c636d76d7ad9af8fbbe91d1bdf36af83d72f4))
+
+
+## [6.2.12](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.11...appium-ios-remotexpc@6.2.12) (2026-12-22)
+
+### Bug Fixes
+
+* **remotexpc:** reject a failed upload source instead of raising an unhandled error ([#343](https://github.com/appium/appium-ios/issues/343)) ([10f780e](https://github.com/appium/appium-ios/commit/10f780e60e5588f876cacbceed680528320cb250))
+
+
+## [6.2.11](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.10...appium-ios-remotexpc@6.2.11) (2026-12-21)
+
+### Bug Fixes
+
+* **remotexpc:** write integers past INT64_MAX and huge whole numbers in binary plists ([#292](https://github.com/appium/appium-ios/issues/292)) ([aeaa716](https://github.com/appium/appium-ios/commit/aeaa7162980340d250a064a6773b86da60f89724))
+
+
+## [6.2.10](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.9...appium-ios-remotexpc@6.2.10) (2026-12-20)
+
+### Bug Fixes
+
+* **remotexpc:** keep an error listener on the mDNS sockets for the whole browse ([#329](https://github.com/appium/appium-ios/issues/329)) ([76aadec](https://github.com/appium/appium-ios/commit/76aadec74d9aaba9dd9ba25c27454e72fd0389f3))
+
+
+## [6.2.9](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.8...appium-ios-remotexpc@6.2.9) (2026-12-19)
+
+### Bug Fixes
+
+* **remotexpc:** keep the tunnel registry in sync when a tunnel is closed directly ([#325](https://github.com/appium/appium-ios/issues/325)) ([98660ed](https://github.com/appium/appium-ios/commit/98660ed03e4cc78d89b8aa9068747423c863cde3))
+
+
+## [6.2.8](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.7...appium-ios-remotexpc@6.2.8) (2026-12-17)
+
+**Note:** Version bump only for package appium-ios-remotexpc
+
+
+
+
+
+## [6.2.7](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.6...appium-ios-remotexpc@6.2.7) (2026-12-17)
+
+### Performance Improvements
+
+* **remotexpc:** copy each AFC socket read at most once ([#324](https://github.com/appium/appium-ios/issues/324)) ([541ca28](https://github.com/appium/appium-ios/commit/541ca28c4bfe5d453460798c59b5759f65387312))
+
+
 ## [6.2.6](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.5...appium-ios-remotexpc@6.2.6) (2026-12-15)
 
 ### Miscellaneous Chores

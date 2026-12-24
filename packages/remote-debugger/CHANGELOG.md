@@ -3,6 +3,69 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.2.1](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.2.0...appium-remote-debugger@19.2.1) (2026-12-23)
+
+**Note:** Version bump only for package appium-remote-debugger
+
+
+
+
+
+## [19.2.0](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.53...appium-remote-debugger@19.2.0) (2026-12-22)
+
+### Features
+
+* **remote-debugger:** export isWebElementId and reject malformed element ids as stale ([#346](https://github.com/appium/appium-ios/issues/346)) ([0607c5f](https://github.com/appium/appium-ios/commit/0607c5f05f9c5a62c864bb9e9f6bf6b4e933b974))
+
+
+## [19.1.53](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.52...appium-remote-debugger@19.1.53) (2026-12-22)
+
+**Note:** Version bump only for package appium-remote-debugger
+
+
+
+
+
+## [19.1.52](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.51...appium-remote-debugger@19.1.52) (2026-12-21)
+
+**Note:** Version bump only for package appium-remote-debugger
+
+
+
+
+
+## [19.1.51](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.50...appium-remote-debugger@19.1.51) (2026-12-20)
+
+**Note:** Version bump only for package appium-remote-debugger
+
+
+
+
+
+## [19.1.50](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.49...appium-remote-debugger@19.1.50) (2026-12-19)
+
+**Note:** Version bump only for package appium-remote-debugger
+
+
+
+
+
+## [19.1.49](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.48...appium-remote-debugger@19.1.49) (2026-12-17)
+
+**Note:** Version bump only for package appium-remote-debugger
+
+
+
+
+
+## [19.1.48](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.47...appium-remote-debugger@19.1.48) (2026-12-17)
+
+**Note:** Version bump only for package appium-remote-debugger
+
+
+
+
+
 ## [19.1.47](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.1.46...appium-remote-debugger@19.1.47) (2026-12-15)
 
 **Note:** Version bump only for package appium-remote-debugger

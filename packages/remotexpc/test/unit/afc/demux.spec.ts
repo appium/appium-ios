@@ -83,28 +83,37 @@ describe('AfcPacketDemux', function () {
     deviceSide.destroy();
   });
 
-  it('resets packet_num when the socket is replaced', async function () {
-    const {server, client, deviceSide, getSocket} = await createPairedSockets();
-    const demux = new AfcPacketDemux(getSocket, () => {});
+  it('resets packet_num when the socket is replaced', async function (t) {
+    const [first, second] = await Promise.all([createPairedSockets(), createPairedSockets()]);
+    let client = first.client;
+    const demux = new AfcPacketDemux(
+      async () => client,
+      () => {},
+    );
+    t.after(() => {
+      demux.stop();
+      for (const pair of [first, second]) {
+        pair.client.destroy();
+        pair.deviceSide.destroy();
+        pair.server.close();
+      }
+    });
 
-    const firstTask = demux.sendAndWait(AfcOpcode.GET_DEVINFO);
-    const firstHeader = await readExactFromSocket(deviceSide, AFC_HEADER_SIZE);
-    assert.strictEqual(readUInt64LE(firstHeader, 24), 0n);
-    deviceSide.write(encodeResponse(AfcOpcode.DATA, 0n, Buffer.from('ok\0\0')));
-    await firstTask;
+    async function checkFirstRequest(deviceSide: net.Socket, payload: Buffer): Promise<void> {
+      const task = demux.sendAndWait(AfcOpcode.GET_DEVINFO);
+      const header = await readExactFromSocket(deviceSide, AFC_HEADER_SIZE);
+      const packetNum = readUInt64LE(header, 24);
+      deviceSide.write(encodeResponse(AfcOpcode.DATA, packetNum, payload));
+      assert.deepStrictEqual((await task).data, payload);
+      assert.strictEqual(packetNum, 0n);
+    }
 
+    await checkFirstRequest(first.deviceSide, Buffer.from('first\0\0'));
+    // The old reader is already waiting for another header on the first socket.
+    first.client.destroy();
     demux.resetForNewSocket();
-
-    const secondTask = demux.sendAndWait(AfcOpcode.GET_DEVINFO);
-    const secondHeader = await readExactFromSocket(deviceSide, AFC_HEADER_SIZE);
-    assert.strictEqual(readUInt64LE(secondHeader, 24), 0n);
-    deviceSide.write(encodeResponse(AfcOpcode.DATA, 0n, Buffer.from('ok\0\0')));
-    await secondTask;
-
-    demux.stop();
-    server.close();
-    client.destroy();
-    deviceSide.destroy();
+    client = second.client;
+    await checkFirstRequest(second.deviceSide, Buffer.from('second\0\0'));
   });
 });
 

@@ -23,6 +23,16 @@ typedef NS_ENUM(NSInteger, FBConfigurationKeyboardPreference) {
 };
 
 /**
+ What a find does if it has more matches than the element cache holds
+ */
+typedef NS_ENUM(NSInteger, FBElementsCacheOverflowPolicy) {
+    /// Log a warning and return only the first matches that fit into the cache
+    FBElementsCacheOverflowPolicyTruncate = 0,
+    /// Fail the find with an invalid argument error
+    FBElementsCacheOverflowPolicyThrow = 1,
+};
+
+/**
  Accessors for Global Constants.
  */
 @interface FBConfiguration : NSObject
@@ -218,6 +228,13 @@ typedef NS_ENUM(NSInteger, FBConfigurationKeyboardPreference) {
 @property (atomic, assign) BOOL useFirstMatch;
 
 /**
+ * What a find does if it has more matches than the element cache holds (ELEMENT_CACHE_SIZE).
+ * Truncate (default) logs a warning and returns only the first matches that fit,
+ * Throw fails the find with an invalid argument error.
+ */
+@property (atomic, assign) FBElementsCacheOverflowPolicy elementsCacheOverflowPolicy;
+
+/**
  * Whether to bound the lookup results by index.
  * By default this is disabled and bounding by accessibility is used.
  * Read https://stackoverflow.com/questions/49307513/meaning-of-allelementsboundbyaccessibilityelement
@@ -284,6 +301,12 @@ typedef NS_ENUM(NSInteger, FBConfigurationKeyboardPreference) {
  * By default this is enabled and HIDEvent is used for text clear.
  */
 @property (atomic, assign) BOOL useClearTextShortcut;
+
+/**
+ * On iOS, verify that the final clear attempt leaves an empty value or the
+ * reported placeholder. Disabled by default for fields that retain formatted text.
+ */
+@property (atomic, assign) BOOL verifyClearText;
 
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
 /**

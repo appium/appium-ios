@@ -9,7 +9,9 @@ Locator notes:
   Selenium clients, which the `DETOX` context rejects (`invalid selector`). The Appium Python client and `AppiumBy` in the Java
   client send `id`, `name` and `class name` as they are.
 - `accessibility id` and `id` match Detox's `id` (the `testID` or `accessibilityIdentifier`), `name` matches the
-  accessibility label, and `class name` the native class (`UIButton`, not `XCUIElementTypeButton`).
+  accessibility label, and `class name` the native class (`UIButton`, not `XCUIElementTypeButton`). `-detox predicate` is
+  a custom strategy that the client has to send under that name: `driver.find_element('-detox predicate', "label CONTAINS 'Save'")` in
+  Python (see [Elements](elements.md#predicate)). Java's `AppiumBy.custom()` sends `-custom` instead, which the `DETOX` context rejects.
 
 ## Python
 
@@ -27,7 +29,7 @@ options = XCUITestOptions().load_capabilities({
 driver = webdriver.Remote('http://127.0.0.1:4723', options=options)
 try:
     print(driver.contexts)                       # ['NATIVE_APP', 'DETOX']
-    driver.switch_to.context('DETOX')            # waits for the app to connect to Detox
+    driver.switch_to.context('DETOX')            # waits for the app to connect to Detox (from a web view, go via NATIVE_APP first)
     driver.implicitly_wait(5)                    # seconds; applies to finding elements
 
     field = driver.find_element(AppiumBy.ACCESSIBILITY_ID, 'name-field')
