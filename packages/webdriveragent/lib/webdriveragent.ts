@@ -315,6 +315,8 @@ export class WebDriverAgent {
    * Retire the current proxy pools while keeping WDA and its session state intact.
    * Idle connections close immediately. Active and queued requests can finish
    * before their connections close. Repeated calls are safe.
+   * Released proxies still accept requests and close connections as they become idle.
+   * The next `launch()` creates fresh proxies with keep-alive enabled.
    * Call this after the final command when keeping WDA for another session.
    */
   releaseProxies(): void {
@@ -647,12 +649,8 @@ function releaseProxyAgents(proxy: WebDriverProxy): void {
     // Node serves queued requests before applying the idle socket limit.
     // Retired proxies can still reconnect, but will no longer pool idle sockets.
     agent.maxFreeSockets = 0;
-    if (Object.keys(agent.sockets).length === 0) {
-      agent.destroy();
-      continue;
-    }
 
-    // Agent.destroy() would abort in-flight requests, including a pending DELETE.
+    // Close only idle sockets so active requests, including DELETE, can finish.
     for (const sockets of Object.values(agent.freeSockets)) {
       for (const socket of sockets ?? []) {
         socket.destroy();
