@@ -312,11 +312,29 @@ export class WebDriverAgent {
   }
 
   /**
+   * Retire the current proxy pools while keeping WDA and its session state intact.
+   * Idle connections close immediately. Active and queued requests can finish
+   * before their connections close. Repeated calls are safe.
+   * Call this after the final command when keeping WDA for another session.
+   */
+  releaseProxies(): void {
+    for (const proxy of [this.jwproxy, this.noSessionProxy]) {
+      if (proxy) {
+        releaseProxyAgents(proxy);
+      }
+    }
+  }
+
+  /**
    * Stops the WebDriverAgent session and cleans up resources.
    * Handles both preinstalled WDA and xcodebuild-based sessions.
    */
   async quit(): Promise<void> {
-    await (this.activeStartupStrategy ?? this.createStartupStrategy()).quit();
+    try {
+      await (this.activeStartupStrategy ?? this.createStartupStrategy()).quit();
+    } finally {
+      this.releaseProxies();
+    }
 
     if (this.jwproxy) {
       this.jwproxy.sessionId = null;
@@ -457,6 +475,8 @@ export class WebDriverAgent {
   }
 
   private setupProxies(sessionId: string): void {
+    // A startup retry can replace the proxies before quit has run.
+    this.releaseProxies();
     const proxyOpts: any = {
       log: this.log,
       server: this.url.hostname ?? undefined,
@@ -534,18 +554,13 @@ export class WebDriverAgent {
 
     const sendGetStatus = async () => (await noSessionProxy.command('/status', 'GET')) as StringRecord;
 
-    if (timeoutMs == null || timeoutMs <= 0) {
-      try {
-        return await sendGetStatus();
-      } catch (err: any) {
-        this.log.debug(`WDA is not listening at '${this.url.href}'. Original error:: ${err.message}`);
-        return null;
-      }
-    }
-
+    const probeOnce = timeoutMs == null || timeoutMs <= 0;
     let lastError: any = null;
     let status: StringRecord | null = null;
     try {
+      if (probeOnce) {
+        return await sendGetStatus();
+      }
       await waitForCondition(
         async () => {
           try {
@@ -562,11 +577,17 @@ export class WebDriverAgent {
         },
       );
     } catch (err: any) {
+      if (probeOnce) {
+        this.log.debug(`WDA is not listening at '${this.url.href}'. Original error:: ${err.message}`);
+        return null;
+      }
       this.log.debug(
         `Failed to get the status endpoint in ${timeoutMs} ms. ` +
           `The last error while accessing ${this.url.href}: ${lastError}. Original error:: ${err.message}.`,
       );
       throw new Error(`WDA was not ready in ${timeoutMs} ms.`, {cause: err});
+    } finally {
+      releaseProxyAgents(noSessionProxy);
     }
     return status;
   }
@@ -617,6 +638,25 @@ export class WebDriverAgent {
       await boxItem.write(packageInfo.version);
     } catch (e: any) {
       this.log.warn(`Cannot perform WebDriverAgent project cleanup. Original error: ${e.message}`);
+    }
+  }
+}
+
+function releaseProxyAgents(proxy: WebDriverProxy): void {
+  for (const agent of [proxy.httpAgent, proxy.httpsAgent]) {
+    // Node serves queued requests before applying the idle socket limit.
+    // Retired proxies can still reconnect, but will no longer pool idle sockets.
+    agent.maxFreeSockets = 0;
+    if (Object.keys(agent.sockets).length === 0) {
+      agent.destroy();
+      continue;
+    }
+
+    // Agent.destroy() would abort in-flight requests, including a pending DELETE.
+    for (const sockets of Object.values(agent.freeSockets)) {
+      for (const socket of sockets ?? []) {
+        socket.destroy();
+      }
     }
   }
 }
