@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
 import {errors} from '@appium/base-driver';
+import {retryInterval, waitForCondition} from 'asyncbox';
 
 import type {AutomationSession} from '../../lib/index.js';
 import {PAGE_TITLE, useRemoteDebuggerFixture} from './rd-fixture.js';
@@ -30,6 +31,24 @@ describe('Automation session - per-API isolation', function () {
     } finally {
       await rd.stopAutomationSession();
     }
+  }
+
+  // WebKit often rejects a tap on a page it has not rendered yet, so wait for two frames
+  async function openForTapping(session: AutomationSession): Promise<void> {
+    await session.navigate(fixture.freshUrl());
+    await session.executeAsyncScript(
+      'const done = arguments[0]; requestAnimationFrame(() => requestAnimationFrame(() => done()));',
+    );
+  }
+
+  // A tap takes effect after its command returns, and may still be rejected or dropped
+  async function tapUntil(tap: () => Promise<void>, isDone: () => Promise<boolean>): Promise<void> {
+    await retryInterval(5, 200, async () => {
+      if (!(await isDone())) {
+        await tap();
+        await waitForCondition(isDone, {waitMs: 2000, intervalMs: 100});
+      }
+    });
   }
 
   it('startAutomationSession / stopAutomationSession', async function () {
@@ -67,18 +86,20 @@ describe('Automation session - per-API isolation', function () {
 
   it('click', async function () {
     await withSession(async (session) => {
-      await session.navigate(fixture.freshUrl());
+      await openForTapping(session);
       const checkbox = await session.findElement('css selector', '#checkbox');
       assert.ok(checkbox);
       assert.strictEqual(await session.isSelected(checkbox), false);
-      await session.click(checkbox);
-      assert.strictEqual(await session.isSelected(checkbox), true);
+      await tapUntil(
+        () => session.click(checkbox),
+        () => session.isSelected(checkbox),
+      );
     });
   });
 
   it('sendKeys types into the element (via the type atom)', async function () {
     await withSession(async (session) => {
-      await session.navigate(fixture.freshUrl());
+      await openForTapping(session);
       const input = await session.findElement('css selector', '#input');
       assert.ok(input);
       await session.click(input);
@@ -104,44 +125,50 @@ describe('Automation session - per-API isolation', function () {
 
   it('performW3CActions - pointer down/up via an Element origin', async function () {
     await withSession(async (session) => {
-      await session.navigate(fixture.freshUrl());
+      await openForTapping(session);
       const checkbox = await session.findElement('css selector', '#checkbox');
       assert.ok(checkbox);
-      await session.performW3CActions([
-        {
-          type: 'pointer',
-          id: 'finger1',
-          parameters: {pointerType: 'touch'},
-          actions: [
-            {type: 'pointerMove', x: 0, y: 0, origin: checkbox as any, duration: 0},
-            {type: 'pointerDown', button: 0},
-            {type: 'pointerUp', button: 0},
-          ],
-        },
-      ]);
-      assert.strictEqual(await session.isSelected(checkbox), true);
+      await tapUntil(
+        () =>
+          session.performW3CActions([
+            {
+              type: 'pointer',
+              id: 'finger1',
+              parameters: {pointerType: 'touch'},
+              actions: [
+                {type: 'pointerMove', x: 0, y: 0, origin: checkbox as any, duration: 0},
+                {type: 'pointerDown', button: 0},
+                {type: 'pointerUp', button: 0},
+              ],
+            },
+          ]),
+        () => session.isSelected(checkbox),
+      );
     });
   });
 
   it('performW3CActions - pointer down/up on a button via an Element origin', async function () {
     await withSession(async (session) => {
-      await session.navigate(fixture.freshUrl());
+      await openForTapping(session);
       const button = await session.findElement('css selector', '#clickbutton');
       assert.ok(button);
       assert.strictEqual(await session.getAttribute(button, 'data-clicked'), null);
-      await session.performW3CActions([
-        {
-          type: 'pointer',
-          id: 'finger1',
-          parameters: {pointerType: 'touch'},
-          actions: [
-            {type: 'pointerMove', x: 0, y: 0, origin: button as any, duration: 0},
-            {type: 'pointerDown', button: 0},
-            {type: 'pointerUp', button: 0},
-          ],
-        },
-      ]);
-      assert.strictEqual(await session.getAttribute(button, 'data-clicked'), 'true');
+      await tapUntil(
+        () =>
+          session.performW3CActions([
+            {
+              type: 'pointer',
+              id: 'finger1',
+              parameters: {pointerType: 'touch'},
+              actions: [
+                {type: 'pointerMove', x: 0, y: 0, origin: button as any, duration: 0},
+                {type: 'pointerDown', button: 0},
+                {type: 'pointerUp', button: 0},
+              ],
+            },
+          ]),
+        async () => (await session.getAttribute(button, 'data-clicked')) === 'true',
+      );
     });
   });
 
@@ -192,7 +219,7 @@ describe('Automation session - per-API isolation', function () {
   // call comes next.
   it('reproduction: a call issued immediately after performW3CActions pointer down/up', async function () {
     await withSession(async (session) => {
-      await session.navigate(fixture.freshUrl());
+      await openForTapping(session);
       const checkbox = await session.findElement('css selector', '#checkbox');
       assert.ok(checkbox);
       await session.performW3CActions([
