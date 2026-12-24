@@ -265,14 +265,14 @@ describe('execute', function () {
         }
         objects.delete(opts.objectId);
       };
+      const rpcClient = {send, waitForPage: async () => {}};
       const ctx: any = {
         _appIdKey: 'appId',
         _pageIdKey: 'pageId',
         log: {debug: () => {}},
-        execute,
-        requireRpcClient: () => ({send, waitForPage: async () => {}}),
+        requireRpcClient: () => rpcClient,
       };
-      return {ctx, window, objects, sent};
+      return {ctx, window, objects, sent, rpcClient};
     }
     const asyncScript = ['arguments[arguments.length - 1](7);', [], 1000];
 
@@ -293,11 +293,35 @@ describe('execute', function () {
       });
     }
 
-    it('cleans up if the atom cannot be executed', async function () {
-      const {ctx, window, objects} = makePageContext();
+    it('sends every command to the page selected at the start', async function () {
+      const {ctx, window, rpcClient, sent} = makePageContext();
       const globals = Object.keys(window);
-      ctx.execute = async () => {
-        throw new Error('boom');
+      const {send} = rpcClient;
+      rpcClient.send = async (method, opts) => {
+        const res = await send(method, opts);
+        ctx._pageIdKey = 'otherPage';
+        return res;
+      };
+      await executeAtomAsync.call(ctx, 'execute_async_script', asyncScript);
+      assert.deepStrictEqual(
+        sent.map(({pageIdKey}) => pageIdKey),
+        sent.map(() => 'pageId'),
+      );
+      assert.strictEqual(sent.length, 5);
+      assert.deepStrictEqual(Object.keys(window), globals);
+    });
+
+    it('cleans up if the atom cannot be executed', async function () {
+      const {ctx, window, objects, rpcClient} = makePageContext();
+      const globals = Object.keys(window);
+      const {send} = rpcClient;
+      // the atom is the second command
+      let count = 0;
+      rpcClient.send = async (method, opts) => {
+        if (++count === 2) {
+          throw new Error('boom');
+        }
+        return await send(method, opts);
       };
       await assert.rejects(executeAtomAsync.call(ctx, 'execute_async_script', asyncScript), /boom/);
       assert.deepStrictEqual(Object.keys(window), globals);

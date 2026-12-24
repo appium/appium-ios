@@ -1,5 +1,6 @@
 import {errors} from '@appium/base-driver';
 import {util, timing} from '@appium/support';
+import type {StringRecord} from '@appium/types';
 import {retryInterval, withTimeout} from 'asyncbox';
 
 import {getScriptForAtom} from '../atoms.js';
@@ -97,99 +98,7 @@ export async function executeAtomAsync<R = any>(
   args: any[] = [],
   frames: string[] = [],
 ): Promise<R> {
-  // helper to send directly to the web inspector
-  const evaluate = async (method: string, opts: any) =>
-    await this.requireRpcClient(true).send(
-      method,
-      Object.assign(
-        {
-          appIdKey: getAppIdKey(this),
-          pageIdKey: getPageIdKey(this),
-          returnByValue: false,
-        },
-        opts,
-      ),
-    );
-
-  // first create a Promise on the page, saving the resolve/reject functions
-  // as properties
-  const promiseName = `appiumAsyncExecutePromise${util.uuidV4().replace(/-/g, '')}`;
-  // the IIFE keeps the resolvers, which reference the promise, out of the page globals
-  const script = `(function () {
-    var res, rej;
-    var promise = new Promise(function (resolve, reject) {
-      res = resolve;
-      rej = reject;
-    });
-    promise.resolve = res;
-    promise.reject = rej;
-    window.${promiseName} = promise;
-    return promise;
-  })();`;
-  const keys = {appIdKey: getAppIdKey(this), pageIdKey: getPageIdKey(this)} as PageKeys;
-  const obj = await evaluate('Runtime.evaluate', {
-    expression: script,
-  });
-  const promiseObjectId = obj.result.objectId;
-
-  // execute the atom, calling back to the resolve function
-  const asyncCallBack = `function (res) {
-      window.${promiseName}.resolve(res);
-      window.${promiseName}Value = res;
-    }`;
-
-  // wait for the promise to be resolved
-  let res: any;
-  try {
-    await this.execute(await getScriptForAtom(atom, args, frames, asyncCallBack));
-    res = await evaluate('Runtime.awaitPromise', {
-      promiseObjectId,
-      returnByValue: true,
-      generatePreview: true,
-    });
-  } catch (err: any) {
-    if (!err.message.includes(`'Runtime.awaitPromise' was not found`)) {
-      throw err;
-    }
-    // awaitPromise is not always available, so simulate it with poll
-    const retryWait = 100;
-    const timeout = args.length >= 3 ? args[2] : RPC_RESPONSE_TIMEOUT_MS;
-    // if the timeout math turns up 0 retries, make sure it happens once
-    const retries = parseInt(`${timeout / retryWait}`, 10) || 1;
-    const timer = new timing.Timer().start();
-    this.log.debug(`Waiting up to ${timeout}ms for async execute to finish`);
-    res = await retryInterval(retries, retryWait, async () => {
-      // the atom _will_ return, either because it finished or an error
-      // including a timeout error
-      const hasValue = await evaluate('Runtime.evaluate', {
-        expression: `window.hasOwnProperty('${promiseName}Value');`,
-        returnByValue: true,
-      });
-      if (hasValue) {
-        // we only put the property on `window` when the callback is called,
-        // so if it is there, everything is done
-        return await evaluate('Runtime.evaluate', {
-          expression: `window.${promiseName}Value;`,
-          returnByValue: true,
-        });
-      }
-      // throw a TimeoutError, or else it needs to be caught and re-thrown
-      throw new errors.TimeoutError(
-        `Timed out waiting for asynchronous script ` +
-          `result after ${timer.getDuration().asMilliSeconds.toFixed(0)}ms'));`,
-      );
-    });
-  } finally {
-    try {
-      // both live on the top window, whatever `frames` is
-      await evaluate('Runtime.evaluate', {
-        expression: `delete window.${promiseName};delete window.${promiseName}Value;`,
-        returnByValue: true,
-      });
-    } catch {}
-    releaseRemoteObject(this, promiseObjectId, keys);
-  }
-  return convertJavascriptEvaluationResult(res) as R;
+  return await new AsyncAtomExecutor(this).run(atom, args, frames);
 }
 
 /**
@@ -272,6 +181,22 @@ export async function callFunction<R = any>(
   return convertJavascriptEvaluationResult(res) as R;
 }
 
+/** `Runtime.evaluate` on the given page. Returns the raw result. */
+async function evaluateOnPage(
+  rd: RemoteDebugger,
+  keys: PageKeys,
+  command: string,
+  opts: {emulateUserGesture: boolean; returnByValue: boolean},
+): Promise<any> {
+  if (getGarbageCollectOnExecute(rd)) {
+    await rd.garbageCollect();
+  }
+  const rpcClient = rd.requireRpcClient(true);
+  await rpcClient.waitForPage(keys.appIdKey, keys.pageIdKey);
+  rd.log.debug(`Sending javascript command: '${util.truncateString(command, 50)}'`);
+  return await rpcClient.send('Runtime.evaluate', {expression: command, ...opts, ...keys});
+}
+
 /** Drops the inspector's reference to a page object. Not awaited: a busy page may not answer. */
 function releaseRemoteObject(rd: RemoteDebugger, objectId: string, keys: PageKeys): void {
   runInBackground(
@@ -338,7 +263,11 @@ class ScriptPromiseExecutor {
       [script, scriptArgs, true, undefined, this.opts.timeoutMs],
       frames,
     );
-    const res = await this.evaluate(atomScript);
+    // the gesture is for the script only
+    const res = await evaluateOnPage(this.rd, this.keys, atomScript, {
+      emulateUserGesture: this.opts.emulateUserGesture ?? false,
+      returnByValue: false,
+    });
     const promiseObjectId = res?.result?.objectId;
     if (!promiseObjectId) {
       return convertJavascriptEvaluationResult(res);
@@ -348,22 +277,6 @@ class ScriptPromiseExecutor {
     } finally {
       releaseRemoteObject(this.rd, promiseObjectId, this.keys);
     }
-  }
-
-  /** `Runtime.evaluate` of the atom; the gesture is for the script only. Returns the raw result. */
-  private async evaluate(command: string): Promise<any> {
-    if (getGarbageCollectOnExecute(this.rd)) {
-      await this.rd.garbageCollect();
-    }
-    const rpcClient = this.rd.requireRpcClient(true);
-    await rpcClient.waitForPage(this.keys.appIdKey, this.keys.pageIdKey);
-    this.rd.log.debug(`Sending javascript command: '${util.truncateString(command, 50)}'`);
-    return await rpcClient.send('Runtime.evaluate', {
-      expression: command,
-      emulateUserGesture: this.opts.emulateUserGesture ?? false,
-      returnByValue: false,
-      ...this.keys,
-    });
   }
 
   private async awaitPromise(promiseObjectId: string): Promise<any> {
@@ -399,5 +312,123 @@ class ScriptPromiseExecutor {
       limitMs + NODE_TIMEOUT_MARGIN_MS,
       new errors.ScriptTimeoutError(`Timed out waiting for the promise returned by the script after ${limitMs} ms`),
     );
+  }
+}
+
+/**
+ * The atom settles a promise created on the page, which `Runtime.awaitPromise` waits for.
+ * Every command goes to the page selected at the start.
+ */
+class AsyncAtomExecutor {
+  private readonly keys: PageKeys;
+  private readonly promiseName = `appiumAsyncExecutePromise${util.uuidV4().replace(/-/g, '')}`;
+
+  /**
+   * @param rd - The remote debugger with the selected page.
+   * @throws When no app or page is selected.
+   */
+  constructor(private readonly rd: RemoteDebugger) {
+    this.keys = checkParams({appIdKey: getAppIdKey(rd), pageIdKey: getPageIdKey(rd)}) as PageKeys;
+  }
+
+  /**
+   * Runs an atom which calls back with its result.
+   *
+   * @param atom - Name of the atom.
+   * @param args - Arguments of the atom; `args[2]` is the timeout in milliseconds.
+   * @param frames - Frame context array for frame-specific execution.
+   * @returns The value that the atom calls back with.
+   */
+  async run(atom: AtomName, args: any[], frames: string[]): Promise<any> {
+    const promiseObjectId = await this.createPagePromise();
+    try {
+      // the promise is on the top window, whatever `frames` is
+      const asyncCallBack = `function (res) {
+      window.${this.promiseName}.resolve(res);
+      window.${this.promiseName}Value = res;
+    }`;
+      const atomScript = await getScriptForAtom(atom, args, frames, asyncCallBack);
+      convertJavascriptEvaluationResult(
+        await evaluateOnPage(this.rd, this.keys, atomScript, {emulateUserGesture: false, returnByValue: true}),
+      );
+      return convertJavascriptEvaluationResult(await this.awaitPromise(promiseObjectId, args));
+    } finally {
+      this.disposePagePromise(promiseObjectId);
+    }
+  }
+
+  private async send(method: string, opts: StringRecord): Promise<any> {
+    return await this.rd.requireRpcClient(true).send(method, {returnByValue: false, ...this.keys, ...opts});
+  }
+
+  /** Creates the promise, with its resolvers, on the page. Gives its object id. */
+  private async createPagePromise(): Promise<string> {
+    // the IIFE keeps the resolvers, which reference the promise, out of the page globals
+    const script = `(function () {
+    var res, rej;
+    var promise = new Promise(function (resolve, reject) {
+      res = resolve;
+      rej = reject;
+    });
+    promise.resolve = res;
+    promise.reject = rej;
+    window.${this.promiseName} = promise;
+    return promise;
+  })();`;
+    const obj = await this.send('Runtime.evaluate', {expression: script});
+    return obj.result.objectId;
+  }
+
+  private async awaitPromise(promiseObjectId: string, args: any[]): Promise<any> {
+    try {
+      return await this.send('Runtime.awaitPromise', {promiseObjectId, returnByValue: true, generatePreview: true});
+    } catch (err: any) {
+      if (!err.message.includes(`'Runtime.awaitPromise' was not found`)) {
+        throw err;
+      }
+      return await this.pollForResult(args.length >= 3 ? args[2] : RPC_RESPONSE_TIMEOUT_MS);
+    }
+  }
+
+  /** awaitPromise is not always available, so simulate it with poll. */
+  private async pollForResult(timeout: number): Promise<any> {
+    const retryWait = 100;
+    // if the timeout math turns up 0 retries, make sure it happens once
+    const retries = parseInt(`${timeout / retryWait}`, 10) || 1;
+    const timer = new timing.Timer().start();
+    this.rd.log.debug(`Waiting up to ${timeout}ms for async execute to finish`);
+    return await retryInterval(retries, retryWait, async () => {
+      // the atom _will_ return, either because it finished or an error
+      // including a timeout error
+      const hasValue = await this.send('Runtime.evaluate', {
+        expression: `window.hasOwnProperty('${this.promiseName}Value');`,
+        returnByValue: true,
+      });
+      if (hasValue) {
+        // we only put the property on `window` when the callback is called,
+        // so if it is there, everything is done
+        return await this.send('Runtime.evaluate', {
+          expression: `window.${this.promiseName}Value;`,
+          returnByValue: true,
+        });
+      }
+      // throw a TimeoutError, or else it needs to be caught and re-thrown
+      throw new errors.TimeoutError(
+        `Timed out waiting for asynchronous script ` +
+          `result after ${timer.getDuration().asMilliSeconds.toFixed(0)}ms'));`,
+      );
+    });
+  }
+
+  /** Not awaited: a busy or closed page may not answer. */
+  private disposePagePromise(promiseObjectId: string): void {
+    runInBackground(
+      this.send('Runtime.evaluate', {
+        expression: `delete window.${this.promiseName};delete window.${this.promiseName}Value;`,
+        returnByValue: true,
+      }),
+      (e: Error) => this.rd.log.debug(`Could not delete '${this.promiseName}': ${e.message}`),
+    );
+    releaseRemoteObject(this.rd, promiseObjectId, this.keys);
   }
 }
