@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.7.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.7.0...appium-webdriveragent@17.7.1) (2026-12-24)
+
+### Code Refactoring
+
+* **webdriveragent:** simplify idle proxy cleanup and stabilize the queue test ([#353](https://github.com/appium/appium-ios/issues/353)) ([662e8a5](https://github.com/appium/appium-ios/commit/662e8a53f981bc283171ce2db4f7da249a93c356))
+
+
 ## [17.7.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.6.2...appium-webdriveragent@17.7.0) (2026-12-24)
 
 ### Features
