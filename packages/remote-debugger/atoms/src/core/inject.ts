@@ -305,27 +305,18 @@ export const ELEMENT_KEY_PREFIX = ':wdc:';
 export function addElement(el: Element | Window): string {
   // For a Window, `ownerDocument` is undefined, so this (like the original Selenium code) falls
   // back to the currently executing document/frame's cache rather than the target window's own.
-  const ownerDocument = (el as unknown as {ownerDocument?: Document}).ownerDocument;
-  const cache = getCache(ownerDocument);
-  // `cache` also carries the `nextId` counter, so the real entry count is one less than the
-  // object's own-property count.
-  if (Object.keys(cache).length - 1 >= SWEEP_THRESHOLD) {
-    sweep(ownerDocument || document);
+  const cache = getCache((el as unknown as {ownerDocument?: Document}).ownerDocument);
+  const knownId = cache.ids.get(el);
+  if (knownId !== undefined && cache.entries.has(knownId)) {
+    return knownId;
   }
-
-  let id: string | undefined;
-  for (const key of Object.keys(cache)) {
-    if (cache[key] === el) {
-      id = key;
-      break;
-    }
+  if (cache.entries.size >= cache.sweepAt) {
+    sweep(cache);
   }
-  if (!id) {
-    // getCache() above always initializes nextId before returning.
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    id = ELEMENT_KEY_PREFIX + cache.nextId!++;
-    cache[id] = el;
-  }
+  const id = ELEMENT_KEY_PREFIX + cache.nextId++;
+  // Elements are held weakly, so a detached one can be collected; Windows are few
+  cache.entries.set(id, isWindow(el) ? {deref: () => el} : new WeakRef(el));
+  cache.ids.set(el, id);
   return id;
 }
 
@@ -336,24 +327,26 @@ export function addElement(el: Element | Window): string {
 export function getElement(key: string, doc?: Document): Element | Window {
   const d = doc || document;
   const cache = getCache(d);
-  const decodedKey = tryDecodeKey(key);
-  // Only own entries count: `nextId` and inherited keys (e.g. `constructor`) are not elements.
-  if (decodedKey === undefined || decodedKey === 'nextId' || !Object.prototype.hasOwnProperty.call(cache, decodedKey)) {
+  const id = tryDecodeKey(key) ?? '';
+  const ref = cache.entries.get(id);
+  if (!ref) {
     // Throw STALE_ELEMENT_REFERENCE instead of NO_SUCH_ELEMENT, since the key may have been
     // defined by a prior document's cache.
     throw new BotError(ErrorCode.STALE_ELEMENT_REFERENCE, 'Element does not exist in cache');
   }
-  key = decodedKey;
 
-  const el = cache[key] as Element | Window;
-
-  if (!isStale(d, el)) {
+  const el = ref.deref();
+  if (el && !isStale(d, el)) {
     return el;
   }
 
-  delete cache[key];
-  if ('setInterval' in el) {
+  if (el && isWindow(el)) {
+    cache.entries.delete(id);
     throw new BotError(ErrorCode.NO_SUCH_WINDOW, 'Window has been closed.');
+  }
+  // A detached element keeps its id: it is valid again if the page re-attaches it
+  if (!el) {
+    cache.entries.delete(id);
   }
   throw new BotError(ErrorCode.STALE_ELEMENT_REFERENCE, 'Element is no longer attached to the DOM');
 }
@@ -394,48 +387,37 @@ function recompileFunction(fn: AnyFunction | string, theWindow: Window): AnyFunc
       ) as AnyFunction);
 }
 
-// The property key used to store the element cache on the DOCUMENT node when it is injected into
-// the page. Since compiling each browser atom results in a different symbol table, this known key
-// is used to access the cache, ensuring the same object is used between injections of different
-// atoms.
-const CACHE_KEY = '$wdc_';
+// All atoms injected into a document share the cache stored under this key, so they must agree on
+// its layout: change the key together with the layout.
+const CACHE_KEY = '$wdc2_';
 
 interface ElementCache {
-  [key: string]: Element | Window | number | undefined;
-  nextId?: number;
+  entries: Map<string, Pick<WeakRef<Element | Window>, 'deref'>>;
+  ids: WeakMap<Element | Window, string>;
+  nextId: number;
+  /** The number of entries at which the next addition sweeps the cache. */
+  sweepAt: number;
 }
 
 function getCache(doc?: Document): ElementCache {
-  const d = (doc || document) as unknown as Record<string, ElementCache>;
-  let cache = d[CACHE_KEY];
-  if (!cache) {
-    cache = d[CACHE_KEY] = {};
-    cache.nextId = Date.now();
-  }
-  if (!cache.nextId) {
-    cache.nextId = Date.now();
-  }
-  return cache;
+  const d = (doc || document) as unknown as Record<string, ElementCache | undefined>;
+  return (d[CACHE_KEY] ??= {entries: new Map(), ids: new WeakMap(), nextId: Date.now(), sweepAt: SWEEP_THRESHOLD});
 }
 
-/**
- * The number of entries a cache may hold before a stale-entry sweep is triggered on the next
- * addition. Bounds the growth of the cache on pages whose DOM is repeatedly recreated: without
- * this, entries for elements that are found once and then detached (e.g. by a page re-render) are
- * never reclaimed, since `getElement` only prunes an entry lazily, when that exact key is looked
- * up again.
- * @see https://github.com/SeleniumHQ/selenium/issues/17357
- */
+/** The smallest number of entries worth a sweep. */
 const SWEEP_THRESHOLD = 200;
+
+function isWindow(el: Element | Window): el is Window {
+  return 'setInterval' in el;
+}
 
 /**
  * Determines whether a cached value is stale: a closed Window, or an Element no longer attached
  * to the document it was cached against.
  */
 function isStale(doc: Document, el: Element | Window): boolean {
-  // If this is a Window, check whether it's closed.
-  if ('setInterval' in el) {
-    return !!(el as Window).closed;
+  if (isWindow(el)) {
+    return !!el.closed;
   }
 
   // Make sure the element is still attached to the DOM.
@@ -453,22 +435,16 @@ function isStale(doc: Document, el: Element | Window): boolean {
 }
 
 /**
- * Removes every stale entry from a cache. Unlike the lazy cleanup performed by `getElement`, this
- * proactively reclaims entries that a caller never looks up again by key — the common case for a
- * caller that repeatedly runs a find_element(s) atom against a page whose DOM keeps being
- * recreated.
+ * Removes the entries of collected elements and closed windows. Memory of a detached element is
+ * freed by the garbage collector, this only drops what is left of its entry.
  */
-function sweep(doc: Document): void {
-  const cache = getCache(doc);
-  for (const key of Object.keys(cache)) {
-    const value = cache[key];
-    // Skip the `nextId` counter — its value type is the only thing guaranteed about it (a
-    // number, never an Element or Window).
-    if (!value || typeof value !== 'object') {
-      continue;
-    }
-    if (isStale(doc, value)) {
-      delete cache[key];
+function sweep(cache: ElementCache): void {
+  for (const [id, ref] of cache.entries) {
+    const el = ref.deref();
+    if (!el || (isWindow(el) && el.closed)) {
+      cache.entries.delete(id);
     }
   }
+  // Doubling keeps the cost per addition constant
+  cache.sweepAt = Math.max(SWEEP_THRESHOLD, cache.entries.size * 2);
 }

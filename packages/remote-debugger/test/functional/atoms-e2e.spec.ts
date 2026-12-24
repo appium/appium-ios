@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
+import {errors} from '@appium/base-driver';
+
 import {useRemoteDebuggerFixture} from './rd-fixture.js';
 
 // fixture.selectTestPage() relies on a Web Inspector target/page initialization handshake that,
@@ -26,6 +28,30 @@ describe('Safari remote debugger atoms', function () {
     const el = await fixture.rd().executeAtom('find_element_fragment', ['css selector', '#somediv']);
     const text = await fixture.rd().executeAtom('get_text', [el]);
     assert.strictEqual(text, 'This is in #somediv');
+  });
+
+  it('should keep element ids through garbage collection', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
+    await fixture.selectTestPage();
+    const rd = fixture.rd();
+    const run = async (script: string) => await rd.executeAtom('execute_script', [script, []]);
+
+    // neither element has a reference from the page's scripts
+    const attached = await rd.executeAtom('find_element_fragment', ['css selector', '#somediv']);
+    await run(`window.box = document.body.appendChild(document.createElement('div'));
+      window.box.innerHTML = '<span id="weak">weak</span>';`);
+    const inBox = await rd.executeAtom('find_element_fragment', ['css selector', '#weak']);
+    await rd.garbageCollect();
+    assert.strictEqual(await rd.executeAtom('get_text', [attached]), 'This is in #somediv');
+
+    // detached, but the page can still re-attach it
+    await run('window.box.remove();');
+    await rd.garbageCollect();
+    await assert.rejects(rd.executeAtom('get_text', [inBox]), errors.StaleElementReferenceError);
+    await run('document.body.appendChild(window.box);');
+    assert.strictEqual(await rd.executeAtom('get_text', [inBox]), 'weak');
+
+    // clean up page
+    await run('window.location.reload()');
   });
 
   it(

@@ -117,23 +117,22 @@ describe('atoms/src/core/inject.ts', function () {
   });
 
   describe('sweep (private helper)', function () {
-    it('removes only stale entries, leaving live entries and the nextId counter intact', async function () {
-      const mod = await importAtomsModuleInternal(['core', 'inject.ts'], ['getCache', 'sweep']);
+    it('removes only the entries of collected elements and closed windows', async function () {
+      const {getCache, sweep} = await importAtomsModuleInternal(['core', 'inject.ts'], ['getCache', 'sweep']);
       const {window} = new JSDOM('<div id="attached"></div>');
       const doc = window.document;
 
-      const cache = mod.getCache(doc);
+      const cache = getCache(doc);
       const liveEl = doc.getElementById('attached')!;
-      const staleEl = doc.createElement('div'); // never appended, so it's stale
-      cache.live = liveEl;
-      cache.stale = staleEl;
-      const nextIdBefore = cache.nextId;
+      const detachedEl = doc.createElement('div');
+      cache.entries.set('live', {deref: () => liveEl});
+      cache.entries.set('detached', {deref: () => detachedEl});
+      cache.entries.set('collected', {deref: () => undefined});
+      cache.entries.set('closed', {deref: () => ({setInterval: () => {}, closed: true})});
 
-      mod.sweep(doc);
+      sweep(cache);
 
-      assert.strictEqual(cache.live, liveEl);
-      assert.strictEqual('stale' in cache, false);
-      assert.strictEqual(cache.nextId, nextIdBefore);
+      assert.deepStrictEqual([...cache.entries.keys()], ['live', 'detached']);
     });
   });
 
@@ -170,21 +169,50 @@ describe('atoms/src/core/inject.ts', function () {
       });
     }
 
-    it('getElement throws and evicts the entry once the element is detached', async function () {
+    it('holds elements weakly and windows strongly', async function () {
+      const {getCache, addElement} = await importAtomsModuleInternal(['core', 'inject.ts'], ['getCache']);
+      const {window} = new JSDOM('<div id="a"></div>');
+      const el = window.document.getElementById('a')!;
+      const fakeWindow = {setInterval: () => {}, closed: false, ownerDocument: window.document};
+      const {entries} = getCache(window.document);
+
+      assert.ok(entries.get(addElement(el)) instanceof WeakRef);
+      const windowRef = entries.get(addElement(fakeWindow));
+      assert.ok(!(windowRef instanceof WeakRef));
+      assert.strictEqual(windowRef.deref(), fakeWindow);
+    });
+
+    it('a detached element is stale, and valid again once re-attached', async function () {
       const {addElement, getElement} = await importAtomsModule(['core', 'inject.ts']);
       const {window} = new JSDOM('<body></body>');
       const el = window.document.createElement('div');
       window.document.body.appendChild(el);
       const key = addElement(el);
-      window.document.body.removeChild(el);
-      assert.throws(() => getElement(key, window.document));
-      // The stale entry should now be evicted, so looking it up again throws the "does not
-      // exist" (rather than "no longer attached") error — behavioral proof of the eviction.
-      assert.throws(() => getElement(key, window.document));
+
+      el.remove();
+      assert.throws(
+        () => getElement(key, window.document),
+        (err: any) => err.code === 10,
+      );
+      window.document.body.appendChild(el);
+      assert.strictEqual(getElement(key, window.document), el);
+      assert.strictEqual(addElement(el), key);
     });
 
-    it('adding elements past SWEEP_THRESHOLD sweeps stale entries out of the cache', async function () {
-      // `addElement` is already exported by the module; only SWEEP_THRESHOLD/getCache are private.
+    it('a collected element is stale and its entry is dropped', async function () {
+      const {getCache, getElement} = await importAtomsModuleInternal(['core', 'inject.ts'], ['getCache']);
+      const {window} = new JSDOM('<body></body>');
+      const {entries} = getCache(window.document);
+      entries.set(':wdc:1', {deref: () => undefined});
+
+      assert.throws(
+        () => getElement(':wdc:1', window.document),
+        (err: any) => err.code === 10,
+      );
+      assert.strictEqual(entries.size, 0);
+    });
+
+    it('sweeps at SWEEP_THRESHOLD, then not before the live entries have doubled', async function () {
       const {SWEEP_THRESHOLD, getCache, addElement} = await importAtomsModuleInternal(
         ['core', 'inject.ts'],
         ['SWEEP_THRESHOLD', 'getCache'],
@@ -192,25 +220,19 @@ describe('atoms/src/core/inject.ts', function () {
       const {window} = new JSDOM('<body></body>');
       const doc = window.document;
       const cache = getCache(doc);
+      const add = () => addElement(doc.body.appendChild(doc.createElement('div')));
 
-      // Fill the cache with exactly SWEEP_THRESHOLD stale (detached) entries — addElement's guard
-      // is `entryCount >= SWEEP_THRESHOLD`, checked before the new entry is itself added.
       for (let i = 0; i < SWEEP_THRESHOLD; i++) {
-        cache[`stale-${i}`] = doc.createElement('div');
+        cache.entries.set(`collected-${i}`, {deref: () => undefined});
       }
-      assert.strictEqual(Object.keys(cache).length - 1, SWEEP_THRESHOLD);
+      add();
+      assert.strictEqual(cache.entries.size, 1);
+      assert.strictEqual(cache.sweepAt, SWEEP_THRESHOLD);
 
-      // One more addition should observe the threshold already met and sweep before adding itself.
-      const liveEl = doc.createElement('div');
-      doc.body.appendChild(liveEl);
-      addElement(liveEl);
-
-      const remainingKeys = Object.keys(cache).filter((k) => k !== 'nextId');
-      assert.strictEqual(
-        remainingKeys.length,
-        1,
-        'every stale entry should have been swept, leaving only the live one',
-      );
+      for (let i = 0; i < SWEEP_THRESHOLD; i++) {
+        add();
+      }
+      assert.strictEqual(cache.sweepAt, SWEEP_THRESHOLD * 2);
     });
   });
 });
