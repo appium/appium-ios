@@ -114,6 +114,19 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
       assert.strictEqual(found, window.document.getElementById('somediv'));
     });
 
+    for (const declaration of ['function Map() {}', 'class Map {}']) {
+      // the cache only: atoms such as get_text use `Map` themselves
+      it(`caches elements on a page which declares its own '${declaration}'`, async function () {
+        // a script element, as a class declared by `eval` stays local to it
+        const script = window.document.createElement('script');
+        script.textContent = declaration;
+        window.document.body.appendChild(script);
+        const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#somediv']);
+        const found = await runFragmentAtom(window, 'get_element_from_cache', [JSON.stringify(el.ELEMENT)]);
+        assert.strictEqual(found, window.document.getElementById('somediv'));
+      });
+    }
+
     it('find_element_fragment accepts a root element referenced by either ELEMENT or the W3C key', async function () {
       const root = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#theform']);
       const viaLegacyKey = await runInjectAtom(window, 'find_element_fragment', [

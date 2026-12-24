@@ -125,14 +125,16 @@ describe('atoms/src/core/inject.ts', function () {
       const cache = getCache(doc);
       const liveEl = doc.getElementById('attached')!;
       const detachedEl = doc.createElement('div');
-      cache.entries.set('live', {deref: () => liveEl});
-      cache.entries.set('detached', {deref: () => detachedEl});
-      cache.entries.set('collected', {deref: () => undefined});
-      cache.entries.set('closed', {deref: () => ({setInterval: () => {}, closed: true})});
+      cache.entries.live = {deref: () => liveEl};
+      cache.entries.detached = {deref: () => detachedEl};
+      cache.entries.collected = {deref: () => undefined};
+      cache.entries.closed = {deref: () => ({setInterval: () => {}, closed: true})};
+      cache.size = 4;
 
       sweep(cache);
 
-      assert.deepStrictEqual([...cache.entries.keys()], ['live', 'detached']);
+      assert.deepStrictEqual(Object.keys(cache.entries), ['live', 'detached']);
+      assert.strictEqual(cache.size, 2);
     });
   });
 
@@ -176,8 +178,8 @@ describe('atoms/src/core/inject.ts', function () {
       const fakeWindow = {setInterval: () => {}, closed: false, ownerDocument: window.document};
       const {entries} = getCache(window.document);
 
-      assert.ok(entries.get(addElement(el)) instanceof WeakRef);
-      const windowRef = entries.get(addElement(fakeWindow));
+      assert.ok(entries[addElement(el)] instanceof WeakRef);
+      const windowRef = entries[addElement(fakeWindow)];
       assert.ok(!(windowRef instanceof WeakRef));
       assert.strictEqual(windowRef.deref(), fakeWindow);
     });
@@ -202,14 +204,32 @@ describe('atoms/src/core/inject.ts', function () {
     it('a collected element is stale and its entry is dropped', async function () {
       const {getCache, getElement} = await importAtomsModuleInternal(['core', 'inject.ts'], ['getCache']);
       const {window} = new JSDOM('<body></body>');
-      const {entries} = getCache(window.document);
-      entries.set(':wdc:1', {deref: () => undefined});
+      const cache = getCache(window.document);
+      cache.entries[':wdc:1'] = {deref: () => undefined};
+      cache.size = 1;
 
       assert.throws(
         () => getElement(':wdc:1', window.document),
         (err: any) => err.code === 10,
       );
-      assert.strictEqual(entries.size, 0);
+      assert.deepStrictEqual(Object.keys(cache.entries), []);
+      assert.strictEqual(cache.size, 0);
+    });
+
+    it('drops closed windows when a new window is added', async function () {
+      const {getCache, addElement} = await importAtomsModuleInternal(['core', 'inject.ts'], ['getCache']);
+      const {window} = new JSDOM('<div></div>');
+      const fakeWindow = () => ({setInterval: () => {}, closed: false, ownerDocument: window.document});
+      const [first, second] = [fakeWindow(), fakeWindow()];
+      const firstId = addElement(first);
+
+      first.closed = true;
+      const secondId = addElement(second);
+
+      const cache = getCache(window.document);
+      assert.notStrictEqual(secondId, firstId);
+      assert.deepStrictEqual(Object.keys(cache.entries), [secondId]);
+      assert.strictEqual(cache.size, 1);
     });
 
     it('sweeps at SWEEP_THRESHOLD, then not before the live entries have doubled', async function () {
@@ -223,16 +243,23 @@ describe('atoms/src/core/inject.ts', function () {
       const add = () => addElement(doc.body.appendChild(doc.createElement('div')));
 
       for (let i = 0; i < SWEEP_THRESHOLD; i++) {
-        cache.entries.set(`collected-${i}`, {deref: () => undefined});
+        cache.entries[`collected-${i}`] = {deref: () => undefined};
       }
+      cache.size = SWEEP_THRESHOLD;
       add();
-      assert.strictEqual(cache.entries.size, 1);
+      assert.strictEqual(cache.size, 1);
       assert.strictEqual(cache.sweepAt, SWEEP_THRESHOLD);
 
       for (let i = 0; i < SWEEP_THRESHOLD; i++) {
         add();
       }
       assert.strictEqual(cache.sweepAt, SWEEP_THRESHOLD * 2);
+
+      // above the threshold, but below the next sweep
+      cache.entries.collected = {deref: () => undefined};
+      cache.size++;
+      add();
+      assert.ok('collected' in cache.entries);
     });
   });
 });

@@ -307,15 +307,17 @@ export function addElement(el: Element | Window): string {
   // back to the currently executing document/frame's cache rather than the target window's own.
   const cache = getCache((el as unknown as {ownerDocument?: Document}).ownerDocument);
   const knownId = cache.ids.get(el);
-  if (knownId !== undefined && cache.entries.has(knownId)) {
+  if (knownId !== undefined && cache.entries[knownId]) {
     return knownId;
   }
-  if (cache.entries.size >= cache.sweepAt) {
+  // A closed window may keep its document alive, so a new window does not wait for the next sweep
+  if (isWindow(el) || cache.size >= cache.sweepAt) {
     sweep(cache);
   }
   const id = ELEMENT_KEY_PREFIX + cache.nextId++;
   // Elements are held weakly, so a detached one can be collected; Windows are few
-  cache.entries.set(id, isWindow(el) ? {deref: () => el} : new WeakRef(el));
+  cache.entries[id] = isWindow(el) ? {deref: () => el} : new WeakRef(el);
+  cache.size++;
   cache.ids.set(el, id);
   return id;
 }
@@ -328,7 +330,7 @@ export function getElement(key: string, doc?: Document): Element | Window {
   const d = doc || document;
   const cache = getCache(d);
   const id = tryDecodeKey(key) ?? '';
-  const ref = cache.entries.get(id);
+  const ref = cache.entries[id];
   if (!ref) {
     // Throw STALE_ELEMENT_REFERENCE instead of NO_SUCH_ELEMENT, since the key may have been
     // defined by a prior document's cache.
@@ -341,12 +343,12 @@ export function getElement(key: string, doc?: Document): Element | Window {
   }
 
   if (el && isWindow(el)) {
-    cache.entries.delete(id);
+    removeEntry(cache, id);
     throw new BotError(ErrorCode.NO_SUCH_WINDOW, 'Window has been closed.');
   }
   // A detached element keeps its id: it is valid again if the page re-attaches it
   if (!el) {
-    cache.entries.delete(id);
+    removeEntry(cache, id);
   }
   throw new BotError(ErrorCode.STALE_ELEMENT_REFERENCE, 'Element is no longer attached to the DOM');
 }
@@ -392,7 +394,10 @@ function recompileFunction(fn: AnyFunction | string, theWindow: Window): AnyFunc
 const CACHE_KEY = '$wdc2_';
 
 interface ElementCache {
-  entries: Map<string, Pick<WeakRef<Element | Window>, 'deref'>>;
+  /** A plain object rather than a `Map`, as a page may declare its own `Map`. */
+  entries: Record<string, Pick<WeakRef<Element | Window>, 'deref'>>;
+  /** The number of entries. */
+  size: number;
   ids: WeakMap<Element | Window, string>;
   nextId: number;
   /** The number of entries at which the next addition sweeps the cache. */
@@ -401,7 +406,18 @@ interface ElementCache {
 
 function getCache(doc?: Document): ElementCache {
   const d = (doc || document) as unknown as Record<string, ElementCache | undefined>;
-  return (d[CACHE_KEY] ??= {entries: new Map(), ids: new WeakMap(), nextId: Date.now(), sweepAt: SWEEP_THRESHOLD});
+  return (d[CACHE_KEY] ??= {
+    entries: Object.create(null),
+    size: 0,
+    ids: new WeakMap(),
+    nextId: Date.now(),
+    sweepAt: SWEEP_THRESHOLD,
+  });
+}
+
+function removeEntry(cache: ElementCache, id: string): void {
+  delete cache.entries[id];
+  cache.size--;
 }
 
 /** The smallest number of entries worth a sweep. */
@@ -439,12 +455,12 @@ function isStale(doc: Document, el: Element | Window): boolean {
  * freed by the garbage collector, this only drops what is left of its entry.
  */
 function sweep(cache: ElementCache): void {
-  for (const [id, ref] of cache.entries) {
+  for (const [id, ref] of Object.entries(cache.entries)) {
     const el = ref.deref();
     if (!el || (isWindow(el) && el.closed)) {
-      cache.entries.delete(id);
+      removeEntry(cache, id);
     }
   }
   // Doubling keeps the cost per addition constant
-  cache.sweepAt = Math.max(SWEEP_THRESHOLD, cache.entries.size * 2);
+  cache.sweepAt = Math.max(SWEEP_THRESHOLD, cache.size * 2);
 }
