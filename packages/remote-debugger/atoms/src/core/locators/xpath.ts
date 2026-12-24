@@ -1,3 +1,4 @@
+import {ArrayMap} from '../array-map.js';
 import {getOwnerDocument} from '../dom-core.js';
 import {BotError, ErrorCode} from '../error.js';
 
@@ -58,7 +59,7 @@ function evaluateXPath(node: Document | Element, path: string, resultType: XPath
     // Build a resolver from the namespaces actually present in the document, rather than relying
     // on `doc.createNSResolver`, since it can't resolve a prefix that isn't declared anywhere the
     // resolver itself can see (e.g. an SVG namespace only declared on a descendant element).
-    const reversedNamespaces = new Map<string, string>();
+    const reversedNamespaces = new ArrayMap<string, string>();
     const allNodes = doc.getElementsByTagName('*');
     for (const n of allNodes) {
       const ns = n.namespaceURI;
@@ -71,8 +72,8 @@ function evaluateXPath(node: Document | Element, path: string, resultType: XPath
         reversedNamespaces.set(ns, prefix);
       }
     }
-    const namespaces = new Map<string, string>();
-    for (const [ns, prefix] of reversedNamespaces) {
+    const namespaces = new ArrayMap<string, string>();
+    for (const [ns, prefix] of reversedNamespaces.pairs) {
       namespaces.set(prefix, ns);
     }
     let resolver: XPathNSResolver = (prefix: string | null): string | null =>

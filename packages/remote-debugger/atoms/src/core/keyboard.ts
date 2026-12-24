@@ -1,3 +1,4 @@
+import {ArrayMap} from './array-map.js';
 import {Device, Modifier, findAncestorForm, isFormSubmitElement, type ModifiersState} from './device.js';
 import {getActiveElement, isEditable, isElement, setElementValue} from './dom.js';
 import {BotError, ErrorCode} from './error.js';
@@ -21,7 +22,7 @@ export class Key {
   }
 }
 
-const CHAR_TO_KEY = new Map<string, {key: Key; shift: boolean}>();
+const CHAR_TO_KEY = new ArrayMap<string, {key: Key; shift: boolean}>();
 
 /** The set of keys known to this module. */
 export const Keys = {
@@ -169,7 +170,7 @@ export function keyFromChar(ch: string): {key: Key; shift: boolean} {
 /** Array of modifier keys. */
 export const MODIFIERS: Key[] = [Keys.ALT, Keys.CONTROL, Keys.META, Keys.SHIFT];
 
-const KEY_CODE_TO_MODIFIER = new Map<number, Modifier>([
+const KEY_CODE_TO_MODIFIER = new ArrayMap<number, Modifier>([
   [Keys.SHIFT.code as number, Modifier.SHIFT],
   [Keys.CONTROL.code as number, Modifier.CONTROL],
   [Keys.ALT.code as number, Modifier.ALT],
@@ -182,7 +183,7 @@ interface DomKeyInfo {
   key?: string;
 }
 
-const KEY_TO_DOM_INFO = new Map<Key, DomKeyInfo>([
+const KEY_TO_DOM_INFO = new ArrayMap<Key, DomKeyInfo>([
   [Keys.BACKSPACE, {code: 'Backspace', key: 'Backspace'}],
   [Keys.TAB, {code: 'Tab', key: 'Tab'}],
   [Keys.ENTER, {code: 'Enter', key: 'Enter'}],
@@ -301,7 +302,7 @@ export interface KeyboardState {
 export class Keyboard extends Device {
   private editable: boolean;
   private currentPos = 0;
-  private pressed = new Set<Key>();
+  private pressed: Key[] = [];
 
   constructor(state?: KeyboardState) {
     super();
@@ -318,7 +319,7 @@ export class Keyboard extends Device {
 
   /** Whether the key is currently pressed. */
   isPressed(key: Key): boolean {
-    return this.pressed.has(key);
+    return this.pressed.includes(key);
   }
 
   /** Sets the modifier state if the given key is a modifier; always updates the pressed set. */
@@ -328,10 +329,10 @@ export class Keyboard extends Device {
       this.modifiersState.setPressed(modifier, isPressed);
     }
 
-    if (isPressed) {
-      this.pressed.add(key);
-    } else {
-      this.pressed.delete(key);
+    if (!isPressed) {
+      this.pressed = this.pressed.filter((pressed) => pressed !== key);
+    } else if (!this.isPressed(key)) {
+      this.pressed.push(key);
     }
   }
 

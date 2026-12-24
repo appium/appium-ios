@@ -10,7 +10,7 @@ const PROPERTY_ALIASES: Record<string, string> = {
  * Used to determine whether to return a boolean value from `get`. Extracted from the WHATWG spec.
  * Must all be lower-case.
  */
-const BOOLEAN_PROPERTIES = new Set([
+const BOOLEAN_PROPERTIES = [
   'allowfullscreen',
   'allowpaymentrequest',
   'allowusermedia',
@@ -57,7 +57,7 @@ const BOOLEAN_PROPERTIES = new Set([
   'truespeed',
   'typemustmatch',
   'willvalidate',
-]);
+];
 
 /**
  * Gets the value of the given property or attribute. For a boolean property, returns null when
@@ -106,7 +106,7 @@ export function get(element: Element, attribute: string): string | null {
   }
 
   const propName = PROPERTY_ALIASES[attribute] || attribute;
-  if (BOOLEAN_PROPERTIES.has(name)) {
+  if (BOOLEAN_PROPERTIES.includes(name)) {
     value = getAttribute(element, attribute) !== null || getProperty(element, propName);
     return value ? 'true' : null;
   }

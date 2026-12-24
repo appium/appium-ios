@@ -21,6 +21,18 @@ describe('lib/atoms', function () {
     });
   });
 
+  describe('compiled atoms', function () {
+    it('do not use the Map and Set of the page, which it may declare itself', async function () {
+      const root = path.resolve(getModuleRoot(), 'atoms');
+      for (const name of await fs.readdir(root, {recursive: true})) {
+        if (name.endsWith('.js') && !name.startsWith('src')) {
+          const source = await fs.readFile(path.resolve(root, name), 'utf8');
+          assert.doesNotMatch(source, /\bnew (Map|Set)\b/, name);
+        }
+      }
+    });
+  });
+
   describe('getAtom', function () {
     it('loads a real compiled atom as a non-empty Buffer', async function () {
       const atom = await getAtom('click');
