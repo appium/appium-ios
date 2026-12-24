@@ -252,10 +252,17 @@ describe('AutomationSession', function () {
             taps.push(opts.steps);
             onTap(taps.length);
           }
+          if (command === 'Automation.cancelInteractionSequence') {
+            // its failure must not hide the reason of the tap's one
+            throw new Error('NotImplemented');
+          }
           return undefined;
         });
         return () => taps;
       }
+
+      const cancellations = () =>
+        rpcClient.send.getCalls().filter((call) => call.args[0] === 'Automation.cancelInteractionSequence').length;
 
       it('should be resent as is until WebKit accepts it', async function () {
         const taps = stubTaps((attempt) => {
@@ -268,15 +275,17 @@ describe('AutomationSession', function () {
 
         assert.strictEqual(taps().length, 3);
         assert.deepStrictEqual(taps()[2], taps()[0]);
+        assert.strictEqual(cancellations(), 0);
       });
 
-      it('should fail if WebKit keeps rejecting it', async function () {
+      it('should fail and reset the input state if WebKit keeps rejecting it', async function () {
         const taps = stubTaps(() => {
           throw outOfBounds();
         });
 
         await assert.rejects(automationSession.click(el), errors.MoveTargetOutOfBoundsError);
         assert.ok(taps().length > 1);
+        assert.strictEqual(cancellations(), 1);
       });
 
       it('should not be resent after another error', async function () {

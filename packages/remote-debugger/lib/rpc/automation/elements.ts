@@ -172,24 +172,30 @@ export async function elementScreenshot(this: AutomationSession, el: AutomationE
  * Resending is safe: WebKit skips what it has dispatched, so a rejected lift gets completed.
  */
 async function tap(this: AutomationSession, center: {x: number; y: number}): Promise<void> {
-  await waitForCondition(
-    async () => {
-      try {
-        await dispatchTap.call(this, center);
-        return true;
-      } catch (err) {
-        if (err instanceof errors.MoveTargetOutOfBoundsError) {
-          return false;
+  try {
+    await waitForCondition(
+      async () => {
+        try {
+          await dispatchTap.call(this, center);
+          return true;
+        } catch (err) {
+          if (err instanceof errors.MoveTargetOutOfBoundsError) {
+            return false;
+          }
+          throw err;
         }
-        throw err;
-      }
-    },
-    {
-      waitMs: TAP_RETRY_TIMEOUT_MS,
-      intervalMs: TAP_RETRY_INTERVAL_MS,
-      error: new errors.MoveTargetOutOfBoundsError(`Cannot tap at (${center.x}, ${center.y}), outside of the page`),
-    },
-  );
+      },
+      {
+        waitMs: TAP_RETRY_TIMEOUT_MS,
+        intervalMs: TAP_RETRY_INTERVAL_MS,
+        error: new errors.MoveTargetOutOfBoundsError(`Cannot tap at (${center.x}, ${center.y}), outside of the page`),
+      },
+    );
+  } catch (err) {
+    // a failed lift leaves the finger down, so the next tap at this point would only lift it
+    await this.cancelInteractionSequence().catch(() => {});
+    throw err;
+  }
 }
 
 async function dispatchTap(this: AutomationSession, {x, y}: {x: number; y: number}): Promise<void> {
