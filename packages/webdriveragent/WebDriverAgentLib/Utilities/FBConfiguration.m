@@ -33,6 +33,7 @@ static NSString *const controllerClassName = @"TIPreferencesController";
 static NSString *const FBKeyboardAutocorrectionKey = @"KeyboardAutocorrection";
 static NSString *const FBKeyboardPredictionKey = @"KeyboardPrediction";
 static NSString *const axSettingsClassName = @"AXSettings";
+static NSString *const FBDisableSpindumpKey = @"XCTDisableSpindump";
 
 @interface FBConfiguration ()
 
@@ -363,6 +364,7 @@ static NSString *const axSettingsClassName = @"AXSettings";
   self.autoClickAlertSelector = @"";
   self.waitForIdleTimeout = 10.;
   self.animationCoolOffTimeout = 2.;
+  self.disableSpindumps = NO;
   self.accessibilityDeadline = 0.;
   self.excludeNonModalElements = NO;
   // 50 should be enough for the majority of the cases. The performance is acceptable for values up to 100.
@@ -375,6 +377,21 @@ static NSString *const axSettingsClassName = @"AXSettings";
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
   self.screenshotOrientationStorage = UIInterfaceOrientationUnknown;
 #endif
+}
+
+- (void)setDisableSpindumps:(BOOL)disableSpindumps
+{
+  if (disableSpindumps) {
+    [[NSUserDefaults standardUserDefaults] setBool:YES forKey:FBDisableSpindumpKey];
+  } else {
+    // Storing NO would override a value set for the whole simulator
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:FBDisableSpindumpKey];
+  }
+}
+
+- (BOOL)disableSpindumps
+{
+  return [[NSUserDefaults standardUserDefaults] boolForKey:FBDisableSpindumpKey];
 }
 
 - (void)setReduceMotionEnabled:(BOOL)isEnabled

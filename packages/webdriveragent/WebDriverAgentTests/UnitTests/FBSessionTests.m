@@ -522,6 +522,25 @@ static id (^FBSystemApplicationLookup)(void);
   [configuration resetSessionSettings];
 }
 
+- (void)testDisableSpindumpsSetting
+{
+  NSString *key = FB_SETTING_DISABLE_SPINDUMPS;
+  NSString *defaultsKey = @"XCTDisableSpindump";
+  NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+  FBConfiguration *configuration = FBConfiguration.sharedInstance;
+  [configuration resetSessionSettings];
+  XCTSkipIf(nil != [defaults objectForKey:defaultsKey], @"%@ is set for the whole simulator", defaultsKey);
+  XCTAssertEqualObjects([FBSettingsHandler currentSettingsForSession:self.session][key], @NO);
+  XCTAssertNil([FBSettingsHandler applySettings:@{key: @YES} toSession:self.session]);
+  XCTAssertTrue([defaults boolForKey:defaultsKey]);
+  XCTAssertEqualObjects([FBSettingsHandler currentSettingsForSession:self.session][key], @YES);
+  XCTAssertNil([FBSettingsHandler applySettings:@{key: @NO} toSession:self.session]);
+  XCTAssertNil([defaults objectForKey:defaultsKey]);
+  XCTAssertNil([FBSettingsHandler applySettings:@{key: @YES} toSession:self.session]);
+  [configuration resetSessionSettings];
+  XCTAssertNil([defaults objectForKey:defaultsKey]);
+}
+
 - (void)testSheetFilterAcrossMonitorPolls
 {
   FBAlertsMonitor *monitor = [self alertMonitor];

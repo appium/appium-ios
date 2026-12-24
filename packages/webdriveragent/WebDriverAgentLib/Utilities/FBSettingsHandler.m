@@ -185,6 +185,10 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
       FBConfiguration.sharedInstance.animationCoolOffTimeout = [value doubleValue];
       return nil;
     };
+    map[FB_SETTING_DISABLE_SPINDUMPS] = ^FBCommandStatus *(FBSession *session, id value) {
+      FBConfiguration.sharedInstance.disableSpindumps = [value boolValue];
+      return nil;
+    };
     map[FB_SETTING_ACCESSIBILITY_DEADLINE] = ^FBCommandStatus *(FBSession *session, id value) {
       FBConfiguration.sharedInstance.accessibilityDeadline = [value doubleValue];
       return nil;
@@ -344,6 +348,9 @@ static NSSet<NSString *> *FBNilClearableSettingKeys(void)
     };
     map[FB_SETTING_ANIMATION_COOL_OFF_TIMEOUT] = ^id(FBSession *session) {
       return @(FBConfiguration.sharedInstance.animationCoolOffTimeout);
+    };
+    map[FB_SETTING_DISABLE_SPINDUMPS] = ^id(FBSession *session) {
+      return @(FBConfiguration.sharedInstance.disableSpindumps);
     };
     map[FB_SETTING_ACCESSIBILITY_DEADLINE] = ^id(FBSession *session) {
       return @(FBConfiguration.sharedInstance.accessibilityDeadline);

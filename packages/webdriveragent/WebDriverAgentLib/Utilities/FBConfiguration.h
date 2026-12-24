@@ -266,6 +266,15 @@ typedef NS_ENUM(NSInteger, FBElementsCacheOverflowPolicy) {
 @property (atomic, assign) NSTimeInterval animationCoolOffTimeout;
 
 /**
+ * Whether to stop XCTest from taking a spindump when the application under test
+ * does not become idle in time. WDA is blocked until the spindump finishes.
+ * WDA manages the XCTDisableSpindump user default in its own domain, and clears
+ * any existing value there on startup and at the start of each session.
+ * Defaults to NO.
+ */
+@property (atomic, assign) BOOL disableSpindumps;
+
+/**
  * Maximum time to wait for the frontmost application to confirm its main run loop
  * is responsive before an accessibility snapshot request (element attribute
  * lookups, active app detection, etc). XCTest has no bounded timeout of its own

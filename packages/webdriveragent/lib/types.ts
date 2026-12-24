@@ -57,6 +57,7 @@ export interface WDASettings {
   screenshotOrientation?: 'auto' | 'portrait' | 'portraitUpsideDown' | 'landscapeRight' | 'landscapeLeft';
   waitForIdleTimeout?: number;
   animationCoolOffTimeout?: number;
+  disableSpindumps?: boolean;
   maxTypingFrequency?: number;
   useClearTextShortcut?: boolean;
   verifyClearText?: boolean;
