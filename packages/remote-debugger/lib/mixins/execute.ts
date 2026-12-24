@@ -6,7 +6,13 @@ import {getScriptForAtom} from '../atoms.js';
 import type {AtomName} from '../atoms.js';
 import type {RemoteDebugger} from '../remote-debugger.js';
 import type {AppIdKey, PageIdKey, ScriptExecutionOptions, ExecuteAtomOptions} from '../types.js';
-import {checkParams, simpleStringify, convertJavascriptEvaluationResult, RESPONSE_LOG_LENGTH} from '../utils/index.js';
+import {
+  checkParams,
+  simpleStringify,
+  convertJavascriptEvaluationResult,
+  runInBackground,
+  RESPONSE_LOG_LENGTH,
+} from '../utils/index.js';
 import {
   getAppIdKey,
   getPageIdKey,
@@ -108,14 +114,19 @@ export async function executeAtomAsync<R = any>(
   // first create a Promise on the page, saving the resolve/reject functions
   // as properties
   const promiseName = `appiumAsyncExecutePromise${util.uuidV4().replace(/-/g, '')}`;
-  const script = `var res, rej;
-    window.${promiseName} = new Promise(function (resolve, reject) {
+  // the IIFE keeps the resolvers, which reference the promise, out of the page globals
+  const script = `(function () {
+    var res, rej;
+    var promise = new Promise(function (resolve, reject) {
       res = resolve;
       rej = reject;
     });
-    window.${promiseName}.resolve = res;
-    window.${promiseName}.reject = rej;
-    window.${promiseName};`;
+    promise.resolve = res;
+    promise.reject = rej;
+    window.${promiseName} = promise;
+    return promise;
+  })();`;
+  const keys = {appIdKey: getAppIdKey(this), pageIdKey: getPageIdKey(this)} as PageKeys;
   const obj = await evaluate('Runtime.evaluate', {
     expression: script,
   });
@@ -126,17 +137,15 @@ export async function executeAtomAsync<R = any>(
       window.${promiseName}.resolve(res);
       window.${promiseName}Value = res;
     }`;
-  await this.execute(await getScriptForAtom(atom, args, frames, asyncCallBack));
 
   // wait for the promise to be resolved
   let res: any;
-  const subcommandTimeout = 1000; // timeout on individual commands
   try {
+    await this.execute(await getScriptForAtom(atom, args, frames, asyncCallBack));
     res = await evaluate('Runtime.awaitPromise', {
       promiseObjectId,
       returnByValue: true,
       generatePreview: true,
-      saveResult: true,
     });
   } catch (err: any) {
     if (!err.message.includes(`'Runtime.awaitPromise' was not found`)) {
@@ -172,13 +181,13 @@ export async function executeAtomAsync<R = any>(
     });
   } finally {
     try {
-      // try to get rid of the promise
-      await this.executeAtom(
-        'execute_script',
-        [`delete window.${promiseName};`, [null, null], subcommandTimeout],
-        frames,
-      );
+      // both live on the top window, whatever `frames` is
+      await evaluate('Runtime.evaluate', {
+        expression: `delete window.${promiseName};delete window.${promiseName}Value;`,
+        returnByValue: true,
+      });
     } catch {}
+    releaseRemoteObject(this, promiseObjectId, keys);
   }
   return convertJavascriptEvaluationResult(res) as R;
 }
@@ -263,6 +272,14 @@ export async function callFunction<R = any>(
   return convertJavascriptEvaluationResult(res) as R;
 }
 
+/** Drops the inspector's reference to a page object. Not awaited: a busy page may not answer. */
+function releaseRemoteObject(rd: RemoteDebugger, objectId: string, keys: PageKeys): void {
+  runInBackground(
+    (async () => await rd.requireRpcClient(true).send('Runtime.releaseObject', {objectId, ...keys}))(),
+    (e: Error) => rd.log.debug(`Could not release the remote object '${objectId}': ${e.message}`),
+  );
+}
+
 /** Keep the compatibility policy narrower than arbitrary JavaScript or special-key input. */
 function isGestureInteraction(atom: AtomName, args: any[]): boolean {
   if (atom === 'click' || atom === 'clear' || atom === 'submit') {
@@ -323,7 +340,14 @@ class ScriptPromiseExecutor {
     );
     const res = await this.evaluate(atomScript);
     const promiseObjectId = res?.result?.objectId;
-    return promiseObjectId ? await this.awaitPromise(promiseObjectId) : convertJavascriptEvaluationResult(res);
+    if (!promiseObjectId) {
+      return convertJavascriptEvaluationResult(res);
+    }
+    try {
+      return await this.awaitPromise(promiseObjectId);
+    } finally {
+      releaseRemoteObject(this.rd, promiseObjectId, this.keys);
+    }
   }
 
   /** `Runtime.evaluate` of the atom; the gesture is for the script only. Returns the raw result. */

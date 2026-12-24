@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import {afterEach, beforeEach, describe, it} from 'node:test';
 
 import {errors} from '@appium/base-driver';
+import {JSDOM} from 'jsdom';
 import sinon from 'sinon';
 
+import {getScriptForAtom} from '../../../lib/atoms.js';
 import type {ExecuteAtomOptions, RemoteDebuggerOptions} from '../../../lib/index.js';
 import {executeAtom, executeAtomAsync, callFunction, execute} from '../../../lib/mixins/execute.js';
 import {RemoteDebugger} from '../../../lib/remote-debugger.js';
@@ -60,7 +62,6 @@ describe('execute', function () {
       it('waits for a promise that the script returns with Runtime.awaitPromise', async function () {
         const {ctx, send} = makeCtx(promiseObject, JSON.stringify({status: 0, value: 5}));
         assert.strictEqual(await executeAtom.call(ctx, 'execute_script', ['return Promise.resolve(5);', []]), 5);
-        assert.strictEqual(send.callCount, 2);
         const [method, opts] = send.secondCall.args;
         assert.strictEqual(method, 'Runtime.awaitPromise');
         assert.strictEqual(opts.promiseObjectId, 'promise-1');
@@ -68,6 +69,20 @@ describe('execute', function () {
         assert.strictEqual(opts.appIdKey, 'appId');
         assert.strictEqual(opts.pageIdKey, 'pageId');
       });
+
+      for (const [outcome, response] of [
+        ['settles', JSON.stringify({status: 0, value: 5})],
+        ['fails', undefined],
+      ] as const) {
+        it(`releases the promise object after the wait ${outcome}`, async function () {
+          const {ctx, send} = makeCtx(promiseObject, response);
+          await executeAtom.call(ctx, 'execute_script', ['return Promise.resolve(5);', []]).catch(() => {});
+          assert.strictEqual(send.callCount, 3);
+          const [method, opts] = send.thirdCall.args;
+          assert.strictEqual(method, 'Runtime.releaseObject');
+          assert.deepStrictEqual(opts, {objectId: 'promise-1', appIdKey: 'appId', pageIdKey: 'pageId'});
+        });
+      }
 
       it('waits for the promise on the page that created it', async function () {
         const {ctx, send} = makeCtx(promiseObject, JSON.stringify({status: 0, value: 5}));
@@ -228,6 +243,67 @@ describe('execute', function () {
     });
   });
   describe('.executeAtomAsync', function () {
+    /** A debugger that evaluates the commands in a real window. */
+    function makePageContext() {
+      const {window} = new JSDOM('<iframe></iframe>', {runScripts: 'outside-only'});
+      const objects = new Map<string, any>();
+      const sent: any[] = [];
+      const send = async (method: string, opts: any) => {
+        sent.push({method, ...opts});
+        if (method === 'Runtime.evaluate') {
+          const value = window.eval(opts.expression);
+          if (opts.returnByValue) {
+            // like the rpc client, never `undefined`
+            return value ?? {};
+          }
+          const objectId = `object-${objects.size}`;
+          objects.set(objectId, value);
+          return {result: {objectId}};
+        }
+        if (method === 'Runtime.awaitPromise') {
+          return await objects.get(opts.promiseObjectId);
+        }
+        objects.delete(opts.objectId);
+      };
+      const ctx: any = {
+        _appIdKey: 'appId',
+        _pageIdKey: 'pageId',
+        log: {debug: () => {}},
+        execute,
+        requireRpcClient: () => ({send, waitForPage: async () => {}}),
+      };
+      return {ctx, window, objects, sent};
+    }
+    const asyncScript = ['arguments[arguments.length - 1](7);', [], 1000];
+
+    for (const inFrame of [false, true]) {
+      it(`leaves nothing on the page or in the inspector${inFrame ? ' with a frame' : ''}`, async function () {
+        const {ctx, window, objects, sent} = makePageContext();
+        const frames: string[] = [];
+        if (inFrame) {
+          const script = 'return document.querySelector("iframe").contentWindow;';
+          const res: any = window.eval(await getScriptForAtom('execute_script', [script, []]));
+          frames.push(res.value.WINDOW);
+        }
+        const globals = Object.keys(window);
+        assert.strictEqual(await executeAtomAsync.call(ctx, 'execute_async_script', asyncScript, frames), 7);
+        assert.deepStrictEqual(Object.keys(window), globals);
+        assert.strictEqual(objects.size, 0);
+        assert.ok(sent.every(({saveResult}) => !saveResult));
+      });
+    }
+
+    it('cleans up if the atom cannot be executed', async function () {
+      const {ctx, window, objects} = makePageContext();
+      const globals = Object.keys(window);
+      ctx.execute = async () => {
+        throw new Error('boom');
+      };
+      await assert.rejects(executeAtomAsync.call(ctx, 'execute_async_script', asyncScript), /boom/);
+      assert.deepStrictEqual(Object.keys(window), globals);
+      assert.strictEqual(objects.size, 0);
+    });
+
     it('calls rpcClient.send', async function () {
       const ctx: any = {
         _appIdKey: 'appId',
