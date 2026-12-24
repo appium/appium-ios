@@ -133,18 +133,24 @@ describe('external WDA proxy connections', function () {
     assert.equal(wda.acceptedConnections(), 20);
   });
 
-  it('lets the same session and sessionless proxies reconnect after quit', async function (t) {
+  it('lets released proxies reconnect without pooling idle connections after quit', async function (t) {
     const wda = await startFakeWda(t);
     const agent = wda.createAgent();
     await agent.launch('test');
     const {jwproxy, noSessionProxy} = agent;
     assert.ok(jwproxy && noSessionProxy);
+    await jwproxy.command('/status', 'GET');
+    await noSessionProxy.command('/status', 'GET');
+    await agent.quit();
+    assert.equal(await wda.openSockets(), 0);
+
+    const before = wda.acceptedConnections();
     for (let i = 0; i < 2; ++i) {
       assert.deepEqual(await jwproxy.command('/status', 'GET'), {ready: true});
       assert.deepEqual(await noSessionProxy.command('/status', 'GET'), {ready: true});
-      await agent.quit();
       assert.equal(await wda.openSockets(), 0);
     }
+    assert.equal(wda.acceptedConnections() - before, 4);
   });
 
   it('retires replaced proxies on a second launch and preserves pooling on the new ones', async function (t) {
@@ -204,17 +210,23 @@ describe('external WDA proxy connections', function () {
     const agent = wda.createAgent();
     await agent.launch('test');
     assert.ok(agent.jwproxy);
-    agent.jwproxy.httpAgent.maxSockets = 1;
+    const {httpAgent} = agent.jwproxy;
+    httpAgent.maxSockets = 1;
     const deletion = agent.jwproxy.command('/session/test', 'DELETE');
     const response = await promise;
     const queued = agent.jwproxy.command('/status', 'GET');
-    const queueLength = Object.values(agent.jwproxy.httpAgent.requests).flat().length;
-    const quitting = agent.quit();
-    response.end(JSON.stringify({value: null}));
-    assert.equal(await deletion, null);
-    assert.deepEqual(await queued, {ready: true});
-    await quitting;
-    assert.equal(queueLength, 1);
+
+    async function quitOnceQueued() {
+      try {
+        await t.waitFor(() => assert.equal(Object.values(httpAgent.requests).flat().length, 1));
+        await agent.quit();
+      } finally {
+        response.end(JSON.stringify({value: null}));
+      }
+    }
+    const [deleted, status] = await Promise.all([deletion, queued, quitOnceQueued()]);
+    assert.equal(deleted, null);
+    assert.deepEqual(status, {ready: true});
     assert.equal(wda.acceptedConnections(), 2);
     assert.equal(await wda.openSockets(), 0);
   });
