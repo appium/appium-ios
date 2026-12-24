@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.6.2](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.6.1...appium-webdriveragent@17.6.2) (2026-12-24)
+
+### Bug Fixes
+
+* **webdriveragent:** release proxy connections after status checks and quit ([#337](https://github.com/appium/appium-ios/issues/337)) ([019f891](https://github.com/appium/appium-ios/commit/019f891a8e8eb5f9153eb15678ef065ffcad77f9))
+
+
 ## [17.6.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.6.0...appium-webdriveragent@17.6.1) (2026-12-23)
 
 ### Bug Fixes
