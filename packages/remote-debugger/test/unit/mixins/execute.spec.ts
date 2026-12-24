@@ -82,6 +82,7 @@ describe('execute', function () {
           const [method, opts] = send.thirdCall.args;
           assert.strictEqual(method, 'Runtime.releaseObject');
           assert.deepStrictEqual(opts, {objectId: 'promise-1', appIdKey: 'appId', pageIdKey: 'pageId'});
+          assert.ok(send.thirdCall.args[3] instanceof AbortSignal);
         });
       }
 
@@ -293,6 +294,18 @@ describe('execute', function () {
         assert.ok(sent.every(({saveResult}) => !saveResult));
       });
     }
+
+    it('bounds the wait for the cleanup commands only', async function () {
+      const {ctx, rpcClient} = makePageContext();
+      const sendSpy = sinon.spy(rpcClient, 'send');
+      await executeAtomAsync.call(ctx, 'execute_async_script', asyncScript);
+      const bounded = sendSpy.getCalls().filter(({args}) => (args as any[])[3] instanceof AbortSignal);
+      assert.deepStrictEqual(
+        bounded.map(({args}) => args[0]),
+        ['Runtime.evaluate', 'Runtime.releaseObject'],
+      );
+      assert.match(bounded[0].args[1].expression, /^delete window\./);
+    });
 
     it('sends every command to the page selected at the start', async function () {
       const {ctx, window, rpcClient, sent} = makePageContext();

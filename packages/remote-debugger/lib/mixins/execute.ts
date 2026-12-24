@@ -200,7 +200,11 @@ async function evaluateOnPage(
 /** Drops the inspector's reference to a page object. Not awaited: a busy page may not answer. */
 function releaseRemoteObject(rd: RemoteDebugger, objectId: string, keys: PageKeys): void {
   runInBackground(
-    (async () => await rd.requireRpcClient(true).send('Runtime.releaseObject', {objectId, ...keys}))(),
+    (async () =>
+      await rd
+        .requireRpcClient(true)
+        // the abort drops the reply listeners of a command that is never answered
+        .send('Runtime.releaseObject', {objectId, ...keys}, true, AbortSignal.timeout(RPC_RESPONSE_TIMEOUT_MS)))(),
     (e: Error) => rd.log.debug(`Could not release the remote object '${objectId}': ${e.message}`),
   );
 }
@@ -357,8 +361,10 @@ class AsyncAtomExecutor {
     }
   }
 
-  private async send(method: string, opts: StringRecord): Promise<any> {
-    return await this.rd.requireRpcClient(true).send(method, {returnByValue: false, ...this.keys, ...opts});
+  private async send(method: string, opts: StringRecord, signal?: AbortSignal): Promise<any> {
+    return await this.rd
+      .requireRpcClient(true)
+      .send(method, {returnByValue: false, ...this.keys, ...opts}, true, signal);
   }
 
   /** Creates the promise, with its resolvers, on the page. Gives its object id. */
@@ -423,10 +429,11 @@ class AsyncAtomExecutor {
   /** Not awaited: a busy or closed page may not answer. */
   private disposePagePromise(promiseObjectId: string): void {
     runInBackground(
-      this.send('Runtime.evaluate', {
-        expression: `delete window.${this.promiseName};delete window.${this.promiseName}Value;`,
-        returnByValue: true,
-      }),
+      this.send(
+        'Runtime.evaluate',
+        {expression: `delete window.${this.promiseName};delete window.${this.promiseName}Value;`, returnByValue: true},
+        AbortSignal.timeout(RPC_RESPONSE_TIMEOUT_MS),
+      ),
       (e: Error) => this.rd.log.debug(`Could not delete '${this.promiseName}': ${e.message}`),
     );
     releaseRemoteObject(this.rd, promiseObjectId, this.keys);
