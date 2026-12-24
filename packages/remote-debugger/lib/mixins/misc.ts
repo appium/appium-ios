@@ -99,18 +99,17 @@ export async function isJavascriptExecutionBlocked(this: RemoteDebugger, timeout
  *
  * @param timeoutMs - Maximum time in milliseconds to wait for garbage collection
  *                    to complete. Defaults to GARBAGE_COLLECT_TIMEOUT_MS (5000ms).
+ * @param pageKeys - The page to collect on. Defaults to the selected one.
  */
 export async function garbageCollect(
   this: RemoteDebugger,
   timeoutMs: number = GARBAGE_COLLECT_TIMEOUT_MS,
+  pageKeys = {appIdKey: getAppIdKey(this), pageIdKey: getPageIdKey(this)},
 ): Promise<void> {
   this.log.debug(`Garbage collecting with ${timeoutMs}ms timeout`);
 
   try {
-    checkParams({
-      appIdKey: getAppIdKey(this),
-      pageIdKey: getPageIdKey(this),
-    });
+    checkParams(pageKeys);
   } catch {
     this.log.debug(`Unable to collect garbage at this time`);
     return;
@@ -118,10 +117,7 @@ export async function garbageCollect(
 
   try {
     await withTimeout(
-      this.requireRpcClient().send('Heap.gc', {
-        appIdKey: getAppIdKey(this),
-        pageIdKey: getPageIdKey(this),
-      }),
+      this.requireRpcClient().send('Heap.gc', pageKeys),
       timeoutMs,
       new TimeoutError(`Operation timed out after ${timeoutMs}ms`),
     );

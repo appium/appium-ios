@@ -8,6 +8,7 @@ import sinon from 'sinon';
 import {getScriptForAtom} from '../../../lib/atoms.js';
 import type {ExecuteAtomOptions, RemoteDebuggerOptions} from '../../../lib/index.js';
 import {executeAtom, executeAtomAsync, callFunction, execute} from '../../../lib/mixins/execute.js';
+import {garbageCollect} from '../../../lib/mixins/misc.js';
 import {RemoteDebugger} from '../../../lib/remote-debugger.js';
 import {RemoteMessages} from '../../../lib/rpc/remote-messages.js';
 
@@ -295,6 +296,7 @@ describe('execute', function () {
 
     it('sends every command to the page selected at the start', async function () {
       const {ctx, window, rpcClient, sent} = makePageContext();
+      Object.assign(ctx, {_garbageCollectOnExecute: true, garbageCollect});
       const globals = Object.keys(window);
       const {send} = rpcClient;
       rpcClient.send = async (method, opts) => {
@@ -307,7 +309,8 @@ describe('execute', function () {
         sent.map(({pageIdKey}) => pageIdKey),
         sent.map(() => 'pageId'),
       );
-      assert.strictEqual(sent.length, 5);
+      assert.strictEqual(sent.length, 6);
+      assert.ok(sent.some(({method}) => method === 'Heap.gc'));
       assert.deepStrictEqual(Object.keys(window), globals);
     });
 

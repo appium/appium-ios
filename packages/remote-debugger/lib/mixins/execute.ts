@@ -189,7 +189,7 @@ async function evaluateOnPage(
   opts: {emulateUserGesture: boolean; returnByValue: boolean},
 ): Promise<any> {
   if (getGarbageCollectOnExecute(rd)) {
-    await rd.garbageCollect();
+    await rd.garbageCollect(undefined, keys);
   }
   const rpcClient = rd.requireRpcClient(true);
   await rpcClient.waitForPage(keys.appIdKey, keys.pageIdKey);
