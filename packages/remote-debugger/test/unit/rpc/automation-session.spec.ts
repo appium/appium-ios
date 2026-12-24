@@ -235,6 +235,60 @@ describe('AutomationSession', function () {
       assert.ok(rpcClient.send.getCalls().some((call) => call.args[0] === 'Automation.performInteractionSequence'));
     });
 
+    describe('a rejected tap', function () {
+      const el = {ELEMENT: 'node-1', 'element-6066-11e4-a52e-4f735466cecf': 'node-1'};
+      const outOfBounds = () => new Error("Remote debugger error with code '-32000': TargetOutOfBounds");
+
+      function stubTaps(onTap: (attempt: number) => void): () => any[] {
+        const taps: any[] = [];
+        rpcClient.send.callsFake(async (command: string, opts: any) => {
+          if (command === 'Automation.evaluateJavaScriptFunction') {
+            return {result: JSON.stringify('div')};
+          }
+          if (command === 'Automation.computeElementLayout') {
+            return {rect: {origin: {x: 1, y: 2}, size: {width: 10, height: 20}}, inViewCenterPoint: {x: 6, y: 12}};
+          }
+          if (command === 'Automation.performInteractionSequence') {
+            taps.push(opts.steps);
+            onTap(taps.length);
+          }
+          return undefined;
+        });
+        return () => taps;
+      }
+
+      it('should be resent as is until WebKit accepts it', async function () {
+        const taps = stubTaps((attempt) => {
+          if (attempt < 3) {
+            throw outOfBounds();
+          }
+        });
+
+        await automationSession.click(el);
+
+        assert.strictEqual(taps().length, 3);
+        assert.deepStrictEqual(taps()[2], taps()[0]);
+      });
+
+      it('should fail if WebKit keeps rejecting it', async function () {
+        const taps = stubTaps(() => {
+          throw outOfBounds();
+        });
+
+        await assert.rejects(automationSession.click(el), errors.MoveTargetOutOfBoundsError);
+        assert.ok(taps().length > 1);
+      });
+
+      it('should not be resent after another error', async function () {
+        const taps = stubTaps(() => {
+          throw new Error('NotImplemented');
+        });
+
+        await assert.rejects(automationSession.click(el), errors.NotImplementedError);
+        assert.strictEqual(taps().length, 1);
+      });
+    });
+
     it('should throw when the element is obscured', async function () {
       const el = {ELEMENT: 'node-1', 'element-6066-11e4-a52e-4f735466cecf': 'node-1'};
       rpcClient.send.callsFake(async (command: string) => {
