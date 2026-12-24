@@ -13,6 +13,16 @@
 #import "XCUIElement+FBCaching.h"
 #import "XCUIElement+FBUtilities.h"
 
+@interface FBThrowingSnapshotElementDouble : XCUIElementDouble
+@end
+
+@implementation FBThrowingSnapshotElementDouble
+- (id _Nonnull)fb_standardSnapshot
+{
+  @throw [NSException exceptionWithName:NSInternalInconsistencyException reason:@"boom" userInfo:nil];
+}
+@end
+
 @interface FBElementCacheTests : XCTestCase
 @property (nonatomic, strong) FBElementCache *cache;
 @end
@@ -217,6 +227,17 @@
   [self.cache elementForUUID:doubles[0].wdUID];
   [self.cache releaseResolvedSnapshots];
   XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)2);
+}
+
+- (void)testReleasingSnapshotsCoversElementsWhoseStalenessCheckThrows
+{
+  FBThrowingSnapshotElementDouble *element = FBThrowingSnapshotElementDouble.new;
+  element.wdUID = @"throwing";
+  [self.cache storeElement:(XCUIElement *)element];
+  [self.cache releaseResolvedSnapshots];
+  XCTAssertThrows([self.cache elementForUUID:element.wdUID checkStaleness:YES]);
+  [self.cache releaseResolvedSnapshots];
+  XCTAssertEqual(element.releasedSnapshotsCount, (NSUInteger)2);
 }
 
 - (void)testTrackingDoesNotKeepEvictedElementsAlive

@@ -171,6 +171,8 @@ const int ELEMENT_CACHE_SIZE = 1024;
     @try {
       [element fb_standardSnapshot];
     } @catch (NSException *exception) {
+      // A failed check may still leave a snapshot on the query
+      [self trackElement:element];
       //  if the snapshot method threw FBStaleElementException (implying the element is stale) we need to explicitly remove it from the cache, PR: https://github.com/appium/WebDriverAgent/pull/985
       if ([exception.name isEqualToString:FBStaleElementException]) {
         // AX identity may change with the element state, so retry by uid before giving up
