@@ -14,9 +14,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // This constant defines the size of the element cache, which puts an upper limit
 // on the amount of elements which can be stored in the cache.
-// Based on the data in https://github.com/facebook/WebDriverAgent/pull/896, each
-// element consumes about 100KB of memory; so 1024 elements would consume 100 MB of
-// memory.
+// A cached element is small, but resolving it makes its query keep the whole
+// application tree. See releaseResolvedSnapshots.
 extern const int ELEMENT_CACHE_SIZE;
 
 @interface FBElementCache : NSObject
@@ -66,6 +65,13 @@ extern const int ELEMENT_CACHE_SIZE;
  @throws FBInvalidArgumentException if uuid is nil
  */
 - (XCUIElement *)elementForUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness;
+
+/**
+ Drops the application trees kept by the elements stored or resolved since the last call.
+ A tree is only valid for the command that resolved the element, so call it when the command ends.
+ The elements stay cached and usable, they take a new snapshot when needed.
+ */
+- (void)releaseResolvedSnapshots;
 
 /**
  Returns the cached element with the current modal policy applied to descendant searches.

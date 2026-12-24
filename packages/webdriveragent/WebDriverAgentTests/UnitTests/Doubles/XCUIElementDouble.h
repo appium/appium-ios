@@ -42,6 +42,7 @@
 @property (nonatomic, strong, readwrite, nullable) NSString *wdCustomActions;
 
 - (void)resolve;
+- (void)fb_releaseSnapshots;
 - (id _Nonnull)fb_standardSnapshot;
 - (id _Nonnull)fb_customSnapshot;
 - (nullable id)query;
@@ -49,6 +50,7 @@
 
 // Checks
 @property (nonatomic, assign, readonly) BOOL didResolve;
+@property (nonatomic, assign, readonly) NSUInteger releasedSnapshotsCount;
 @property (nonatomic, copy, readonly, nonnull) NSArray<NSString *> *typedKeys;
 @property (nonatomic, assign, readonly) NSUInteger lastTypedModifierFlags;
 
