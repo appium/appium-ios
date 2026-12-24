@@ -133,14 +133,25 @@ describe('external WDA proxy connections', function () {
     assert.equal(wda.acceptedConnections(), 20);
   });
 
-  it('lets released proxies reconnect without pooling idle connections after quit', async function (t) {
-    const wda = await startFakeWda(t);
+  it('closes every idle socket in a pool and lets released proxies reconnect', async function (t) {
+    const {promise, resolve} = Promise.withResolvers<ServerResponse>();
+    const wda = await startFakeWda(t, resolve);
     const agent = wda.createAgent();
     await agent.launch('test');
     const {jwproxy, noSessionProxy} = agent;
     assert.ok(jwproxy && noSessionProxy);
-    await jwproxy.command('/status', 'GET');
-    await noSessionProxy.command('/status', 'GET');
+
+    // Hold DELETE so the status request needs a second socket in the same pool.
+    const deletion = jwproxy.command('/session/test', 'DELETE');
+    const response = await promise;
+    try {
+      await jwproxy.command('/status', 'GET');
+      await noSessionProxy.command('/status', 'GET');
+    } finally {
+      response.end(JSON.stringify({value: null}));
+    }
+    assert.equal(await deletion, null);
+    assert.equal(await wda.openSockets(), 3);
     await agent.quit();
     assert.equal(await wda.openSockets(), 0);
 
