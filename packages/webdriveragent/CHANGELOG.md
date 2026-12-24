@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.7.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.6.2...appium-webdriveragent@17.7.0) (2026-12-24)
+
+### Features
+
+* **webdriveragent:** add opt-in disableSpindumps setting ([#352](https://github.com/appium/appium-ios/issues/352)) ([2f600ab](https://github.com/appium/appium-ios/commit/2f600ab701496b7ea483b6951cb26af4a4a33d87))
+
+
 ## [17.6.2](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.6.1...appium-webdriveragent@17.6.2) (2026-12-24)
 
 ### Bug Fixes

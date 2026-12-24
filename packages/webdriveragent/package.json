@@ -1,6 +1,6 @@
 {
   "name": "appium-webdriveragent",
-  "version": "17.6.2",
+  "version": "17.7.0",
   "description": "Package bundling WebDriverAgent",
   "keywords": [
     "Appium",
