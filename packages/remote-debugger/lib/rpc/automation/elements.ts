@@ -47,12 +47,8 @@ export async function click(this: AutomationSession, el: AutomationElement): Pro
     return;
   }
   const layout = await computeLayout.call(this, el, true, 'Viewport');
-  if (layout.isObscured) {
-    throw new errors.ElementClickInterceptedError(
-      'Element is not clickable at its current position because it is obscured',
-    );
-  }
-  await tap.call(this, layout.center);
+  assertNotObscured(layout.isObscured);
+  await tap.call(this, el, layout.center);
 }
 
 /** Clears an editable element's value. */
@@ -167,14 +163,40 @@ export async function elementScreenshot(this: AutomationSession, el: AutomationE
   });
 }
 
+function assertNotObscured(isObscured: boolean): void {
+  if (isObscured) {
+    throw new errors.ElementClickInterceptedError(
+      'Element is not clickable at its current position because it is obscured',
+    );
+  }
+}
+
+/** A resent tap goes to the same point, so the element must still be there and uncovered. */
+async function assertStillTappable(
+  this: AutomationSession,
+  el: AutomationElement,
+  {x, y}: {x: number; y: number},
+): Promise<void> {
+  const {rect, isObscured} = await computeLayout.call(this, el, false, 'Viewport');
+  assertNotObscured(isObscured);
+  if (x < rect.x || x > rect.x + rect.width || y < rect.y || y > rect.y + rect.height) {
+    throw new errors.ElementNotInteractableError('The element has moved away from the tap point');
+  }
+}
+
 /**
  * iOS rejects touches until Safari knows the size of a new page, so retries the tap meanwhile.
  * Resending is safe: WebKit skips what it has dispatched, so a rejected lift gets completed.
  */
-async function tap(this: AutomationSession, center: {x: number; y: number}): Promise<void> {
+async function tap(this: AutomationSession, el: AutomationElement, center: {x: number; y: number}): Promise<void> {
+  let isRetry = false;
   try {
     await waitForCondition(
       async () => {
+        if (isRetry) {
+          await assertStillTappable.call(this, el, center);
+        }
+        isRetry = true;
         try {
           await dispatchTap.call(this, center);
           return true;

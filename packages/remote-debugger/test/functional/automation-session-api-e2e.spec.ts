@@ -76,6 +76,33 @@ describe('Automation session - per-API isolation', function () {
     });
   });
 
+  it('click does not resend a tap to what has covered the element meanwhile', async function () {
+    await withSession(async (session) => {
+      await session.navigate(fixture.freshUrl());
+      const checkbox = await session.findElement('css selector', '#checkbox');
+      assert.ok(checkbox);
+      const dispatch = session.performInteractionSequence;
+      let attempts = 0;
+      // reject the first tap, as WebKit does on a new page, and cover the target
+      session.performInteractionSequence = async (...args) => {
+        if (attempts++ > 0) {
+          return await dispatch.apply(session, args);
+        }
+        await session.executeScript(`
+          const overlay = document.body.appendChild(document.createElement('button'));
+          overlay.style.cssText = 'position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 999';
+          overlay.onclick = () => (window.overlayHit = true);
+        `);
+        throw new errors.MoveTargetOutOfBoundsError();
+      };
+
+      await assert.rejects(session.click(checkbox), errors.ElementClickInterceptedError);
+
+      assert.strictEqual(attempts, 1);
+      assert.strictEqual(await session.executeScript('return window.overlayHit === true'), false);
+    });
+  });
+
   it('sendKeys types into the element (via the type atom)', async function () {
     await withSession(async (session) => {
       await session.navigate(fixture.freshUrl());

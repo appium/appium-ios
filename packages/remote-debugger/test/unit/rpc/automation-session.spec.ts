@@ -239,14 +239,16 @@ describe('AutomationSession', function () {
       const el = {ELEMENT: 'node-1', 'element-6066-11e4-a52e-4f735466cecf': 'node-1'};
       const outOfBounds = () => new Error("Remote debugger error with code '-32000': TargetOutOfBounds");
 
-      function stubTaps(onTap: (attempt: number) => void): () => any[] {
+      const layout = {rect: {origin: {x: 1, y: 2}, size: {width: 10, height: 20}}, inViewCenterPoint: {x: 6, y: 12}};
+
+      function stubTaps(onTap: (attempt: number) => void, layoutAfterTap: () => object = () => layout): () => any[] {
         const taps: any[] = [];
         rpcClient.send.callsFake(async (command: string, opts: any) => {
           if (command === 'Automation.evaluateJavaScriptFunction') {
             return {result: JSON.stringify('div')};
           }
           if (command === 'Automation.computeElementLayout') {
-            return {rect: {origin: {x: 1, y: 2}, size: {width: 10, height: 20}}, inViewCenterPoint: {x: 6, y: 12}};
+            return taps.length ? layoutAfterTap() : layout;
           }
           if (command === 'Automation.performInteractionSequence') {
             taps.push(opts.steps);
@@ -287,6 +289,32 @@ describe('AutomationSession', function () {
         assert.ok(taps().length > 1);
         assert.strictEqual(cancellations(), 1);
       });
+
+      for (const [change, layoutAfterTap, error] of [
+        ['got obscured', () => ({...layout, isObscured: true}), errors.ElementClickInterceptedError],
+        [
+          'moved away',
+          () => ({...layout, rect: {origin: {x: 1, y: 100}, size: {width: 10, height: 20}}}),
+          errors.ElementNotInteractableError,
+        ],
+        [
+          'went stale',
+          () => {
+            throw new Error("Remote debugger error with code '-32000': NodeNotFound");
+          },
+          errors.StaleElementReferenceError,
+        ],
+      ] as const) {
+        it(`should not be resent if the element ${change} meanwhile`, async function () {
+          const taps = stubTaps(() => {
+            throw outOfBounds();
+          }, layoutAfterTap);
+
+          await assert.rejects(automationSession.click(el), error);
+          assert.strictEqual(taps().length, 1);
+          assert.strictEqual(cancellations(), 1);
+        });
+      }
 
       it('should not be resent after another error', async function () {
         const taps = stubTaps(() => {
