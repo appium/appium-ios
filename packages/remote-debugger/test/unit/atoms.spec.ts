@@ -392,7 +392,8 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
   });
 
   describe('a page which declares its own collections', function () {
-    for (const declaration of ['function Map() {}', 'class Map {}', 'function Set() {}', 'class Set {}']) {
+    const names = ['Map', 'Set', 'WeakMap', 'WeakRef'];
+    for (const declaration of names.flatMap((name) => [`function ${name}() {}`, `class ${name} {}`])) {
       it(`does not break the atoms: ${declaration}`, async function () {
         // a script element, as a class declared by `eval` stays local to it
         const script = window.document.createElement('script');
@@ -404,6 +405,7 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
         const div = await find('#somediv');
         const input = await find('#textinput');
         const checkbox = await find('#checkbox');
+        assert.strictEqual((await find('#somediv')).ELEMENT, div.ELEMENT);
         assert.strictEqual(await runInjectAtom(window, 'get_text', [div]), 'This is in #somediv');
         await runInjectAtom(window, 'click', [checkbox]);
         assert.strictEqual(window.document.querySelector<HTMLInputElement>('#checkbox')!.checked, true);

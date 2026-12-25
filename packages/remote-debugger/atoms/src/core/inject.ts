@@ -306,7 +306,7 @@ export function addElement(el: Element | Window): string {
   // For a Window, `ownerDocument` is undefined, so this (like the original Selenium code) falls
   // back to the currently executing document/frame's cache rather than the target window's own.
   const cache = getCache((el as unknown as {ownerDocument?: Document}).ownerDocument);
-  const knownId = cache.ids.get(el);
+  const knownId = findId(cache, el);
   if (knownId !== undefined && cache.entries[knownId]) {
     return knownId;
   }
@@ -316,9 +316,9 @@ export function addElement(el: Element | Window): string {
   }
   const id = ELEMENT_KEY_PREFIX + cache.nextId++;
   // Elements are held weakly, so a detached one can be collected; Windows are few
-  cache.entries[id] = isWindow(el) ? {deref: () => el} : new WeakRef(el);
+  cache.entries[id] = isWindow(el) ? {deref: () => el} : holdWeakly(el);
   cache.size++;
-  cache.ids.set(el, id);
+  cache.ids?.set(el, id);
   return id;
 }
 
@@ -398,7 +398,8 @@ interface ElementCache {
   entries: Record<string, Pick<WeakRef<Element | Window>, 'deref'>>;
   /** The number of entries. */
   size: number;
-  ids: WeakMap<Element | Window, string>;
+  /** Missing if the page has replaced `WeakMap`. */
+  ids?: WeakMap<Element | Window, string>;
   nextId: number;
   /** The number of entries at which the next addition sweeps the cache. */
   sweepAt: number;
@@ -409,10 +410,37 @@ function getCache(doc?: Document): ElementCache {
   return (d[CACHE_KEY] ??= {
     entries: Object.create(null),
     size: 0,
-    ids: new WeakMap(),
+    ids: createIds(),
     nextId: Date.now(),
     sweepAt: SWEEP_THRESHOLD,
   });
+}
+
+// `globalThis` skips a `class WeakMap {}` of the page, but not its global function or variable
+function createIds(): ElementCache['ids'] {
+  try {
+    const ids = new globalThis.WeakMap<object, string>();
+    const probe = {};
+    ids.set(probe, ELEMENT_KEY_PREFIX);
+    return ids.get(probe) === ELEMENT_KEY_PREFIX ? ids : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A weak reference, or a strong one if the page has replaced `WeakRef`. */
+function holdWeakly(el: Element): Pick<WeakRef<Element>, 'deref'> {
+  try {
+    const ref = new globalThis.WeakRef(el);
+    if (ref.deref() === el) {
+      return ref;
+    }
+  } catch {}
+  return {deref: () => el};
+}
+
+function findId(cache: ElementCache, el: Element | Window): string | undefined {
+  return cache.ids ? cache.ids.get(el) : Object.keys(cache.entries).find((id) => cache.entries[id].deref() === el);
 }
 
 function removeEntry(cache: ElementCache, id: string): void {
