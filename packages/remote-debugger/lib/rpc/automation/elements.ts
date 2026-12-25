@@ -171,16 +171,16 @@ function assertNotObscured(isObscured: boolean): void {
   }
 }
 
-/** A resent tap goes to the same point, so the element must still be there and uncovered. */
+/** A resent tap goes to the same point, which `isObscured` only checks while it is the center. */
 async function assertStillTappable(
   this: AutomationSession,
   el: AutomationElement,
   {x, y}: {x: number; y: number},
 ): Promise<void> {
-  const {rect, isObscured} = await computeLayout.call(this, el, false, 'Viewport');
+  const {center, isObscured} = await computeLayout.call(this, el, false, 'Viewport');
   assertNotObscured(isObscured);
-  if (x < rect.x || x > rect.x + rect.width || y < rect.y || y > rect.y + rect.height) {
-    throw new errors.ElementNotInteractableError('The element has moved away from the tap point');
+  if (center.x !== x || center.y !== y) {
+    throw new errors.ElementNotInteractableError('The element has moved since the first tap');
   }
 }
 

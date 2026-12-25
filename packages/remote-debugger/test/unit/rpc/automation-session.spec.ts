@@ -292,11 +292,8 @@ describe('AutomationSession', function () {
 
       for (const [change, layoutAfterTap, error] of [
         ['got obscured', () => ({...layout, isObscured: true}), errors.ElementClickInterceptedError],
-        [
-          'moved away',
-          () => ({...layout, rect: {origin: {x: 1, y: 100}, size: {width: 10, height: 20}}}),
-          errors.ElementNotInteractableError,
-        ],
+        // the saved point is still inside the element, where something else may be now
+        ['moved', () => ({...layout, inViewCenterPoint: {x: 9, y: 12}}), errors.ElementNotInteractableError],
         [
           'went stale',
           () => {

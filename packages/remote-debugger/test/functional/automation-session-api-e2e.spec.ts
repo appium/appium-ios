@@ -76,32 +76,53 @@ describe('Automation session - per-API isolation', function () {
     });
   });
 
-  it('click does not resend a tap to what has covered the element meanwhile', async function () {
-    await withSession(async (session) => {
-      await session.navigate(fixture.freshUrl());
-      const checkbox = await session.findElement('css selector', '#checkbox');
-      assert.ok(checkbox);
-      const dispatch = session.performInteractionSequence;
-      let attempts = 0;
-      // reject the first tap, as WebKit does on a new page, and cover the target
-      session.performInteractionSequence = async (...args) => {
-        if (attempts++ > 0) {
-          return await dispatch.apply(session, args);
-        }
+  // `change` puts an `#overlay` under the tap point before the tap is resent
+  for (const [title, change, error] of [
+    [
+      'covered the element',
+      `overlay.style.cssText += 'left: 0; top: 0; width: 100vw; height: 100vh'`,
+      errors.ElementClickInterceptedError,
+    ],
+    [
+      'covered the tap point of a moved element',
+      `document.getElementById('target').style.left = '110px';
+       overlay.style.cssText += 'left: 110px; top: 200px; width: 65px; height: 100px'`,
+      errors.ElementNotInteractableError,
+    ],
+  ] as const) {
+    it(`click does not resend a tap to what has ${title} meanwhile`, async function () {
+      await withSession(async (session) => {
+        await session.navigate(fixture.freshUrl());
         await session.executeScript(`
-          const overlay = document.body.appendChild(document.createElement('button'));
-          overlay.style.cssText = 'position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 999';
-          overlay.onclick = () => (window.overlayHit = true);
+          const target = document.body.appendChild(document.createElement('button'));
+          target.id = 'target';
+          target.style.cssText = 'position: fixed; left: 20px; top: 200px; width: 240px; height: 100px';
         `);
-        throw new errors.MoveTargetOutOfBoundsError();
-      };
+        const target = await session.findElement('css selector', '#target');
+        assert.ok(target);
+        const dispatch = session.performInteractionSequence;
+        let attempts = 0;
+        // reject the first tap, as WebKit does on a new page, and change the page
+        session.performInteractionSequence = async (...args) => {
+          if (attempts++ > 0) {
+            return await dispatch.apply(session, args);
+          }
+          await session.executeScript(`
+            const overlay = document.body.appendChild(document.createElement('button'));
+            overlay.style.cssText = 'position: fixed; z-index: 999; ';
+            overlay.onclick = () => (window.overlayHit = true);
+            ${change}
+          `);
+          throw new errors.MoveTargetOutOfBoundsError();
+        };
 
-      await assert.rejects(session.click(checkbox), errors.ElementClickInterceptedError);
+        await assert.rejects(session.click(target), error);
 
-      assert.strictEqual(attempts, 1);
-      assert.strictEqual(await session.executeScript('return window.overlayHit === true'), false);
+        assert.strictEqual(attempts, 1);
+        assert.strictEqual(await session.executeScript('return window.overlayHit === true'), false);
+      });
     });
-  });
+  }
 
   it('sendKeys types into the element (via the type atom)', async function () {
     await withSession(async (session) => {
