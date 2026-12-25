@@ -109,12 +109,12 @@ export function stateForCode(code: ErrorCode): ErrorState {
   return CODE_TO_STATE[code] ?? ErrorState.UNKNOWN_ERROR;
 }
 
-/** The BotErrors created by this bundle: a brand a page script cannot forge, and valid across realms. */
-const botErrors = new WeakSet<object>();
+/** The BotErrors of this bundle: a brand a page cannot forge. An array, as it may declare `WeakSet`. */
+const botErrors: unknown[] = [];
 
 /** Whether the value is a BotError created by this bundle; unlike `instanceof`, it holds across realms. */
 export function isBotError(value: unknown): value is BotError {
-  return typeof value === 'object' && value !== null && botErrors.has(value);
+  return botErrors.includes(value);
 }
 
 /**
@@ -126,7 +126,7 @@ export class BotError extends Error {
 
   constructor(code: ErrorCode, message: string = '') {
     super(message);
-    botErrors.add(this);
+    botErrors.push(this);
     this.code = code;
     this.state = stateForCode(code);
 

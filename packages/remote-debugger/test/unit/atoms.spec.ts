@@ -392,7 +392,7 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
   });
 
   describe('a page which declares its own collections', function () {
-    const names = ['Map', 'Set', 'WeakMap', 'WeakRef'];
+    const names = ['Map', 'Set', 'WeakMap', 'WeakRef', 'WeakSet'];
     for (const declaration of names.flatMap((name) => [`function ${name}() {}`, `class ${name} {}`])) {
       it(`does not break the atoms: ${declaration}`, async function () {
         // a script element, as a class declared by `eval` stays local to it
@@ -414,6 +414,8 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
         const rawDiv = `document.getElementById('somediv')`;
         assert.strictEqual(await runFragmentAtom(window, 'get_attribute', [rawDiv, `'id'`]), 'somediv');
         assert.strictEqual(await runInjectAtom(window, 'is_displayed', [div]), true);
+        window.document.getElementById('somediv')!.remove();
+        await assert.rejects(runInjectAtom(window, 'get_text', [div]), errors.StaleElementReferenceError);
       });
     }
   });
