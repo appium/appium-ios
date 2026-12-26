@@ -629,7 +629,7 @@ static NSString *const topNodeIndexPath = @"top";
 {
   NSAssert((indexPath == nil && elementStore == nil) || (indexPath != nil && elementStore != nil), @"Either both or none of indexPath and elementStore arguments should be equal to nil", nil);
 
-  NSArray<id<FBXCElementSnapshot>> *children = root.children;
+  NSArray<id<FBXCElementSnapshot>> *children = FBSourceChildrenForDisplay(root);
 
   if (elementStore != nil && indexPath != nil && [indexPath isEqualToString:topNodeIndexPath]) {
     [elementStore setObject:root forKey:topNodeIndexPath];
