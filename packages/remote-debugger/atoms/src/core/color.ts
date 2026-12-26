@@ -1,7 +1,7 @@
 import {COLOR_NAMES} from './color-names.js';
 
 // Extracted from the W3C CSS spec: http://www.w3.org/TR/CSS/#properties
-const COLOR_PROPERTIES = new Set([
+const COLOR_PROPERTIES = [
   'backgroundColor',
   'borderTopColor',
   'borderRightColor',
@@ -9,7 +9,7 @@ const COLOR_PROPERTIES = new Set([
   'borderLeftColor',
   'color',
   'outlineColor',
-]);
+];
 
 const HEX_TRIPLET_RE = /#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])/;
 const VALID_HEX_COLOR_RE = /^#(?:[0-9a-f]{3}){1,2}$/i;
@@ -24,7 +24,7 @@ const RGB_COLOR_RE = /^(?:rgb)?\((0|[1-9]\d{0,2}),\s?(0|[1-9]\d{0,2}),\s?(0|[1-9
  * @return The value, in a standardized format if it is a color property.
  */
 export function standardizeColor(propertyName: string, propertyValue: string): string {
-  if (!COLOR_PROPERTIES.has(propertyName)) {
+  if (!COLOR_PROPERTIES.includes(propertyName)) {
     return propertyValue;
   }
   const rgba =

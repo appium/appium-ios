@@ -391,6 +391,86 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
     });
   });
 
+  describe('a page which declares its own collections', function () {
+    const names = ['Map', 'Set', 'WeakMap', 'WeakRef', 'WeakSet'];
+    const throwing = ['WeakMap', 'WeakRef'].map(
+      (name) => `Object.defineProperty(window, '${name}', {get() { throw new Error('unavailable'); }});`,
+    );
+    for (const declaration of [
+      ...names.flatMap((name) => [`function ${name}() {}`, `class ${name} {}`]),
+      ...throwing,
+    ]) {
+      it(`does not break the atoms: ${declaration}`, async function () {
+        // a script element, as a class declared by `eval` stays local to it
+        const script = window.document.createElement('script');
+        script.textContent = declaration;
+        window.document.body.appendChild(script);
+        const find = async (selector: string) =>
+          await runInjectAtom(window, 'find_element_fragment', ['css selector', selector]);
+
+        const div = await find('#somediv');
+        const input = await find('#textinput');
+        const checkbox = await find('#checkbox');
+        assert.strictEqual((await find('#somediv')).ELEMENT, div.ELEMENT);
+        assert.strictEqual(await runInjectAtom(window, 'get_text', [div]), 'This is in #somediv');
+        await runInjectAtom(window, 'click', [checkbox]);
+        assert.strictEqual(window.document.querySelector<HTMLInputElement>('#checkbox')!.checked, true);
+        await runInjectAtom(window, 'type', [input, 'Hi!']);
+        assert.strictEqual(window.document.querySelector<HTMLInputElement>('#textinput')!.value, 'Hi!');
+        const rawDiv = `document.getElementById('somediv')`;
+        assert.strictEqual(await runFragmentAtom(window, 'get_attribute', [rawDiv, `'id'`]), 'somediv');
+        assert.strictEqual(await runInjectAtom(window, 'is_displayed', [div]), true);
+        window.document.getElementById('somediv')!.remove();
+        await assert.rejects(runInjectAtom(window, 'get_text', [div]), errors.StaleElementReferenceError);
+      });
+    }
+  });
+
+  describe('a page which has replaced WeakRef', function () {
+    const tagged = `window.WeakRef = class {
+      constructor(t) { this.deref = () => t; }
+      get [Symbol.toStringTag]() { return 'WeakRef'; }
+    };`;
+    for (const declaration of ['function WeakRef() {}', 'function WeakRef(t) { this.deref = () => t; }', tagged]) {
+      it(`does not keep detached elements in the cache: ${declaration}`, async function () {
+        const script = window.document.createElement('script');
+        script.textContent = declaration;
+        window.document.body.appendChild(script);
+        const find = async (selector: string) =>
+          await runInjectAtom(window, 'find_element_fragment', ['css selector', selector]);
+        const size = () => (window.document as any).$wdc2_.size;
+        const addParagraphs = `return Array.from({length: 250}, () => document.body.appendChild(document.createElement('p')));`;
+
+        // each round adds one element which stays
+        for (let i = 1; i <= 3; i++) {
+          await runInjectAtom(window, 'execute_script', [addParagraphs, []]);
+          window.document.querySelectorAll('p').forEach((p) => p.remove());
+          window.document.body.insertAdjacentHTML('beforeend', `<b id="live${i}">live</b>`);
+          await find(`#live${i}`);
+          assert.strictEqual(size(), i);
+        }
+
+        const link = await find('#thelink');
+        window.document.getElementById('thelink')!.remove();
+        await assert.rejects(runInjectAtom(window, 'get_text', [link]), errors.StaleElementReferenceError);
+        assert.strictEqual(size(), 3);
+      });
+    }
+  });
+
+  describe('a page which has replaced WeakMap', function () {
+    it('does not keep elements as keys of its Map', async function () {
+      const script = window.document.createElement('script');
+      script.textContent = 'window.WeakMap = Map;';
+      window.document.body.appendChild(script);
+      const find = async () => await runInjectAtom(window, 'find_element_fragment', ['css selector', '#somediv']);
+
+      const {ELEMENT} = await find();
+      assert.strictEqual((await find()).ELEMENT, ELEMENT);
+      assert.strictEqual((window.document as any).$wdc2_.ids, undefined);
+    });
+  });
+
   describe('frames', function () {
     it('frame_by_id_or_name, frame_by_index and get_frame_window resolve the iframe', async function () {
       assert.strictEqual(typeof (await runInjectAtom(window, 'frame_by_id_or_name', ['frame-one'])).WINDOW, 'string');

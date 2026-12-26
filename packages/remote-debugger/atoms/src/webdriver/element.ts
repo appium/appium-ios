@@ -1,4 +1,5 @@
 import * as action from '../core/action.js';
+import {ArrayMap} from '../core/array-map.js';
 import {
   getClientRegion,
   getDocumentScroll,
@@ -44,7 +45,7 @@ export function getText(element: Element): string {
 }
 
 /** Maps JSON wire protocol key values to their `Key` counterpart. `null` means release/terminate. */
-const JSON_TO_KEY_MAP = new Map<string, BotKey | null>([
+const JSON_TO_KEY_MAP = new ArrayMap<string, BotKey | null>([
   [Key.NULL, null],
   [Key.BACK_SPACE, BotKeys.BACKSPACE],
   [Key.TAB, BotKeys.TAB],

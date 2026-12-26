@@ -105,7 +105,7 @@ export function isEnabled(el: Element): boolean {
   return true;
 }
 
-const TEXTUAL_INPUT_TYPES = new Set(['text', 'search', 'tel', 'url', 'email', 'password', 'number']);
+const TEXTUAL_INPUT_TYPES = ['text', 'search', 'tel', 'url', 'email', 'password', 'number'];
 
 /**
  * Whether the element accepts user-typed text (a textarea, a textual input, or a contentEditable
@@ -118,7 +118,7 @@ export function isTextual(element: Element): boolean {
 
   if (isElement(element, 'INPUT')) {
     const type = (element as HTMLInputElement).type.toLowerCase();
-    return TEXTUAL_INPUT_TYPES.has(type);
+    return TEXTUAL_INPUT_TYPES.includes(type);
   }
 
   return isContentEditable(element);
@@ -769,7 +769,7 @@ function concatenateCleanedLines(lines: string[]): string {
   return trimmed.replace(/\xa0/g, ' ');
 }
 
-const INLINE_DISPLAY_BOXES = new Set([
+const INLINE_DISPLAY_BOXES = [
   'inline',
   'inline-block',
   'inline-table',
@@ -777,7 +777,7 @@ const INLINE_DISPLAY_BOXES = new Set([
   'table-cell',
   'table-column',
   'table-column-group',
-]);
+];
 
 type ChildNodeFn = (
   node: Node,
@@ -803,7 +803,7 @@ function appendVisibleTextLinesFromElementCommon(
     const isTD = isElement(elem, 'TD');
     const display = getEffectiveStyle(elem, 'display');
     // On some browsers, table cells incorrectly show up with block styles.
-    const isBlock = !isTD && !INLINE_DISPLAY_BOXES.has(display as string);
+    const isBlock = !isTD && !INLINE_DISPLAY_BOXES.includes(display as string);
 
     // Add a newline before block elems when there is text on the current line, except when the
     // previous sibling has a display: run-in. Also, do not run-in the previous sibling if this

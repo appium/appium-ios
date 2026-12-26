@@ -1,3 +1,4 @@
+import {ArrayMap} from './array-map.js';
 import {Device} from './device.js';
 import type {ModifiersState, EventEmitter} from './device.js';
 import {isElement, getClientRect, isInteractable} from './dom.js';
@@ -33,7 +34,7 @@ const NO_BUTTON_VALUE_INDEX = 3;
 // `Button`); the 4th ("no button") slot is used when no button is currently pressed. Values below
 // are WebKit's table — see the original Selenium source for the full IE/Gecko comparison this was
 // derived from, since only the WebKit column is reachable on this build's mobile-Safari target.
-const MOUSE_BUTTON_VALUE_MAP = new Map<events.EventTypeValue, Array<number | null>>([
+const MOUSE_BUTTON_VALUE_MAP = new ArrayMap<events.EventTypeValue, Array<number | null>>([
   [events.EventType.CLICK, [0, 1, 2, null]],
   [events.EventType.CONTEXTMENU, [null, null, 2, null]],
   [events.EventType.MOUSEUP, [0, 1, 2, null]],
