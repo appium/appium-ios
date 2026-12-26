@@ -23,6 +23,10 @@ import type {
 import {convertJavascriptEvaluationResult, defaults} from '../utils/index.js';
 import {RemoteMessages} from './remote-messages.js';
 import RpcMessageHandler from './rpc-message-handler.js';
+import {getMaxFrameLength} from './web-inspector-framing.js';
+
+// Limits replies sent in chunks, which would otherwise be only bounded by the memory.
+const MAX_MESSAGE_LENGTH = 200 * 1024 * 1024;
 
 // Commands shared by simple and full page initialization.
 const PAGE_INITIALIZATION_COMMANDS = {
@@ -178,7 +182,13 @@ export class RpcClient {
 
     this.remoteMessages = new RemoteMessages();
 
-    this.messageHandler = new RpcMessageHandler();
+    this.messageHandler = new RpcMessageHandler(
+      Math.max(MAX_MESSAGE_LENGTH, getMaxFrameLength(webInspectorMaxFrameLength)),
+      (err) => {
+        log.error(`${err.message}. Dropping the connection`);
+        this.abortConnection(err);
+      },
+    );
     // add handlers for internal events
     this.messageHandler.on('Target.targetCreated', this.addTarget.bind(this));
     this.messageHandler.on('Target.didCommitProvisionalTarget', this.updateTarget.bind(this));
@@ -249,6 +259,11 @@ export class RpcClient {
       // In-flight work retains the old signal and cannot register on this connection.
       this.connectionController = new AbortController();
     }
+  }
+
+  /** Drops a connection which cannot be used anymore. */
+  protected abortConnection(err: Error): void {
+    this.failConnection(err);
   }
 
   /**

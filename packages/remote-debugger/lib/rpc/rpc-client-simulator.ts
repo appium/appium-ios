@@ -239,6 +239,11 @@ export class RpcClientSimulator extends RpcClient {
     });
   }
 
+  protected override abortConnection(err: Error): void {
+    super.abortConnection(err);
+    this.socket?.destroy();
+  }
+
   /**
    * Receives data from the Web Inspector service and handles it.
    * Converts Buffer data to strings for certain message keys. `WIRMessageDataKey` stays

@@ -25,17 +25,41 @@ interface DataErrorMessage {
   data: any;
 }
 
+interface PartialMessage {
+  parts: Buffer[];
+  length: number;
+}
+
 /**
  * Handles messages from the Web Inspector and dispatches them as events.
  * Extends EventEmitter to provide event-based message handling.
  */
 export default class RpcMessageHandler extends EventEmitter {
   /** Received chunks of not yet complete messages, per application and destination. */
-  private readonly chunks = new Map<string, Buffer[]>();
+  private readonly chunks = new Map<string, Map<string, PartialMessage>>();
 
-  /** Drops incomplete messages; their remaining chunks cannot arrive over another connection. */
-  discardChunks(): void {
-    this.chunks.clear();
+  /**
+   * @param maxMessageLength - The maximum size in bytes of a message assembled from chunks.
+   * @param onOverflow - Called when a message exceeds it.
+   */
+  constructor(
+    private readonly maxMessageLength = Number.POSITIVE_INFINITY,
+    private readonly onOverflow: (err: Error) => void = () => {},
+  ) {
+    super();
+  }
+
+  /**
+   * Drops incomplete messages, whose remaining chunks cannot arrive anymore.
+   *
+   * @param appIdKey - Only drop the messages of this application.
+   */
+  discardChunks(appIdKey?: string): void {
+    if (appIdKey === undefined) {
+      this.chunks.clear();
+    } else {
+      this.chunks.delete(appIdKey);
+    }
   }
 
   /**
@@ -73,6 +97,7 @@ export default class RpcMessageHandler extends EventEmitter {
         this.emit('_rpc_applicationConnected:', null, argument);
         break;
       case '_rpc_applicationDisconnected:':
+        this.discardChunks(argument.WIRApplicationIdentifierKey);
         this.emit('_rpc_applicationDisconnected:', null, argument);
         break;
       case '_rpc_applicationUpdated:':
@@ -113,15 +138,23 @@ export default class RpcMessageHandler extends EventEmitter {
       return plist;
     }
 
-    const key = JSON.stringify([appIdKey, String(destination)]);
-    const parts = this.chunks.get(key) ?? [];
-    parts.push(data);
-    if (type === 'WIRMessageDataTypeChunk') {
-      this.chunks.set(key, parts);
+    const messages = this.chunks.get(appIdKey) ?? new Map<string, PartialMessage>();
+    this.chunks.set(appIdKey, messages);
+    const key = String(destination);
+    const message = messages.get(key) ?? {parts: [], length: 0};
+    message.parts.push(data);
+    message.length += data.length;
+    if (message.length > this.maxMessageLength) {
+      messages.delete(key);
+      this.onOverflow(new Error(`A Web Inspector message is bigger than ${this.maxMessageLength} bytes`));
       return;
     }
-    this.chunks.delete(key);
-    return {...plist, __argument: {...plist.__argument, WIRMessageDataKey: Buffer.concat(parts)}};
+    if (type === 'WIRMessageDataTypeChunk') {
+      messages.set(key, message);
+      return;
+    }
+    messages.delete(key);
+    return {...plist, __argument: {...plist.__argument, WIRMessageDataKey: Buffer.concat(message.parts)}};
   }
 
   /**
@@ -136,7 +169,9 @@ export default class RpcMessageHandler extends EventEmitter {
     try {
       return JSON.parse(plist.__argument.WIRMessageDataKey.toString('utf8'));
     } catch (err: any) {
-      log.error(`Unparseable message data: ${util.truncateString(JSON.stringify(plist), 100)}`);
+      // the data may be huge, so only decode its head
+      const data: Buffer | undefined = plist.__argument.WIRMessageDataKey;
+      log.error(`Unparseable message data (${data?.length} bytes): ${data?.subarray(0, 100).toString('utf8')}`);
       throw new Error(`Unable to parse message data: ${err.message}`, {cause: err});
     }
   }
