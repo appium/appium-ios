@@ -24,16 +24,26 @@ export interface ScreenshotCaptureOptions {
   fullPage?: boolean;
 }
 
-// The minimum scroll position is the document origin: negative in RTL and vertical writing modes
+// The origin is negative along the axes which overflow backwards, in RTL and vertical writing modes.
+// Scrolling there to read it is not reliable, as iOS 26 may report the position unclamped.
 const MEASURE_DOCUMENT_SCRIPT = `
-  const scrollX = window.pageXOffset;
-  const scrollY = window.pageYOffset;
-  window.scrollTo({left: -1e9, top: -1e9, behavior: 'instant'});
-  // scroll snapping may stop past the origin, which is never positive
-  const x = Math.min(window.pageXOffset, 0);
-  const y = Math.min(window.pageYOffset, 0);
   const root = document.scrollingElement || document.documentElement;
-  return {x, y, width: root.scrollWidth, height: root.scrollHeight, scrollX, scrollY};
+  // non-default values of <html> apply to the document, otherwise those of <body>
+  const html = getComputedStyle(document.documentElement);
+  const body = getComputedStyle(document.body || document.documentElement);
+  const isRtl = html.direction === 'rtl' || body.direction === 'rtl';
+  const writingMode = html.writingMode === 'horizontal-tb' ? body.writingMode : html.writingMode;
+  const isVertical = writingMode !== 'horizontal-tb';
+  const isReversedX = isVertical ? writingMode.endsWith('-rl') : isRtl;
+  const isReversedY = isVertical && isRtl !== (writingMode === 'sideways-lr');
+  return {
+    x: isReversedX ? Math.min(root.clientWidth - root.scrollWidth, 0) : 0,
+    y: isReversedY ? Math.min(root.clientHeight - root.scrollHeight, 0) : 0,
+    width: root.scrollWidth,
+    height: root.scrollHeight,
+    scrollX: window.pageXOffset,
+    scrollY: window.pageYOffset,
+  };
 `;
 
 // iOS syncs scrolling with the UI process asynchronously, so a stale position may override a new
@@ -109,16 +119,15 @@ async function captureFullPage(this: RemoteDebugger): Promise<string> {
   );
   const scroll = (left: number, top: number) =>
     this.executeAtom('execute_script', [SCROLL_SCRIPT, [left, top]], [], {timeoutMs: SCROLL_TIMEOUT_MS});
-  // measuring scrolls to the origin, which only moves pages that are scrolled or overflow backwards
-  const hasMoved = Boolean(scrollX || scrollY || rect.x || rect.y);
+  const isScrolled = Boolean(scrollX || scrollY);
   try {
     // fixed elements are rendered at the current scroll position, so go to the initial one
-    if (hasMoved) {
+    if (isScrolled) {
       await scroll(0, 0);
     }
     return await snapshotRect.call(this, rect, 'Page');
   } finally {
-    if (hasMoved) {
+    if (isScrolled) {
       try {
         await scroll(scrollX, scrollY);
       } catch (e: any) {
