@@ -73,6 +73,10 @@ static UIInterfaceOrientation FBInterfaceOrientationFromDeviceOrientation(UIDevi
   if (application.interfaceOrientation == expectedOrientation) {
     return YES;
   }
+  // Face up and face down have no interface orientation to wait for
+  if (expectedOrientation == UIInterfaceOrientationUnknown) {
+    return NO;
+  }
 
   // UIKit postpones the rotation while a transition, like an alert dismissal, is still running
   if (![[[FBRunLoopSpinner new] timeout:FBLateRotationTimeout] spinUntilTrue:^BOOL{

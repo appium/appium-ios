@@ -75,4 +75,12 @@
   XCTAssertEqual(application.stabilityWaits, 2UL, @"The late rotation animation must settle as well");
 }
 
+- (void)testRotationDoesNotPollForFaceUp
+{
+  FBUnitRotatingApplicationDouble *application = [FBUnitRotatingApplicationDouble new];
+  XCTAssertFalse([XCUIDevice.sharedDevice waitUntilInterfaceIsAtOrientation:UIDeviceOrientationFaceUp
+                                                                application:(id)application]);
+  XCTAssertEqual(application.orientationReads, 1UL);
+}
+
 @end
