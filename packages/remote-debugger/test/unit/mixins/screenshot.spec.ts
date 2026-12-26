@@ -48,11 +48,24 @@ describe('screenshot', function () {
       {x: opts.x, y: opts.y, width: opts.width, height: opts.height},
       {x: 0, y: 0, width: 402, height: 5000},
     );
-    // measure, scroll to the initial position, scroll back
+    // measure, scroll to the initial position, measure again, scroll back
     assert.deepStrictEqual(
       executeAtom.getCalls().map((call) => (call.args[1] as any)[1]),
-      [[], [0, 0], [0, 700]],
+      [[], [0, 0], [], [0, 700]],
     );
+  });
+
+  it('should use the size measured at the initial scroll position for fullPage', async function () {
+    const size = {x: 0, y: 0, width: 402, scrollX: 0};
+    sinon
+      .stub(rd, 'executeAtom')
+      .resolves(null)
+      .onFirstCall()
+      .resolves({...size, height: 5000, scrollY: 700})
+      .onThirdCall()
+      .resolves({...size, height: 5060, scrollY: 0});
+    await rd.captureScreenshot({fullPage: true});
+    assert.strictEqual(send.firstCall.args[1].height, 5060);
   });
 
   it('should restore the scroll position if a fullPage capture fails', async function () {

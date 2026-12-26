@@ -193,6 +193,17 @@ describe('RpcClientRealDevice', function () {
       assert.strictEqual(state.closeCalls, 0);
     });
 
+    it('closes the service when the connection is aborted, and releases it in disconnect()', async function () {
+      const {service, state} = slowCloseService();
+      attach(client, service);
+      client.abortConnection(new Error('too big'));
+      assert.strictEqual(client.isConnected, false);
+      assert.strictEqual(state.closeCalls, 1);
+      assert.strictEqual(client.webInspectorService, service);
+      await client.disconnect();
+      assert.strictEqual(client.webInspectorService, undefined);
+    });
+
     it('still cleans up in disconnect() after the message stream ended on its own', async function () {
       const {service, state} = slowCloseService();
       attach(client, service);

@@ -113,10 +113,10 @@ export async function captureScreenshot(this: RemoteDebugger, opts: ScreenshotCa
 }
 
 async function captureFullPage(this: RemoteDebugger): Promise<string> {
-  const {scrollX, scrollY, ...rect} = await this.executeAtom<Rect & {scrollX: number; scrollY: number}>(
-    'execute_script',
-    [MEASURE_DOCUMENT_SCRIPT, []],
-  );
+  const measure = () =>
+    this.executeAtom<Rect & {scrollX: number; scrollY: number}>('execute_script', [MEASURE_DOCUMENT_SCRIPT, []]);
+  const initial = await measure();
+  const {scrollX, scrollY} = initial;
   const scroll = (left: number, top: number) =>
     this.executeAtom('execute_script', [SCROLL_SCRIPT, [left, top]], [], {timeoutMs: SCROLL_TIMEOUT_MS});
   const isScrolled = Boolean(scrollX || scrollY);
@@ -125,7 +125,9 @@ async function captureFullPage(this: RemoteDebugger): Promise<string> {
     if (isScrolled) {
       await scroll(0, 0);
     }
-    return await snapshotRect.call(this, rect, 'Page');
+    // the layout may depend on the scroll position, so measure again after scrolling
+    const {x, y, width, height} = isScrolled ? await measure() : initial;
+    return await snapshotRect.call(this, {x, y, width, height}, 'Page');
   } finally {
     if (isScrolled) {
       try {

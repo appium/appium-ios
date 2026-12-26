@@ -4,6 +4,7 @@ import type {WebInspectorService} from 'appium-ios-remotexpc';
 
 import {log} from '../logger.js';
 import type {RemoteCommand, RemoteDebuggerTransport, RpcClientOptions} from '../types.js';
+import {runInBackground} from '../utils/index.js';
 import {RpcClient} from './rpc-client.js';
 
 const LISTENER_STOP_TIMEOUT_MS = 5000;
@@ -178,6 +179,15 @@ export class RpcClientRealDevice extends RpcClient {
         log.debug(`Received message from Web Inspector:\n${util.jsonStringify(data, null)}`);
       }
       await this.messageHandler.handleMessage(data);
+    }
+  }
+
+  protected override abortConnection(err: Error): void {
+    super.abortConnection(err);
+    // detaches the inspector; disconnect() or connect() release the service through the regular path
+    const service = this.webInspectorService;
+    if (service) {
+      runInBackground(service.close(), (e: Error) => log.warn(`Cannot close the WebInspector service: ${e.message}`));
     }
   }
 
