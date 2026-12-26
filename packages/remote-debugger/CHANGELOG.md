@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.2.3](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.2.2...appium-remote-debugger@19.2.3) (2026-12-26)
+
+### Bug Fixes
+
+* **remote-debugger:** hold cached web elements weakly ([#355](https://github.com/appium/appium-ios/issues/355)) ([44d39e9](https://github.com/appium/appium-ios/commit/44d39e95422df48f17bcebc9e09e2687d5966eb9))
+
+
 ## [19.2.2](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.2.1...appium-remote-debugger@19.2.2) (2026-12-26)
 
 ### Bug Fixes
