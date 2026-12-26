@@ -23,6 +23,26 @@ With it you can:
 - add media to the Photos library, and spawn guest processes
 - look up Simulator-specific directories, apps, and settings on disk
 
+### Guest command timeouts
+
+When `updateSettings`, `configureLocalization`, `clearKeychains` or `restoreKeychains`
+runs a guest `defaults` or `launchctl` command, it waits up to 60 seconds per command
+after receiving the process handle. On timeout the simulator driver attempts to send
+`SIGKILL` and rejects with a `TimeoutError`.
+
+Only continue after a preference write timeout if missing preferences are acceptable.
+Treat keychain timeouts as failures. Killing `launchctl` cannot cancel an unload already
+sent to the simulator. The keychain methods also check for `Load failed:` and
+`Unload failed:` on stderr when the exit status is zero. An already loaded service
+(load error 37) is harmless. On an unload error the files are left untouched and one
+reload is attempted immediately with its own deadline. If only that final reload fails,
+the error says whether the keychains were already cleared or restored. A successful
+restore consumes the backup. Check the state of `securityd` before continuing.
+
+This deadline does not cover container lookup, the native spawn itself, the public
+`spawnProcess` API, or coresim's own `launchctl` calls for process listing and
+SpringBoard restart.
+
 ### Requirements
 
 - macOS, with Xcode 15 or newer installed

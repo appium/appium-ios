@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
+import {PassThrough} from 'node:stream';
 import {describe, it} from 'node:test';
 
 import {DeviceOrientation, SimDeviceState} from '@appium/coresim';
@@ -180,6 +181,97 @@ describe('native helpers', function () {
   });
 
   describe('spawnAndWait', function () {
+    it('kills a stalled command after 60 seconds without waiting for another event', async function () {
+      const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+      try {
+        const proc = Object.assign(new EventEmitter(), {stderr: new EventEmitter(), kill: sinon.stub()});
+        const nativeSimctl = {spawnProcess: sinon.stub().resolves(proc)} as unknown as NativeSimctl;
+
+        const result = assert.rejects(spawnAndWait(nativeSimctl, UDID, DEFAULTS_PATH), {
+          name: 'TimeoutError',
+          message: /'\/usr\/bin\/defaults' timed out after 60000 ms: busy$/,
+        });
+        await clock.tickAsync(59_999);
+        sinon.assert.notCalled(proc.kill);
+        proc.stderr.emit('data', Buffer.from(' busy\n'));
+        await Promise.all([clock.tickAsync(1), result]);
+        sinon.assert.calledOnceWithExactly(proc.kill, 'SIGKILL');
+        assert.strictEqual(proc.listenerCount('exit'), 0);
+        assert.strictEqual(proc.stderr.listenerCount('data'), 0);
+      } finally {
+        clock.restore();
+      }
+    });
+
+    it('keeps the original deadline when launchctl exits before its stderr closes', async function () {
+      const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+      const proc = Object.assign(new EventEmitter(), {stderr: new PassThrough(), kill: sinon.stub()});
+      try {
+        const sim = {spawnProcess: sinon.stub().resolves(proc)} as unknown as NativeSimctl;
+        const result = assert.rejects(spawnAndWait(sim, UDID, LAUNCHCTL_PATH, ['load', 'x.plist'], undefined, 100), {
+          name: 'TimeoutError',
+        });
+        await clock.tickAsync(99);
+        proc.emit('exit', 0, null);
+        await clock.tickAsync(1);
+        await result;
+        assert.equal(proc.stderr.listenerCount('data'), 0);
+        assert.equal(proc.stderr.listenerCount('end'), 0);
+      } finally {
+        proc.stderr.destroy();
+        clock.restore();
+      }
+    });
+
+    it('uses the requested deadline and keeps a failed kill as the timeout cause', async function () {
+      const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+      try {
+        const cause = new Error('already exited');
+        const proc = Object.assign(new EventEmitter(), {stderr: new EventEmitter(), kill: sinon.stub().throws(cause)});
+        const nativeSimctl = {spawnProcess: sinon.stub().resolves(proc)} as unknown as NativeSimctl;
+        const result = assert.rejects(
+          spawnAndWait(nativeSimctl, UDID, DEFAULTS_PATH, [], undefined, 125),
+          (err: Error) => {
+            assert.strictEqual(err.name, 'TimeoutError');
+            assert.match(err.message, /timed out after 125 ms/);
+            assert.strictEqual(err.cause, cause);
+            return true;
+          },
+        );
+        await clock.tickAsync(124);
+        sinon.assert.notCalled(proc.kill);
+        await Promise.all([clock.tickAsync(1), result]);
+        sinon.assert.calledOnceWithExactly(proc.kill, 'SIGKILL');
+        assert.strictEqual(proc.listenerCount('exit'), 0);
+        assert.strictEqual(proc.stderr.listenerCount('data'), 0);
+      } finally {
+        clock.restore();
+      }
+    });
+
+    it('rejects invalid deadlines before spawning a command', async function () {
+      const spawnProcess = sinon.stub();
+      const nativeSimctl = {spawnProcess} as unknown as NativeSimctl;
+      for (const timeoutMs of [0, -1, 1.5, NaN, Infinity, 2_147_483_648]) {
+        await assert.rejects(spawnAndWait(nativeSimctl, UDID, DEFAULTS_PATH, [], undefined, timeoutMs), RangeError);
+      }
+      sinon.assert.notCalled(spawnProcess);
+    });
+
+    it('clears the deadline when the command exits normally', async function () {
+      const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+      try {
+        const proc = createFakeProcess((child) => child.emit('exit', 0, null));
+        const nativeSimctl = {spawnProcess: sinon.stub().resolves(proc)} as unknown as NativeSimctl;
+
+        await spawnAndWait(nativeSimctl, UDID, LAUNCHCTL_PATH);
+        assert.strictEqual(clock.countTimers(), 0);
+        assert.strictEqual(proc.stderr.listenerCount('data'), 0);
+      } finally {
+        clock.restore();
+      }
+    });
+
     it('omits the environment property when environment is not provided', async function () {
       const spawnProcess = sinon.stub().callsFake(async () =>
         createFakeProcess((proc) => {
@@ -227,10 +319,10 @@ describe('native helpers', function () {
       );
       const nativeSimctl = {spawnProcess} as unknown as NativeSimctl;
 
-      await assert.rejects(
-        spawnAndWait(nativeSimctl, UDID, LAUNCHCTL_PATH, ['unload', '/tmp/a.plist']),
-        /'\/bin\/launchctl' failed with exit code 1: permission denied/,
-      );
+      await assert.rejects(spawnAndWait(nativeSimctl, UDID, LAUNCHCTL_PATH, ['unload', '/tmp/a.plist']), {
+        name: 'Error',
+        message: "'/bin/launchctl' failed with exit code 1: permission denied",
+      });
     });
 
     it('omits stderr suffix when stderr is empty or whitespace-only', async function () {

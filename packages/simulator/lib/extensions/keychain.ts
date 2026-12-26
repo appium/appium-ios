@@ -85,9 +85,8 @@ export async function restoreKeychains(
     if (!(await fs.exists(plistPath))) {
       throw new Error(`Cannot clear keychains because '${plistPath}' does not exist`);
     }
-    await spawnAndWait(this._native, this.udid, LAUNCHCTL_PATH, ['unload', plistPath]);
   }
-  try {
+  await withSecuritydStopped(this, plistPath, 'restored', async () => {
     await fs.rimraf(this.keychainPath);
     await fs.mkdirp(this.keychainPath);
     const backupPath = this._keychainsBackupPath;
@@ -107,11 +106,7 @@ export async function restoreKeychains(
     }
     await fs.unlink(backupPath);
     this._keychainsBackupPath = null;
-  } finally {
-    if (isServerRunning && plistPath) {
-      await spawnAndWait(this._native, this.udid, LAUNCHCTL_PATH, ['load', plistPath]);
-    }
-  }
+  });
   return true;
 }
 
@@ -126,13 +121,46 @@ export async function clearKeychains(this: CoreSimulatorWithKeychain): Promise<v
   if (!(await fs.exists(plistPath))) {
     throw new Error(`Cannot clear keychains because '${plistPath}' does not exist`);
   }
-  await spawnAndWait(this._native, this.udid, LAUNCHCTL_PATH, ['unload', plistPath]);
-  try {
+  await withSecuritydStopped(this, plistPath, 'cleared', async () => {
     if (await fs.exists(this.keychainPath)) {
       await fs.rimraf(this.keychainPath);
       await fs.mkdirp(this.keychainPath);
     }
-  } finally {
-    await spawnAndWait(this._native, this.udid, LAUNCHCTL_PATH, ['load', plistPath]);
+  });
+}
+
+async function withSecuritydStopped(
+  sim: CoreSimulatorWithKeychain,
+  plistPath: string | undefined,
+  completedAction: 'restored' | 'cleared',
+  operation: () => Promise<void>,
+): Promise<void> {
+  if (!plistPath) {
+    return await operation();
+  }
+  const reload = () => spawnAndWait(sim._native, sim.udid, LAUNCHCTL_PATH, ['load', plistPath]);
+  try {
+    await spawnAndWait(sim._native, sim.udid, LAUNCHCTL_PATH, ['unload', plistPath]);
+    await operation();
+  } catch (err) {
+    // Killing launchctl cannot cancel a request already sent to launchd. Attempt one
+    // bounded reload immediately, even if unload timed out, and keep the original error.
+    try {
+      await reload();
+    } catch (reloadError) {
+      sim.log.warn(`Failed to reload securityd: ${String(reloadError)}`);
+    }
+    throw err;
+  }
+  try {
+    await reload();
+  } catch (cause) {
+    const error = new Error(`Keychains were ${completedAction}, but reloading securityd failed: ${String(cause)}`, {
+      cause,
+    });
+    if (cause instanceof Error) {
+      error.name = cause.name;
+    }
+    throw error;
   }
 }
