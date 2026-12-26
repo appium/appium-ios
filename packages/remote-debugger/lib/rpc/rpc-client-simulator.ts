@@ -241,7 +241,8 @@ export class RpcClientSimulator extends RpcClient {
 
   /**
    * Receives data from the Web Inspector service and handles it.
-   * Converts Buffer data to strings for certain message keys.
+   * Converts Buffer data to strings for certain message keys. `WIRMessageDataKey` stays
+   * binary, since it may hold a chunk.
    *
    * @param data - The data received from the service.
    */
@@ -250,7 +251,7 @@ export class RpcClientSimulator extends RpcClient {
       return;
     }
 
-    for (const key of ['WIRMessageDataKey', 'WIRDestinationKey', 'WIRSocketDataKey']) {
+    for (const key of ['WIRDestinationKey', 'WIRSocketDataKey']) {
       if (data[key] !== undefined) {
         data[key] = data[key].toString('utf8');
       }

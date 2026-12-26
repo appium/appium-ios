@@ -129,7 +129,7 @@ describe('RpcClientSimulator', function () {
     client.messageHandler.handleMessage = async (msg: any) => void handled.push(msg);
     await client.connect();
     await client.receive({WIRMessageDataKey: Buffer.from('a'), WIRSocketDataKey: Buffer.from('b'), other: 1});
-    assert.deepStrictEqual(handled, [{WIRMessageDataKey: 'a', WIRSocketDataKey: 'b', other: 1}]);
+    assert.deepStrictEqual(handled, [{WIRMessageDataKey: Buffer.from('a'), WIRSocketDataKey: 'b', other: 1}]);
   });
 
   it('rejects sendMessage when not connected', async function () {

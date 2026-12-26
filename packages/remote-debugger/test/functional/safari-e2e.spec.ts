@@ -84,6 +84,29 @@ describe('Safari remote debugger', function () {
       assert.deepStrictEqual(await rd.execute('({y: window.scrollY})'), {y: 500});
     });
 
+    it('larger than a single Web Inspector frame', async function () {
+      await fixture.selectTestPage();
+      const rd = fixture.rd();
+      // noise does not compress, so this exceeds the default 20 MB frame limit
+      await rd.execute(
+        `const canvas = document.createElement('canvas');
+        canvas.width = 1206;
+        canvas.height = 4500;
+        canvas.style.cssText = 'display: block; width: 402px; height: 1500px';
+        const context = canvas.getContext('2d');
+        const image = context.createImageData(canvas.width, canvas.height);
+        for (let i = 0; i < image.data.length; i++) {
+          image.data[i] = i % 4 === 3 ? 255 : Math.random() * 256;
+        }
+        context.putImageData(image, 0, 0);
+        document.body.replaceChildren(canvas);
+        ({})`,
+      );
+
+      const screenshot = await fixture.rd().captureScreenshot({fullPage: true});
+      assert.ok(screenshot.length > 20 * 1024 * 1024);
+    });
+
     it('rect on a page', async function () {
       await fixture.selectTestPage();
 

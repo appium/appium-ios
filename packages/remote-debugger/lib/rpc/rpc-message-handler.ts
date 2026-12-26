@@ -30,6 +30,14 @@ interface DataErrorMessage {
  * Extends EventEmitter to provide event-based message handling.
  */
 export default class RpcMessageHandler extends EventEmitter {
+  /** Received chunks of not yet complete messages, per application and destination. */
+  private readonly chunks = new Map<string, Buffer[]>();
+
+  /** Drops incomplete messages; their remaining chunks cannot arrive over another connection. */
+  discardChunks(): void {
+    this.chunks.clear();
+  }
+
   /**
    * Handles a message from the Web Inspector by parsing the selector
    * and emitting appropriate events.
@@ -76,12 +84,44 @@ export default class RpcMessageHandler extends EventEmitter {
       case '_rpc_reportCurrentState:':
         this.emit('_rpc_reportCurrentState:', null, argument);
         break;
-      case '_rpc_applicationSentData:':
-        await this.handleDataMessage(plist);
+      case '_rpc_applicationSentData:': {
+        const message = this.joinChunks(plist);
+        if (message) {
+          await this.handleDataMessage(message);
+        }
         break;
+      }
       default:
         log.debug(`Debugger got a message for '${selector}' and have no handler, doing nothing.`);
     }
+  }
+
+  /**
+   * Large messages arrive split into byte chunks, which may break UTF-8 sequences.
+   *
+   * @param plist - A data message, possibly holding one chunk.
+   * @returns The whole message, or nothing until its final chunk is received.
+   */
+  private joinChunks(plist: StringRecord): StringRecord | undefined {
+    const {
+      WIRMessageDataTypeKey: type,
+      WIRMessageDataKey: data,
+      WIRApplicationIdentifierKey: appIdKey,
+      WIRDestinationKey: destination,
+    } = plist.__argument;
+    if (type !== 'WIRMessageDataTypeChunk' && type !== 'WIRMessageDataTypeFinalChunk') {
+      return plist;
+    }
+
+    const key = JSON.stringify([appIdKey, String(destination)]);
+    const parts = this.chunks.get(key) ?? [];
+    parts.push(data);
+    if (type === 'WIRMessageDataTypeChunk') {
+      this.chunks.set(key, parts);
+      return;
+    }
+    this.chunks.delete(key);
+    return {...plist, __argument: {...plist.__argument, WIRMessageDataKey: Buffer.concat(parts)}};
   }
 
   /**

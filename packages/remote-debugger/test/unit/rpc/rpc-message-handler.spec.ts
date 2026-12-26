@@ -56,4 +56,32 @@ describe('Web Inspector response parsing', function () {
     );
     assert.deepStrictEqual(received, [{error: undefined, context: {id: 3}}]);
   });
+
+  it('joins chunked messages of each destination, even when a chunk splits a character', async function () {
+    const handler = new RpcMessageHandler();
+    const received: unknown[] = [];
+    handler.on('1', (_error, result) => received.push(result));
+    handler.on('2', (_error, result) => received.push(result));
+
+    const split = (id: number, value: string, destination: string) => {
+      const message = dataMessage({id, result: {result: {value}}});
+      const data = Buffer.from(message.__argument.WIRMessageDataKey);
+      // the middle of the first 'é'
+      const at = data.indexOf('é') + 1;
+      return [
+        ['WIRMessageDataTypeChunk', data.subarray(0, at)],
+        ['WIRMessageDataTypeFinalChunk', data.subarray(at)],
+      ].map(([type, chunk]) => ({
+        ...message,
+        __argument: {WIRMessageDataTypeKey: type, WIRMessageDataKey: chunk, WIRDestinationKey: destination},
+      }));
+    };
+    const [firstHead, firstTail] = split(1, 'één', 'a');
+    const [secondHead, secondTail] = split(2, 'twée', 'b');
+    for (const message of [firstHead, secondHead, secondTail, firstTail]) {
+      await handler.handleMessage(message);
+    }
+
+    assert.deepStrictEqual(received, ['twée', 'één']);
+  });
 });

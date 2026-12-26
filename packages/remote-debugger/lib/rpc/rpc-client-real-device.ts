@@ -240,8 +240,8 @@ export class RpcClientRealDevice extends RpcClient {
     if (util.isPlainObject(message.__argument)) {
       const args = {...message.__argument};
 
-      // Handle WIRMessageDataKey and WIRSocketDataKey which may be buffers
-      for (const key of ['WIRMessageDataKey', 'WIRSocketDataKey', 'WIRDestinationKey']) {
+      // WIRMessageDataKey stays binary, since it may hold a chunk
+      for (const key of ['WIRSocketDataKey', 'WIRDestinationKey']) {
         if (args[key] !== undefined && Buffer.isBuffer(args[key])) {
           args[key] = (args[key] as Buffer).toString('utf8');
         }

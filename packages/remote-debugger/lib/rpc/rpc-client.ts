@@ -260,6 +260,7 @@ export class RpcClient {
       this.connectionController.abort(err);
     }
     this.isConnected = false;
+    this.messageHandler.discardChunks();
   }
 
   /**
@@ -576,6 +577,7 @@ export class RpcClient {
   async disconnect(): Promise<void> {
     this.isConnected = false;
     this.messageHandler.removeAllListeners();
+    this.messageHandler.discardChunks();
   }
 
   /**
