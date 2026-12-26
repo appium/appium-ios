@@ -100,7 +100,8 @@ export class RemoteMessages {
         WIRConnectionIdentifierKey: connId,
         WIRSenderKey: senderId,
         ...toPageIdKey(pageIdKey),
-        WIRMessageDataTypeChunkSupportedKey: 0,
+        // large replies then arrive in 2 MB chunks instead of one oversized frame
+        WIRMessageDataTypeChunkSupportedKey: 1,
       },
       __selector: '_rpc_forwardSocketSetup:',
     };

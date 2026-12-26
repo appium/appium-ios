@@ -56,4 +56,65 @@ describe('Web Inspector response parsing', function () {
     );
     assert.deepStrictEqual(received, [{error: undefined, context: {id: 3}}]);
   });
+
+  it('joins chunked messages of each destination, even when a chunk splits a character', async function () {
+    const handler = new RpcMessageHandler();
+    const received: unknown[] = [];
+    handler.on('1', (_error, result) => received.push(result));
+    handler.on('2', (_error, result) => received.push(result));
+
+    const split = (id: number, value: string, destination: string) => {
+      const message = dataMessage({id, result: {result: {value}}});
+      const data = Buffer.from(message.__argument.WIRMessageDataKey);
+      // the middle of the first 'é'
+      const at = data.indexOf('é') + 1;
+      return [
+        ['WIRMessageDataTypeChunk', data.subarray(0, at)],
+        ['WIRMessageDataTypeFinalChunk', data.subarray(at)],
+      ].map(([type, chunk]) => ({
+        ...message,
+        __argument: {WIRMessageDataTypeKey: type, WIRMessageDataKey: chunk, WIRDestinationKey: destination},
+      }));
+    };
+    const [firstHead, firstTail] = split(1, 'één', 'a');
+    const [secondHead, secondTail] = split(2, 'twée', 'b');
+    for (const message of [firstHead, secondHead, secondTail, firstTail]) {
+      await handler.handleMessage(message);
+    }
+
+    assert.deepStrictEqual(received, ['twée', 'één']);
+  });
+
+  const chunk = (data: string, appIdKey = 'app', type = 'WIRMessageDataTypeChunk') => ({
+    __selector: '_rpc_applicationSentData:',
+    __argument: {
+      WIRApplicationIdentifierKey: appIdKey,
+      WIRMessageDataTypeKey: type,
+      WIRMessageDataKey: Buffer.from(data),
+    },
+  });
+
+  it('reports a chunked message which exceeds the size limit', async function () {
+    const errors: Error[] = [];
+    const handler = new RpcMessageHandler(10, (err) => errors.push(err));
+    await handler.handleMessage(chunk('123456'));
+    await handler.handleMessage(chunk('1234', 'other'));
+    assert.equal(errors.length, 0);
+    await handler.handleMessage(chunk('12345'));
+    assert.equal(errors.length, 1);
+  });
+
+  it('discards incomplete messages of a disconnected application', async function () {
+    const handler = new RpcMessageHandler();
+    const received: unknown[] = [];
+    handler.on('1', (_error, result) => received.push(result));
+    await handler.handleMessage(chunk('garbage'));
+    await handler.handleMessage({
+      __selector: '_rpc_applicationDisconnected:',
+      __argument: {WIRApplicationIdentifierKey: 'app'},
+    });
+    const message = JSON.stringify({id: 1, result: {result: {value: 'ok'}}});
+    await handler.handleMessage(chunk(message, 'app', 'WIRMessageDataTypeFinalChunk'));
+    assert.deepStrictEqual(received, ['ok']);
+  });
 });

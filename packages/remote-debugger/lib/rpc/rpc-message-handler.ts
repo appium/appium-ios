@@ -25,11 +25,43 @@ interface DataErrorMessage {
   data: any;
 }
 
+interface PartialMessage {
+  parts: Buffer[];
+  length: number;
+}
+
 /**
  * Handles messages from the Web Inspector and dispatches them as events.
  * Extends EventEmitter to provide event-based message handling.
  */
 export default class RpcMessageHandler extends EventEmitter {
+  /** Received chunks of not yet complete messages, per application and destination. */
+  private readonly chunks = new Map<string, Map<string, PartialMessage>>();
+
+  /**
+   * @param maxMessageLength - The maximum size in bytes of a message assembled from chunks.
+   * @param onOverflow - Called when a message exceeds it.
+   */
+  constructor(
+    private readonly maxMessageLength = Number.POSITIVE_INFINITY,
+    private readonly onOverflow: (err: Error) => void = () => {},
+  ) {
+    super();
+  }
+
+  /**
+   * Drops incomplete messages, whose remaining chunks cannot arrive anymore.
+   *
+   * @param appIdKey - Only drop the messages of this application.
+   */
+  discardChunks(appIdKey?: string): void {
+    if (appIdKey === undefined) {
+      this.chunks.clear();
+    } else {
+      this.chunks.delete(appIdKey);
+    }
+  }
+
   /**
    * Handles a message from the Web Inspector by parsing the selector
    * and emitting appropriate events.
@@ -65,6 +97,7 @@ export default class RpcMessageHandler extends EventEmitter {
         this.emit('_rpc_applicationConnected:', null, argument);
         break;
       case '_rpc_applicationDisconnected:':
+        this.discardChunks(argument.WIRApplicationIdentifierKey);
         this.emit('_rpc_applicationDisconnected:', null, argument);
         break;
       case '_rpc_applicationUpdated:':
@@ -76,12 +109,52 @@ export default class RpcMessageHandler extends EventEmitter {
       case '_rpc_reportCurrentState:':
         this.emit('_rpc_reportCurrentState:', null, argument);
         break;
-      case '_rpc_applicationSentData:':
-        await this.handleDataMessage(plist);
+      case '_rpc_applicationSentData:': {
+        const message = this.joinChunks(plist);
+        if (message) {
+          await this.handleDataMessage(message);
+        }
         break;
+      }
       default:
         log.debug(`Debugger got a message for '${selector}' and have no handler, doing nothing.`);
     }
+  }
+
+  /**
+   * Large messages arrive split into byte chunks, which may break UTF-8 sequences.
+   *
+   * @param plist - A data message, possibly holding one chunk.
+   * @returns The whole message, or nothing until its final chunk is received.
+   */
+  private joinChunks(plist: StringRecord): StringRecord | undefined {
+    const {
+      WIRMessageDataTypeKey: type,
+      WIRMessageDataKey: data,
+      WIRApplicationIdentifierKey: appIdKey,
+      WIRDestinationKey: destination,
+    } = plist.__argument;
+    if (type !== 'WIRMessageDataTypeChunk' && type !== 'WIRMessageDataTypeFinalChunk') {
+      return plist;
+    }
+
+    const messages = this.chunks.get(appIdKey) ?? new Map<string, PartialMessage>();
+    this.chunks.set(appIdKey, messages);
+    const key = String(destination);
+    const message = messages.get(key) ?? {parts: [], length: 0};
+    message.parts.push(data);
+    message.length += data.length;
+    if (message.length > this.maxMessageLength) {
+      messages.delete(key);
+      this.onOverflow(new Error(`A Web Inspector message is bigger than ${this.maxMessageLength} bytes`));
+      return;
+    }
+    if (type === 'WIRMessageDataTypeChunk') {
+      messages.set(key, message);
+      return;
+    }
+    messages.delete(key);
+    return {...plist, __argument: {...plist.__argument, WIRMessageDataKey: Buffer.concat(message.parts)}};
   }
 
   /**
@@ -96,7 +169,9 @@ export default class RpcMessageHandler extends EventEmitter {
     try {
       return JSON.parse(plist.__argument.WIRMessageDataKey.toString('utf8'));
     } catch (err: any) {
-      log.error(`Unparseable message data: ${util.truncateString(JSON.stringify(plist), 100)}`);
+      // the data may be huge, so only decode its head
+      const data: Buffer | undefined = plist.__argument.WIRMessageDataKey;
+      log.error(`Unparseable message data (${data?.length} bytes): ${data?.subarray(0, 100).toString('utf8')}`);
       throw new Error(`Unable to parse message data: ${err.message}`, {cause: err});
     }
   }

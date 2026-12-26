@@ -4,6 +4,7 @@ import type {WebInspectorService} from 'appium-ios-remotexpc';
 
 import {log} from '../logger.js';
 import type {RemoteCommand, RemoteDebuggerTransport, RpcClientOptions} from '../types.js';
+import {runInBackground} from '../utils/index.js';
 import {RpcClient} from './rpc-client.js';
 
 const LISTENER_STOP_TIMEOUT_MS = 5000;
@@ -181,6 +182,15 @@ export class RpcClientRealDevice extends RpcClient {
     }
   }
 
+  protected override abortConnection(err: Error): void {
+    super.abortConnection(err);
+    // detaches the inspector; disconnect() or connect() release the service through the regular path
+    const service = this.webInspectorService;
+    if (service) {
+      runInBackground(service.close(), (e: Error) => log.warn(`Cannot close the WebInspector service: ${e.message}`));
+    }
+  }
+
   /**
    * Starts the background message listener that receives messages from
    * the WebInspector service and forwards them to the message handler.
@@ -240,8 +250,8 @@ export class RpcClientRealDevice extends RpcClient {
     if (util.isPlainObject(message.__argument)) {
       const args = {...message.__argument};
 
-      // Handle WIRMessageDataKey and WIRSocketDataKey which may be buffers
-      for (const key of ['WIRMessageDataKey', 'WIRSocketDataKey', 'WIRDestinationKey']) {
+      // WIRMessageDataKey stays binary, since it may hold a chunk
+      for (const key of ['WIRSocketDataKey', 'WIRDestinationKey']) {
         if (args[key] !== undefined && Buffer.isBuffer(args[key])) {
           args[key] = (args[key] as Buffer).toString('utf8');
         }

@@ -17,7 +17,59 @@ export interface ScreenshotCaptureOptions {
    * Takes precedence over `coordinateSystem`; requires `rect`.
    */
   captureBeyondViewport?: boolean;
+  /**
+   * Capture the whole top document. The page is scrolled to its origin for the capture and then
+   * scrolled back. Takes precedence over all other options.
+   */
+  fullPage?: boolean;
 }
+
+// The origin is negative along the axes which overflow backwards, in RTL and vertical writing modes.
+// Scrolling there to read it is not reliable, as iOS 26 may report the position unclamped.
+const MEASURE_DOCUMENT_SCRIPT = `
+  const root = document.scrollingElement || document.documentElement;
+  // non-default values of <html> apply to the document, otherwise those of <body>
+  const html = getComputedStyle(document.documentElement);
+  const body = getComputedStyle(document.body || document.documentElement);
+  const isRtl = html.direction === 'rtl' || body.direction === 'rtl';
+  const writingMode = html.writingMode === 'horizontal-tb' ? body.writingMode : html.writingMode;
+  const isVertical = writingMode !== 'horizontal-tb';
+  const isReversedX = isVertical ? writingMode.endsWith('-rl') : isRtl;
+  const isReversedY = isVertical && isRtl !== (writingMode === 'sideways-lr');
+  return {
+    x: isReversedX ? Math.min(root.clientWidth - root.scrollWidth, 0) : 0,
+    y: isReversedY ? Math.min(root.clientHeight - root.scrollHeight, 0) : 0,
+    width: root.scrollWidth,
+    height: root.scrollHeight,
+    scrollX: window.pageXOffset,
+    scrollY: window.pageYOffset,
+  };
+`;
+
+// iOS syncs scrolling with the UI process asynchronously, so a stale position may override a new
+// one. Hence scroll until the position holds for a while.
+const SCROLL_SCRIPT = `
+  const [left, top] = arguments;
+  return new Promise((resolve) => {
+    let attempts = 20;
+    let stable = 0;
+    const scroll = () => {
+      if (window.pageXOffset === left && window.pageYOffset === top) {
+        stable++;
+      } else {
+        stable = 0;
+        window.scrollTo({left, top, behavior: 'instant'});
+      }
+      if (stable < 4 && --attempts) {
+        setTimeout(scroll, 50);
+      } else {
+        resolve(null);
+      }
+    };
+    scroll();
+  });
+`;
+const SCROLL_TIMEOUT_MS = 5000;
 
 /**
  * Captures a screenshot of a rectangular area of the page or the entire viewport.
@@ -29,13 +81,18 @@ export interface ScreenshotCaptureOptions {
  *                                  Defaults to 'Viewport'.
  *               - captureBeyondViewport: Interpret `rect` as viewport-relative, but also capture
  *                                  its parts that are outside the viewport.
+ *               - fullPage: Capture the whole top document. Inner scroll containers stay clipped,
+ *                                  and content loaded on scroll is not triggered.
  * @returns A promise that resolves to a base64-encoded string of the screenshot
  *          (without the data URL prefix).
  */
 export async function captureScreenshot(this: RemoteDebugger, opts: ScreenshotCaptureOptions = {}): Promise<string> {
-  const {rect = null, captureBeyondViewport = false} = opts;
+  const {rect = null, captureBeyondViewport = false, fullPage = false} = opts;
   let {coordinateSystem = 'Viewport'} = opts;
   this.log.debug('Capturing screenshot');
+  if (fullPage) {
+    return await captureFullPage.call(this);
+  }
 
   let arect =
     rect ??
@@ -52,8 +109,39 @@ export async function captureScreenshot(this: RemoteDebugger, opts: ScreenshotCa
     arect = {...rect, x: rect.x + scrollX, y: rect.y + scrollY};
     coordinateSystem = 'Page';
   }
+  return await snapshotRect.call(this, arect, coordinateSystem);
+}
+
+async function captureFullPage(this: RemoteDebugger): Promise<string> {
+  const measure = () =>
+    this.executeAtom<Rect & {scrollX: number; scrollY: number}>('execute_script', [MEASURE_DOCUMENT_SCRIPT, []]);
+  const initial = await measure();
+  const {scrollX, scrollY} = initial;
+  const scroll = (left: number, top: number) =>
+    this.executeAtom('execute_script', [SCROLL_SCRIPT, [left, top]], [], {timeoutMs: SCROLL_TIMEOUT_MS});
+  const isScrolled = Boolean(scrollX || scrollY);
+  try {
+    // fixed elements are rendered at the current scroll position, so go to the initial one
+    if (isScrolled) {
+      await scroll(0, 0);
+    }
+    // the layout may depend on the scroll position, so measure again after scrolling
+    const {x, y, width, height} = isScrolled ? await measure() : initial;
+    return await snapshotRect.call(this, {x, y, width, height}, 'Page');
+  } finally {
+    if (isScrolled) {
+      try {
+        await scroll(scrollX, scrollY);
+      } catch (e: any) {
+        this.log.warn(`Could not restore the scroll position: ${e.message}`);
+      }
+    }
+  }
+}
+
+async function snapshotRect(this: RemoteDebugger, rect: Rect, coordinateSystem: 'Viewport' | 'Page'): Promise<string> {
   const response = await this.requireRpcClient().send('Page.snapshotRect', {
-    ...arect,
+    ...rect,
     appIdKey: getAppIdKey(this),
     pageIdKey: getPageIdKey(this),
     coordinateSystem,

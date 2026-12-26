@@ -68,6 +68,69 @@ describe('Safari remote debugger', function () {
       assert.ok(screenshot.startsWith('iVBOR'));
     });
 
+    it('whole document', async function () {
+      await fixture.selectTestPage();
+      const rd = fixture.rd();
+      const viewport = await rd.execute<{width: number; height: number; dpr: number}>(
+        `document.body.insertAdjacentHTML('beforeend', '<div style="height: 3000px"></div>');
+        window.scrollTo(0, 500);
+        ({width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio})`,
+      );
+
+      const png = Buffer.from(await rd.captureScreenshot({fullPage: true}), 'base64');
+      // the IHDR chunk holds the image size
+      assert.strictEqual(png.readUInt32BE(16), viewport.width * viewport.dpr);
+      assert.ok(png.readUInt32BE(20) > Math.max(viewport.height, 3000) * viewport.dpr);
+      assert.deepStrictEqual(await rd.execute('({y: window.scrollY})'), {y: 500});
+      // the size alone does not show whether the right area has been captured
+      const expected = await rd.captureScreenshot({
+        rect: {x: 0, y: 0, width: png.readUInt32BE(16) / viewport.dpr, height: png.readUInt32BE(20) / viewport.dpr},
+        coordinateSystem: 'Page',
+      });
+      assert.ok(png.toString('base64') === expected, 'the image differs from the document');
+    });
+
+    it('whole RTL document', async function () {
+      await fixture.selectTestPage();
+      const rd = fixture.rd();
+      const {x, width, height} = await rd.execute<{x: number; width: number; height: number}>(
+        `document.documentElement.dir = 'rtl';
+        document.body.insertAdjacentHTML('beforeend', '<div style="width: 1500px; height: 50px; background: red"></div>');
+        const root = document.scrollingElement;
+        ({x: root.clientWidth - root.scrollWidth, width: root.scrollWidth, height: root.scrollHeight})`,
+      );
+      assert.ok(x < 0);
+
+      const screenshot = await rd.captureScreenshot({fullPage: true});
+      const expected = await rd.captureScreenshot({rect: {x, y: 0, width, height}, coordinateSystem: 'Page'});
+      assert.ok(screenshot === expected, 'the image differs from the document');
+    });
+
+    it('larger than a single Web Inspector frame', async function () {
+      await fixture.selectTestPage();
+      const rd = fixture.rd();
+      // noise does not compress, so this exceeds the default 20 MB frame limit
+      await rd.execute(
+        `const canvas = document.createElement('canvas');
+        // the size in device pixels does not depend on the pixel ratio
+        canvas.width = 1206;
+        canvas.height = 4500;
+        canvas.style.cssText =
+          'display: block; width: ' + 1206 / devicePixelRatio + 'px; height: ' + 4500 / devicePixelRatio + 'px';
+        const context = canvas.getContext('2d');
+        const image = context.createImageData(canvas.width, canvas.height);
+        for (let i = 0; i < image.data.length; i++) {
+          image.data[i] = i % 4 === 3 ? 255 : Math.random() * 256;
+        }
+        context.putImageData(image, 0, 0);
+        document.body.replaceChildren(canvas);
+        ({})`,
+      );
+
+      const screenshot = await fixture.rd().captureScreenshot({fullPage: true});
+      assert.ok(screenshot.length > 20 * 1024 * 1024);
+    });
+
     it('rect on a page', async function () {
       await fixture.selectTestPage();
 
