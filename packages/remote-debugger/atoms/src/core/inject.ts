@@ -305,19 +305,25 @@ export const ELEMENT_KEY_PREFIX = ':wdc:';
 export function addElement(el: Element | Window): string {
   // For a Window, `ownerDocument` is undefined, so this (like the original Selenium code) falls
   // back to the currently executing document/frame's cache rather than the target window's own.
-  const cache = getCache((el as unknown as {ownerDocument?: Document}).ownerDocument);
+  const ownerDocument = (el as unknown as {ownerDocument?: Document}).ownerDocument;
+  const cache = getCache(ownerDocument);
   const knownId = findId(cache, el);
   if (knownId !== undefined && cache.entries[knownId]) {
     return knownId;
   }
   // A closed window may keep its document alive, so a new window does not wait for the next sweep
   if (isWindow(el) || cache.size >= cache.sweepAt) {
-    sweep(cache);
+    sweep(cache, ownerDocument || document);
   }
   const id = ELEMENT_KEY_PREFIX + cache.nextId++;
   // Elements are held weakly, so a detached one can be collected; Windows are few
-  cache.entries[id] = isWindow(el) ? {deref: () => el} : holdWeakly(el);
+  const ref = isWindow(el) ? holdStrongly(el) : holdElement(el);
+  cache.entries[id] = ref;
   cache.size++;
+  // Only a sweep frees a detached element held strongly, so do not let the next one wait
+  if (ref.strong && !isWindow(el)) {
+    cache.sweepAt = SWEEP_THRESHOLD;
+  }
   cache.ids?.set(el, id);
   return id;
 }
@@ -346,8 +352,8 @@ export function getElement(key: string, doc?: Document): Element | Window {
     removeEntry(cache, id);
     throw new BotError(ErrorCode.NO_SUCH_WINDOW, 'Window has been closed.');
   }
-  // A detached element keeps its id: it is valid again if the page re-attaches it
-  if (!el) {
+  // A detached element held weakly keeps its id: it is valid again if the page re-attaches it
+  if (!el || ref.strong) {
     removeEntry(cache, id);
   }
   throw new BotError(ErrorCode.STALE_ELEMENT_REFERENCE, 'Element is no longer attached to the DOM');
@@ -393,9 +399,16 @@ function recompileFunction(fn: AnyFunction | string, theWindow: Window): AnyFunc
 // its layout: change the key together with the layout.
 const CACHE_KEY = '$wdc2_';
 
+/** What the cache holds for an element or a window. */
+interface ElementRef {
+  deref(): Element | Window | undefined;
+  /** Set if the garbage collector cannot free the target while it is cached. */
+  strong?: boolean;
+}
+
 interface ElementCache {
   /** A plain object rather than a `Map`, as a page may declare its own `Map`. */
-  entries: Record<string, Pick<WeakRef<Element | Window>, 'deref'>>;
+  entries: Record<string, ElementRef>;
   /** The number of entries. */
   size: number;
   /** Missing if the page has replaced `WeakMap`. */
@@ -429,14 +442,19 @@ function createIds(): ElementCache['ids'] {
 }
 
 /** A weak reference, or a strong one if the page has replaced `WeakRef`. */
-function holdWeakly(el: Element): Pick<WeakRef<Element>, 'deref'> {
+function holdElement(el: Element): ElementRef {
   try {
     const ref = new globalThis.WeakRef(el);
-    if (ref.deref() === el) {
+    // a replacement may well hold strongly, so only the native one counts
+    if (Object.prototype.toString.call(ref) === '[object WeakRef]' && ref.deref() === el) {
       return ref;
     }
   } catch {}
-  return {deref: () => el};
+  return holdStrongly(el);
+}
+
+function holdStrongly(el: Element | Window): ElementRef {
+  return {deref: () => el, strong: true};
 }
 
 function findId(cache: ElementCache, el: Element | Window): string | undefined {
@@ -479,13 +497,13 @@ function isStale(doc: Document, el: Element | Window): boolean {
 }
 
 /**
- * Removes the entries of collected elements and closed windows. Memory of a detached element is
- * freed by the garbage collector, this only drops what is left of its entry.
+ * Removes the entries of collected elements and the stale strong ones. Memory of a detached element
+ * held weakly is freed by the garbage collector, this only drops what is left of its entry.
  */
-function sweep(cache: ElementCache): void {
+function sweep(cache: ElementCache, doc: Document): void {
   for (const [id, ref] of Object.entries(cache.entries)) {
     const el = ref.deref();
-    if (!el || (isWindow(el) && el.closed)) {
+    if (!el || (ref.strong && isStale(doc, el))) {
       removeEntry(cache, id);
     }
   }

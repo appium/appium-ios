@@ -117,7 +117,7 @@ describe('atoms/src/core/inject.ts', function () {
   });
 
   describe('sweep (private helper)', function () {
-    it('removes only the entries of collected elements and closed windows', async function () {
+    it('removes only the entries of collected elements and of stale strong ones', async function () {
       const {getCache, sweep} = await importAtomsModuleInternal(['core', 'inject.ts'], ['getCache', 'sweep']);
       const {window} = new JSDOM('<div id="attached"></div>');
       const doc = window.document;
@@ -128,13 +128,15 @@ describe('atoms/src/core/inject.ts', function () {
       cache.entries.live = {deref: () => liveEl};
       cache.entries.detached = {deref: () => detachedEl};
       cache.entries.collected = {deref: () => undefined};
-      cache.entries.closed = {deref: () => ({setInterval: () => {}, closed: true})};
-      cache.size = 4;
+      cache.entries.closed = {deref: () => ({setInterval: () => {}, closed: true}), strong: true};
+      cache.entries.strongLive = {deref: () => liveEl, strong: true};
+      cache.entries.strongDetached = {deref: () => detachedEl, strong: true};
+      cache.size = 6;
 
-      sweep(cache);
+      sweep(cache, doc);
 
-      assert.deepStrictEqual(Object.keys(cache.entries), ['live', 'detached']);
-      assert.strictEqual(cache.size, 2);
+      assert.deepStrictEqual(Object.keys(cache.entries), ['live', 'detached', 'strongLive']);
+      assert.strictEqual(cache.size, 3);
     });
   });
 

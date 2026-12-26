@@ -420,6 +420,34 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
     }
   });
 
+  describe('a page which has replaced WeakRef', function () {
+    for (const declaration of ['function WeakRef() {}', 'function WeakRef(t) { this.deref = () => t; }']) {
+      it(`does not keep detached elements in the cache: ${declaration}`, async function () {
+        const script = window.document.createElement('script');
+        script.textContent = declaration;
+        window.document.body.appendChild(script);
+        const find = async (selector: string) =>
+          await runInjectAtom(window, 'find_element_fragment', ['css selector', selector]);
+        const size = () => (window.document as any).$wdc2_.size;
+        const addParagraphs = `return Array.from({length: 250}, () => document.body.appendChild(document.createElement('p')));`;
+
+        // each round adds one element which stays
+        for (let i = 1; i <= 3; i++) {
+          await runInjectAtom(window, 'execute_script', [addParagraphs, []]);
+          window.document.querySelectorAll('p').forEach((p) => p.remove());
+          window.document.body.insertAdjacentHTML('beforeend', `<b id="live${i}">live</b>`);
+          await find(`#live${i}`);
+          assert.strictEqual(size(), i);
+        }
+
+        const link = await find('#thelink');
+        window.document.getElementById('thelink')!.remove();
+        await assert.rejects(runInjectAtom(window, 'get_text', [link]), errors.StaleElementReferenceError);
+        assert.strictEqual(size(), 3);
+      });
+    }
+  });
+
   describe('frames', function () {
     it('frame_by_id_or_name, frame_by_index and get_frame_window resolve the iframe', async function () {
       assert.strictEqual(typeof (await runInjectAtom(window, 'frame_by_id_or_name', ['frame-one'])).WINDOW, 'string');
