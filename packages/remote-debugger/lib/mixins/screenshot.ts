@@ -24,14 +24,17 @@ export interface ScreenshotCaptureOptions {
   fullPage?: boolean;
 }
 
+type DocumentMeasure = Rect & {scrollX: number; scrollY: number; documentId: number};
+
 // The origin is negative along the axes which overflow backwards, in RTL and vertical writing modes.
 // Scrolling there to read it is not reliable, as iOS 26 may report the position unclamped.
 const MEASURE_DOCUMENT_SCRIPT = `
   const root = document.scrollingElement || document.documentElement;
-  // non-default values of <html> apply to the document, otherwise those of <body>
+  // non-default values and the dir attribute of <html> apply to the document, otherwise those of <body>
   const html = getComputedStyle(document.documentElement);
   const body = getComputedStyle(document.body || document.documentElement);
-  const isRtl = html.direction === 'rtl' || body.direction === 'rtl';
+  const isExplicitDir = /^(ltr|rtl|auto)$/i.test(document.documentElement.getAttribute('dir'));
+  const isRtl = html.direction === 'rtl' || (!isExplicitDir && body.direction === 'rtl');
   const writingMode = html.writingMode === 'horizontal-tb' ? body.writingMode : html.writingMode;
   const isVertical = writingMode !== 'horizontal-tb';
   const isReversedX = isVertical ? writingMode.endsWith('-rl') : isRtl;
@@ -43,14 +46,20 @@ const MEASURE_DOCUMENT_SCRIPT = `
     height: root.scrollHeight,
     scrollX: window.pageXOffset,
     scrollY: window.pageYOffset,
+    documentId: performance.timeOrigin,
   };
 `;
 
 // iOS syncs scrolling with the UI process asynchronously, so a stale position may override a new
 // one. Hence scroll until the position holds for a while. Resolves to false if it never does.
 const SCROLL_SCRIPT = `
-  const [left, top] = arguments;
+  const [left, top, documentId] = arguments;
   return new Promise((resolve) => {
+    // the page may have navigated away, then there is nothing to scroll
+    if (performance.timeOrigin !== documentId) {
+      resolve(null);
+      return;
+    }
     let attempts = 20;
     let stable = 0;
     const scroll = () => {
@@ -113,16 +122,18 @@ export async function captureScreenshot(this: RemoteDebugger, opts: ScreenshotCa
 }
 
 async function captureFullPage(this: RemoteDebugger): Promise<string> {
-  const measure = () =>
-    this.executeAtom<Rect & {scrollX: number; scrollY: number}>('execute_script', [MEASURE_DOCUMENT_SCRIPT, []]);
+  const measure = () => this.executeAtom<DocumentMeasure>('execute_script', [MEASURE_DOCUMENT_SCRIPT, []]);
   const initial = await measure();
-  const {scrollX, scrollY} = initial;
+  const {scrollX, scrollY, documentId} = initial;
   const scroll = async (left: number, top: number) => {
-    const isStable = await this.executeAtom<boolean>('execute_script', [SCROLL_SCRIPT, [left, top]], [], {
-      timeoutMs: SCROLL_TIMEOUT_MS,
-    });
+    const isStable = await this.executeAtom<boolean | null>(
+      'execute_script',
+      [SCROLL_SCRIPT, [left, top, documentId]],
+      [],
+      {timeoutMs: SCROLL_TIMEOUT_MS},
+    );
     // not an error: e.g. scroll snapping makes some positions unreachable
-    if (!isStable) {
+    if (isStable === false) {
       this.log.warn(`The page did not stay at the scroll position ${left},${top}`);
     }
   };

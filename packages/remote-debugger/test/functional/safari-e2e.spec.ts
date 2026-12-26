@@ -106,6 +106,25 @@ describe('Safari remote debugger', function () {
       assert.ok(screenshot === expected, 'the image differs from the document');
     });
 
+    it('whole LTR document with an RTL body', async function () {
+      await fixture.selectTestPage();
+      const rd = fixture.rd();
+      // the marker sits at the right edge of the document
+      const {width, height} = await rd.execute<{width: number; height: number}>(
+        `document.documentElement.dir = 'ltr';
+        document.body.dir = 'rtl';
+        document.body.insertAdjacentHTML('beforeend',
+          '<div style="position: absolute; left: 1450px; top: 0; width: 50px; height: 50px; background: red"></div>');
+        const root = document.scrollingElement;
+        ({width: root.scrollWidth, height: root.scrollHeight})`,
+      );
+      assert.strictEqual(width, 1500);
+
+      const screenshot = await rd.captureScreenshot({fullPage: true});
+      const expected = await rd.captureScreenshot({rect: {x: 0, y: 0, width, height}, coordinateSystem: 'Page'});
+      assert.ok(screenshot === expected, 'the image differs from the document');
+    });
+
     it('larger than a single Web Inspector frame', async function () {
       await fixture.selectTestPage();
       const rd = fixture.rd();

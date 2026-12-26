@@ -40,7 +40,7 @@ describe('screenshot', function () {
   it('should capture the whole document with fullPage and restore the scroll position', async function () {
     const executeAtom = sinon
       .stub(rd, 'executeAtom')
-      .resolves({x: 0, y: 0, width: 402, height: 5000, scrollX: 0, scrollY: 700});
+      .resolves({x: 0, y: 0, width: 402, height: 5000, scrollX: 0, scrollY: 700, documentId: 42});
     assert.strictEqual(await rd.captureScreenshot({fullPage: true, rect: {x: 1, y: 2, width: 3, height: 4}}), 'iVBOR');
     const opts = send.firstCall.args[1];
     assert.strictEqual(opts.coordinateSystem, 'Page');
@@ -51,7 +51,7 @@ describe('screenshot', function () {
     // measure, scroll to the initial position, measure again, scroll back
     assert.deepStrictEqual(
       executeAtom.getCalls().map((call) => (call.args[1] as any)[1]),
-      [[], [0, 0], [], [0, 700]],
+      [[], [0, 0, 42], [], [0, 700, 42]],
     );
   });
 
@@ -85,7 +85,7 @@ describe('screenshot', function () {
       .resolves({x: 0, y: 0, width: 402, height: 5000, scrollX: 0, scrollY: 700});
     send.resolves({error: 'boom'});
     await assert.rejects(rd.captureScreenshot({fullPage: true}), /boom/);
-    assert.deepStrictEqual((executeAtom.lastCall.args[1] as any)[1], [0, 700]);
+    assert.deepStrictEqual((executeAtom.lastCall.args[1] as any)[1], [0, 700, undefined]);
   });
 
   it('should not scroll for a fullPage capture of a page at its origin', async function () {
