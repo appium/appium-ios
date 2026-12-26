@@ -212,6 +212,7 @@ const COMMANDS = {
   'Runtime.awaitPromise': ['promiseObjectId', 'returnByValue', 'generatePreview', 'saveResult'],
   'Runtime.callFunctionOn': ['objectId', 'functionDeclaration', 'arguments', 'returnByValue'],
   'Runtime.evaluate': ['expression', 'returnByValue', 'contextId', 'emulateUserGesture'],
+  'Runtime.releaseObject': ['objectId'],
   'Runtime.enable': [],
   'Runtime.disable': [],
   //#endregion
