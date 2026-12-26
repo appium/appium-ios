@@ -11,6 +11,32 @@
 #import <objc/runtime.h>
 
 #import "XCUIDevice+FBHelpers.h"
+#import "XCUIDevice+FBRotation.h"
+
+@interface XCUIDevice (FBRotationUnitTesting)
+- (BOOL)waitUntilInterfaceIsAtOrientation:(UIDeviceOrientation)orientation application:(XCUIApplication *)application;
+@end
+
+@interface FBUnitRotatingApplicationDouble : NSObject
+@property (nonatomic) NSUInteger staleReads;
+@property (nonatomic) NSUInteger orientationReads;
+@property (nonatomic) NSUInteger stabilityWaits;
+@end
+
+@implementation FBUnitRotatingApplicationDouble
+
+- (UIInterfaceOrientation)interfaceOrientation
+{
+  self.orientationReads++;
+  return self.orientationReads > self.staleReads ? UIInterfaceOrientationLandscapeRight : UIInterfaceOrientationPortrait;
+}
+
+- (void)fb_waitUntilStableWithTimeout:(NSTimeInterval)timeout
+{
+  self.stabilityWaits++;
+}
+
+@end
 
 @interface XCUIDeviceHelpersTests : XCTestCase
 @end
@@ -38,6 +64,23 @@
   XCTAssertTrue([error.localizedDescription containsString:@"The button 'volumeUpp' is not supported"]);
   XCTAssertTrue([error.localizedDescription containsString:@"only supports the following buttons"]);
   XCTAssertTrue([error.localizedDescription containsString:@"home"]);
+}
+
+- (void)testRotationWaitsForLateInterfaceOrientation
+{
+  FBUnitRotatingApplicationDouble *application = [FBUnitRotatingApplicationDouble new];
+  application.staleReads = 3;
+  XCTAssertTrue([XCUIDevice.sharedDevice waitUntilInterfaceIsAtOrientation:UIDeviceOrientationLandscapeLeft
+                                                               application:(id)application]);
+  XCTAssertEqual(application.stabilityWaits, 2UL, @"The late rotation animation must settle as well");
+}
+
+- (void)testRotationDoesNotPollForFaceUp
+{
+  FBUnitRotatingApplicationDouble *application = [FBUnitRotatingApplicationDouble new];
+  XCTAssertFalse([XCUIDevice.sharedDevice waitUntilInterfaceIsAtOrientation:UIDeviceOrientationFaceUp
+                                                                application:(id)application]);
+  XCTAssertEqual(application.orientationReads, 1UL);
 }
 
 @end
