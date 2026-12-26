@@ -86,7 +86,7 @@ export async function restoreKeychains(
       throw new Error(`Cannot clear keychains because '${plistPath}' does not exist`);
     }
   }
-  await withSecuritydStopped(this, plistPath, async () => {
+  await withSecuritydStopped(this, plistPath, 'restored', async () => {
     await fs.rimraf(this.keychainPath);
     await fs.mkdirp(this.keychainPath);
     const backupPath = this._keychainsBackupPath;
@@ -121,7 +121,7 @@ export async function clearKeychains(this: CoreSimulatorWithKeychain): Promise<v
   if (!(await fs.exists(plistPath))) {
     throw new Error(`Cannot clear keychains because '${plistPath}' does not exist`);
   }
-  await withSecuritydStopped(this, plistPath, async () => {
+  await withSecuritydStopped(this, plistPath, 'cleared', async () => {
     if (await fs.exists(this.keychainPath)) {
       await fs.rimraf(this.keychainPath);
       await fs.mkdirp(this.keychainPath);
@@ -132,6 +132,7 @@ export async function clearKeychains(this: CoreSimulatorWithKeychain): Promise<v
 async function withSecuritydStopped(
   sim: CoreSimulatorWithKeychain,
   plistPath: string | undefined,
+  completedAction: 'restored' | 'cleared',
   operation: () => Promise<void>,
 ): Promise<void> {
   if (!plistPath) {
@@ -142,7 +143,8 @@ async function withSecuritydStopped(
     await spawnAndWait(sim._native, sim.udid, LAUNCHCTL_PATH, ['unload', plistPath]);
     await operation();
   } catch (err) {
-    // Even a timed-out unload may have taken effect. Keep the first error if reloading also fails.
+    // Killing launchctl cannot cancel a request already sent to launchd. Attempt one
+    // bounded reload immediately, even if unload timed out, and keep the original error.
     try {
       await reload();
     } catch (reloadError) {
@@ -150,5 +152,15 @@ async function withSecuritydStopped(
     }
     throw err;
   }
-  await reload();
+  try {
+    await reload();
+  } catch (cause) {
+    const error = new Error(`Keychains were ${completedAction}, but reloading securityd failed: ${String(cause)}`, {
+      cause,
+    });
+    if (cause instanceof Error) {
+      error.name = cause.name;
+    }
+    throw error;
+  }
 }

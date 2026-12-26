@@ -298,11 +298,33 @@ describe('keychain extension', function () {
     });
   });
 
-  it('propagates a standalone reload failure', async function () {
-    await fs.writeFile(securitydPlist, '<plist/>');
-    sim._native.spawnProcess.onSecondCall().rejects(new Error('load failed'));
-    await assert.rejects(clearKeychains.call(sim), /load failed/);
-  });
+  for (const [operation, action] of [
+    [clearKeychains, 'cleared'],
+    [restoreKeychains, 'restored'],
+  ] as const) {
+    it(`reports that keychains were ${action} if only the reload fails`, async function () {
+      await fs.writeFile(securitydPlist, '<plist/>');
+      const backupFile = path.join(tmpRoot, 'backup.zip');
+      await fs.writeFile(backupFile, 'zip');
+      sim._keychainsBackupPath = backupFile;
+      sim.isRunning.resolves(true);
+      const cause = Object.assign(new Error('load timed out'), {name: 'TimeoutError'});
+      sim._native.spawnProcess.onSecondCall().rejects(cause);
+      await assert.rejects(operation.bind(sim)(), (err: Error) => {
+        assert.strictEqual(err.cause, cause);
+        assert.strictEqual(err.name, 'TimeoutError');
+        assert.match(
+          err.message,
+          new RegExp(`Keychains were ${action}, but reloading securityd failed.*load timed out`),
+        );
+        return true;
+      });
+      if (action === 'restored') {
+        assert.strictEqual(sim._keychainsBackupPath, null);
+        assert.strictEqual(await pathExists(backupFile), false);
+      }
+    });
+  }
 
   describe('clearKeychains', function () {
     it('throws when securityd plist does not exist', async function () {

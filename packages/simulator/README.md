@@ -25,11 +25,18 @@ With it you can:
 
 ### Guest command timeouts
 
-The internal `spawnAndWait` helper gives `defaults` and `launchctl` commands 60 seconds
-to exit after the simulator returns a process handle. On timeout it sends `SIGKILL`
-and rejects with an error whose `name` is `TimeoutError`. A slow preferences write
-can therefore fail session startup. Callers that can tolerate missing preferences
-can check the error name.
+The internal `spawnAndWait` helper waits up to 60 seconds for each `defaults` or
+`launchctl` command to exit after the simulator returns a process handle. Its optional
+last argument, `timeoutMs`, overrides that deadline. On timeout it attempts to send
+`SIGKILL` and rejects with a `TimeoutError`.
+
+Only callers writing preferences with `defaults` can consider continuing if they can
+tolerate missing preferences. Treat keychain timeouts as failures. Killing `launchctl`
+cannot cancel an unload already sent to the simulator. If unload fails, the helper
+leaves the files untouched and immediately attempts one reload with its own deadline.
+If only the final reload fails, the error says whether the keychains were already
+cleared or restored. A successful restore consumes the backup. Check the state of
+`securityd` before continuing.
 
 This deadline does not cover container lookup, the native spawn itself, the public
 `spawnProcess` API, or coresim's own `launchctl` calls for process listing and
