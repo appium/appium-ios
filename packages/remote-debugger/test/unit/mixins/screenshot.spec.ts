@@ -55,6 +55,17 @@ describe('screenshot', function () {
     );
   });
 
+  it('should still capture a fullPage if the page does not stay at the requested position', async function () {
+    sinon
+      .stub(rd, 'executeAtom')
+      .resolves(false)
+      .onFirstCall()
+      .resolves({x: 0, y: 0, width: 402, height: 5000, scrollX: 0, scrollY: 700});
+    const warn = sinon.spy(rd.log, 'warn');
+    assert.strictEqual(await rd.captureScreenshot({fullPage: true}), 'iVBOR');
+    assert.ok(warn.calledWithMatch(/did not stay/));
+  });
+
   it('should use the size measured at the initial scroll position for fullPage', async function () {
     const size = {x: 0, y: 0, width: 402, scrollX: 0};
     sinon

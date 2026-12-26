@@ -170,8 +170,9 @@ export default class RpcMessageHandler extends EventEmitter {
       return JSON.parse(plist.__argument.WIRMessageDataKey.toString('utf8'));
     } catch (err: any) {
       // the data may be huge, so only decode its head
-      const data: Buffer | undefined = plist.__argument.WIRMessageDataKey;
-      log.error(`Unparseable message data (${data?.length} bytes): ${data?.subarray(0, 100).toString('utf8')}`);
+      const data: Buffer | string = plist.__argument.WIRMessageDataKey ?? '';
+      const head = Buffer.isBuffer(data) ? data.subarray(0, 100).toString('utf8') : String(data).slice(0, 100);
+      log.error(`Unparseable message data (${Buffer.byteLength(data)} bytes): ${head}`);
       throw new Error(`Unable to parse message data: ${err.message}`, {cause: err});
     }
   }

@@ -47,7 +47,7 @@ const MEASURE_DOCUMENT_SCRIPT = `
 `;
 
 // iOS syncs scrolling with the UI process asynchronously, so a stale position may override a new
-// one. Hence scroll until the position holds for a while.
+// one. Hence scroll until the position holds for a while. Resolves to false if it never does.
 const SCROLL_SCRIPT = `
   const [left, top] = arguments;
   return new Promise((resolve) => {
@@ -63,7 +63,7 @@ const SCROLL_SCRIPT = `
       if (stable < 4 && --attempts) {
         setTimeout(scroll, 50);
       } else {
-        resolve(null);
+        resolve(stable >= 4);
       }
     };
     scroll();
@@ -117,8 +117,15 @@ async function captureFullPage(this: RemoteDebugger): Promise<string> {
     this.executeAtom<Rect & {scrollX: number; scrollY: number}>('execute_script', [MEASURE_DOCUMENT_SCRIPT, []]);
   const initial = await measure();
   const {scrollX, scrollY} = initial;
-  const scroll = (left: number, top: number) =>
-    this.executeAtom('execute_script', [SCROLL_SCRIPT, [left, top]], [], {timeoutMs: SCROLL_TIMEOUT_MS});
+  const scroll = async (left: number, top: number) => {
+    const isStable = await this.executeAtom<boolean>('execute_script', [SCROLL_SCRIPT, [left, top]], [], {
+      timeoutMs: SCROLL_TIMEOUT_MS,
+    });
+    // not an error: e.g. scroll snapping makes some positions unreachable
+    if (!isStable) {
+      this.log.warn(`The page did not stay at the scroll position ${left},${top}`);
+    }
+  };
   const isScrolled = Boolean(scrollX || scrollY);
   try {
     // fixed elements are rendered at the current scroll position, so go to the initial one

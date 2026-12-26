@@ -94,6 +94,15 @@ describe('Web Inspector response parsing', function () {
     },
   });
 
+  for (const data of ['{broken', Buffer.from('{broken'), undefined]) {
+    it(`reports unparseable message data of type ${data?.constructor.name}`, async function () {
+      const message = chunk('');
+      (message.__argument as any).WIRMessageDataKey = data;
+      (message.__argument as any).WIRMessageDataTypeKey = 'WIRMessageDataTypeFull';
+      await assert.rejects(new RpcMessageHandler().handleMessage(message), /Unable to parse message data/);
+    });
+  }
+
   it('reports a chunked message which exceeds the size limit', async function () {
     const errors: Error[] = [];
     const handler = new RpcMessageHandler(10, (err) => errors.push(err));
