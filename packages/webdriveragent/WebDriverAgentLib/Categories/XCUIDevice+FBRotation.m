@@ -10,11 +10,14 @@
 
 #import "FBConfiguration.h"
 #import "FBHIDOperations.h"
+#import "FBRunLoopSpinner.h"
 #import "XCUIApplication.h"
 #import "XCUIApplication+FBHelpers.h"
 #import "XCUIElement+FBUtilities.h"
 
 # if !TARGET_OS_TV && !TARGET_OS_WATCH
+
+static const NSTimeInterval FBLateRotationTimeout = 2.0;
 
 static UIInterfaceOrientation FBInterfaceOrientationFromDeviceOrientation(UIDeviceOrientation orientation);
 
@@ -62,11 +65,23 @@ static UIInterfaceOrientation FBInterfaceOrientationFromDeviceOrientation(UIDevi
 
 - (BOOL)waitUntilInterfaceIsAtOrientation:(UIDeviceOrientation)orientation application:(XCUIApplication *)application
 {
+  UIInterfaceOrientation expectedOrientation = FBInterfaceOrientationFromDeviceOrientation(orientation);
+  NSTimeInterval coolOffTimeout = FBConfiguration.sharedInstance.animationCoolOffTimeout;
   // Tapping elements immediately after rotation may fail due to way UIKit is handling touches.
   // We should wait till UI cools off, before continuing
-  [application fb_waitUntilStableWithTimeout:FBConfiguration.sharedInstance.animationCoolOffTimeout];
+  [application fb_waitUntilStableWithTimeout:coolOffTimeout];
+  if (application.interfaceOrientation == expectedOrientation) {
+    return YES;
+  }
 
-  return application.interfaceOrientation == FBInterfaceOrientationFromDeviceOrientation(orientation);
+  // UIKit postpones the rotation while a transition, like an alert dismissal, is still running
+  if (![[[FBRunLoopSpinner new] timeout:FBLateRotationTimeout] spinUntilTrue:^BOOL{
+    return application.interfaceOrientation == expectedOrientation;
+  }]) {
+    return NO;
+  }
+  [application fb_waitUntilStableWithTimeout:coolOffTimeout];
+  return application.interfaceOrientation == expectedOrientation;
 }
 
 - (NSString *)fb_deviceOrientation
