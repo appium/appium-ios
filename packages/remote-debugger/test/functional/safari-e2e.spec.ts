@@ -68,6 +68,22 @@ describe('Safari remote debugger', function () {
       assert.ok(screenshot.startsWith('iVBOR'));
     });
 
+    it('whole document', async function () {
+      await fixture.selectTestPage();
+      const rd = fixture.rd();
+      const viewport = await rd.execute<{width: number; height: number; dpr: number}>(
+        `document.body.insertAdjacentHTML('beforeend', '<div style="height: 3000px"></div>');
+        window.scrollTo(0, 500);
+        ({width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio})`,
+      );
+
+      const png = Buffer.from(await rd.captureScreenshot({fullPage: true}), 'base64');
+      // the IHDR chunk holds the image size
+      assert.strictEqual(png.readUInt32BE(16), viewport.width * viewport.dpr);
+      assert.ok(png.readUInt32BE(20) > Math.max(viewport.height, 3000) * viewport.dpr);
+      assert.deepStrictEqual(await rd.execute('({y: window.scrollY})'), {y: 500});
+    });
+
     it('rect on a page', async function () {
       await fixture.selectTestPage();
 
