@@ -24,23 +24,42 @@ export interface ScreenshotCaptureOptions {
   fullPage?: boolean;
 }
 
-// Fixed elements are rendered at the current scroll position, hence the scroll to the origin.
-// RTL documents overflow towards negative x.
-const PREPARE_FULL_PAGE_SCRIPT = `
+// The minimum scroll position is the document origin: negative in RTL and vertical writing modes
+const MEASURE_DOCUMENT_SCRIPT = `
   const scrollX = window.pageXOffset;
   const scrollY = window.pageYOffset;
-  window.scrollTo({left: 0, top: 0, behavior: 'instant'});
+  window.scrollTo({left: -1e9, top: -1e9, behavior: 'instant'});
+  // scroll snapping may stop past the origin, which is never positive
+  const x = Math.min(window.pageXOffset, 0);
+  const y = Math.min(window.pageYOffset, 0);
   const root = document.scrollingElement || document.documentElement;
-  const isRtl = getComputedStyle(document.documentElement).direction === 'rtl';
-  return {
-    x: isRtl ? root.clientWidth - root.scrollWidth : 0,
-    y: 0,
-    width: root.scrollWidth,
-    height: root.scrollHeight,
-    scrollX,
-    scrollY,
-  };
+  return {x, y, width: root.scrollWidth, height: root.scrollHeight, scrollX, scrollY};
 `;
+
+// iOS syncs scrolling with the UI process asynchronously, so a stale position may override a new
+// one. Hence scroll until the position holds for a while.
+const SCROLL_SCRIPT = `
+  const [left, top] = arguments;
+  return new Promise((resolve) => {
+    let attempts = 20;
+    let stable = 0;
+    const scroll = () => {
+      if (window.pageXOffset === left && window.pageYOffset === top) {
+        stable++;
+      } else {
+        stable = 0;
+        window.scrollTo({left, top, behavior: 'instant'});
+      }
+      if (stable < 4 && --attempts) {
+        setTimeout(scroll, 50);
+      } else {
+        resolve(null);
+      }
+    };
+    scroll();
+  });
+`;
+const SCROLL_TIMEOUT_MS = 5000;
 
 /**
  * Captures a screenshot of a rectangular area of the page or the entire viewport.
@@ -86,17 +105,22 @@ export async function captureScreenshot(this: RemoteDebugger, opts: ScreenshotCa
 async function captureFullPage(this: RemoteDebugger): Promise<string> {
   const {scrollX, scrollY, ...rect} = await this.executeAtom<Rect & {scrollX: number; scrollY: number}>(
     'execute_script',
-    [PREPARE_FULL_PAGE_SCRIPT, []],
+    [MEASURE_DOCUMENT_SCRIPT, []],
   );
+  const scroll = (left: number, top: number) =>
+    this.executeAtom('execute_script', [SCROLL_SCRIPT, [left, top]], [], {timeoutMs: SCROLL_TIMEOUT_MS});
+  // measuring scrolls to the origin, which only moves pages that are scrolled or overflow backwards
+  const hasMoved = Boolean(scrollX || scrollY || rect.x || rect.y);
   try {
+    // fixed elements are rendered at the current scroll position, so go to the initial one
+    if (hasMoved) {
+      await scroll(0, 0);
+    }
     return await snapshotRect.call(this, rect, 'Page');
   } finally {
-    if (scrollX || scrollY) {
+    if (hasMoved) {
       try {
-        await this.executeAtom('execute_script', [
-          "window.scrollTo({left: arguments[0], top: arguments[1], behavior: 'instant'})",
-          [scrollX, scrollY],
-        ]);
+        await scroll(scrollX, scrollY);
       } catch (e: any) {
         this.log.warn(`Could not restore the scroll position: ${e.message}`);
       }
