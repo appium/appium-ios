@@ -235,6 +235,94 @@ describe('AutomationSession', function () {
       assert.ok(rpcClient.send.getCalls().some((call) => call.args[0] === 'Automation.performInteractionSequence'));
     });
 
+    describe('a rejected tap', function () {
+      const el = {ELEMENT: 'node-1', 'element-6066-11e4-a52e-4f735466cecf': 'node-1'};
+      const outOfBounds = () => new Error("Remote debugger error with code '-32000': TargetOutOfBounds");
+
+      const layout = {rect: {origin: {x: 1, y: 2}, size: {width: 10, height: 20}}, inViewCenterPoint: {x: 6, y: 12}};
+
+      function stubTaps(onTap: (attempt: number) => void, layoutAfterTap: () => object = () => layout): () => any[] {
+        const taps: any[] = [];
+        rpcClient.send.callsFake(async (command: string, opts: any) => {
+          if (command === 'Automation.evaluateJavaScriptFunction') {
+            return {result: JSON.stringify('div')};
+          }
+          if (command === 'Automation.computeElementLayout') {
+            return taps.length ? layoutAfterTap() : layout;
+          }
+          if (command === 'Automation.performInteractionSequence') {
+            taps.push(opts.steps);
+            onTap(taps.length);
+          }
+          if (command === 'Automation.cancelInteractionSequence') {
+            // its failure must not hide the reason of the tap's one
+            throw new Error('NotImplemented');
+          }
+          return undefined;
+        });
+        return () => taps;
+      }
+
+      const cancellations = () =>
+        rpcClient.send.getCalls().filter((call) => call.args[0] === 'Automation.cancelInteractionSequence').length;
+
+      it('should be resent as is until WebKit accepts it', async function () {
+        const taps = stubTaps((attempt) => {
+          if (attempt < 3) {
+            throw outOfBounds();
+          }
+        });
+
+        await automationSession.click(el);
+
+        assert.strictEqual(taps().length, 3);
+        assert.deepStrictEqual(taps()[2], taps()[0]);
+        assert.strictEqual(cancellations(), 0);
+      });
+
+      it('should fail and reset the input state if WebKit keeps rejecting it', async function () {
+        const taps = stubTaps(() => {
+          throw outOfBounds();
+        });
+
+        await assert.rejects(automationSession.click(el), errors.MoveTargetOutOfBoundsError);
+        assert.ok(taps().length > 1);
+        assert.strictEqual(cancellations(), 1);
+      });
+
+      for (const [change, layoutAfterTap, error] of [
+        ['got obscured', () => ({...layout, isObscured: true}), errors.ElementClickInterceptedError],
+        // the saved point is still inside the element, where something else may be now
+        ['moved', () => ({...layout, inViewCenterPoint: {x: 9, y: 12}}), errors.ElementNotInteractableError],
+        [
+          'went stale',
+          () => {
+            throw new Error("Remote debugger error with code '-32000': NodeNotFound");
+          },
+          errors.StaleElementReferenceError,
+        ],
+      ] as const) {
+        it(`should not be resent if the element ${change} meanwhile`, async function () {
+          const taps = stubTaps(() => {
+            throw outOfBounds();
+          }, layoutAfterTap);
+
+          await assert.rejects(automationSession.click(el), error);
+          assert.strictEqual(taps().length, 1);
+          assert.strictEqual(cancellations(), 1);
+        });
+      }
+
+      it('should not be resent after another error', async function () {
+        const taps = stubTaps(() => {
+          throw new Error('NotImplemented');
+        });
+
+        await assert.rejects(automationSession.click(el), errors.NotImplementedError);
+        assert.strictEqual(taps().length, 1);
+      });
+    });
+
     it('should throw when the element is obscured', async function () {
       const el = {ELEMENT: 'node-1', 'element-6066-11e4-a52e-4f735466cecf': 'node-1'};
       rpcClient.send.callsFake(async (command: string) => {

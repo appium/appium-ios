@@ -8,6 +8,8 @@ import type {AutomationSession} from './session.js';
 import type {AutomationElement, AutomationRect, LocatorStrategy} from './types.js';
 
 const FIND_POLL_INTERVAL_MS = 100;
+const TAP_RETRY_TIMEOUT_MS = 3000;
+const TAP_RETRY_INTERVAL_MS = 100;
 
 /** Finds the first matching element, polling until a match or the implicit wait elapses. */
 export async function findElement(
@@ -45,34 +47,8 @@ export async function click(this: AutomationSession, el: AutomationElement): Pro
     return;
   }
   const layout = await computeLayout.call(this, el, true, 'Viewport');
-  if (layout.isObscured) {
-    throw new errors.ElementClickInterceptedError(
-      'Element is not clickable at its current position because it is obscured',
-    );
-  }
-  // iOS has no real pointing device - Automation.performMouseInteraction is not
-  // implemented there (confirmed against a real Simulator: 'NotImplemented'). Touch
-  // is the input model WebKit actually supports on iOS/iPadOS. `mouseInteraction` is
-  // required on both states - per WebKit's own Automation.json, if it's "unmentioned
-  // and the interaction cannot be determined through other heuristics, the state is
-  // dropped" (confirmed: WebAutomationSession's C++ has no such heuristic, only its
-  // WebDriver/Session.cpp reference client does - omitting it silently no-ops the tap).
-  await this.performInteractionSequence(
-    [{sourceId: this.sessionId, sourceType: 'Touch'}],
-    [
-      {
-        states: [
-          {
-            sourceId: this.sessionId,
-            location: {x: layout.center.x, y: layout.center.y},
-            pressedButton: 'Left',
-            mouseInteraction: 'Down',
-          },
-        ],
-      },
-      {states: [{sourceId: this.sessionId, mouseInteraction: 'Up'}]},
-    ],
-  );
+  assertNotObscured(layout.isObscured);
+  await tap.call(this, el, layout.center);
 }
 
 /** Clears an editable element's value. */
@@ -185,6 +161,89 @@ export async function elementScreenshot(this: AutomationSession, el: AutomationE
     scrollIntoViewIfNeeded: true,
     clipToViewport: false,
   });
+}
+
+function assertNotObscured(isObscured: boolean): void {
+  if (isObscured) {
+    throw new errors.ElementClickInterceptedError(
+      'Element is not clickable at its current position because it is obscured',
+    );
+  }
+}
+
+/** A resent tap goes to the same point, which `isObscured` only checks while it is the center. */
+async function assertStillTappable(
+  this: AutomationSession,
+  el: AutomationElement,
+  {x, y}: {x: number; y: number},
+): Promise<void> {
+  const {center, isObscured} = await computeLayout.call(this, el, false, 'Viewport');
+  assertNotObscured(isObscured);
+  if (center.x !== x || center.y !== y) {
+    throw new errors.ElementNotInteractableError('The element has moved since the first tap');
+  }
+}
+
+/**
+ * iOS rejects touches until Safari knows the size of a new page, so retries the tap meanwhile.
+ * Resending is safe: WebKit skips what it has dispatched, so a rejected lift gets completed.
+ */
+async function tap(this: AutomationSession, el: AutomationElement, center: {x: number; y: number}): Promise<void> {
+  let isRetry = false;
+  try {
+    await waitForCondition(
+      async () => {
+        if (isRetry) {
+          await assertStillTappable.call(this, el, center);
+        }
+        isRetry = true;
+        try {
+          await dispatchTap.call(this, center);
+          return true;
+        } catch (err) {
+          if (err instanceof errors.MoveTargetOutOfBoundsError) {
+            return false;
+          }
+          throw err;
+        }
+      },
+      {
+        waitMs: TAP_RETRY_TIMEOUT_MS,
+        intervalMs: TAP_RETRY_INTERVAL_MS,
+        error: new errors.MoveTargetOutOfBoundsError(`Cannot tap at (${center.x}, ${center.y}), outside of the page`),
+      },
+    );
+  } catch (err) {
+    // a failed lift leaves the finger down, so the next tap at this point would only lift it
+    await this.cancelInteractionSequence().catch(() => {});
+    throw err;
+  }
+}
+
+async function dispatchTap(this: AutomationSession, {x, y}: {x: number; y: number}): Promise<void> {
+  // iOS has no real pointing device - Automation.performMouseInteraction is not
+  // implemented there (confirmed against a real Simulator: 'NotImplemented'). Touch
+  // is the input model WebKit actually supports on iOS/iPadOS. `mouseInteraction` is
+  // required on both states - per WebKit's own Automation.json, if it's "unmentioned
+  // and the interaction cannot be determined through other heuristics, the state is
+  // dropped" (confirmed: WebAutomationSession's C++ has no such heuristic, only its
+  // WebDriver/Session.cpp reference client does - omitting it silently no-ops the tap).
+  await this.performInteractionSequence(
+    [{sourceId: this.sessionId, sourceType: 'Touch'}],
+    [
+      {
+        states: [
+          {
+            sourceId: this.sessionId,
+            location: {x, y},
+            pressedButton: 'Left',
+            mouseInteraction: 'Down',
+          },
+        ],
+      },
+      {states: [{sourceId: this.sessionId, mouseInteraction: 'Up'}]},
+    ],
+  );
 }
 
 /** Thrown internally by `pollForRawNodes` to signal a timeout, distinct from a real RPC/eval failure. */
