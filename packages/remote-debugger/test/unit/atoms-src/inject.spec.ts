@@ -178,8 +178,9 @@ describe('atoms/src/core/inject.ts', function () {
       const {window} = new JSDOM('<div id="a"></div>');
       const el = window.document.getElementById('a')!;
       const fakeWindow = {setInterval: () => {}, closed: false, ownerDocument: window.document};
-      const {entries} = getCache(window.document);
+      const {entries, ids} = getCache(window.document);
 
+      assert.ok(ids instanceof WeakMap);
       assert.ok(entries[addElement(el)] instanceof WeakRef);
       const windowRef = entries[addElement(fakeWindow)];
       assert.ok(!(windowRef instanceof WeakRef));

@@ -421,7 +421,11 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
   });
 
   describe('a page which has replaced WeakRef', function () {
-    for (const declaration of ['function WeakRef() {}', 'function WeakRef(t) { this.deref = () => t; }']) {
+    const tagged = `window.WeakRef = class {
+      constructor(t) { this.deref = () => t; }
+      get [Symbol.toStringTag]() { return 'WeakRef'; }
+    };`;
+    for (const declaration of ['function WeakRef() {}', 'function WeakRef(t) { this.deref = () => t; }', tagged]) {
       it(`does not keep detached elements in the cache: ${declaration}`, async function () {
         const script = window.document.createElement('script');
         script.textContent = declaration;
@@ -446,6 +450,19 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
         assert.strictEqual(size(), 3);
       });
     }
+  });
+
+  describe('a page which has replaced WeakMap', function () {
+    it('does not keep elements as keys of its Map', async function () {
+      const script = window.document.createElement('script');
+      script.textContent = 'window.WeakMap = Map;';
+      window.document.body.appendChild(script);
+      const find = async () => await runInjectAtom(window, 'find_element_fragment', ['css selector', '#somediv']);
+
+      const {ELEMENT} = await find();
+      assert.strictEqual((await find()).ELEMENT, ELEMENT);
+      assert.strictEqual((window.document as any).$wdc2_.ids, undefined);
+    });
   });
 
   describe('frames', function () {

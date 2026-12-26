@@ -429,28 +429,25 @@ function getCache(doc?: Document): ElementCache {
   });
 }
 
-// `globalThis` skips a `class WeakMap {}` of the page, but not its global function or variable
+/**
+ * The native constructor, unless the page has replaced it, as a replacement may hold strongly.
+ * `globalThis` skips a `class WeakRef {}` of the page.
+ */
+function getNative<K extends 'WeakMap' | 'WeakRef'>(name: K): (typeof globalThis)[K] | undefined {
+  const ctor = globalThis[name];
+  const source = typeof ctor === 'function' ? Function.prototype.toString.call(ctor) : '';
+  return new RegExp(`^function ${name}\\(\\)\\s*\\{\\s*\\[native code\\]`).test(source) ? ctor : undefined;
+}
+
 function createIds(): ElementCache['ids'] {
-  try {
-    const ids = new globalThis.WeakMap<object, string>();
-    const probe = {};
-    ids.set(probe, ELEMENT_KEY_PREFIX);
-    return ids.get(probe) === ELEMENT_KEY_PREFIX ? ids : undefined;
-  } catch {
-    return undefined;
-  }
+  const NativeWeakMap = getNative('WeakMap');
+  return NativeWeakMap && new NativeWeakMap();
 }
 
 /** A weak reference, or a strong one if the page has replaced `WeakRef`. */
 function holdElement(el: Element): ElementRef {
-  try {
-    const ref = new globalThis.WeakRef(el);
-    // a replacement may well hold strongly, so only the native one counts
-    if (Object.prototype.toString.call(ref) === '[object WeakRef]' && ref.deref() === el) {
-      return ref;
-    }
-  } catch {}
-  return holdStrongly(el);
+  const NativeWeakRef = getNative('WeakRef');
+  return NativeWeakRef ? new NativeWeakRef(el) : holdStrongly(el);
 }
 
 function holdStrongly(el: Element | Window): ElementRef {
