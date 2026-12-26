@@ -3,6 +3,7 @@ import {EventEmitter} from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import {PassThrough} from 'node:stream';
 import {afterEach, beforeEach, describe, it, mock} from 'node:test';
 
 import sinon from 'sinon';
@@ -22,10 +23,12 @@ const {LAUNCHCTL_PATH} = await import('../../lib/native/spawn.js');
 
 const UDID = 'SIM-KEYCHAIN-UDID';
 
-function fakeCleanProcess(): EventEmitter & {stderr: EventEmitter} {
-  const proc = new EventEmitter() as EventEmitter & {stderr: EventEmitter};
-  proc.stderr = new EventEmitter();
-  setImmediate(() => proc.emit('exit', 0, null));
+function fakeSuccessfulExit(stderr = '') {
+  const proc = Object.assign(new EventEmitter(), {stderr: new PassThrough()});
+  setImmediate(() => {
+    proc.emit('exit', 0, null);
+    setImmediate(() => proc.stderr.end(stderr));
+  });
   return proc;
 }
 
@@ -76,7 +79,7 @@ describe('keychain extension', function () {
       isRunning: sandbox.stub().resolves(false),
       getLaunchDaemonsRoot: sandbox.stub().resolves(launchDaemonsDir),
       _native: {
-        spawnProcess: sandbox.stub().callsFake(async () => fakeCleanProcess()),
+        spawnProcess: sandbox.stub().callsFake(async () => fakeSuccessfulExit()),
       },
     };
   });
@@ -139,6 +142,28 @@ describe('keychain extension', function () {
   });
 
   for (const operation of [clearKeychains, restoreKeychains]) {
+    it(`keeps files untouched on a zero-exit unload failure in ${operation.name}`, async function () {
+      await fs.writeFile(securitydPlist, '<plist/>');
+      sim._keychainsBackupPath = path.join(tmpRoot, 'backup.zip');
+      await fs.writeFile(sim._keychainsBackupPath, 'zip');
+      sim.isRunning.resolves(true);
+      const marker = path.join(keychainDir, 'marker');
+      await fs.writeFile(marker, 'unchanged');
+      sim._native.spawnProcess
+        .onFirstCall()
+        .callsFake(async () => fakeSuccessfulExit('Unload failed: 2: No such file\n'));
+      sim._native.spawnProcess
+        .onSecondCall()
+        .callsFake(async () => fakeSuccessfulExit('Load failed: 37: Operation already in progress\n'));
+
+      await assert.rejects(operation.bind(sim)(), /Unload failed: 2/);
+      assert.equal(await fs.readFile(marker, 'utf8'), 'unchanged');
+      assert.equal(await fs.readFile(sim._keychainsBackupPath, 'utf8'), 'zip');
+      sinon.assert.notCalled(execStub);
+      sinon.assert.calledTwice(sim._native.spawnProcess);
+      sinon.assert.notCalled(sim.log.warn);
+    });
+
     it(`preserves the first error if reloading securityd also fails in ${operation.name}`, async function () {
       await fs.writeFile(securitydPlist, '<plist/>');
       sim._keychainsBackupPath = path.join(tmpRoot, 'backup.zip');
@@ -231,7 +256,7 @@ describe('keychain extension', function () {
       const sequence: string[] = [];
       sim._native.spawnProcess.callsFake(async (_udid: string, _bin: string, opts: {arguments: string[]}) => {
         sequence.push(opts.arguments[1]);
-        return fakeCleanProcess();
+        return fakeSuccessfulExit();
       });
       execStub.callsFake(async (cmd: string) => {
         sequence.push(cmd);
@@ -302,6 +327,19 @@ describe('keychain extension', function () {
     [clearKeychains, 'cleared'],
     [restoreKeychains, 'restored'],
   ] as const) {
+    it(`reports a zero-exit load failure after keychains were ${action}`, async function () {
+      await fs.writeFile(securitydPlist, '<plist/>');
+      sim._keychainsBackupPath = path.join(tmpRoot, 'backup.zip');
+      await fs.writeFile(sim._keychainsBackupPath, 'zip');
+      sim.isRunning.resolves(true);
+      sim._native.spawnProcess
+        .onSecondCall()
+        .callsFake(async () =>
+          fakeSuccessfulExit('Load failed: 37: Operation already in progress\nLoad failed: 2: No such file\n'),
+        );
+      await assert.rejects(operation.bind(sim)(), new RegExp(`Keychains were ${action}.*Load failed: 2`, 's'));
+    });
+
     it(`reports that keychains were ${action} if only the reload fails`, async function () {
       await fs.writeFile(securitydPlist, '<plist/>');
       const backupFile = path.join(tmpRoot, 'backup.zip');

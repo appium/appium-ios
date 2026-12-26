@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
+import {PassThrough} from 'node:stream';
 import {describe, it} from 'node:test';
 
 import {DeviceOrientation, SimDeviceState} from '@appium/coresim';
@@ -198,6 +199,26 @@ describe('native helpers', function () {
         assert.strictEqual(proc.listenerCount('exit'), 0);
         assert.strictEqual(proc.stderr.listenerCount('data'), 0);
       } finally {
+        clock.restore();
+      }
+    });
+
+    it('keeps the original deadline when launchctl exits before its stderr closes', async function () {
+      const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+      const proc = Object.assign(new EventEmitter(), {stderr: new PassThrough(), kill: sinon.stub()});
+      try {
+        const sim = {spawnProcess: sinon.stub().resolves(proc)} as unknown as NativeSimctl;
+        const result = assert.rejects(spawnAndWait(sim, UDID, LAUNCHCTL_PATH, ['load', 'x.plist'], undefined, 100), {
+          name: 'TimeoutError',
+        });
+        await clock.tickAsync(99);
+        proc.emit('exit', 0, null);
+        await clock.tickAsync(1);
+        await result;
+        assert.equal(proc.stderr.listenerCount('data'), 0);
+        assert.equal(proc.stderr.listenerCount('end'), 0);
+      } finally {
+        proc.stderr.destroy();
         clock.restore();
       }
     });

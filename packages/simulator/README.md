@@ -25,18 +25,19 @@ With it you can:
 
 ### Guest command timeouts
 
-The internal `spawnAndWait` helper waits up to 60 seconds for each `defaults` or
-`launchctl` command to exit after the simulator returns a process handle. Its optional
-last argument, `timeoutMs`, overrides that deadline. On timeout it attempts to send
+When `updateSettings`, `configureLocalization`, `clearKeychains` or `restoreKeychains`
+runs a guest `defaults` or `launchctl` command, it waits up to 60 seconds per command
+after receiving the process handle. On timeout the simulator driver attempts to send
 `SIGKILL` and rejects with a `TimeoutError`.
 
-Only callers writing preferences with `defaults` can consider continuing if they can
-tolerate missing preferences. Treat keychain timeouts as failures. Killing `launchctl`
-cannot cancel an unload already sent to the simulator. If unload fails, the helper
-leaves the files untouched and immediately attempts one reload with its own deadline.
-If only the final reload fails, the error says whether the keychains were already
-cleared or restored. A successful restore consumes the backup. Check the state of
-`securityd` before continuing.
+Only continue after a preference write timeout if missing preferences are acceptable.
+Treat keychain timeouts as failures. Killing `launchctl` cannot cancel an unload already
+sent to the simulator. The keychain methods also check for `Load failed:` and
+`Unload failed:` on stderr when the exit status is zero. An already loaded service
+(load error 37) is harmless. On an unload error the files are left untouched and one
+reload is attempted immediately with its own deadline. If only that final reload fails,
+the error says whether the keychains were already cleared or restored. A successful
+restore consumes the backup. Check the state of `securityd` before continuing.
 
 This deadline does not cover container lookup, the native spawn itself, the public
 `spawnProcess` API, or coresim's own `launchctl` calls for process listing and

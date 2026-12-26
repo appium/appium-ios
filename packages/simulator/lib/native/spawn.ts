@@ -1,4 +1,5 @@
 import {once} from 'node:events';
+import {finished} from 'node:stream/promises';
 
 import type {NativeSimctl} from '@appium/coresim';
 
@@ -20,7 +21,8 @@ export const DEFAULTS_PATH = '/usr/bin/defaults';
  * sites, not a faithful mirror of `simctl spawn`'s own argv convention.
  *
  * If the process has not exited by the deadline, send SIGKILL and reject without waiting
- * for the termination callback.
+ * for the termination callback. For launchctl load/unload the same deadline covers reading
+ * stderr, since those commands can report failures there even on a zero exit.
  *
  * @param nativeSimctl The native driver to spawn through.
  * @param udid UDID of the target device.
@@ -59,6 +61,17 @@ export async function spawnAndWait(
     if (code !== 0) {
       const reason = signal ? `signal ${signal}` : `exit code ${code}`;
       throw new Error(`'${path}' failed with ${reason}${stderrSuffix()}`);
+    }
+    if (path === LAUNCHCTL_PATH && (args[0] === 'unload' || args[0] === 'load')) {
+      // The exit event may precede the last stderr chunk. Drain under the same deadline.
+      await finished(proc.stderr, {writable: false, cleanup: true, signal: controller.signal});
+      // launchctl can report failure with a zero exit status. A recovery load may
+      // find the service already loaded (EALREADY), which is the desired state.
+      for (const line of stderr.split('\n')) {
+        if (/^\s*(?:un)?load failed:/i.test(line) && !(args[0] === 'load' && /^\s*load failed:\s*37:/i.test(line))) {
+          throw new Error(`'${path} ${args[0]}' failed${stderrSuffix()}`);
+        }
+      }
     }
   } catch (err) {
     if (!controller.signal.aborted) {
