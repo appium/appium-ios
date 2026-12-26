@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.1.3](https://github.com/appium/appium-ios/compare/@appium/detox-xcuitest-plugin@1.1.2...@appium/detox-xcuitest-plugin@1.1.3) (2026-12-26)
+
+### Miscellaneous Chores
+
+* **detox-plugin:** add missing license ([#359](https://github.com/appium/appium-ios/issues/359)) ([b5b992d](https://github.com/appium/appium-ios/commit/b5b992d585e98ed92ac4471f5d42d883a01db0c5))
+
+
 ## [1.1.2](https://github.com/appium/appium-ios/compare/@appium/detox-xcuitest-plugin@1.1.1...@appium/detox-xcuitest-plugin@1.1.2) (2026-12-23)
 
 ### Bug Fixes
