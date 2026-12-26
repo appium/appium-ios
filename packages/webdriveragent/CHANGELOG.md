@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.7.2](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.7.1...appium-webdriveragent@17.7.2) (2026-12-26)
+
+### Bug Fixes
+
+* **webdriveragent:** wait for a rotation that starts late ([#358](https://github.com/appium/appium-ios/issues/358)) ([24f5f38](https://github.com/appium/appium-ios/commit/24f5f38f0fec7779c072edbe4ae59931c2241571))
+
+
 ## [17.7.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.7.0...appium-webdriveragent@17.7.1) (2026-12-24)
 
 ### Code Refactoring
