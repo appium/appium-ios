@@ -393,7 +393,13 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
 
   describe('a page which declares its own collections', function () {
     const names = ['Map', 'Set', 'WeakMap', 'WeakRef', 'WeakSet'];
-    for (const declaration of names.flatMap((name) => [`function ${name}() {}`, `class ${name} {}`])) {
+    const throwing = ['WeakMap', 'WeakRef'].map(
+      (name) => `Object.defineProperty(window, '${name}', {get() { throw new Error('unavailable'); }});`,
+    );
+    for (const declaration of [
+      ...names.flatMap((name) => [`function ${name}() {}`, `class ${name} {}`]),
+      ...throwing,
+    ]) {
       it(`does not break the atoms: ${declaration}`, async function () {
         // a script element, as a class declared by `eval` stays local to it
         const script = window.document.createElement('script');

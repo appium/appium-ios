@@ -434,9 +434,16 @@ function getCache(doc?: Document): ElementCache {
  * `globalThis` skips a `class WeakRef {}` of the page.
  */
 function getNative<K extends 'WeakMap' | 'WeakRef'>(name: K): (typeof globalThis)[K] | undefined {
-  const ctor = globalThis[name];
-  const source = typeof ctor === 'function' ? Function.prototype.toString.call(ctor) : '';
-  return new RegExp(`^function ${name}\\(\\)\\s*\\{\\s*\\[native code\\]`).test(source) ? ctor : undefined;
+  try {
+    const ctor = globalThis[name];
+    // a regex literal, as the page may have replaced `RegExp` too
+    const [, nativeName] =
+      /^function (\w+)\(\)\s*\{\s*\[native code\]/.exec(Function.prototype.toString.call(ctor)) ?? [];
+    return nativeName === name ? ctor : undefined;
+  } catch {
+    // e.g. a throwing getter of the page
+    return undefined;
+  }
 }
 
 function createIds(): ElementCache['ids'] {
