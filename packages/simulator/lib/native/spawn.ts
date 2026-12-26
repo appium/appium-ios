@@ -21,24 +21,30 @@ export const DEFAULTS_PATH = '/usr/bin/defaults';
  * sites, not a faithful mirror of `simctl spawn`'s own argv convention.
  *
  * If the process has not exited by the deadline, send SIGKILL and reject without waiting
- * for the termination callback. For launchctl load/unload the same deadline covers reading
- * stderr, since those commands can report failures there even on a zero exit.
+ * for the termination callback. If a caller supplies a stderr check, the same
+ * deadline covers draining stderr after a successful exit.
  *
  * @param nativeSimctl The native driver to spawn through.
  * @param udid UDID of the target device.
  * @param path Path to the executable, relative to the Simulator runtime root (`@appium/coresim`
  * resolves and confines it there) — e.g. {@link LAUNCHCTL_PATH}/{@link DEFAULTS_PATH}.
  * @param args Arguments to pass after argv[0].
- * @param environment Environment variables for the spawned process.
- * @param timeoutMs Maximum wait for exit in milliseconds after spawn (default 60 seconds).
+ * @param options Environment, deadline after spawn (default 60 seconds), and optional stderr check.
  */
 export async function spawnAndWait(
   nativeSimctl: NativeSimctl,
   udid: string,
   path: string,
   args: string[] = [],
-  environment?: SpawnOptions['environment'],
-  timeoutMs = DEFAULT_GUEST_PROCESS_TIMEOUT_MS,
+  {
+    environment,
+    timeoutMs = DEFAULT_GUEST_PROCESS_TIMEOUT_MS,
+    checkStderr,
+  }: {
+    environment?: SpawnOptions['environment'];
+    timeoutMs?: number;
+    checkStderr?: (stderr: string) => void;
+  } = {},
 ): Promise<void> {
   // Node clamps out-of-range delays to 1 ms. Reject them before starting the process.
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647) {
@@ -46,8 +52,10 @@ export async function spawnAndWait(
   }
   // `environment` must be omitted entirely (never passed as an explicit `undefined`) — the native
   // options-dictionary bridge chokes on that and crashes the whole process, not just this call.
-  const options: SpawnOptions = environment ? {arguments: [path, ...args], environment} : {arguments: [path, ...args]};
-  const proc = await nativeSimctl.spawnProcess(udid, path, options);
+  const spawnOptions: SpawnOptions = environment
+    ? {arguments: [path, ...args], environment}
+    : {arguments: [path, ...args]};
+  const proc = await nativeSimctl.spawnProcess(udid, path, spawnOptions);
   let stderr = '';
   const onStderr = (chunk: Buffer) => {
     stderr += chunk;
@@ -62,16 +70,10 @@ export async function spawnAndWait(
       const reason = signal ? `signal ${signal}` : `exit code ${code}`;
       throw new Error(`'${path}' failed with ${reason}${stderrSuffix()}`);
     }
-    if (path === LAUNCHCTL_PATH && (args[0] === 'unload' || args[0] === 'load')) {
+    if (checkStderr) {
       // The exit event may precede the last stderr chunk. Drain under the same deadline.
       await finished(proc.stderr, {writable: false, cleanup: true, signal: controller.signal});
-      // launchctl can report failure with a zero exit status. A recovery load may
-      // find the service already loaded (EALREADY), which is the desired state.
-      for (const line of stderr.split('\n')) {
-        if (/^\s*(?:un)?load failed:/i.test(line) && !(args[0] === 'load' && /^\s*load failed:\s*37:/i.test(line))) {
-          throw new Error(`'${path} ${args[0]}' failed${stderrSuffix()}`);
-        }
-      }
+      checkStderr(stderr);
     }
   } catch (err) {
     if (!controller.signal.aborted) {

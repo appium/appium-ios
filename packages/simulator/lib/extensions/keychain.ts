@@ -138,22 +138,34 @@ async function withSecuritydStopped(
   if (!plistPath) {
     return await operation();
   }
-  const reload = () => spawnAndWait(sim._native, sim.udid, LAUNCHCTL_PATH, ['load', plistPath]);
+  const runLaunchctl = (action: 'load' | 'unload') =>
+    spawnAndWait(sim._native, sim.udid, LAUNCHCTL_PATH, [action, plistPath], {
+      checkStderr(stderr) {
+        // launchctl can exit zero on failure. An already loaded (37) or absent (113)
+        // service is fine only when it matches the requested state.
+        const alreadyDone = action === 'load' ? /^\s*load failed:\s*37:/i : /^\s*unload failed:\s*113:/i;
+        for (const line of stderr.split('\n')) {
+          if (/^\s*(?:un)?load failed:/i.test(line) && !alreadyDone.test(line)) {
+            throw new Error(`'${LAUNCHCTL_PATH} ${action}' failed: ${stderr.trim()}`);
+          }
+        }
+      },
+    });
   try {
-    await spawnAndWait(sim._native, sim.udid, LAUNCHCTL_PATH, ['unload', plistPath]);
+    await runLaunchctl('unload');
     await operation();
   } catch (err) {
     // Killing launchctl cannot cancel a request already sent to launchd. Attempt one
     // bounded reload immediately, even if unload timed out, and keep the original error.
     try {
-      await reload();
+      await runLaunchctl('load');
     } catch (reloadError) {
       sim.log.warn(`Failed to reload securityd: ${String(reloadError)}`);
     }
     throw err;
   }
   try {
-    await reload();
+    await runLaunchctl('load');
   } catch (cause) {
     const error = new Error(`Keychains were ${completedAction}, but reloading securityd failed: ${String(cause)}`, {
       cause,

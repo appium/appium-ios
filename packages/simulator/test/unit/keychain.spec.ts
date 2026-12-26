@@ -142,6 +142,24 @@ describe('keychain extension', function () {
   });
 
   for (const operation of [clearKeychains, restoreKeychains]) {
+    it(`continues ${operation.name} and reloads securityd when it was already unloaded`, async function () {
+      await fs.writeFile(securitydPlist, '<plist/>');
+      sim._keychainsBackupPath = path.join(tmpRoot, 'backup.zip');
+      await fs.writeFile(sim._keychainsBackupPath, 'zip');
+      sim.isRunning.resolves(true);
+      const marker = path.join(keychainDir, 'marker');
+      await fs.writeFile(marker, 'old');
+      sim._native.spawnProcess
+        .onFirstCall()
+        .callsFake(async () => fakeSuccessfulExit('Unload failed: 113: Could not find specified service\n'));
+
+      await operation.bind(sim)();
+
+      assert.equal(await pathExists(marker), false);
+      sinon.assert.calledTwice(sim._native.spawnProcess);
+      assert.deepEqual(sim._native.spawnProcess.secondCall.args[2].arguments, [LAUNCHCTL_PATH, 'load', securitydPlist]);
+    });
+
     it(`keeps files untouched on a zero-exit unload failure in ${operation.name}`, async function () {
       await fs.writeFile(securitydPlist, '<plist/>');
       sim._keychainsBackupPath = path.join(tmpRoot, 'backup.zip');

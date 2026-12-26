@@ -203,14 +203,17 @@ describe('native helpers', function () {
       }
     });
 
-    it('keeps the original deadline when launchctl exits before its stderr closes', async function () {
+    it('keeps the original deadline when a command exits before its stderr check', async function () {
       const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
       const proc = Object.assign(new EventEmitter(), {stderr: new PassThrough(), kill: sinon.stub()});
       try {
         const sim = {spawnProcess: sinon.stub().resolves(proc)} as unknown as NativeSimctl;
-        const result = assert.rejects(spawnAndWait(sim, UDID, LAUNCHCTL_PATH, ['load', 'x.plist'], undefined, 100), {
-          name: 'TimeoutError',
-        });
+        const result = assert.rejects(
+          spawnAndWait(sim, UDID, DEFAULTS_PATH, [], {timeoutMs: 100, checkStderr: assert.fail}),
+          {
+            name: 'TimeoutError',
+          },
+        );
         await clock.tickAsync(99);
         proc.emit('exit', 0, null);
         await clock.tickAsync(1);
@@ -230,7 +233,7 @@ describe('native helpers', function () {
         const proc = Object.assign(new EventEmitter(), {stderr: new EventEmitter(), kill: sinon.stub().throws(cause)});
         const nativeSimctl = {spawnProcess: sinon.stub().resolves(proc)} as unknown as NativeSimctl;
         const result = assert.rejects(
-          spawnAndWait(nativeSimctl, UDID, DEFAULTS_PATH, [], undefined, 125),
+          spawnAndWait(nativeSimctl, UDID, DEFAULTS_PATH, [], {timeoutMs: 125}),
           (err: Error) => {
             assert.strictEqual(err.name, 'TimeoutError');
             assert.match(err.message, /timed out after 125 ms/);
@@ -253,7 +256,7 @@ describe('native helpers', function () {
       const spawnProcess = sinon.stub();
       const nativeSimctl = {spawnProcess} as unknown as NativeSimctl;
       for (const timeoutMs of [0, -1, 1.5, NaN, Infinity, 2_147_483_648]) {
-        await assert.rejects(spawnAndWait(nativeSimctl, UDID, DEFAULTS_PATH, [], undefined, timeoutMs), RangeError);
+        await assert.rejects(spawnAndWait(nativeSimctl, UDID, DEFAULTS_PATH, [], {timeoutMs}), RangeError);
       }
       sinon.assert.notCalled(spawnProcess);
     });
@@ -300,7 +303,7 @@ describe('native helpers', function () {
       );
       const nativeSimctl = {spawnProcess} as unknown as NativeSimctl;
 
-      await spawnAndWait(nativeSimctl, UDID, DEFAULTS_PATH, undefined, {FOO: 'bar'});
+      await spawnAndWait(nativeSimctl, UDID, DEFAULTS_PATH, undefined, {environment: {FOO: 'bar'}});
 
       const [, , options] = spawnProcess.firstCall.args;
       assert.deepStrictEqual(options, {
