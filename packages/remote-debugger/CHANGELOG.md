@@ -3,6 +3,14 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.2.2](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.2.1...appium-remote-debugger@19.2.2) (2026-12-26)
+
+### Bug Fixes
+
+* **remote-debugger:** do not retain script results on the page and in the inspector ([#354](https://github.com/appium/appium-ios/issues/354)) ([42fe058](https://github.com/appium/appium-ios/commit/42fe058ddb956a4b234fb743ed3d729fdb0007d3))
+* **remote-debugger:** retry a tap WebKit rejects as out of bounds ([#356](https://github.com/appium/appium-ios/issues/356)) ([caf6097](https://github.com/appium/appium-ios/commit/caf6097cb7cced3a126c57a0db5335bb9415e254))
+
+
 ## [19.2.1](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.2.0...appium-remote-debugger@19.2.1) (2026-12-23)
 
 **Note:** Version bump only for package appium-remote-debugger
