@@ -30,6 +30,11 @@ if (names.length === 0) {
 } else {
   console.log(`Running unit tests for: ${names.join(', ')}`);
   const args = ['run', 'test', '--if-present', ...names.map((name) => `--workspace=${name}`)];
-  const [code] = await once(spawn('npm', args, {stdio: 'inherit'}), 'close');
+  // Windows can't spawn `npm` (a .cmd file), so run npm's own script when it names one
+  const npmCli = process.env.npm_execpath;
+  const child = npmCli
+    ? spawn(process.execPath, [npmCli, ...args], {stdio: 'inherit'})
+    : spawn('npm', args, {stdio: 'inherit'});
+  const [code] = await once(child, 'close');
   process.exitCode = code ?? 1;
 }
