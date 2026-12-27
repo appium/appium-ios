@@ -86,6 +86,24 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   }];
 }
 
+// Each touch lists the x, y and offset in milliseconds of its events
+- (void)verifySequences:(NSArray<NSDictionary<NSString *, id> *> *)sequences
+      synthesizeTouches:(NSArray<NSArray<NSArray<NSNumber *> *> *> *)expectedTouches
+{
+  NSError *error = nil;
+  XCSynthesizedEventRecord *record = [self synthesizeActions:sequences error:&error];
+  XCTAssertNotNil(record, @"%@", error);
+  NSMutableArray *touches = [NSMutableArray array];
+  for (XCPointerEventPath *path in record.eventPaths) {
+    NSMutableArray *events = [NSMutableArray array];
+    for (XCPointerEvent *event in path.pointerEvents) {
+      [events addObject:@[@(event.coordinate.x), @(event.coordinate.y), @(round(event.offset * 1000))]];
+    }
+    [touches addObject:events];
+  }
+  XCTAssertEqualObjects(touches, expectedTouches);
+}
+
 - (void)verifyRejectedGestures:(NSArray<NSDictionary<NSString *, id> *> *)cases
 {
   for (NSDictionary<NSString *, id> *testCase in cases) {
@@ -312,6 +330,41 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   XCPointerEvent *move = drag.pointerEvents[1];
   XCTAssertTrue(CGPointEqualToPoint(move.coordinate, CGPointMake(250, 200)));
   XCTAssertEqualWithAccuracy(move.offset, 0.29, 0.001);
+}
+
+- (void)testFirstTouchStartsAtPointerDown
+{
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *slowMove = @{@"type": @"pointerMove", @"x": @200, @"y": @300, @"duration": @300};
+  NSDictionary *(^pause)(NSInteger) = ^(NSInteger duration) {
+    return @{@"type": @"pause", @"duration": @(duration)};
+  };
+
+  [self verifySequences:@[FBTouchSequence(@"finger1", @[FBMove(100, 200), pause(500), down, up])]
+      synthesizeTouches:@[@[@[@100, @200, @500], @[@100, @200, @500]]]];
+  [self verifySequences:@[FBTouchSequence(@"finger1", @[FBMove(100, 200), slowMove, down, pause(50), up])]
+      synthesizeTouches:@[@[@[@200, @300, @300], @[@200, @300, @350]]]];
+  [self verifySequences:@[
+    FBTouchSequence(@"finger1", @[FBMove(100, 200), pause(200), down, pause(50), up]),
+    FBTouchSequence(@"finger2", @[FBMove(250, 200), down, pause(250), up]),
+  ] synthesizeTouches:@[
+    @[@[@100, @200, @200], @[@100, @200, @250]],
+    @[@[@250, @200, @0], @[@250, @200, @250]],
+  ]];
+}
+
+- (void)testFirstMoveStartsTheTouchWithoutARegularPointerDown
+{
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *slowMove = @{@"type": @"pointerMove", @"x": @200, @"y": @300, @"duration": @300};
+
+  [self verifySequences:@[FBTouchSequence(@"finger1", @[FBMove(100, 200), @{@"type": @"pause", @"duration": @80}, up])]
+      synthesizeTouches:@[@[@[@100, @200, @0], @[@100, @200, @80]]]];
+  [self verifySequences:@[FBTouchSequence(@"finger1", @[FBMove(100, 200), slowMove, up])]
+      synthesizeTouches:@[@[@[@100, @200, @0], @[@200, @300, @300], @[@200, @300, @300]]]];
+  [self verifySequences:@[FBTouchSequence(@"finger1", @[FBMove(100, 200), @{@"type": @"pointerDown", @"pressure": @1}, up])]
+      synthesizeTouches:@[@[@[@100, @200, @0], @[@100, @200, @0]]]];
 }
 
 - (void)testMixedOriginsRejectAnElementOnAnotherDisplay

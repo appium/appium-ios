@@ -343,12 +343,32 @@ static NSString *const FB_KEY_ACTIONS = @"actions";
   return FB_ACTION_ITEM_TYPE_POINTER_MOVE;
 }
 
+// A pointerDown with pressure cannot start a touch, so the move must do it
+- (BOOL)isFollowedByRegularPointerDownInItems:(NSArray *)allItems
+                             currentItemIndex:(NSUInteger)currentItemIndex
+{
+  for (NSUInteger index = currentItemIndex + 1; index < allItems.count; index++) {
+    FBW3CGestureItem *item = allItems[index];
+    if ([item isKindOfClass:FBPointerDownItem.class]) {
+      return nil == ((FBPointerDownItem *)item).pressure;
+    }
+    if ([item isKindOfClass:FBPointerUpItem.class]) {
+      return NO;
+    }
+  }
+  return NO;
+}
+
 - (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
                                          allItems:(NSArray *)allItems
                                  currentItemIndex:(NSUInteger)currentItemIndex
                                             error:(NSError **)error
 {
   if (nil == eventPath) {
+    if ([self isFollowedByRegularPointerDownInItems:allItems
+                                   currentItemIndex:currentItemIndex]) {
+      return @[];
+    }
     return @[[[XCPointerEventPath alloc] initForTouchAtPoint:self.screenPoint
                                                       offset:FBMillisToSeconds(self.offset + self.duration)]];
   }
