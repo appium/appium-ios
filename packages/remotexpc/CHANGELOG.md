@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.14](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.13...appium-ios-remotexpc@6.2.14) (2026-12-27)
+
+### Miscellaneous Chores
+
+* fix linter warnings ([#364](https://github.com/appium/appium-ios/issues/364)) ([88e26c5](https://github.com/appium/appium-ios/commit/88e26c5da77809bc4dc7dfb48566db7650cb6207))
+
+
 ## [6.2.13](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.12...appium-ios-remotexpc@6.2.13) (2026-12-23)
 
 ### Bug Fixes
