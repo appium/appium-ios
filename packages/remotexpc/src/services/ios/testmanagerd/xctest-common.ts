@@ -328,6 +328,13 @@ export class XCTestRunError extends Error {
   }
 }
 
+function stringifyAuxiliary(value: unknown): string {
+  if (typeof value === 'string') {
+    return value;
+  }
+  return value === undefined || value === null ? '' : JSON.stringify(value);
+}
+
 /** Parse a raw callback selector + auxiliaries into a typed event. */
 export function parseCallback(selector: string, auxiliaries: unknown[]): XCTestEvent {
   switch (selector) {
@@ -358,8 +365,8 @@ export function parseCallback(selector: string, auxiliaries: unknown[]): XCTestE
         type: 'testCaseFailed',
         testClass: resolveTestIdentifier(auxiliaries[0]),
         method: resolveTestIdentifier(auxiliaries[1]),
-        message: typeof auxiliaries[2] === 'string' ? auxiliaries[2] : String(auxiliaries[2] ?? ''),
-        file: typeof auxiliaries[3] === 'string' ? auxiliaries[3] : String(auxiliaries[3] ?? ''),
+        message: stringifyAuxiliary(auxiliaries[2]),
+        file: stringifyAuxiliary(auxiliaries[3]),
         line: Number(auxiliaries[4] ?? 0),
       };
 

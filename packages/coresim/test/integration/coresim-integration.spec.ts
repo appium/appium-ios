@@ -1690,8 +1690,8 @@ describe('NativeSimctl integration', () => {
         // An aborted consumer returns instead of throwing, which fails assert.rejects below.
         const timeout = setTimeout(() => controller.abort(), 30000);
         const drain = async (units: AsyncIterable<unknown>): Promise<void> => {
-          for await (const unit of units) {
-            void unit;
+          for await (const _unit of units) {
+            // Drain until the stream ends.
           }
         };
         // The stream must end because its display lookup says the display is gone, which is an

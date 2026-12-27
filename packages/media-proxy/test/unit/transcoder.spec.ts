@@ -61,7 +61,9 @@ function fakeBackend(
           }
         },
         pushAudio: (data, ts) => void backend.audioPushes.push({data, ts}),
-        requestKeyFrame: () => void backend.keyFrameRequests++,
+        requestKeyFrame: () => {
+          backend.keyFrameRequests++;
+        },
         setRotation: (degrees) => void backend.rotations.push(degrees),
         close: async () => {
           backend.closed = true;

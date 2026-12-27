@@ -105,8 +105,8 @@ describe('watchTunnelRegistrySockets', function () {
 describe('watchTunnelRegistryOnDead', function () {
   it('removes registry entry when registerOnDead handler is invoked', async function () {
     const registry = makeRegistry('dev-3');
-    let onDeadHandler = (reason: string) => {
-      void reason;
+    let onDeadHandler = (_reason: string) => {
+      // Replaced by registerOnDead.
     };
 
     let removedUdid: string | undefined;
@@ -136,8 +136,8 @@ describe('watchTunnelRegistryOnDead', function () {
 
   it('stop() ignores subsequent onDead notifications', async function () {
     const registry = makeRegistry('dev-4');
-    let onDeadHandler = (reason: string) => {
-      void reason;
+    let onDeadHandler = (_reason: string) => {
+      // Replaced by registerOnDead.
     };
 
     const {stop} = watchTunnelRegistryOnDead({

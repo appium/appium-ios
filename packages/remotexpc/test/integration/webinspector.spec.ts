@@ -268,8 +268,7 @@ describe('WebInspectorService', {timeout: 60000}, function () {
     let count = 0;
 
     let listenTask = (async () => {
-      for await (const message of service.listenMessage()) {
-        void message;
+      for await (const _message of service.listenMessage()) {
         count++;
       }
     })();
@@ -288,8 +287,7 @@ describe('WebInspectorService', {timeout: 60000}, function () {
 
     // Second listening session
     listenTask = (async () => {
-      for await (const message of service.listenMessage()) {
-        void message;
+      for await (const _message of service.listenMessage()) {
         count++;
       }
     })();

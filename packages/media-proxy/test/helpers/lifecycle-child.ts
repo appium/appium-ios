@@ -21,7 +21,9 @@ async function collected(close: boolean): Promise<number> {
     throw new Error('run with --expose-gc');
   }
   let finalized = 0;
-  const registry = new FinalizationRegistry(() => void finalized++);
+  const registry = new FinalizationRegistry(() => {
+    finalized++;
+  });
   for (let i = 0; i < COUNT; i++) {
     const t = createTranscoder({codec: 'mjpeg'});
     registry.register(t, i);
