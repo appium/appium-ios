@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.7.3](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.7.2...appium-webdriveragent@17.7.3) (2026-12-27)
+
+### Bug Fixes
+
+* **webdriveragent:** release the app tree held by resolved elements after each request ([#351](https://github.com/appium/appium-ios/issues/351)) ([f3a2b87](https://github.com/appium/appium-ios/commit/f3a2b87253b14909c9cfffe6dc608b6b816c7ddb))
+
+
 ## [17.7.2](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.7.1...appium-webdriveragent@17.7.2) (2026-12-26)
 
 ### Bug Fixes
