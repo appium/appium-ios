@@ -229,7 +229,18 @@ static NSString *const FB_KEY_ACTIONS = @"actions";
 {
   self = [super initWithActionItem:actionItem application:application previousItem:previousItem coordinateContext:coordinateContext offset:offset error:error];
   if (self) {
-    _pressure = [actionItem objectForKey:FB_ACTION_ITEM_KEY_PRESSURE];
+    id pressure = [actionItem objectForKey:FB_ACTION_ITEM_KEY_PRESSURE];
+    if (NSNull.null == pressure) {
+      pressure = nil;
+    }
+    if (nil != pressure && ![pressure isKindOfClass:NSNumber.class]) {
+      NSString *description = [NSString stringWithFormat:@"Pressure must be a number for '%@' action item", actionItem];
+      if (error) {
+        *error = [[FBErrorBuilder.builder withDescription:description] build];
+      }
+      return nil;
+    }
+    _pressure = pressure;
   }
   return self;
 }
@@ -243,7 +254,7 @@ static NSString *const FB_KEY_ACTIONS = @"actions";
 // It ends a force press only if the pointer is already pressed.
 - (BOOL)isForcePress
 {
-  return [self.pressure isKindOfClass:NSNumber.class]
+  return nil != self.pressure
     && (self.pressure.doubleValue > 0 || self.previousItem.pointerPressed);
 }
 

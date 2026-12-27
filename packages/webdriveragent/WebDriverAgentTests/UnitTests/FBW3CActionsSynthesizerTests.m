@@ -183,6 +183,9 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     @{@"gesture": @[FBTouchSequence(@"finger1", @[FBMove(1, 1), @{@"type": @"pointerDown"},
                                                   @{@"type": @"pause", @"duration": @-100}, @{@"type": @"pointerUp"}])],
       @"error": @"Duration must be a valid positive number"},
+    // Pressure that is not a number
+    @{@"gesture": @[FBTouchSequence(@"finger1", @[FBMove(1, 1), @{@"type": @"pointerDown", @"pressure": @"1"}, @{@"type": @"pointerUp"}])],
+      @"error": @"Pressure must be a number"},
     // A leading pause followed directly by pointerDown: no real pointerMove sets a position
     @{@"gesture": @[touchWith(@[@{@"type": @"pause", @"duration": @0}])],
       @"error": @"must be preceded by"},
@@ -378,6 +381,11 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
       synthesizeTouches:@[@[@[@100, @200, @0], @[@200, @300, @300], @[@200, @300, @300]]]];
   [self verifySequences:@[FBTouchSequence(@"finger1", @[FBMove(100, 200), @{@"type": @"pointerDown", @"pressure": @1}, up])]
       synthesizeTouches:@[@[@[@100, @200, @0], @[@100, @200, @0]]]];
+  [self verifySequences:@[FBTouchSequence(@"finger1", @[FBMove(100, 200), up, @{@"type": @"pointerDown"}, up])]
+      synthesizeTouches:@[
+    @[@[@100, @200, @0], @[@100, @200, @0]],
+    @[@[@100, @200, @0], @[@100, @200, @0]],
+  ]];
 }
 
 - (void)testZeroPressureIsARegularPointerDown
@@ -393,6 +401,14 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     @[@[@100, @200, @0], @[@100, @200, @0]],
     @[@[@100, @200, @0], @[@100, @200, @0]],
   ]];
+}
+
+- (void)testNullPressureIsARegularPointerDown
+{
+  NSArray *actions = @[FBMove(100, 200), @{@"type": @"pointerDown", @"pressure": NSNull.null}, @{@"type": @"pointerUp"}];
+
+  [self verifySequences:@[FBTouchSequence(@"finger1", actions)]
+      synthesizeTouches:@[@[@[@100, @200, @0], @[@100, @200, @0]]]];
 }
 
 - (void)testZeroPressureEndsAForcePressInTheSameTouch
