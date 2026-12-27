@@ -186,6 +186,10 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     // Pressure that is not a number
     @{@"gesture": @[FBTouchSequence(@"finger1", @[FBMove(1, 1), @{@"type": @"pointerDown", @"pressure": @"1"}, @{@"type": @"pointerUp"}])],
       @"error": @"Pressure must be a number"},
+    @{@"gesture": @[FBTouchSequence(@"finger1", @[FBMove(1, 1), @{@"type": @"pointerDown", @"pressure": @YES}, @{@"type": @"pointerUp"}])],
+      @"error": @"Pressure must be a number"},
+    @{@"gesture": @[FBTouchSequence(@"finger1", @[FBMove(1, 1), @{@"type": @"pointerDown", @"pressure": @NO}, @{@"type": @"pointerUp"}])],
+      @"error": @"Pressure must be a number"},
     // A leading pause followed directly by pointerDown: no real pointerMove sets a position
     @{@"gesture": @[touchWith(@[@{@"type": @"pause", @"duration": @0}])],
       @"error": @"must be preceded by"},

@@ -233,7 +233,9 @@ static NSString *const FB_KEY_ACTIONS = @"actions";
     if (NSNull.null == pressure) {
       pressure = nil;
     }
-    if (nil != pressure && ![pressure isKindOfClass:NSNumber.class]) {
+    if (nil != pressure
+        && (![pressure isKindOfClass:NSNumber.class]
+            || CFGetTypeID((__bridge CFTypeRef)pressure) == CFBooleanGetTypeID())) {
       NSString *description = [NSString stringWithFormat:@"Pressure must be a number for '%@' action item", actionItem];
       if (error) {
         *error = [[FBErrorBuilder.builder withDescription:description] build];
@@ -388,8 +390,10 @@ static NSString *const FB_KEY_ACTIONS = @"actions";
                                             error:(NSError **)error
 {
   if (nil == eventPath) {
-    if ([self isFollowedByRegularPointerDownInItems:allItems
-                                   currentItemIndex:currentItemIndex]) {
+    // An earlier move that has not opened the touch has already found the pointerDown
+    if (nil != self.previousItem.atPosition
+        || [self isFollowedByRegularPointerDownInItems:allItems
+                                      currentItemIndex:currentItemIndex]) {
       return @[];
     }
     return @[[[XCPointerEventPath alloc] initForTouchAtPoint:self.screenPoint
