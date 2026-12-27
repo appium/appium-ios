@@ -34,8 +34,9 @@ Only continue after a preference write timeout if missing preferences are accept
 Treat keychain timeouts as failures. Killing `launchctl` cannot cancel an unload already
 sent to the simulator. The keychain methods also check for `Load failed:` and
 `Unload failed:` on stderr when the exit status is zero. An already loaded service
-(load error 37) is harmless. On an unload error the files are left untouched and one
-reload is attempted immediately with its own deadline. If only that final reload fails,
+(load error 37) or an already absent service (unload error 113) needs no further action.
+On other unload errors the files are left untouched and one reload is attempted
+immediately with its own deadline. If only that final reload fails,
 the error says whether the keychains were already cleared or restored. A successful
 restore consumes the backup. Check the state of `securityd` before continuing.
 

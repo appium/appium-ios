@@ -184,7 +184,11 @@ describe('native helpers', function () {
     it('kills a stalled command after 60 seconds without waiting for another event', async function () {
       const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
       try {
-        const proc = Object.assign(new EventEmitter(), {stderr: new EventEmitter(), kill: sinon.stub()});
+        const proc = Object.assign(new EventEmitter(), {
+          stdout: new PassThrough(),
+          stderr: new PassThrough(),
+          kill: sinon.stub(),
+        });
         const nativeSimctl = {spawnProcess: sinon.stub().resolves(proc)} as unknown as NativeSimctl;
 
         const result = assert.rejects(spawnAndWait(nativeSimctl, UDID, DEFAULTS_PATH), {
@@ -205,7 +209,11 @@ describe('native helpers', function () {
 
     it('keeps the original deadline when a command exits before its stderr check', async function () {
       const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
-      const proc = Object.assign(new EventEmitter(), {stderr: new PassThrough(), kill: sinon.stub()});
+      const proc = Object.assign(new EventEmitter(), {
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        kill: sinon.stub(),
+      });
       try {
         const sim = {spawnProcess: sinon.stub().resolves(proc)} as unknown as NativeSimctl;
         const result = assert.rejects(
@@ -220,8 +228,9 @@ describe('native helpers', function () {
         await result;
         assert.equal(proc.stderr.listenerCount('data'), 0);
         assert.equal(proc.stderr.listenerCount('end'), 0);
+        assert.equal(proc.stdout.destroyed, true);
+        assert.equal(proc.stderr.destroyed, true);
       } finally {
-        proc.stderr.destroy();
         clock.restore();
       }
     });
@@ -230,7 +239,11 @@ describe('native helpers', function () {
       const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
       try {
         const cause = new Error('already exited');
-        const proc = Object.assign(new EventEmitter(), {stderr: new EventEmitter(), kill: sinon.stub().throws(cause)});
+        const proc = Object.assign(new EventEmitter(), {
+          stdout: new PassThrough(),
+          stderr: new PassThrough(),
+          kill: sinon.stub().throws(cause),
+        });
         const nativeSimctl = {spawnProcess: sinon.stub().resolves(proc)} as unknown as NativeSimctl;
         const result = assert.rejects(
           spawnAndWait(nativeSimctl, UDID, DEFAULTS_PATH, [], {timeoutMs: 125}),
