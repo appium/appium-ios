@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Existing WDA release tag to rebuild and upload (empty builds artifacts only)'
+        description: 'Existing WDA release tag to add missing archives to; delete a broken one first (empty builds artifacts only)'
         required: false
         type: string
         default: ''
