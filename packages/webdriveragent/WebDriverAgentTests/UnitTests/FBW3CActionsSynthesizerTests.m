@@ -17,6 +17,7 @@
 #import "XCPointerEvent.h"
 #import "XCPointerEventPath.h"
 #import "XCSynthesizedEventRecord.h"
+#import "XCUIDevice.h"
 #import "XCUIElement.h"
 #import "XCUIScreen.h"
 
@@ -41,6 +42,18 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 {
   return @{@"type": @"pointerMove", @"duration": @0, @"x": @(x), @"y": @(y)};
 }
+
+@interface FBForcePressDeviceDouble : NSObject
+@end
+
+@implementation FBForcePressDeviceDouble
+
+- (BOOL)supportsPressureInteraction
+{
+  return YES;
+}
+
+@end
 
 @interface FBW3CActionsSynthesizerTests : XCTestCase
 @property (nonatomic) FBW3CElementDouble *application;
@@ -380,6 +393,23 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     @[@[@100, @200, @0], @[@100, @200, @0]],
     @[@[@100, @200, @0], @[@100, @200, @0]],
   ]];
+}
+
+- (void)testZeroPressureEndsAForcePressInTheSameTouch
+{
+  [self stubClassMethod:@selector(sharedDevice) onClass:XCUIDevice.class withBlock:^id(id cls) {
+    return [[FBForcePressDeviceDouble alloc] init];
+  }];
+  NSArray *actions = @[
+    FBMove(100, 200),
+    @{@"type": @"pointerDown"},
+    @{@"type": @"pointerDown", @"pressure": @1},
+    @{@"type": @"pointerDown", @"pressure": @0},
+    @{@"type": @"pointerUp"},
+  ];
+
+  [self verifySequences:@[FBTouchSequence(@"finger1", actions)]
+      synthesizeTouches:@[@[@[@100, @200, @0], @[@100, @200, @0], @[@100, @200, @0], @[@100, @200, @0]]]];
 }
 
 - (void)testMixedOriginsRejectAnElementOnAnotherDisplay

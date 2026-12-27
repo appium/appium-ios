@@ -71,6 +71,7 @@ static NSString *const FB_KEY_ACTIONS = @"actions";
 @property (nullable, readonly, nonatomic) FBW3CGestureItem *previousItem;
 @property (readonly, nonatomic) CGPoint screenPoint;
 @property (readonly, nonatomic) BOOL pointerLifted;
+@property (readonly, nonatomic) BOOL pointerPressed;
 @property (nonatomic) FBGestureCoordinateContext *coordinateContext;
 
 @end
@@ -136,6 +137,8 @@ static NSString *const FB_KEY_ACTIONS = @"actions";
     _previousItem = previousItem;
     _pointerLifted = [self isKindOfClass:FBPointerUpItem.class]
       || (previousItem.pointerLifted && ![self isKindOfClass:FBPointerDownItem.class]);
+    _pointerPressed = [self isKindOfClass:FBPointerDownItem.class]
+      || (previousItem.pointerPressed && ![self isKindOfClass:FBPointerUpItem.class]);
     _coordinateContext = coordinateContext;
     NSNumber *durationObj = FBOptDuration(actionItem, @0, error);
     if (nil == durationObj) {
@@ -236,10 +239,12 @@ static NSString *const FB_KEY_ACTIONS = @"actions";
   return FB_ACTION_ITEM_TYPE_POINTER_DOWN;
 }
 
-// Some clients, like selenium-webdriver, always send a pressure of zero
+// Some clients, like selenium-webdriver, always send a pressure of zero.
+// It ends a force press only if the pointer is already pressed.
 - (BOOL)isForcePress
 {
-  return [self.pressure isKindOfClass:NSNumber.class] && self.pressure.doubleValue > 0;
+  return [self.pressure isKindOfClass:NSNumber.class]
+    && (self.pressure.doubleValue > 0 || self.previousItem.pointerPressed);
 }
 
 - (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
