@@ -101,9 +101,6 @@ describe('recordScreenAndAudioToFiles', function () {
     }
 
     class StubAnnexBFileWriter {
-      constructor(path: string) {
-        void path;
-      }
       async write(): Promise<void> {
         return undefined;
       }

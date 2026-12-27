@@ -277,9 +277,6 @@ describe('SyslogService binary mode', function () {
       {
         '../../../src/services/ios/base-service.js': {
           BaseService: class {
-            constructor(udid: string) {
-              void udid;
-            }
             async startRawShimService() {
               return socket;
             }

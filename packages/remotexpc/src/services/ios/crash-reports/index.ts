@@ -150,7 +150,11 @@ export class CrashReportsService {
     await this.afc.pull(entry, out, {
       recursive: true,
       match,
-      callback: erase ? async (remotePath) => void (await this.afc.rmSingle(remotePath, true)) : undefined,
+      callback: erase
+        ? async (remotePath) => {
+            await this.afc.rmSingle(remotePath, true);
+          }
+        : undefined,
     });
   }
 

@@ -9,9 +9,8 @@ import type {DiscoveryOptions, IDeviceDiscoveryBackend} from './types.js';
  * and Windows without the macOS `dns-sd` CLI or the `dnssd` npm package.
  */
 export function createDiscoveryBackend(
-  platform: NodeJS.Platform = process.platform,
+  _platform: NodeJS.Platform = process.platform,
   options?: DiscoveryOptions,
 ): IDeviceDiscoveryBackend {
-  void platform;
   return new MdnsDiscoveryBackend(options);
 }
