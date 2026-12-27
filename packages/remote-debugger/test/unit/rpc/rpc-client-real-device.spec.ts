@@ -29,12 +29,13 @@ describe('RpcClientRealDevice', function () {
       });
     });
 
-    it('should convert Buffer values in WIRMessageDataKey to utf8 string', function () {
+    it('should keep WIRMessageDataKey binary, since it may hold a chunk', function () {
+      const data = Buffer.from('hello', 'utf8');
       const result = client.convertMessage({
         __selector: '_rpc_forwardSocketData:',
-        __argument: {WIRMessageDataKey: Buffer.from('hello', 'utf8')},
+        __argument: {WIRMessageDataKey: data},
       });
-      assert.strictEqual(result.__argument.WIRMessageDataKey, 'hello');
+      assert.strictEqual(result.__argument.WIRMessageDataKey, data);
     });
 
     it('should convert Buffer values in WIRSocketDataKey to utf8 string', function () {
@@ -74,7 +75,7 @@ describe('RpcClientRealDevice', function () {
           WIRDestinationKey: Buffer.from('dest', 'utf8'),
         },
       });
-      assert.strictEqual(result.__argument.WIRMessageDataKey, 'msg');
+      assert.deepStrictEqual(result.__argument.WIRMessageDataKey, Buffer.from('msg'));
       assert.strictEqual(result.__argument.WIRSocketDataKey, 'sock');
       assert.strictEqual(result.__argument.WIRDestinationKey, 'dest');
     });
@@ -190,6 +191,17 @@ describe('RpcClientRealDevice', function () {
       assert.strictEqual(client.isConnected, false);
       assert.strictEqual(client.webInspectorService, service);
       assert.strictEqual(state.closeCalls, 0);
+    });
+
+    it('closes the service when the connection is aborted, and releases it in disconnect()', async function () {
+      const {service, state} = slowCloseService();
+      attach(client, service);
+      client.abortConnection(new Error('too big'));
+      assert.strictEqual(client.isConnected, false);
+      assert.strictEqual(state.closeCalls, 1);
+      assert.strictEqual(client.webInspectorService, service);
+      await client.disconnect();
+      assert.strictEqual(client.webInspectorService, undefined);
     });
 
     it('still cleans up in disconnect() after the message stream ended on its own', async function () {
