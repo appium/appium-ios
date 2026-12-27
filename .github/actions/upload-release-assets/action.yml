@@ -1,0 +1,51 @@
+name: Upload Release Assets
+
+description: |
+  Attaches built files to a package's GitHub release, as declared in releaser.config.json. Only missing
+  ones are added. Expects a checkout of the branch.
+
+inputs:
+  package:
+    description: Name of the package
+    required: true
+  release-tag:
+    description: Release tag the files were built from
+    required: true
+  artifact-pattern:
+    description: Names of the workflow artifacts holding the files
+    required: true
+  path:
+    description: Directory of the package the files go to
+    required: true
+  github-token:
+    description: Token allowed to write releases
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Node and install deps (no build)
+      uses: ./.github/actions/setup-build
+      with:
+        node-version: lts/*
+        install-command: npm ci --ignore-scripts
+        run-build: 'false'
+    - name: Checkout the release tag
+      uses: actions/checkout@v7
+      with:
+        ref: refs/tags/${{ inputs.release-tag }}
+        fetch-depth: 0
+        path: release
+        persist-credentials: false
+    - name: Download the built files
+      uses: actions/download-artifact@v8
+      with:
+        pattern: ${{ inputs.artifact-pattern }}
+        path: release/${{ inputs.path }}
+        merge-multiple: true
+    - name: Upload to the release
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PACKAGE: ${{ inputs.package }}
+      run: npx --no appium-releaser upload-assets --package "$PACKAGE" --cwd release --config "$PWD/releaser.config.json"

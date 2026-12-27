@@ -130,7 +130,7 @@ async function main() {
   }
 
   const e2ePackagesJson = JSON.stringify(selected.e2e);
-  // lerna --scope needs npm package names, not directory names.
+  // run-unit-tests.mjs selects by npm package name, not directory name.
   const unitPackageNamesJson = JSON.stringify(selected.unit.map((dir) => pkgByDir.get(dir).name));
   if (githubOutput) {
     await appendFile(githubOutput, `e2e_packages=${e2ePackagesJson}\n`);

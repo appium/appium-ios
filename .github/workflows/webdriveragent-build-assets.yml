@@ -18,13 +18,13 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Existing WDA release tag to rebuild and upload (empty builds artifacts only)'
+        description: 'Existing WDA release tag to add missing archives to; delete a broken one first (empty builds artifacts only)'
         required: false
         type: string
         default: ''
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   # DO NOT USE 26.4+ for a while since it could drop lower iOS versions forcefully
@@ -79,6 +79,7 @@ jobs:
     - uses: actions/checkout@v7
       with:
         ref: ${{ inputs.release_tag || inputs.checkout_ref || github.ref }}
+        persist-credentials: false
     - name: Verify release version
       if: inputs.release_tag != ''
       env:
@@ -114,16 +115,18 @@ jobs:
     needs: build-wda
     if: ${{ inputs.release_tag != '' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-    - name: Download all artifacts
-      uses: actions/download-artifact@v8
+    # The current releaser and config, also for a tag from before them
+    - uses: actions/checkout@v7
       with:
-        path: wda-assets
-        pattern: WebDriverAgentRunner*
-        merge-multiple: true
-    - name: Upload to the release
-      uses: softprops/action-gh-release@v3
+        ref: ${{ github.ref_name }}
+        persist-credentials: false
+    - uses: ./.github/actions/upload-release-assets
       with:
-        tag_name: ${{ inputs.release_tag }}
-        files: wda-assets/*.zip
-        token: ${{ secrets.GITHUB_TOKEN }}
+        package: appium-webdriveragent
+        release-tag: ${{ inputs.release_tag }}
+        artifact-pattern: WebDriverAgentRunner*
+        path: packages/webdriveragent
+        github-token: ${{ secrets.GITHUB_TOKEN }}

@@ -28,12 +28,15 @@ jobs:
   build-ios:
     name: Build ios-uicatalog App
     runs-on: macos-15
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
           ref: ${{ inputs.checkout_ref || github.ref }}
+          persist-credentials: false
 
       - name: Setup, install and build
         uses: ./.github/actions/setup-build
@@ -70,18 +73,29 @@ jobs:
           mv "UIKitCatalog-iphonesimulator.zip" "$WORKSPACE_ROOT/"
 
       - name: Upload iOS App as Artifact
-        if: inputs.upload_pr_artifacts == true
+        if: inputs.upload_pr_artifacts == true || inputs.upload_release_artifacts == true
         uses: actions/upload-artifact@v7
         with:
           name: UIKitCatalog-iphonesimulator.zip
           path: packages/uicatalog/UIKitCatalog-iphonesimulator.zip
           retention-days: 7
 
-      - name: Upload iOS App to Release
-        if: inputs.upload_release_artifacts == true
-        uses: softprops/action-gh-release@v3
+  # No job permissions here: PR builds call this workflow with a read-only token.
+  upload-release-assets:
+    name: Upload the app to the release
+    needs: build-ios
+    if: ${{ inputs.upload_release_artifacts == true }}
+    runs-on: ubuntu-latest
+    steps:
+      # The current releaser and config, also for a tag from before them
+      - uses: actions/checkout@v7
         with:
-          tag_name: ${{ inputs.release_tag }}
-          files: |
-            packages/uicatalog/UIKitCatalog-iphonesimulator.zip
-          token: ${{ secrets.GITHUB_TOKEN }}
+          ref: ${{ github.ref_name }}
+          persist-credentials: false
+      - uses: ./.github/actions/upload-release-assets
+        with:
+          package: ios-uicatalog
+          release-tag: ${{ inputs.release_tag }}
+          artifact-pattern: UIKitCatalog-iphonesimulator.zip
+          path: packages/uicatalog
+          github-token: ${{ secrets.GITHUB_TOKEN }}

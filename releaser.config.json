@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/@appium/releaser/schema/releaser.config.schema.json",
+  "schemaRev": 1,
+  "allowBranches": ["main"],
+  "ignoreChanges": ["**/test/**", "**/*.md", "**/architecture/**"],
+  "skipIfOnlyCommits": ["chore(deps-dev)"],
+  "changelogTypes": [
+    {"type": "feat", "section": "Features"},
+    {"type": "fix", "section": "Bug Fixes"},
+    {"type": "perf", "section": "Performance Improvements"},
+    {"type": "revert", "section": "Reverts"},
+    {"type": "refactor", "section": "Code Refactoring"},
+    {"type": "chore", "scope": "deps-dev", "section": "Miscellaneous Chores", "effect": "hidden"},
+    {"type": "chore", "section": "Miscellaneous Chores"}
+  ],
+  "assets": {
+    "appium-webdriveragent": [
+      "packages/webdriveragent/WebDriverAgentRunner-Runner.zip",
+      "packages/webdriveragent/WebDriverAgentRunner_tvOS-Runner.zip",
+      "packages/webdriveragent/WebDriverAgentRunner-Build-Sim-arm64.zip",
+      "packages/webdriveragent/WebDriverAgentRunner-Build-Sim-x86_64.zip",
+      "packages/webdriveragent/WebDriverAgentRunner_tvOS-Build-Sim-arm64.zip",
+      "packages/webdriveragent/WebDriverAgentRunner_tvOS-Build-Sim-x86_64.zip",
+      "packages/webdriveragent/WebDriverAgentRunner_watchOS-Build-Sim-arm64.zip",
+      "packages/webdriveragent/WebDriverAgentRunner_watchOS-Build-Sim-x86_64.zip"
+    ],
+    "ios-uicatalog": ["packages/uicatalog/UIKitCatalog-iphonesimulator.zip"]
+  }
+}

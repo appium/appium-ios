@@ -136,6 +136,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Check that the built WebDriverAgent archives are the ones declared for upload
+        run: |
+          diff <(grep -o '"zip_name": "[^"]*"' .github/workflows/webdriveragent-build-assets.yml | cut -d'"' -f4 | sort) \
+            <(jq -r '.assets["appium-webdriveragent"][] | split("/")[-1]' releaser.config.json | sort)
       - name: Setup and install (no build)
         uses: ./.github/actions/setup-build
         with:

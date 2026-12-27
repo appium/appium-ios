@@ -1,0 +1,14 @@
+name: Setup Release Planning
+
+description: Installs what appium-releaser needs to plan a release. Expects a checkout with full history.
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-build
+      with:
+        node-version: lts/*
+        # Scoped to skip packages/tuntap's native (node-gyp) install - planning only needs
+        # package.json/git metadata.
+        install-command: npm ci --workspace=packages/xcode --workspace=packages/uicatalog --include-workspace-root
+        run-build: 'false'
