@@ -41,16 +41,18 @@ export async function refresh(this: AutomationSession): Promise<void> {
   this.resetFrameState();
 }
 
-/** Returns the current browsing context's URL. */
+/** Returns the top-level browsing context's URL, even when a frame is selected. */
 export async function getCurrentUrl(this: AutomationSession): Promise<string> {
-  await waitForNavigationToComplete.call(this);
+  await waitForNavigationToComplete.call(this, {topLevelOnly: true});
   return (await this.getBrowsingContext()).url;
 }
 
-/** Returns the current page's title. */
+/** Returns the top-level document's title without changing the selected frame. */
 export async function getTitle(this: AutomationSession): Promise<string> {
-  await waitForNavigationToComplete.call(this);
-  return await this.executeScript<string>('return document.title;');
+  await waitForNavigationToComplete.call(this, {topLevelOnly: true});
+  return await this.evaluateJavaScriptFunction<string>('function() { return document.title; }', [], {
+    topLevelOnly: true,
+  });
 }
 
 /** Returns the current page's serialized HTML source. */
@@ -60,10 +62,13 @@ export async function getPageSource(this: AutomationSession): Promise<string> {
 }
 
 /** Waits for any in-flight navigation to finish. Shared with `frames.ts` - not part of the public API, so not mixed onto the class. */
-export async function waitForNavigationToComplete(this: AutomationSession): Promise<void> {
-  const params = this.withFrameHandle({
+export async function waitForNavigationToComplete(this: AutomationSession, {topLevelOnly = false} = {}): Promise<void> {
+  const params = {
     browsingContextHandle: this.requireTopLevelHandle(),
     pageLoadTimeout: this.pageLoadTimeoutMs,
-  });
+  };
+  if (!topLevelOnly) {
+    this.withFrameHandle(params);
+  }
   await this.callAutomation('waitForNavigationToComplete', params);
 }
