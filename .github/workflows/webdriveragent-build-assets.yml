@@ -24,7 +24,7 @@ on:
         default: ''
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   # DO NOT USE 26.4+ for a while since it could drop lower iOS versions forcefully
@@ -79,6 +79,7 @@ jobs:
     - uses: actions/checkout@v7
       with:
         ref: ${{ inputs.release_tag || inputs.checkout_ref || github.ref }}
+        persist-credentials: false
     - name: Verify release version
       if: inputs.release_tag != ''
       env:
@@ -114,11 +115,14 @@ jobs:
     needs: build-wda
     if: ${{ inputs.release_tag != '' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
     # The current releaser and config, also for a tag from before them
     - uses: actions/checkout@v7
       with:
         ref: ${{ github.ref_name }}
+        persist-credentials: false
     - uses: ./.github/actions/upload-release-assets
       with:
         package: appium-webdriveragent

@@ -14,11 +14,9 @@ on:
         type: boolean
         default: true
 
+# Jobs that write ask for it themselves.
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
-  id-token: write # to enable use of OIDC for trusted publishing and npm provenance
+  contents: read
 
 # Avoid two releases racing each other; queue rather than cancel a publish in progress.
 concurrency:
@@ -43,6 +41,7 @@ jobs:
           # The head of the branch, so that a rerun sees the release commits made since it started
           ref: ${{ github.ref_name }}
           fetch-depth: 0 # full history + tags, to plan the release
+          persist-credentials: false
 
       - name: Setup Node and install deps (no build)
         uses: ./.github/actions/setup-build
@@ -93,12 +92,16 @@ jobs:
     # Skipped prebuilds are fine; a skipped detect-packages (unauthorized manual run) is not.
     if: ${{ !cancelled() && !failure() && needs.detect-packages.result == 'success' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # release commit, tags and GitHub releases
+      id-token: write # OIDC for npm trusted publishing and provenance
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Configure git user
         run: |
@@ -160,7 +163,10 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npm run release ${{ inputs.dry_run && '-- --dry-run' || '' }}
+        run: |
+          # The checkout keeps no token, so git gets it from gh.
+          gh auth setup-git
+          npm run release ${{ inputs.dry_run && '-- --dry-run' || '' }}
 
   # Releases lacking files declared in releaser.config.json, whether made by this run or an earlier one.
   detect-assets:
@@ -176,6 +182,7 @@ jobs:
         with:
           ref: ${{ github.ref_name }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Node and install deps (no build)
         uses: ./.github/actions/setup-build
@@ -195,6 +202,8 @@ jobs:
     needs: detect-assets
     # Native prebuilds may be skipped upstream; override the implicit success() check.
     if: ${{ !cancelled() && needs.detect-assets.result == 'success' && fromJSON(needs.detect-assets.outputs.assets || '{}')['ios-uicatalog'] }}
+    permissions:
+      contents: write # to upload release assets
     uses: ./.github/workflows/uicatalog-build-app.yml
     with:
       upload_release_artifacts: true
@@ -206,6 +215,8 @@ jobs:
     needs: detect-assets
     # Native prebuilds may be skipped upstream; override the implicit success() check.
     if: ${{ !cancelled() && needs.detect-assets.result == 'success' && fromJSON(needs.detect-assets.outputs.assets || '{}')['appium-webdriveragent'] }}
+    permissions:
+      contents: write # to upload release assets
     uses: ./.github/workflows/webdriveragent-build-assets.yml
     with:
       release_tag: ${{ fromJSON(needs.detect-assets.outputs.assets)['appium-webdriveragent'] }}
