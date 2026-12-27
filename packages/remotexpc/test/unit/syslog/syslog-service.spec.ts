@@ -24,6 +24,7 @@ interface FakeRelayDaemon {
   port: number;
   requests: PlistDictionary[];
   openConnections: () => number;
+  dropConnections: (how?: 'reset' | 'end') => void;
   close: () => Promise<void>;
 }
 
@@ -122,6 +123,15 @@ async function startFakeRelayDaemon({
     port: (server.address() as AddressInfo).port,
     requests,
     openConnections: () => sockets.size,
+    dropConnections: (how = 'reset') => {
+      for (const socket of sockets) {
+        if (how === 'end') {
+          socket.end();
+        } else {
+          socket.resetAndDestroy();
+        }
+      }
+    },
     close: async () => {
       for (const socket of sockets) {
         socket.destroy();
@@ -171,6 +181,21 @@ function collectMessages(service: SyslogServiceClass): string[] {
   const messages: string[] = [];
   service.on('message', (message: string) => messages.push(message));
   return messages;
+}
+
+/**
+ * Collects the names of the 'error' and 'stop' events in the order the service emits them,
+ * along with the errors.
+ */
+function collectEndEvents(service: SyslogServiceClass): {names: string[]; errors: Error[]} {
+  const names: string[] = [];
+  const errors: Error[] = [];
+  service.on('error', (error: Error) => {
+    names.push('error');
+    errors.push(error);
+  });
+  service.on('stop', () => names.push('stop'));
+  return {names, errors};
 }
 
 describe('SyslogService against a shim daemon', function () {
@@ -238,6 +263,65 @@ describe('SyslogService against a shim daemon', function () {
       await delay(SETTLE_MS);
 
       assert.deepEqual(messages, ['line one', 'line two']);
+    });
+  });
+
+  for (const [mode, service, textMode, how, message] of [
+    ['binary', BINARY_SERVICE, false, 'reset', /^Syslog connection was lost: .*ECONNRESET/],
+    ['binary', BINARY_SERVICE, false, 'end', /^Syslog connection was lost$/],
+    ['text', TEXT_SERVICE, true, 'reset', /^Syslog connection was lost: .*ECONNRESET/],
+    ['text', TEXT_SERVICE, true, 'end', /^Syslog connection was lost$/],
+  ] as const) {
+    it(`reports a lost connection in ${mode} mode (${how})`, async function (t) {
+      await withSyslog(t, {}, async (syslog, daemon) => {
+        const {names, errors} = collectEndEvents(syslog);
+        await syslog.start(service, {textMode});
+        daemon.dropConnections(how);
+        await delay(SETTLE_MS);
+
+        assert.deepEqual(names, ['error', 'stop']);
+        assert.match(errors[0].message, message);
+      });
+    });
+  }
+
+  it('does not report an error when stopped by the caller', async function (t) {
+    await withSyslog(t, {}, async (service) => {
+      const {names} = collectEndEvents(service);
+      await service.start(BINARY_SERVICE);
+      await service.stop();
+      await delay(SETTLE_MS);
+
+      assert.deepEqual(names, ['stop']);
+    });
+  });
+
+  it('only emits stop for a lost connection when nobody listens for errors', async function (t) {
+    await withSyslog(t, {}, async (service, daemon) => {
+      await service.start(BINARY_SERVICE);
+      const stopped = once(service, 'stop', {signal: AbortSignal.timeout(1000)});
+      // once() adds its own error listener
+      service.removeAllListeners('error');
+      daemon.dropConnections();
+
+      await stopped;
+    });
+  });
+
+  it('can start again after the connection was lost', async function (t) {
+    const reply = () => Buffer.concat([frameActivityReply(STARTED), frameSyslogEntry('an entry')]);
+    await withSyslog(t, {reply}, async (service, daemon) => {
+      const messages = collectMessages(service);
+      const {names} = collectEndEvents(service);
+      await service.start(BINARY_SERVICE);
+      daemon.dropConnections();
+      await delay(SETTLE_MS);
+      await service.start(BINARY_SERVICE);
+      await delay(SETTLE_MS);
+
+      assert.equal(messages.length, 2);
+      assert.deepEqual(names, ['error', 'stop']);
+      assert.equal(daemon.openConnections(), 1);
     });
   });
 

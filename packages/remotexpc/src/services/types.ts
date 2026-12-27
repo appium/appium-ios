@@ -1375,7 +1375,7 @@ export interface SyslogService extends EventEmitter {
   on(event: 'start', listener: (response: any) => void): this;
 
   /**
-   * Event emitter for 'stop' events
+   * Event emitter for 'stop' events. Emitted when the capture ends for any reason
    */
   on(event: 'stop', listener: () => void): this;
 
@@ -1395,7 +1395,7 @@ export interface SyslogService extends EventEmitter {
   on(event: 'plist', listener: (data: any) => void): this;
 
   /**
-   * Event emitter for 'error' events
+   * Event emitter for 'error' events. Emitted before 'stop' if the connection to the device is lost
    */
   on(event: 'error', listener: (error: Error) => void): this;
 
@@ -1847,7 +1847,7 @@ export interface CrashReportsService {
 
   /**
    * Monitor creation of new crash reports and yield each one as it is saved.
-   * Runs until the consumer stops iterating.
+   * Runs until the consumer stops iterating, and throws if the syslog connection is lost.
    * @param options Watch options (process name filter, per-report read timeout)
    */
   watch(options?: CrashReportsWatchOptions): AsyncGenerator<CrashReport, void, void>;

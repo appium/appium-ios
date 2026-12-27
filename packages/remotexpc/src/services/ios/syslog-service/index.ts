@@ -180,20 +180,7 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
       log.info('No syslog capture in progress.');
       return;
     }
-    this.captureGeneration++;
-
-    if (this.rawDataHandler && this.socket) {
-      this.socket.removeListener('data', this.rawDataHandler);
-      this.rawDataHandler = null;
-    }
-
-    // The device never ends the syslog stream, so end() would leave the socket
-    // half-open and keep the event loop alive. Destroy it instead.
-    this.socket?.destroy();
-    this.socket = null;
-    this.syslogParser.reset();
-
-    this.isCapturing = false;
+    this.resetCapture();
     log.info('Syslog capture stopped');
     this.emit('stop');
   }
@@ -226,8 +213,52 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
       socket.destroy();
       throw new Error('Syslog capture was stopped while starting');
     }
-    socket.on('error', (error: Error) => log.debug(`Syslog socket error: ${error.message}`));
+    let socketError: Error | undefined;
+    socket.on('error', (error: Error) => {
+      log.debug(`Syslog socket error: ${error.message}`);
+      socketError = error;
+    });
+    socket.once('close', () => this.handleSocketClose(socket, socketError));
     this.socket = socket;
+  }
+
+  /**
+   * Ends the capture if its socket was closed by anything but stop(), for example because the
+   * device closed it. Emits 'error' and then 'stop'.
+   */
+  private handleSocketClose(socket: net.Socket, cause?: Error): void {
+    if (this.socket !== socket) {
+      return;
+    }
+    this.resetCapture();
+    const error = cause
+      ? new Error(`Syslog connection was lost: ${cause.message}`, {cause})
+      : new Error('Syslog connection was lost');
+    // An 'error' event without listeners would be thrown as an uncaught exception
+    if (this.listenerCount('error') > 0) {
+      this.emit('error', error);
+    } else {
+      log.warn(error.message);
+    }
+    this.emit('stop');
+  }
+
+  /** Closes the capture socket and clears the capture state */
+  private resetCapture(): void {
+    this.captureGeneration++;
+
+    if (this.rawDataHandler && this.socket) {
+      this.socket.removeListener('data', this.rawDataHandler);
+      this.rawDataHandler = null;
+    }
+
+    // The device never ends the syslog stream, so end() would leave the socket
+    // half-open and keep the event loop alive. Destroy it instead.
+    this.socket?.destroy();
+    this.socket = null;
+    this.syslogParser.reset();
+
+    this.isCapturing = false;
   }
 
   /**
