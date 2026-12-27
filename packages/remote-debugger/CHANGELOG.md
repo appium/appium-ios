@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.3.0](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.2.3...appium-remote-debugger@19.3.0) (2026-12-27)
+
+### Features
+
+* **remote-debugger:** add a fullPage option to captureScreenshot ([#357](https://github.com/appium/appium-ios/issues/357)) ([05533e0](https://github.com/appium/appium-ios/commit/05533e085025f8a383af501414af7b86f13ae14a))
+
+
 ## [19.2.3](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.2.2...appium-remote-debugger@19.2.3) (2026-12-26)
 
 ### Bug Fixes
