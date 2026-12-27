@@ -4,7 +4,6 @@ import type {AppiumLogger, StringRecord} from '@appium/types';
 import {TimeoutError as AsyncboxTimeoutError, withTimeout} from 'asyncbox';
 
 import type {AppIdKey, PageIdKey} from '../../types.js';
-import {runInBackground} from '../../utils/index.js';
 import type {RpcClient} from '../rpc-client.js';
 import * as actionsMixins from './actions.js';
 import {
@@ -190,23 +189,21 @@ export class AutomationSession {
 
     // Bring-up sequence: request session -> observe the automation target in a listing ->
     // socket setup against it -> observe its connection id show up in a subsequent listing.
-    const targetPageIdKeyPromise = this.waitForListingMatch(
+    const target = await this.requestListing(
       appIdKey,
       timeoutMs,
       (entry) => entry.WIRTypeKey === AUTOMATION_TARGET_TYPE && entry.WIRSessionIdentifierKey === sessionId,
       `Timed out after ${timeoutMs}ms waiting for the automation target for session '${sessionId}'`,
+      async (signal) => {
+        await this.rpcClient.send('forwardAutomationSessionRequest', {appIdKey, sessionId}, false, signal);
+        signal.throwIfAborted();
+        await this.rpcClient.send('connectToApp', {appIdKey}, false, signal);
+      },
     );
-    // Marks the promise as handled so a later rejection (e.g. its own timeout firing) doesn't
-    // surface as an unhandled rejection if one of the sends below throws first - we still await
-    // the same promise instance for its real value/error below.
-    runInBackground(targetPageIdKeyPromise);
-    await this.rpcClient.send('forwardAutomationSessionRequest', {appIdKey, sessionId}, false);
-    await this.rpcClient.send('connectToApp', {appIdKey}, false);
-    const automationPageIdKey = (await targetPageIdKeyPromise).WIRPageIdentifierKey as PageIdKey;
-
+    const automationPageIdKey = target.WIRPageIdentifierKey as PageIdKey;
     await this.rpcClient.send('setSenderKey', {appIdKey, pageIdKey: automationPageIdKey, senderId: sessionId}, false);
 
-    const connectionIdPromise = this.waitForListingMatch(
+    await this.requestListing(
       appIdKey,
       timeoutMs,
       (entry) =>
@@ -214,10 +211,8 @@ export class AutomationSession {
         entry.WIRSessionIdentifierKey === sessionId &&
         entry.WIRConnectionIdentifierKey !== undefined,
       `Timed out after ${timeoutMs}ms waiting for the automation session '${sessionId}' connection id`,
+      (signal) => this.rpcClient.send('connectToApp', {appIdKey}, false, signal),
     );
-    runInBackground(connectionIdPromise);
-    await this.rpcClient.send('connectToApp', {appIdKey}, false);
-    await connectionIdPromise;
 
     this.sessionId = sessionId;
     this.appIdKey = appIdKey;
@@ -445,38 +440,37 @@ export class AutomationSession {
     this.keyInputState.clear();
   }
 
-  private async waitForListingMatch(
+  private async requestListing(
     appIdKey: AppIdKey,
     timeoutMs: number,
     predicate: (entry: StringRecord) => boolean,
     timeoutMessage: string,
+    send: (signal: AbortSignal) => Promise<unknown>,
   ): Promise<StringRecord> {
-    return await new Promise<StringRecord>((resolve, reject) => {
-      let settled = false;
-      let timer: ReturnType<typeof setTimeout>;
+    const listing = Promise.withResolvers<StringRecord>();
+    const onListing = (err: Error | null, listingAppIdKey: AppIdKey, listingDict: StringRecord): void => {
+      if (err || listingAppIdKey !== appIdKey || !listingDict) {
+        return;
+      }
+      const match = Object.values(listingDict).find((entry) => predicate(entry as StringRecord));
+      if (match) {
+        listing.resolve(match as StringRecord);
+      }
+    };
 
-      const settle = (fn: () => void): void => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        clearTimeout(timer);
-        this.rpcClient.off(LISTING_EVENT, onListing);
-        fn();
-      };
-
-      const onListing = (err: Error | null, listingAppIdKey: AppIdKey, listingDict: StringRecord): void => {
-        if (err || listingAppIdKey !== appIdKey || !listingDict) {
-          return;
-        }
-        const match = Object.values(listingDict).find((entry) => predicate(entry as StringRecord));
-        if (match) {
-          settle(() => resolve(match as StringRecord));
-        }
-      };
-
-      timer = setTimeout(() => settle(() => reject(new Error(timeoutMessage))), timeoutMs);
-      this.rpcClient.on(LISTING_EVENT, onListing);
-    });
+    // The listing can arrive during the send, and a failed send may never produce one.
+    const controller = new AbortController();
+    this.rpcClient.on(LISTING_EVENT, onListing);
+    try {
+      const [entry] = await withTimeout(
+        Promise.all([listing.promise, send(controller.signal)]),
+        timeoutMs,
+        new Error(timeoutMessage),
+      );
+      return entry;
+    } finally {
+      this.rpcClient.off(LISTING_EVENT, onListing);
+      controller.abort();
+    }
   }
 }

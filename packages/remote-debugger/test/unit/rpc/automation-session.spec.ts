@@ -69,6 +69,7 @@ describe('AutomationSession', function () {
       assert.strictEqual(automationSession.isStarted, false);
       await automationSession.ensureStarted(APP_ID_KEY, 1000);
       assert.strictEqual(automationSession.isStarted, true);
+      assert.strictEqual(rpcClient.listenerCount('_rpc_forwardGetListing:'), 0);
 
       const commands = rpcClient.send.getCalls().map((call) => call.args[0]);
       assert.deepStrictEqual(commands, [
@@ -94,7 +95,33 @@ describe('AutomationSession', function () {
     it('should time out if the automation target never appears in a listing', async function () {
       rpcClient.send.callsFake(async () => undefined);
       await assert.rejects(automationSession.ensureStarted(APP_ID_KEY, 50), /Timed out.*automation target/);
+      assert.strictEqual(rpcClient.listenerCount('_rpc_forwardGetListing:'), 0);
     });
+
+    it('should not request a listing after the session request times out', async function () {
+      const request = Promise.withResolvers<void>();
+      rpcClient.send.withArgs('forwardAutomationSessionRequest').returns(request.promise);
+
+      await assert.rejects(automationSession.ensureStarted(APP_ID_KEY, 50), /Timed out.*automation target/);
+      request.resolve();
+      await request.promise;
+      assert.strictEqual(rpcClient.send.callCount, 1);
+      assert.strictEqual(rpcClient.listenerCount('_rpc_forwardGetListing:'), 0);
+    });
+
+    for (const step of ['target', 'connection id']) {
+      it(`should stop listening when the ${step} request fails`, async function () {
+        const failure = new Error('disconnected');
+        rpcClient.send
+          .withArgs('connectToApp')
+          .onCall(step === 'target' ? 0 : 1)
+          .rejects(failure);
+
+        await assert.rejects(automationSession.ensureStarted(APP_ID_KEY, 1000), (err) => err === failure);
+        assert.strictEqual(rpcClient.listenerCount('_rpc_forwardGetListing:'), 0);
+        assert.strictEqual(automationSession.isStarted, false);
+      });
+    }
   });
 
   describe('start', function () {
