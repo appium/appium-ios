@@ -367,6 +367,21 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
       synthesizeTouches:@[@[@[@100, @200, @0], @[@100, @200, @0]]]];
 }
 
+- (void)testZeroPressureIsARegularPointerDown
+{
+  NSDictionary *down = @{@"type": @"pointerDown", @"pressure": @0};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *pause = @{@"type": @"pause", @"duration": @500};
+
+  [self verifySequences:@[FBTouchSequence(@"finger1", @[FBMove(100, 200), pause, down, up])]
+      synthesizeTouches:@[@[@[@100, @200, @500], @[@100, @200, @500]]]];
+  [self verifySequences:@[FBTouchSequence(@"finger1", @[FBMove(100, 200), down, up, down, up])]
+      synthesizeTouches:@[
+    @[@[@100, @200, @0], @[@100, @200, @0]],
+    @[@[@100, @200, @0], @[@100, @200, @0]],
+  ]];
+}
+
 - (void)testMixedOriginsRejectAnElementOnAnotherDisplay
 {
   [self stubClassMethod:@selector(hasMultipleScreensWithError:)

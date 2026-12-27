@@ -77,6 +77,7 @@ static NSString *const FB_KEY_ACTIONS = @"actions";
 
 @interface FBPointerDownItem : FBW3CGestureItem
 @property (nullable, readonly, nonatomic) NSNumber *pressure;
+@property (readonly, nonatomic) BOOL isForcePress;
 @end
 
 @interface FBPointerMoveItem : FBW3CGestureItem
@@ -235,12 +236,18 @@ static NSString *const FB_KEY_ACTIONS = @"actions";
   return FB_ACTION_ITEM_TYPE_POINTER_DOWN;
 }
 
+// Some clients, like selenium-webdriver, always send a pressure of zero
+- (BOOL)isForcePress
+{
+  return [self.pressure isKindOfClass:NSNumber.class] && self.pressure.doubleValue > 0;
+}
+
 - (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
                                          allItems:(NSArray *)allItems
                                  currentItemIndex:(NSUInteger)currentItemIndex
                                             error:(NSError **)error
 {
-  if (nil != eventPath && currentItemIndex >= 1) {
+  if (self.isForcePress && nil != eventPath && currentItemIndex >= 1) {
     FBW3CGestureItem *preceedingItem = [allItems objectAtIndex:currentItemIndex - 1];
     // Only skip creating a new touch if the preceding pointerMove is the one that
     // implicitly opened this touch, i.e. nothing but (possibly zero-duration) pauses
@@ -256,7 +263,7 @@ static NSString *const FB_KEY_ACTIONS = @"actions";
       return @[];
     }
   }
-  if (nil == self.pressure) {
+  if (!self.isForcePress) {
     XCPointerEventPath *result = [[XCPointerEventPath alloc] initForTouchAtPoint:self.screenPoint
                                                                           offset:FBMillisToSeconds(self.offset)];
     return @[result];
@@ -343,14 +350,14 @@ static NSString *const FB_KEY_ACTIONS = @"actions";
   return FB_ACTION_ITEM_TYPE_POINTER_MOVE;
 }
 
-// A pointerDown with pressure cannot start a touch, so the move must do it
+// A force press cannot start a touch, so the move must do it
 - (BOOL)isFollowedByRegularPointerDownInItems:(NSArray *)allItems
                              currentItemIndex:(NSUInteger)currentItemIndex
 {
   for (NSUInteger index = currentItemIndex + 1; index < allItems.count; index++) {
     FBW3CGestureItem *item = allItems[index];
     if ([item isKindOfClass:FBPointerDownItem.class]) {
-      return nil == ((FBPointerDownItem *)item).pressure;
+      return !((FBPointerDownItem *)item).isForcePress;
     }
     if ([item isKindOfClass:FBPointerUpItem.class]) {
       return NO;
