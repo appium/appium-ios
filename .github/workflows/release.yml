@@ -4,8 +4,8 @@ on:
   push:
     branches:
       - main
-  # Manual/recovery runs live in this file too: npm's trusted publisher (OIDC) matches the
-  # top-level workflow file, so a reusable-workflow wrapper can't publish.
+  # Manual runs live in this file too: npm's trusted publisher (OIDC) matches the top-level workflow
+  # file, so a reusable-workflow wrapper can't publish. A run picks up what an earlier one left out.
   workflow_dispatch:
     inputs:
       dry_run:
@@ -13,11 +13,6 @@ on:
         required: true
         type: boolean
         default: true
-      recover_missing_only:
-        description: 'Recovery mode: skip version bump, publish only packages missing on npm at their current package.json version'
-        required: true
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -31,41 +26,41 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Figures out which packages this run will publish, so the expensive native prebuilds and the
-  # release job itself only run when needed.
+  # Figures out which packages this run will publish, so the expensive native prebuilds only run
+  # when needed.
   detect-packages:
     # Manual runs are limited to maintainers on main; everything downstream needs this job.
     if: ${{ github.event_name != 'workflow_dispatch' || (github.ref == 'refs/heads/main' && contains(fromJSON('["mykola-mokhnach", "jlipps", "eglitise", "KazuCocoa"]'), github.actor)) }}
     runs-on: ubuntu-latest
     outputs:
-      any: ${{ steps.detect.outputs.any }}
-      tuntap: ${{ steps.detect.outputs.tuntap }}
-      coresim: ${{ steps.detect.outputs.coresim }}
-      media-proxy: ${{ steps.detect.outputs.media-proxy }}
+      tuntap: ${{ contains(fromJSON(steps.plan.outputs.packages || '[]'), 'appium-ios-tuntap') }}
+      coresim: ${{ contains(fromJSON(steps.plan.outputs.packages || '[]'), '@appium/coresim') }}
+      media-proxy: ${{ contains(fromJSON(steps.plan.outputs.packages || '[]'), '@appium/media-proxy') }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # full history + tags, for `lerna changed`
+          # The head of the branch, so that a rerun sees the release commits made since it started
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0 # full history + tags, to plan the release
 
       - name: Setup Node and install deps (no build)
         uses: ./.github/actions/setup-build
         with:
           node-version: lts/*
-          # Scoped to skip packages/tuntap's native (node-gyp) install - lerna only needs
+          # Scoped to skip packages/tuntap's native (node-gyp) install - planning only needs
           # package.json/git metadata.
           install-command: npm ci --workspace=packages/xcode --workspace=packages/uicatalog --include-workspace-root
           run-build: 'false'
 
-      - name: Detect packages to release
-        id: detect
+      - name: Plan the release
+        id: plan
         env:
-          RECOVER_MISSING_ONLY: ${{ inputs.recover_missing_only || false }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # `gh release view` for asset-less releases
-        run: node scripts/detect-release-packages.mjs
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # to look up releases
+        run: npx --no appium-releaser plan --json
 
   # Build tuntap's native addon for every platform only when tuntap itself is being published -
-  # publishing it via lerna without this would ship a package with no prebuilds.
+  # publishing it without this would ship a package with no prebuilds.
   prebuild-tuntap:
     needs: detect-packages
     if: ${{ needs.detect-packages.outputs.tuntap == 'true' }}
@@ -89,48 +84,15 @@ jobs:
     with:
       upload-artifacts: true
 
-  # Prebuilds can take long enough for main to move on. `lerna publish` then fails with EBEHIND,
-  # so a push-triggered run that is no longer at the head of main bows out; the queued run for
-  # the newer commit re-detects and releases everything this one would have.
-  check-head:
+  release:
     needs:
       - detect-packages
       - prebuild-tuntap
       - prebuild-coresim
       - prebuild-media-proxy
-    if: ${{ !cancelled() && !failure() && needs.detect-packages.outputs.any == 'true' }}
+    # Skipped prebuilds are fine; a skipped detect-packages (unauthorized manual run) is not.
+    if: ${{ !cancelled() && !failure() && needs.detect-packages.result == 'success' }}
     runs-on: ubuntu-latest
-    outputs:
-      stale: ${{ steps.head.outputs.stale }}
-    steps:
-      - name: Compare with the current head of main
-        id: head
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          stale=false
-          if [ "$EVENT_NAME" = "push" ]; then
-            head_sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/main" --jq .sha)"
-            if [ "$head_sha" != "$GITHUB_SHA" ]; then
-              stale=true
-              echo "::notice::main moved to ${head_sha} since ${GITHUB_SHA}; skipping, the run for the newer commit will release"
-            fi
-          fi
-          echo "stale=${stale}" >> "$GITHUB_OUTPUT"
-
-  release:
-    needs:
-      - detect-packages
-      - check-head
-    if: ${{ !cancelled() && !failure() && needs.check-head.outputs.stale != 'true' && needs.detect-packages.outputs.any == 'true' }}
-    runs-on: ubuntu-latest
-    outputs:
-      # "<pkg_name>@<pkg_version>" (lerna's independent-mode tag format) if ios-uicatalog was
-      # published this run, empty otherwise - see the lerna-release action.
-      uicatalog_release_tag: ${{ steps.run-lerna-publish.outputs.uicatalog_release_tag }}
-      # Same for appium-webdriveragent, whose prebuilt runner archives get attached to its release.
-      webdriveragent_release_tag: ${{ steps.run-lerna-publish.outputs.webdriveragent_release_tag }}
 
     steps:
       - name: Checkout repository
@@ -142,7 +104,6 @@ jobs:
         run: |
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
-
       - name: Download tuntap prebuild artifacts
         if: ${{ needs.detect-packages.outputs.tuntap == 'true' }}
         uses: actions/download-artifact@v8
@@ -194,31 +155,58 @@ jobs:
           install-command: ${{ needs.detect-packages.outputs.tuntap == 'true' && 'npm ci' || 'npm ci --ignore-scripts' }}
           run-build: 'true'
 
-      - name: Run Lerna publish
-        id: run-lerna-publish
-        uses: ./.github/actions/lerna-release
+      # Versions, tags, creates GitHub releases and publishes. Does nothing for commits that main has
+      # moved past: the run for the newer one releases them.
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run release ${{ inputs.dry_run && '-- --dry-run' || '' }}
+
+  # Releases lacking files declared in releaser.config.json, whether made by this run or an earlier one.
+  detect-assets:
+    needs: release
+    if: ${{ !cancelled() && needs.release.result == 'success' && !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    outputs:
+      # Release tag by package name
+      assets: ${{ steps.plan.outputs.assets }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          dry_run: ${{ inputs.dry_run || false }}
-          recover_missing_only: ${{ inputs.recover_missing_only || false }}
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - name: Setup Node and install deps (no build)
+        uses: ./.github/actions/setup-build
+        with:
+          node-version: lts/*
+          install-command: npm ci --workspace=packages/xcode --workspace=packages/uicatalog --include-workspace-root
+          run-build: 'false'
+
+      - name: Find releases lacking assets
+        id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npx --no appium-releaser plan --json
 
   release-uicatalog-app:
     name: Build and upload UIKitCatalog app
-    needs: release
+    needs: detect-assets
     # Native prebuilds may be skipped upstream; override the implicit success() check.
-    if: ${{ !cancelled() && !failure() && needs.release.result == 'success' && needs.release.outputs.uicatalog_release_tag != '' }}
+    if: ${{ !cancelled() && needs.detect-assets.result == 'success' && fromJSON(needs.detect-assets.outputs.assets || '{}')['ios-uicatalog'] }}
     uses: ./.github/workflows/uicatalog-build-app.yml
     with:
       upload_release_artifacts: true
-      release_tag: ${{ needs.release.outputs.uicatalog_release_tag }}
-      checkout_ref: ${{ needs.release.outputs.uicatalog_release_tag }}
+      release_tag: ${{ fromJSON(needs.detect-assets.outputs.assets)['ios-uicatalog'] }}
+      checkout_ref: ${{ fromJSON(needs.detect-assets.outputs.assets)['ios-uicatalog'] }}
 
   release-webdriveragent-assets:
     name: Build and upload WebDriverAgent archives
-    needs: release
+    needs: detect-assets
     # Native prebuilds may be skipped upstream; override the implicit success() check.
-    if: ${{ !cancelled() && !failure() && needs.release.result == 'success' && needs.release.outputs.webdriveragent_release_tag != '' }}
+    if: ${{ !cancelled() && needs.detect-assets.result == 'success' && fromJSON(needs.detect-assets.outputs.assets || '{}')['appium-webdriveragent'] }}
     uses: ./.github/workflows/webdriveragent-build-assets.yml
     with:
-      release_tag: ${{ needs.release.outputs.webdriveragent_release_tag }}
-      checkout_ref: ${{ needs.release.outputs.webdriveragent_release_tag }}
+      release_tag: ${{ fromJSON(needs.detect-assets.outputs.assets)['appium-webdriveragent'] }}
+      checkout_ref: ${{ fromJSON(needs.detect-assets.outputs.assets)['appium-webdriveragent'] }}

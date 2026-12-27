@@ -1,25 +1,35 @@
 #!/usr/bin/env node
 /* eslint-disable no-console */
-// Runs unit tests for every eligible package on a push to main (safety net - nothing was
-// filtered), or only for the packages discover-affected-packages.mjs selected on a pull
-// request (self changed, or a direct in-monorepo dependency changed).
-import {spawnSync} from 'node:child_process';
+// Runs unit tests for every eligible package, or on a pull request only for those
+// discover-affected-packages.mjs selected (self changed, or a direct in-monorepo dependency changed).
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {glob, readFile} from 'node:fs/promises';
 
-function runTestUnit(extraArgs) {
-  // "npm run test:unit --" forwards extraArgs onto the root "test:unit" script (its own
-  // --ignore flags stay in one place: package.json), narrowing lerna's package set further.
-  const result = spawnSync('npm', ['run', 'test:unit', '--', ...extraArgs], {stdio: 'inherit'});
-  process.exit(result.status ?? 1);
+// These are tested by their own workflows.
+const OWN_CI = new Set([
+  'appium-ios-tuntap',
+  '@appium/coresim',
+  '@appium/media-proxy',
+  'appium-remote-debugger',
+  'appium-ios-remotexpc',
+]);
+
+async function listPackageNames() {
+  const files = await Array.fromAsync(glob('packages/*/package.json'));
+  return Promise.all(files.toSorted().map(async (file) => JSON.parse(await readFile(file, 'utf8')).name));
 }
 
-if (process.env.EVENT_NAME !== 'pull_request') {
-  runTestUnit([]);
+const {EVENT_NAME, UNIT_PACKAGES} = process.env;
+const selected = EVENT_NAME === 'pull_request' ? new Set(JSON.parse(UNIT_PACKAGES || '[]')) : null;
+const names = (await listPackageNames()).filter((name) => !OWN_CI.has(name) && (selected?.has(name) ?? true));
+
+// Without `--workspace`, npm would run the root `test` script.
+if (names.length === 0) {
+  console.log('No unit-test-relevant package changes detected; skipping.');
 } else {
-  const names = JSON.parse(process.env.UNIT_PACKAGES || '[]');
-  if (names.length === 0) {
-    console.log('No unit-test-relevant package changes detected; skipping.');
-    process.exit(0);
-  }
   console.log(`Running unit tests for: ${names.join(', ')}`);
-  runTestUnit(names.flatMap((name) => ['--scope', name]));
+  const args = ['run', 'test', '--if-present', ...names.map((name) => `--workspace=${name}`)];
+  const [code] = await once(spawn('npm', args, {stdio: 'inherit'}), 'close');
+  process.exitCode = code ?? 1;
 }

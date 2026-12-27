@@ -58,8 +58,8 @@ an LGPL-only FFmpeg build; TS wrapper under `src/`.
 
 ## Releasing
 
-Released through the repo's lerna flow like `tuntap`/`coresim`: `release.yml` runs `media-proxy-prebuild.yml` when the
-package is being published (`PREBUILT` in `scripts/detect-release-packages.mjs`) and merges the artifacts into `prebuilds/`.
+Released through the repo's release flow like `tuntap`/`coresim`: `release.yml` runs `media-proxy-prebuild.yml` when the
+package is being published (the `detect-packages` job outputs) and merges the artifacts into `prebuilds/`.
 Bumping FFmpeg needs the pins in `build-ffmpeg.sh` and `THIRD_PARTY_NOTICES.md` (the source pointer for the LGPL).
 `reference_scaler.h` relies on libavcodec internals (when `get_buffer2` runs and that decoder-held reference pictures
 can be written in place) and `static_assert`s libavcodec 62.28: any other version fails the build until it is re-checked

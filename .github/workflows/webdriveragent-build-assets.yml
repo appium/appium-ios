@@ -115,15 +115,14 @@ jobs:
     if: ${{ inputs.release_tag != '' }}
     runs-on: ubuntu-latest
     steps:
-    - name: Download all artifacts
-      uses: actions/download-artifact@v8
+    # The current releaser and config, also for a tag from before them
+    - uses: actions/checkout@v7
       with:
-        path: wda-assets
-        pattern: WebDriverAgentRunner*
-        merge-multiple: true
-    - name: Upload to the release
-      uses: softprops/action-gh-release@v3
+        ref: ${{ github.ref_name }}
+    - uses: ./.github/actions/upload-release-assets
       with:
-        tag_name: ${{ inputs.release_tag }}
-        files: wda-assets/*.zip
-        token: ${{ secrets.GITHUB_TOKEN }}
+        package: appium-webdriveragent
+        release-tag: ${{ inputs.release_tag }}
+        artifact-pattern: WebDriverAgentRunner*
+        path: packages/webdriveragent
+        github-token: ${{ secrets.GITHUB_TOKEN }}
