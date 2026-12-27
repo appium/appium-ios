@@ -401,6 +401,28 @@ describe('AutomationSession', function () {
       assert.strictEqual(navigateCall.args[1].url, 'https://example.com');
     });
 
+    it('should read the top-level title and URL without leaving the selected frame', async function () {
+      rpcClient.send.withArgs('Automation.resolveChildFrameHandle').resolves({result: 'child'});
+      rpcClient.send.withArgs('Automation.resolveParentFrameHandle').resolves({result: ''});
+      await automationSession.switchToFrame(0);
+      rpcClient.send.resetHistory();
+
+      const url = 'https://example.com/';
+      rpcClient.send.withArgs('Automation.getBrowsingContext').resolves({context: {url}});
+      rpcClient.send.withArgs('Automation.evaluateJavaScriptFunction').callsFake(async (_, {frameHandle}) => ({
+        result: JSON.stringify(frameHandle ? 'Frame title' : 'Page title'),
+      }));
+
+      assert.strictEqual(await automationSession.getTitle(), 'Page title');
+      assert.strictEqual(await automationSession.getCurrentUrl(), url);
+      const waits = rpcClient.send.withArgs('Automation.waitForNavigationToComplete').getCalls();
+      assert.deepStrictEqual(
+        waits.map(({args}) => args[1].frameHandle),
+        [undefined, undefined],
+      );
+      assert.strictEqual(await automationSession.executeScript('return document.title;'), 'Frame title');
+    });
+
     it('should wait for navigation before reading the page source', async function () {
       rpcClient.send.callsFake(async (command: string) => {
         if (command === 'Automation.evaluateJavaScriptFunction') {
