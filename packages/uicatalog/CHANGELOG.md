@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [4.1.5](https://github.com/appium/appium-ios/compare/ios-uicatalog@4.1.4...ios-uicatalog@4.1.5) (2026-12-27)
+
+### Miscellaneous Chores
+
+* **uicatalog:** align minimum Node.js version with other packages ([#363](https://github.com/appium/appium-ios/issues/363)) ([32ebdad](https://github.com/appium/appium-ios/commit/32ebdad123574fd1c6dea0e9ead4793a55ef0858))
+
+
 ## [4.1.4](https://github.com/appium/appium-ios/compare/ios-uicatalog@4.1.3...ios-uicatalog@4.1.4) (2026-11-13)
 
 ### Miscellaneous Chores
