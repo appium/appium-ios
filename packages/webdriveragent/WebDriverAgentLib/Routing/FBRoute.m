@@ -11,6 +11,7 @@
 
 #import <objc/message.h>
 
+#import "FBElementCache.h"
 #import "FBExceptionHandler.h"
 #import "FBExceptions.h"
 #import "FBResponsePayload.h"
@@ -68,6 +69,13 @@ static NSString *const FBRouteSessionPrefix = @"/session/:sessionID";
 
 
 @implementation FBRoute
+
+- (void)finishRequest:(FBRouteRequest *)request
+{
+  if (!self.isStandalone) {
+    [request.session.elementCache releaseResolvedSnapshots];
+  }
+}
 
 + (instancetype)withVerb:(NSString *)verb path:(NSString *)pathPattern requiresSession:(BOOL)requiresSession
 {

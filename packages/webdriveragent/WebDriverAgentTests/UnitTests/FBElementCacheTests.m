@@ -13,6 +13,16 @@
 #import "XCUIElement+FBCaching.h"
 #import "XCUIElement+FBUtilities.h"
 
+@interface FBThrowingSnapshotElementDouble : XCUIElementDouble
+@end
+
+@implementation FBThrowingSnapshotElementDouble
+- (id _Nonnull)fb_standardSnapshot
+{
+  @throw [NSException exceptionWithName:NSInternalInconsistencyException reason:@"boom" userInfo:nil];
+}
+@end
+
 @interface FBElementCacheTests : XCTestCase
 @property (nonatomic, strong) FBElementCache *cache;
 @end
@@ -160,6 +170,99 @@
   for(int i = ELEMENT_COUNT - ELEMENT_CACHE_SIZE + ACCESSED_ELEMENT_COUNT; i < ELEMENT_COUNT; i++) {
     XCTAssertEqual(elements[i], [self.cache elementForUUID:elementIds[i]]);
   }
+}
+
+- (NSArray<XCUIElementDouble *> *)storedDoublesWithCount:(NSUInteger)count
+{
+  NSArray<XCUIElement *> *elements = [self elementsWithCount:count];
+  [self.cache storeElements:elements];
+  return (NSArray<XCUIElementDouble *> *)elements;
+}
+
+- (void)testReleasingSnapshotsCoversStoredElements
+{
+  NSArray<XCUIElementDouble *> *doubles = [self storedDoublesWithCount:2];
+  [self.cache releaseResolvedSnapshots];
+  XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)1);
+  XCTAssertEqual(doubles[1].releasedSnapshotsCount, (NSUInteger)1);
+}
+
+- (void)testReleasingSnapshotsOnlyAffectsElementsTouchedSinceTheLastRelease
+{
+  NSArray<XCUIElementDouble *> *doubles = [self storedDoublesWithCount:3];
+  [self.cache releaseResolvedSnapshots];
+  [self.cache elementForUUID:doubles[0].wdUID];
+  [self.cache elementForUUID:doubles[1].wdUID checkStaleness:NO];
+  [self.cache releaseResolvedSnapshots];
+  XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)2);
+  XCTAssertEqual(doubles[1].releasedSnapshotsCount, (NSUInteger)2);
+  XCTAssertEqual(doubles[2].releasedSnapshotsCount, (NSUInteger)1);
+}
+
+- (void)testReleasingSnapshotsCoversSearchScopes
+{
+  NSArray<XCUIElementDouble *> *doubles = [self storedDoublesWithCount:1];
+  [self.cache releaseResolvedSnapshots];
+  [self.cache searchScopeForUUID:doubles[0].wdUID];
+  [self.cache releaseResolvedSnapshots];
+  XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)2);
+}
+
+- (void)testReleasingSnapshotsOfAnElementTouchedTwiceHappensOnce
+{
+  NSArray<XCUIElementDouble *> *doubles = [self storedDoublesWithCount:1];
+  [self.cache releaseResolvedSnapshots];
+  [self.cache elementForUUID:doubles[0].wdUID];
+  [self.cache elementForUUID:doubles[0].wdUID];
+  [self.cache releaseResolvedSnapshots];
+  XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)2);
+}
+
+- (void)testReleasingSnapshotsForgetsTheElementsAfterwards
+{
+  NSArray<XCUIElementDouble *> *doubles = [self storedDoublesWithCount:1];
+  [self.cache releaseResolvedSnapshots];
+  [self.cache releaseResolvedSnapshots];
+  XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)1);
+  [self.cache elementForUUID:doubles[0].wdUID];
+  [self.cache releaseResolvedSnapshots];
+  XCTAssertEqual(doubles[0].releasedSnapshotsCount, (NSUInteger)2);
+}
+
+- (void)testReleasingSnapshotsCoversElementsWhoseStalenessCheckThrows
+{
+  FBThrowingSnapshotElementDouble *element = FBThrowingSnapshotElementDouble.new;
+  element.wdUID = @"throwing";
+  [self.cache storeElement:(XCUIElement *)element];
+  [self.cache releaseResolvedSnapshots];
+  XCTAssertThrows([self.cache elementForUUID:element.wdUID checkStaleness:YES]);
+  [self.cache releaseResolvedSnapshots];
+  XCTAssertEqual(element.releasedSnapshotsCount, (NSUInteger)2);
+}
+
+- (void)testTrackingDoesNotKeepEvictedElementsAlive
+{
+  NSPointerArray *weakElements = [NSPointerArray weakObjectsPointerArray];
+  @autoreleasepool {
+    for (XCUIElement *element in [self elementsWithCount:ELEMENT_CACHE_SIZE * 2]) {
+      [weakElements addPointer:(__bridge void *)element];
+      [self.cache storeElement:element];
+    }
+  }
+  NSUInteger alive = 0;
+  for (NSUInteger i = 0; i < weakElements.count; i++) {
+    alive += nil == [weakElements pointerAtIndex:i] ? 0 : 1;
+  }
+  XCTAssertEqual(alive, (NSUInteger)ELEMENT_CACHE_SIZE);
+}
+
+- (void)testReleasingSnapshotsKeepsElementsCached
+{
+  NSArray<XCUIElementDouble *> *doubles = [self storedDoublesWithCount:1];
+  [self.cache elementForUUID:doubles[0].wdUID];
+  [self.cache releaseResolvedSnapshots];
+  XCTAssertTrue([self.cache hasElementWithUUID:doubles[0].wdUID]);
+  XCTAssertEqual([self.cache elementForUUID:doubles[0].wdUID], (XCUIElement *)doubles[0]);
 }
 
 @end

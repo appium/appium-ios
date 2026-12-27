@@ -26,6 +26,7 @@
 #import "XCUIElement+FBClassChain.h"
 #import "XCUIElement+FBResolve.h"
 #import "FBXPath.h"
+#import "XCUIElementQuery.h"
 #import "FBXCodeCompatibility.h"
 #import "XCUIElement+FBUtilities.h"
 
@@ -579,6 +580,68 @@
     XCTAssertEqualObjects([matches valueForKey:@"label"], FBMainViewButtonLabels);
   } @finally {
     FBConfiguration.sharedInstance.boundElementsByIndex = previousBinding;
+  }
+}
+
+static BOOL FBQueryHoldsSnapshot(XCUIElement *element)
+{
+  for (XCUIElementQuery *query = element.query; nil != query; query = query.inputQuery) {
+    if (nil != query.rootElementSnapshot) {
+      return YES;
+    }
+  }
+  return NO;
+}
+
+- (void)testReleasingResolvedSnapshotsDropsTheSnapshotsKeptByTheElement
+{
+  FBSession *session = [FBSession initWithApplication:nil];
+  @try {
+    NSString *uuid = [session.elementCache storeElement:self.testedView];
+    XCUIElement *element = [session.elementCache elementForUUID:uuid checkStaleness:YES];
+    NSString *name = element.wdName;
+    XCTAssertTrue(FBQueryHoldsSnapshot(element));
+    XCTAssertNotNil(element.lastSnapshot);
+
+    [session.elementCache releaseResolvedSnapshots];
+    XCTAssertFalse(FBQueryHoldsSnapshot(element));
+    XCTAssertNil(element.lastSnapshot);
+
+    // The element is still cached and works, taking a new snapshot
+    XCUIElement *again = [session.elementCache elementForUUID:uuid checkStaleness:YES];
+    XCTAssertEqual(again, element);
+    XCTAssertEqualObjects(again.wdName, name);
+    XCTAssertTrue(FBQueryHoldsSnapshot(again));
+    [session.elementCache releaseResolvedSnapshots];
+  } @finally {
+    [session kill];
+  }
+}
+
+- (void)testReleasingSnapshotsDropsTheTreeKeptByElementsStoredByAFind
+{
+  BOOL previousBinding = FBConfiguration.sharedInstance.boundElementsByIndex;
+  FBConfiguration.sharedInstance.boundElementsByIndex = YES;
+  FBSession *session = [FBSession initWithApplication:nil];
+  @try {
+    NSPredicate *predicate = [NSPredicate predicateWithFormat:@"type == 'XCUIElementTypeButton'"];
+    NSArray<XCUIElement *> *matches = [self.testedApplication fb_descendantsMatchingPredicate:predicate
+                                                                   shouldReturnAfterFirstMatch:NO];
+    XCTAssertGreaterThan(matches.count, (NSUInteger)1);
+    FBResponseWithCachedElements(matches, session.elementCache, NO);
+    // Bound elements are cached as is, so the matches are the cached instances
+    for (XCUIElement *match in matches) {
+      XCTAssertTrue([session.elementCache hasElementWithUUID:match.fb_cacheId]);
+      XCTAssertTrue(FBQueryHoldsSnapshot(match));
+    }
+
+    [session.elementCache releaseResolvedSnapshots];
+    for (XCUIElement *match in matches) {
+      XCTAssertFalse(FBQueryHoldsSnapshot(match));
+    }
+  } @finally {
+    FBConfiguration.sharedInstance.boundElementsByIndex = previousBinding;
+    [session kill];
   }
 }
 

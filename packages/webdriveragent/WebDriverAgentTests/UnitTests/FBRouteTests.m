@@ -8,7 +8,12 @@
 
 #import <XCTest/XCTest.h>
 
+#import "FBElementCache.h"
 #import "FBRoute.h"
+#import "FBRouteRequest-Private.h"
+#import "FBSession.h"
+#import "XCUIApplicationDouble.h"
+#import "XCUIElementDouble.h"
 
 @class RouteResponse;
 
@@ -124,6 +129,51 @@
 + (id<FBResponsePayload>)dummyHandler:(FBRouteRequest *)request
 {
   return nil;
+}
+
+- (XCUIElementDouble *)resolvedElementInSession:(FBSession *)session
+{
+  XCUIElementDouble *element = XCUIElementDouble.new;
+  NSString *uuid = [session.elementCache storeElement:(XCUIElement *)element];
+  [session.elementCache elementForUUID:uuid];
+  return element;
+}
+
+- (void)testFinishingARequestReleasesResolvedSnapshots
+{
+  FBSession *session = [FBSession initWithApplication:(id)XCUIApplicationDouble.new];
+  @try {
+    FBRoute *route = [[FBRoute GET:@"/"] respondWithTarget:self action:@selector(dummyHandler:)];
+    XCUIElementDouble *element = [self resolvedElementInSession:session];
+    FBRouteRequest *request = [FBRouteRequest routeRequestWithURL:[NSURL URLWithString:@"http://localhost"] parameters:@{} arguments:@{}];
+    request.session = session;
+    [route finishRequest:request];
+    XCTAssertEqual(element.releasedSnapshotsCount, (NSUInteger)1);
+  } @finally {
+    [session kill];
+  }
+}
+
+- (void)testFinishingAStandaloneRequestKeepsResolvedSnapshots
+{
+  FBSession *session = [FBSession initWithApplication:(id)XCUIApplicationDouble.new];
+  @try {
+    FBRoute *route = [[[FBRoute GET:@"/"] respondWithTarget:self action:@selector(dummyHandler:)] standalone];
+    XCUIElementDouble *element = [self resolvedElementInSession:session];
+    FBRouteRequest *request = [FBRouteRequest routeRequestWithURL:[NSURL URLWithString:@"http://localhost"] parameters:@{} arguments:@{}];
+    request.session = session;
+    [route finishRequest:request];
+    XCTAssertEqual(element.releasedSnapshotsCount, (NSUInteger)0);
+  } @finally {
+    [session kill];
+  }
+}
+
+- (void)testFinishingARequestWithoutSessionDoesNothing
+{
+  FBRoute *route = [[FBRoute GET:@"/"].withoutSession respondWithTarget:self action:@selector(dummyHandler:)];
+  FBRouteRequest *request = [FBRouteRequest routeRequestWithURL:[NSURL URLWithString:@"http://localhost"] parameters:@{} arguments:@{}];
+  XCTAssertNoThrow([route finishRequest:request]);
 }
 
 @end

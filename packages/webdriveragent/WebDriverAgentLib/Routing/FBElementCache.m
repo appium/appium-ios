@@ -38,6 +38,7 @@ const int ELEMENT_CACHE_SIZE = 1024;
 
 @interface FBElementCache ()
 @property (nonatomic, strong) LRUCache *elementCache;
+@property (nonatomic, strong) NSHashTable<XCUIElement *> *resolvedElements;
 - (XCUIElement *)resolveUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness forSearchScope:(BOOL)forSearchScope;
 /// Stores the reference under its WebDriver UUID with the modal policy active at insertion.
 - (void)storeElement:(XCUIElement *)element forUUID:(NSString *)uuid;
@@ -54,6 +55,7 @@ const int ELEMENT_CACHE_SIZE = 1024;
     return nil;
   }
   _elementCache = [[LRUCache alloc] initWithCapacity:ELEMENT_CACHE_SIZE];
+  _resolvedElements = [NSHashTable hashTableWithOptions:(NSPointerFunctionsOptions)(NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality)];
   return self;
 }
 
@@ -90,7 +92,7 @@ const int ELEMENT_CACHE_SIZE = 1024;
 
 - (XCUIElement *)elementForUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness
 {
-  return [self resolveUUID:uuid checkStaleness:checkStaleness forSearchScope:NO];
+  return [self trackElement:[self resolveUUID:uuid checkStaleness:checkStaleness forSearchScope:NO]];
 }
 
 - (XCUIElement *)searchScopeForUUID:(NSString *)uuid
@@ -100,7 +102,7 @@ const int ELEMENT_CACHE_SIZE = 1024;
 
 - (XCUIElement *)searchScopeForUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness
 {
-  return [self resolveUUID:uuid checkStaleness:checkStaleness forSearchScope:YES];
+  return [self trackElement:[self resolveUUID:uuid checkStaleness:checkStaleness forSearchScope:YES]];
 }
 
 - (BOOL)hasElementWithUUID:(NSString *)uuid
@@ -113,7 +115,30 @@ const int ELEMENT_CACHE_SIZE = 1024;
   }
 }
 
+- (void)releaseResolvedSnapshots
+{
+  NSArray<XCUIElement *> *elements;
+  @synchronized (self.resolvedElements) {
+    elements = self.resolvedElements.allObjects;
+    [self.resolvedElements removeAllObjects];
+  }
+  for (XCUIElement *element in elements) {
+    [element fb_releaseSnapshots];
+  }
+}
+
 #pragma mark - Private
+
+- (XCUIElement *)trackElement:(XCUIElement *)element
+{
+  // The app is long-lived and keeps at most one tree, so it does not grow with the cache
+  if (![element isKindOfClass:XCUIApplication.class]) {
+    @synchronized (self.resolvedElements) {
+      [self.resolvedElements addObject:element];
+    }
+  }
+  return element;
+}
 
 - (XCUIElement *)resolveUUID:(NSString *)uuid checkStaleness:(BOOL)checkStaleness forSearchScope:(BOOL)forSearchScope
 {
@@ -146,6 +171,8 @@ const int ELEMENT_CACHE_SIZE = 1024;
     @try {
       [element fb_standardSnapshot];
     } @catch (NSException *exception) {
+      // A failed check may still leave a snapshot on the query
+      [self trackElement:element];
       //  if the snapshot method threw FBStaleElementException (implying the element is stale) we need to explicitly remove it from the cache, PR: https://github.com/appium/WebDriverAgent/pull/985
       if ([exception.name isEqualToString:FBStaleElementException]) {
         // AX identity may change with the element state, so retry by uid before giving up
@@ -182,6 +209,8 @@ const int ELEMENT_CACHE_SIZE = 1024;
     objc_setAssociatedObject(element, &FBModalBindingKey, binding, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     [self.elementCache setObject:element forKey:uuid];
   }
+  // Find responses store elements whose queries still hold the matched tree
+  [self trackElement:element];
 }
 
 - (XCUIElement *)rebindElement:(XCUIElement *)element forUUID:(NSString *)uuid

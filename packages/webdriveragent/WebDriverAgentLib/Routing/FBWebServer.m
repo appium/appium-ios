@@ -256,6 +256,9 @@ static NSString *const FBServerURLEndMarker = @"<-ServerURLHere";
         @catch (NSException *exception) {
           [strongSelf handleException:exception forResponse:response];
         }
+        @finally {
+          [route finishRequest:routeParams];
+        }
       }];
     }
   }

@@ -15,6 +15,7 @@
 #import "XCUIElement+FBWebDriverAttributes.h"
 #import "XCUIElement+FBUtilities.h"
 #import "XCUIElement+FBUID.h"
+#import "XCUIElementQuery.h"
 
 @implementation XCUIElement (FBCaching)
 
@@ -40,6 +41,16 @@ static char XCUIELEMENT_CACHE_ID_KEY;
   if (nil != uid) {
     objc_setAssociatedObject(self, &XCUIELEMENT_CACHE_ID_KEY, uid, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     self.lastSnapshot = snapshot;
+  }
+}
+
+- (void)fb_releaseSnapshots
+{
+  self.lastSnapshot = nil;
+  XCUIElementQuery *query = self.query;
+  while (nil != query) {
+    query.rootElementSnapshot = nil;
+    query = query.inputQuery;
   }
 }
 

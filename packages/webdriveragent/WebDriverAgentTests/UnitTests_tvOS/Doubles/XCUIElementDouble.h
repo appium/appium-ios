@@ -38,10 +38,12 @@
 @property (nonatomic, strong, readwrite, nullable) NSString *wdCustomActions;
 
 - (void)resolve;
+- (void)fb_releaseSnapshots;
 - (id _Nonnull)fb_standardSnapshot;
 - (id _Nonnull)fb_customSnapshot;
 
 // Checks
 @property (nonatomic, assign, readonly) BOOL didResolve;
+@property (nonatomic, assign, readonly) NSUInteger releasedSnapshotsCount;
 
 @end

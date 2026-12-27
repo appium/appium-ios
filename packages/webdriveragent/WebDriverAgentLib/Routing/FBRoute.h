@@ -77,6 +77,12 @@ typedef __nonnull id<FBResponsePayload> (^FBRouteSyncHandler)(FBRouteRequest *re
 - (instancetype)standalone;
 
 /**
+ Releases the snapshots that the request's commands left on cached elements.
+ Does nothing for standalone routes, they run concurrently with the route queue.
+ */
+- (void)finishRequest:(FBRouteRequest *)request;
+
+/**
  Dispatches response for request
  */
 - (void)mountRequest:(FBRouteRequest *)request intoResponse:(RouteResponse *)response;
