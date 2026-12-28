@@ -1,7 +1,5 @@
-import {spawn} from 'node:child_process';
-import {Readable} from 'node:stream';
-
 import * as semver from 'semver';
+import {exec} from 'teen_process';
 
 export const DEFAULT_EXEC_TIMEOUT = 10 * 60 * 1000; // ms
 export const SIM_RUNTIME_NAME = 'com.apple.CoreSimulator.SimRuntime.';
@@ -37,37 +35,13 @@ export function getXcrunBinary(): string {
  * @throws {Error} If plutil fails to convert the input
  */
 export async function convertPlistToJson(plistInput: string): Promise<any> {
-  const plutilProcess = spawn('plutil', ['-convert', 'json', '-o', '-', '-']);
-  let jsonOutput = '';
-  plutilProcess.stdout.on('data', (chunk) => {
-    jsonOutput += chunk.toString();
-  });
-  const inputStream = Readable.from([plistInput]);
-  inputStream.pipe(plutilProcess.stdin);
+  let stdout: string;
   try {
-    await new Promise<void>((resolve, reject) => {
-      inputStream.once('error', reject);
-      plutilProcess.once('exit', (code, signal) => {
-        inputStream.unpipe(plutilProcess.stdin);
-        if (code === 0) {
-          resolve();
-        } else {
-          reject(new Error(`plutil exited with code ${code}, signal ${signal}`));
-        }
-      });
-      plutilProcess.once('error', (e) => {
-        inputStream.unpipe(plutilProcess.stdin);
-        reject(e);
-      });
-    });
+    ({stdout} = await exec('plutil', ['-convert', 'json', '-o', '-', '-'], {input: plistInput}));
   } catch (err) {
-    plutilProcess.kill(9);
     throw new Error(`Failed to convert plist to JSON: ${err instanceof Error ? err.message : String(err)}`, {
       cause: err,
     });
-  } finally {
-    plutilProcess.removeAllListeners();
-    inputStream.removeAllListeners();
   }
-  return JSON.parse(jsonOutput);
+  return JSON.parse(stdout);
 }
