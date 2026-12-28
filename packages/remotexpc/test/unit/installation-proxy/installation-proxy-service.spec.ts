@@ -17,6 +17,7 @@ import {
 const UDID = 'phone-udid';
 const USER_APP = 'com.example.app';
 const SYSTEM_APP = 'com.apple.Preferences';
+const HIDDEN_APP = 'com.example.hidden';
 const DEFAULT_TIMEOUT_MS = 30_000;
 const TIMED_OUT = /Timed out waiting for plist response/;
 const CONNECTION_CLOSED = /Connection closed while waiting for plist response/;
@@ -42,10 +43,20 @@ const INSTALLED_APPS: Record<string, PlistDictionary> = {
     Path: '/Applications/Preferences.app',
     Entitlements: {'application-identifier': SYSTEM_APP},
   },
+  [HIDDEN_APP]: {
+    CFBundleIdentifier: HIDDEN_APP,
+    CFBundleVersion: '1',
+    CFBundleExecutable: 'Hidden',
+    ApplicationType: 'Hidden',
+    Path: '/Applications/Hidden.app',
+    Entitlements: {'application-identifier': HIDDEN_APP},
+  },
 };
 
-/** Disk usage is only computed when it is asked for by name. */
-const DISK_USAGE: PlistDictionary = {StaticDiskUsage: 1024, DynamicDiskUsage: 2048};
+/** Disk usage is only returned when it is asked for by name, and not every app has it. */
+const DISK_USAGE: Record<string, PlistDictionary> = {
+  [USER_APP]: {StaticDiskUsage: 1024, DynamicDiskUsage: 2048},
+};
 
 /**
  * InstallationProxyService that resolves its shim service to the fake daemon instead of a tunnel.
@@ -69,7 +80,8 @@ class TestInstallationProxyService extends InstallationProxyService {
 
 /**
  * Answers a Lookup the way installation_proxy does. Only the `BundleIDs`, `ApplicationType`
- * and `ReturnAttributes` client options are honored, any other key is ignored.
+ * and `ReturnAttributes` client options are honored, any other key is ignored. Hidden apps are
+ * only returned when there is no `ApplicationType`.
  */
 function lookupReply(request: PlistDictionary): PlistDictionary {
   if (request.Command !== 'Lookup') {
@@ -85,10 +97,12 @@ function lookupReply(request: PlistDictionary): PlistDictionary {
     if (BundleIDs && !BundleIDs.includes(bundleId)) {
       continue;
     }
-    if (ApplicationType !== undefined && ApplicationType !== 'Any' && ApplicationType !== info.ApplicationType) {
+    const matchesType =
+      ApplicationType === 'Any' ? info.ApplicationType !== 'Hidden' : ApplicationType === info.ApplicationType;
+    if (ApplicationType !== undefined && !matchesType) {
       continue;
     }
-    const known: PlistDictionary = {...info, ...DISK_USAGE};
+    const known: PlistDictionary = {...info, ...DISK_USAGE[bundleId]};
     result[bundleId] = ReturnAttributes
       ? Object.fromEntries(ReturnAttributes.filter((name) => name in known).map((name) => [name, known[name]]))
       : info;
@@ -157,6 +171,18 @@ describe('InstallationProxyService', function () {
       });
     });
 
+    it('prefers the bundle ids given as an argument', async function () {
+      await withService(async (service, daemon) => {
+        await service.lookup([USER_APP], {bundleIDs: [SYSTEM_APP]});
+        await service.lookup([], {bundleIDs: [SYSTEM_APP]});
+
+        assert.deepEqual(
+          daemon.requests.map((request) => request.ClientOptions),
+          [{BundleIDs: [USER_APP]}, {BundleIDs: [SYSTEM_APP]}],
+        );
+      });
+    });
+
     it('sends no client option that was not set', async function () {
       await withService(async (service, daemon) => {
         await service.lookup([USER_APP], {returnAttributes: undefined, applicationType: undefined});
@@ -175,7 +201,17 @@ describe('InstallationProxyService', function () {
       await withService(async (service) => {
         assert.deepEqual(Object.keys(await service.getApps('User')), [USER_APP]);
         assert.deepEqual(Object.keys(await service.getApps('System')), [SYSTEM_APP]);
-        assert.deepEqual(Object.keys(await service.getApps()), [USER_APP, SYSTEM_APP]);
+        assert.deepEqual(Object.keys(await service.getApps('Any')), [USER_APP, SYSTEM_APP]);
+      });
+    });
+
+    it('returns hidden apps too when no type is given', async function () {
+      await withService(async (service, daemon) => {
+        assert.deepEqual(Object.keys(await service.getApps()), [USER_APP, SYSTEM_APP, HIDDEN_APP]);
+        assert.deepEqual(Object.keys(await service.getApps(undefined, false, [HIDDEN_APP])), [HIDDEN_APP]);
+        assert.deepEqual(Object.keys(await service.getApps(undefined, true)), [USER_APP, SYSTEM_APP, HIDDEN_APP]);
+
+        assert.ok(daemon.requests.every(({ClientOptions}) => !('ApplicationType' in (ClientOptions as object))));
       });
     });
 
@@ -186,6 +222,18 @@ describe('InstallationProxyService', function () {
         assert.equal(apps[USER_APP].StaticDiskUsage, 1024);
         assert.equal(apps[USER_APP].DynamicDiskUsage, 2048);
         assert.equal(apps[USER_APP].CFBundleIdentifier, USER_APP);
+      });
+    });
+
+    it('returns apps without a disk usage when sizes are requested', async function () {
+      await withService(async (service) => {
+        const apps = await service.getApps('Any', true);
+
+        assert.deepEqual(Object.keys(apps), [USER_APP, SYSTEM_APP]);
+        assert.equal(apps[USER_APP].StaticDiskUsage, 1024);
+        assert.equal(apps[USER_APP].DynamicDiskUsage, 2048);
+        assert.ok(!('StaticDiskUsage' in apps[SYSTEM_APP]));
+        assert.ok(!('DynamicDiskUsage' in apps[SYSTEM_APP]));
       });
     });
 

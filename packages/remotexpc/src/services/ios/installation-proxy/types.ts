@@ -37,7 +37,9 @@ export interface AppInfo {
   ApplicationType?: string;
   Path?: string;
   Container?: string;
+  /** Only returned when asked for. The device does not report the disk usage of every app. */
   StaticDiskUsage?: number;
+  /** See `StaticDiskUsage`. */
   DynamicDiskUsage?: number;
 }
 

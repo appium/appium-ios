@@ -168,14 +168,16 @@ export class InstallationProxyService extends BaseService {
 
   /**
    * Get all installed applications with optional size calculation
-   * @param applicationType Type of the applications to return
+   * @param applicationType Type of the applications to return. Leave it out to get every app. The device
+   * leaves hidden apps out when a type is given, also for `Any`.
    * @param calculateSizes Whether to return the disk usage. If `true`, each app only has
    * {@link DEFAULT_RETURN_ATTRIBUTES}, `StaticDiskUsage` and `DynamicDiskUsage`. Other attributes, such
-   * as `Path` or `Container`, are left out. If `false`, each app has all its attributes but no disk usage.
+   * as `Path` or `Container`, are left out. The device does not report the disk usage of every app, so both
+   * sizes can be missing. If `false`, each app has all its attributes but no disk usage.
    * @param bundleIds Bundle IDs to limit the result to
    */
   async getApps(
-    applicationType: ApplicationType = DEFAULT_APPLICATION_TYPE,
+    applicationType?: ApplicationType,
     calculateSizes: boolean = false,
     bundleIds?: string[],
   ): Promise<Record<string, AppInfo>> {

@@ -160,17 +160,43 @@ describe('InstallationProxyService', {timeout: 60000}, function () {
         const apps = await installationProxyService.getApps('Any', true);
 
         assert.ok(typeof apps === 'object' && apps !== null && !Array.isArray(apps));
-        const appIds = Object.keys(apps);
-        assert.ok(appIds.length > 0);
-
-        // Check if at least one app has size information
-        const firstAppId = appIds[0];
-        const firstApp = apps[firstAppId];
-        log.debug(`App ${firstAppId} - Static: ${firstApp.StaticDiskUsage}, Dynamic: ${firstApp.DynamicDiskUsage}`);
+        assert.ok(Object.keys(apps).length > 0);
       } catch (error) {
         log.error('Error getting apps with sizes:', (error as Error).message);
         throw error;
       }
+    });
+
+    it('should return the sizes of a user app and honor the lookup filters', async function (t) {
+      const userApps = await installationProxyService.getApps('User', true);
+      if (Object.keys(userApps).length === 0) {
+        t.skip('no user app is installed');
+        return;
+      }
+
+      // Not every app reports its sizes, so take one that does
+      const sized = Object.entries(userApps).find(
+        ([, app]) => app.StaticDiskUsage !== undefined && app.DynamicDiskUsage !== undefined,
+      );
+      assert.ok(sized, 'no user app reports both sizes');
+      const [bundleId, app] = sized;
+      log.debug(`App ${bundleId} - Static: ${app.StaticDiskUsage}, Dynamic: ${app.DynamicDiskUsage}`);
+      assert.equal(typeof app.StaticDiskUsage, 'number');
+      assert.equal(typeof app.DynamicDiskUsage, 'number');
+
+      const narrowed = await installationProxyService.lookup([bundleId], {returnAttributes: ['CFBundleIdentifier']});
+      assert.equal(narrowed[bundleId].CFBundleIdentifier, bundleId);
+      assert.ok(!('Path' in narrowed[bundleId]));
+
+      const systemApps = await installationProxyService.lookup([bundleId], {applicationType: 'System'});
+      assert.ok(!(bundleId in systemApps));
+    });
+
+    it('should return the same apps as an unfiltered lookup', async function () {
+      const apps = await installationProxyService.getApps();
+      const unfiltered = await installationProxyService.lookup();
+
+      assert.deepEqual(Object.keys(apps).toSorted(), Object.keys(unfiltered).toSorted());
     });
 
     it('should get specific bundle IDs', async function () {
