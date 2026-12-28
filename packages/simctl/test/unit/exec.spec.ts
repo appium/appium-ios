@@ -52,6 +52,22 @@ describe('Simctl#exec', function () {
     assert.strictEqual(proc.constructor.name, 'SubProcess');
   });
 
+  it('should forward input bytes and close stdin', async function () {
+    const echo = path.join(tmpDir, 'echo-stdin');
+    await fs.writeFile(echo, '#!/bin/sh\ncat\n', {mode: 0o755});
+    const simctl = new Simctl({xcrun: {path: echo}});
+    const {stdout} = await simctl.exec('pbcopy', {input: Buffer.from([0, 0xe9]), encoding: 'hex', timeout: 5000});
+    assert.strictEqual(stdout, '00e9');
+  });
+
+  it('should reject input instead of silently dropping it for asynchronous commands', async function () {
+    const simctl = new Simctl({xcrun: {path: xcrunPath}});
+    await assert.rejects(simctl.exec('pbcopy', {asynchronous: true, input: ''}), {
+      name: 'TypeError',
+      message: /input for asynchronous execution/,
+    });
+  });
+
   it('should rewrite the error message with the trimmed stderr', async function () {
     const failing = path.join(tmpDir, 'failing-xcrun');
     await fs.writeFile(failing, '#!/bin/sh\necho "  bad things " >&2\nexit 3\n', {mode: 0o755});

@@ -1,5 +1,3 @@
-import type {SubProcess} from 'teen_process';
-
 import type {Simctl} from '../simctl.js';
 
 /**
@@ -15,17 +13,8 @@ import type {Simctl} from '../simctl.js';
  * @throws {Error} If the `udid` instance property is unset
  */
 export async function setPasteboard(this: Simctl, content: string, encoding: BufferEncoding = 'utf8'): Promise<void> {
-  const pbCopySubprocess = (await this.exec('pbcopy', {
+  await this.exec('pbcopy', {
     args: [this.requireUdid('pbcopy')],
-    asynchronous: true,
-  })) as SubProcess;
-  await pbCopySubprocess.start(0);
-  const exitCodeVerifier = pbCopySubprocess.join();
-  const stdin = pbCopySubprocess.proc?.stdin;
-  if (stdin) {
-    stdin.setDefaultEncoding(encoding);
-    stdin.write(content);
-    stdin.end();
-  }
-  await exitCodeVerifier;
+    input: Buffer.from(content, encoding),
+  });
 }

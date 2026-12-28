@@ -107,6 +107,11 @@ describe('ElementRegistry', () => {
     const registry = new ElementRegistry({maxMatcherChars: 100});
     assert.throws(() => registry.add(byId('x'.repeat(200))), /too large/);
   });
+
+  it('refuses a matcher larger than all the remembered matchers may be together', () => {
+    const registry = new ElementRegistry({maxChars: 100});
+    assert.throws(() => registry.add(byId('x'.repeat(200))), /too large/);
+  });
 });
 
 describe('invocations', () => {

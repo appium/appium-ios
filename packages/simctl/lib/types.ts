@@ -41,9 +41,10 @@ export interface ExecOpts {
    * 'synchronously' or 'asynchronously'. Affects the returned result of the function.
    */
   asynchronous?: boolean;
+  /** Data to write to stdin for synchronous commands. Strings are encoded as UTF-8. */
+  input?: string | Buffer;
   /**
-   * Explicitly sets streams encoding for the executed
-   * command input and outputs.
+   * Sets the output encoding for the executed command.
    */
   encoding?: string;
   /**

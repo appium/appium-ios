@@ -30,7 +30,7 @@ runs:
     - name: List Runtimes
       run: xcrun simctl list runtimes
       shell: bash
-    - uses: appium/appium-workflows/.github/actions/slim-simulator@b65e1c003aa744056ca38a63dca5d6d4f5ffac91 # main
+    - uses: appium/appium-workflows/.github/actions/slim-simulator@a79fde8f9c6e8a20476eea9bf91cfa44df25d2f7 # main
       if: inputs.platform == 'iOS'
       with:
         platform: iOS

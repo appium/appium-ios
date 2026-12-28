@@ -3,6 +3,27 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.1.6](https://github.com/appium/appium-ios/compare/@appium/detox-xcuitest-plugin@1.1.5...@appium/detox-xcuitest-plugin@1.1.6) (2026-12-28)
+
+### Miscellaneous Chores
+
+* **detox-plugin:** update dependency lru-cache to v11.6.6 ([#370](https://github.com/appium/appium-ios/issues/370)) ([df338de](https://github.com/appium/appium-ios/commit/df338dea32d96f4ca0bc6b9443275bda260337d9))
+
+
+## [1.1.5](https://github.com/appium/appium-ios/compare/@appium/detox-xcuitest-plugin@1.1.4...@appium/detox-xcuitest-plugin@1.1.5) (2026-12-28)
+
+### Bug Fixes
+
+* **detox-plugin:** keep the per-element size limit within the total one ([#376](https://github.com/appium/appium-ios/issues/376)) ([bafcb61](https://github.com/appium/appium-ios/commit/bafcb612b4e051825c68123d72c3f4d71fb4120b))
+
+
+## [1.1.4](https://github.com/appium/appium-ios/compare/@appium/detox-xcuitest-plugin@1.1.3...@appium/detox-xcuitest-plugin@1.1.4) (2026-12-28)
+
+### Miscellaneous Chores
+
+* **detox-plugin:** update dependency ws to v8.23.4 ([#369](https://github.com/appium/appium-ios/issues/369)) ([978d0e3](https://github.com/appium/appium-ios/commit/978d0e364d78d1b755680ecec388819edf499107))
+
+
 ## [1.1.3](https://github.com/appium/appium-ios/compare/@appium/detox-xcuitest-plugin@1.1.2...@appium/detox-xcuitest-plugin@1.1.3) (2026-12-26)
 
 ### Miscellaneous Chores
