@@ -176,6 +176,7 @@ export class Simctl {
       encoding,
     };
     if (!asynchronous) {
+      execOpts.input = opts?.input;
       execOpts.timeout = timeout || this.execTimeout;
     }
     const xcrun = await this.requireXcrun();

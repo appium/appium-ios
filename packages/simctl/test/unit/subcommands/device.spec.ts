@@ -143,30 +143,20 @@ describe('device subcommands', function () {
   });
 
   describe('#setPasteboard', function () {
-    function fakeSubprocess() {
-      const stdin = {setDefaultEncoding: sinon.stub(), write: sinon.stub(), end: sinon.stub()};
-      return {
-        stdin,
-        start: sinon.stub().resolves(),
-        join: sinon.stub().resolves(),
-        proc: {stdin},
-      };
-    }
-    it('should write the content to stdin of an asynchronous pbcopy', async function () {
-      const proc = fakeSubprocess();
-      execStub.resolves(proc);
-      await simctl.setPasteboard('hello', 'ascii');
-      assert.deepStrictEqual(execStub.firstCall.args, ['pbcopy', {args: [UDID], asynchronous: true}]);
-      assert.ok(proc.start.calledOnceWithExactly(0));
-      assert.ok(proc.stdin.setDefaultEncoding.calledOnceWithExactly('ascii'));
-      assert.ok(proc.stdin.write.calledOnceWithExactly('hello'));
-      assert.ok(proc.stdin.end.calledOnce);
-      assert.ok(proc.join.calledOnce);
+    it('should pass UTF-8 bytes to pbcopy by default', async function () {
+      await simctl.setPasteboard('こんにちは');
+      assert.deepStrictEqual(execStub.firstCall.args, ['pbcopy', {args: [UDID], input: Buffer.from('こんにちは')}]);
+    });
+    it('should honor the requested encoding', async function () {
+      await simctl.setPasteboard('é', 'latin1');
+      assert.deepStrictEqual(execStub.firstCall.args, ['pbcopy', {args: [UDID], input: Buffer.from([0xe9])}]);
+    });
+    it('should send empty input to clear the pasteboard', async function () {
+      await simctl.setPasteboard('');
+      assert.deepStrictEqual(execStub.firstCall.args, ['pbcopy', {args: [UDID], input: Buffer.alloc(0)}]);
     });
     it('should reject if pbcopy exits with an error', async function () {
-      const proc = fakeSubprocess();
-      proc.join.rejects(new Error('exit code 1'));
-      execStub.resolves(proc);
+      execStub.rejects(new Error('exit code 1'));
       await assert.rejects(simctl.setPasteboard('hello'), /exit code 1/);
     });
   });
