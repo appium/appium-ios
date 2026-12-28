@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [1.1.6](https://github.com/appium/appium-ios/compare/@appium/detox-xcuitest-plugin@1.1.5...@appium/detox-xcuitest-plugin@1.1.6) (2026-12-28)
+
+### Miscellaneous Chores
+
+* **detox-plugin:** update dependency lru-cache to v11.6.6 ([#370](https://github.com/appium/appium-ios/issues/370)) ([df338de](https://github.com/appium/appium-ios/commit/df338dea32d96f4ca0bc6b9443275bda260337d9))
+
+
 ## [1.1.5](https://github.com/appium/appium-ios/compare/@appium/detox-xcuitest-plugin@1.1.4...@appium/detox-xcuitest-plugin@1.1.5) (2026-12-28)
 
 ### Bug Fixes

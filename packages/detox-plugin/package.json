@@ -1,6 +1,6 @@
 {
   "name": "@appium/detox-xcuitest-plugin",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "description": "Appium plugin that adds a DETOX context to XCUITest sessions on simulators, driven by the Detox in-app framework",
   "keywords": [
     "appium",
