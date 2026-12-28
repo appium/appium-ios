@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import net, {type AddressInfo, type Socket} from 'node:net';
 import {describe, it} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
 
+import {framePlist} from '../../../src/lib/plist/plist-encoder.js';
+import {PlistService} from '../../../src/lib/plist/plist-service.js';
 import type {PlistDictionary} from '../../../src/lib/types.js';
+import type {ServiceConnection} from '../../../src/service-connection.js';
 import {
   DEFAULT_RETURN_ATTRIBUTES,
   InstallationProxyService,
@@ -21,6 +27,7 @@ const HIDDEN_APP = 'com.example.hidden';
 const DEFAULT_TIMEOUT_MS = 30_000;
 const TIMED_OUT = /Timed out waiting for plist response/;
 const CONNECTION_CLOSED = /Connection closed while waiting for plist response/;
+const CLOSED_BEFORE_SENDING = /The installation proxy service was closed before the request was sent/;
 
 /** What the fake device knows about its apps. */
 const INSTALLED_APPS: Record<string, PlistDictionary> = {
@@ -62,14 +69,27 @@ const DISK_USAGE: Record<string, PlistDictionary> = {
  * InstallationProxyService that resolves its shim service to the fake daemon instead of a tunnel.
  */
 class TestInstallationProxyService extends InstallationProxyService {
-  /** Number of connections the service has opened. */
+  /** Number of connections the service has started to open. */
   connects = 0;
+  /** The connections the service has opened, in the order they were ready. */
+  readonly connections: ServiceConnection[] = [];
 
   constructor(
     private readonly port: number,
     timeout?: number,
   ) {
     super(UDID, timeout);
+  }
+
+  override async startLockdownService(serviceName: string, options?: Record<string, any>): Promise<ServiceConnection> {
+    const connection = await super.startLockdownService(serviceName, options);
+    this.connections.push(connection);
+    return connection;
+  }
+
+  /** Whether the socket of each opened connection is destroyed. */
+  destroyedSockets(): boolean[] {
+    return this.connections.map((connection) => connection.getSocket().destroyed);
   }
 
   protected override async resolveServiceAddress(): Promise<[string, number]> {
@@ -305,6 +325,142 @@ describe('InstallationProxyService', function () {
     });
   });
 
+  describe('calls made at the same time', function () {
+    it('opens one connection for all of them', async function () {
+      await withService(async (service, daemon) => {
+        const [first, second] = await Promise.all([service.lookup([USER_APP]), service.lookup([SYSTEM_APP])]);
+
+        assert.deepEqual(Object.keys(first), [USER_APP]);
+        assert.deepEqual(Object.keys(second), [SYSTEM_APP]);
+        assert.equal(service.connects, 1);
+
+        service.close();
+        await daemon.settle();
+        assert.equal(daemon.openConnections(), 0);
+      });
+    });
+
+    it('does not start the timeout of a lookup that waits for a lookup with sizes', async function (t) {
+      t.mock.timers.enable({apis: ['setTimeout']});
+      const held = holdFirstReply(lookupReply);
+      await withService(async (service) => {
+        const sized = service.getApps('Any', true);
+        await held.received;
+        const short = service.isAppInstalled(SYSTEM_APP);
+        // Lets the short lookup get as far as it can
+        await new Promise((resolve) => setImmediate(resolve));
+        t.mock.timers.tick(MAX_BROWSE_DURATION_MS - 1);
+        held.release();
+
+        assert.equal((await sized)[USER_APP].StaticDiskUsage, 1024);
+        assert.equal((await short).isInstalled, true);
+        assert.equal(service.connects, 1);
+      }, held.reply);
+    });
+
+    it('does not hand a progress message of an install to a lookup', async function () {
+      const installMessages: PlistDictionary[] = [
+        {PercentComplete: 15, Status: 'CreatingStagingDirectory'},
+        {PercentComplete: 50, Status: 'InstallingApplication'},
+        {PercentComplete: 90, Status: 'GeneratingApplicationMap'},
+        {Status: 'Complete'},
+      ];
+      const progress: [number, string][] = [];
+      await withService(
+        async (service) => {
+          // Both calls below find this connection
+          await service.lookup([SYSTEM_APP]);
+          const [, apps] = await Promise.all([
+            service.install('/PublicStaging/app.ipa', {}, (percent, status) => {
+              progress.push([percent, status]);
+            }),
+            service.lookup([USER_APP]),
+          ]);
+
+          assert.deepEqual(Object.keys(apps), [USER_APP]);
+          assert.deepEqual(progress, [
+            [15, 'CreatingStagingDirectory'],
+            [50, 'InstallingApplication'],
+            [90, 'GeneratingApplicationMap'],
+          ]);
+          assert.equal(service.connects, 1);
+        },
+        (request) => (request.Command === 'Install' ? installMessages : lookupReply(request)),
+      );
+    });
+
+    it('sends a request only when the call before it is over', async function () {
+      await withService(
+        async (service, daemon) => {
+          let resumeInstall: () => void = () => {};
+          const paused = new Promise<void>((resolve) => {
+            resumeInstall = resolve;
+          });
+          let install: Promise<void> | undefined;
+          await new Promise<void>((resolve) => {
+            install = service.install('/PublicStaging/app.ipa', {}, () => {
+              resolve();
+              return paused;
+            });
+          });
+          const lookup = service.lookup([USER_APP]);
+          await daemon.settle();
+          assert.deepEqual(
+            daemon.requests.map((request) => request.Command),
+            ['Install'],
+          );
+          resumeInstall();
+          await install;
+
+          assert.deepEqual(Object.keys(await lookup), [USER_APP]);
+          assert.equal(service.connects, 1);
+        },
+        (request) =>
+          request.Command === 'Install' ? {PercentComplete: 100, Status: 'Complete'} : lookupReply(request),
+      );
+    });
+  });
+
+  describe('close', function () {
+    it('closes a connection that is still being opened', async function () {
+      await withService(async (service, daemon) => {
+        const connecting = assert.rejects(service.lookup([USER_APP]), CLOSED_BEFORE_SENDING);
+        service.close();
+        const next = service.lookup([SYSTEM_APP]);
+        await connecting;
+
+        assert.deepEqual(Object.keys(await next), [SYSTEM_APP]);
+        // Only the connection of the first call is gone
+        assert.equal(service.connections.length, 2);
+        assert.equal(service.destroyedSockets().filter(Boolean).length, 1);
+        assert.deepEqual(Object.keys(await service.lookup([USER_APP])), [USER_APP]);
+        assert.equal(service.connects, 2);
+
+        service.close();
+        await daemon.settle();
+        assert.equal(daemon.openConnections(), 0);
+      });
+    });
+
+    it('rejects the calls that wait for their turn', async function () {
+      const held = holdFirstReply(lookupReply);
+      await withService(async (service, daemon) => {
+        const running = assert.rejects(service.lookup([USER_APP]), CONNECTION_CLOSED);
+        await held.received;
+        const waiting = [service.lookup([SYSTEM_APP]), service.browse(), service.uninstall(USER_APP)].map(
+          async (call) => await assert.rejects(call, CLOSED_BEFORE_SENDING),
+        );
+        service.close();
+        await Promise.all([running, ...waiting]);
+        held.release();
+
+        assert.equal(daemon.requests.length, 1);
+        assert.deepEqual(Object.keys(await service.lookup([SYSTEM_APP])), [SYSTEM_APP]);
+        assert.equal(service.connects, 2);
+      }, held.reply);
+    });
+  });
+
   describe('connection after a failed request', function () {
     it('does not hand the late reply of a timed out lookup to the next one', async function (t) {
       t.mock.timers.enable({apis: ['setTimeout']});
@@ -323,22 +479,59 @@ describe('InstallationProxyService', function () {
       }, held.reply);
     });
 
-    it('rejects a lookup that waits on the same connection', async function (t) {
+    it('runs a lookup that waited for the failed one on a new connection', async function (t) {
       t.mock.timers.enable({apis: ['setTimeout']});
       const held = holdFirstReply(lookupReply);
       await withService(async (service) => {
         const timedOut = assert.rejects(service.lookup([USER_APP]), TIMED_OUT);
         await held.received;
         t.mock.timers.tick(DEFAULT_TIMEOUT_MS / 2);
-        const inFlight = assert.rejects(service.lookup([SYSTEM_APP]), CONNECTION_CLOSED);
+        const waiting = service.lookup([SYSTEM_APP]);
         t.mock.timers.tick(DEFAULT_TIMEOUT_MS / 2);
         await timedOut;
         held.release();
-        await inFlight;
 
-        assert.deepEqual(Object.keys(await service.lookup([SYSTEM_APP])), [SYSTEM_APP]);
+        assert.deepEqual(Object.keys(await waiting), [SYSTEM_APP]);
         assert.equal(service.connects, 2);
       }, held.reply);
+    });
+
+    it('destroys the socket when the reply to a timed out lookup comes late', async function () {
+      const sockets: Socket[] = [];
+      const replied = Promise.withResolvers<void>();
+      // Keeps its side open after the client ends, like a device that is still busy with the request
+      const server = net.createServer({allowHalfOpen: true}, (socket) => {
+        sockets.push(socket);
+        const device = new PlistService(socket);
+        void (async () => {
+          await device.receivePlist();
+          device.sendPlist({Request: 'RSDCheckin'});
+          device.sendPlist({Request: 'StartService'});
+          const request = await device.receivePlist();
+          await once(socket, 'end');
+          socket.end(framePlist(lookupReply(request)));
+          replied.resolve();
+        })();
+      });
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const service = new TestInstallationProxyService((server.address() as AddressInfo).port, 200);
+      try {
+        await assert.rejects(service.lookup([USER_APP]), TIMED_OUT);
+        await replied.promise;
+        // Time for the late reply and the end of the stream to reach the client
+        await delay(100);
+
+        assert.deepEqual(service.destroyedSockets(), [true]);
+      } finally {
+        for (const connection of service.connections) {
+          connection.getSocket().destroy();
+        }
+        for (const socket of sockets) {
+          socket.destroy();
+        }
+        await new Promise((resolve) => server.close(resolve));
+      }
     });
 
     it('keeps the new connection when an older call fails later', async function () {
@@ -355,8 +548,8 @@ describe('InstallationProxyService', function () {
               return paused;
             });
           });
-          // Fails while the install is still busy with its progress callback
-          await assert.rejects(service.browse(), /BrowseFailed/);
+          // The install is still busy with its progress callback
+          service.close();
           await service.lookup([USER_APP]);
           resumeInstall();
           await assert.rejects(install!, CONNECTION_CLOSED);
@@ -364,16 +557,10 @@ describe('InstallationProxyService', function () {
           assert.deepEqual(Object.keys(await service.lookup([SYSTEM_APP])), [SYSTEM_APP]);
           assert.equal(service.connects, 2);
         },
-        (request) => {
-          switch (request.Command) {
-            case 'Install':
-              return {PercentComplete: 10, Status: 'CreatingStagingDirectory'};
-            case 'Browse':
-              return {Error: 'BrowseFailed'};
-            default:
-              return lookupReply(request);
-          }
-        },
+        (request) =>
+          request.Command === 'Install'
+            ? {PercentComplete: 10, Status: 'CreatingStagingDirectory'}
+            : lookupReply(request),
         500,
       );
     });

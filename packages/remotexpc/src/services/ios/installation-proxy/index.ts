@@ -20,6 +20,8 @@ const log = getLogger('InstallationProxyService');
 
 const DEFAULT_TIMEOUT_MS = 30000;
 
+const CLOSED_BEFORE_SENDING = 'The installation proxy service was closed before the request was sent';
+
 export interface InstallationProxyServiceOptions extends BaseServiceOptions {
   /**
    * Request timeout in milliseconds. Defaults to 30 seconds, or to {@link MAX_BROWSE_DURATION_MS}
@@ -56,13 +58,23 @@ export const MAX_BROWSE_DURATION_MS = 2 * 60 * 1000; // 2 minutes
 export const MAX_INSTALL_DURATION_MS = 10 * 60 * 1000; // 10 minutes
 
 /**
- * InstallationProxyService provides an API to manage app installation and queries
+ * InstallationProxyService provides an API to manage app installation and queries.
+ *
+ * All calls share one connection and run one at a time, in the order they were made. The timeout of
+ * a call starts when its request is sent. A progress callback must not wait for another call on the
+ * same instance, as that call only starts after the current one.
  */
 export class InstallationProxyService extends BaseService {
   static readonly RSD_SERVICE_NAME = 'com.apple.mobile.installation_proxy.shim.remote';
   private readonly timeout: number;
   private readonly sizedLookupTimeout: number;
   private connection: ServiceConnection | null = null;
+  /** Set while a call has its turn on the connection */
+  private busy = false;
+  /** The calls that wait for their turn, oldest first */
+  private readonly waiting: PromiseWithResolvers<void>[] = [];
+  /** Number of close() calls. A call compares it to tell that close() came after it was made. */
+  private closeCount = 0;
 
   /**
    * @param udid Device UDID
@@ -288,39 +300,80 @@ export class InstallationProxyService extends BaseService {
   }
 
   /**
-   * Close the connection
+   * Close the connection. Calls that are running or waiting are rejected. A later call opens a
+   * new connection.
    */
   close(): void {
+    this.closeCount++;
+    this.busy = false;
+    for (const turn of this.waiting.splice(0)) {
+      turn.reject(new Error(CLOSED_BEFORE_SENDING));
+    }
     if (this.connection) {
       this.closeConnection(this.connection);
     }
   }
 
-  private async getConnection(): Promise<ServiceConnection> {
+  /**
+   * Returns the cached connection or opens one. Only the call that has its turn gets here, so two
+   * connections are never opened at once.
+   * @param closeCount Value of `closeCount` when the call was made
+   */
+  private async getConnection(closeCount: number): Promise<ServiceConnection> {
     if (this.connection) {
       return this.connection;
     }
 
-    this.connection = await this.startLockdownService(InstallationProxyService.RSD_SERVICE_NAME, {
+    const conn = await this.startLockdownService(InstallationProxyService.RSD_SERVICE_NAME, {
       createConnectionTimeout: this.timeout,
       handshakeTimeout: this.timeout,
     });
+    if (closeCount !== this.closeCount) {
+      // close() ran while this connection was being opened, so it could not close it
+      this.closeConnection(conn);
+      throw new Error(CLOSED_BEFORE_SENDING);
+    }
 
-    return this.connection;
+    this.connection = conn;
+    return conn;
   }
 
   /**
-   * Runs one exchange on the cached connection. If it fails, the connection is closed, so a late
-   * reply can never be read as the answer to the next request. Other calls that still wait on that
-   * connection are rejected, and the next call opens a new one.
+   * Runs one exchange on the cached connection. Exchanges run one at a time, so each one starts on
+   * an idle connection and its timeout only covers its own reply. If an exchange fails, the
+   * connection is closed, so a late reply can never be read as the answer to the next request.
+   * The next exchange opens a new one.
    */
   private async withConnection<T>(exchange: (conn: ServiceConnection) => Promise<T>): Promise<T> {
-    const conn = await this.getConnection();
+    const closeCount = this.closeCount;
+    if (this.busy) {
+      const turn = Promise.withResolvers<void>();
+      this.waiting.push(turn);
+      await turn.promise;
+      if (closeCount !== this.closeCount) {
+        throw new Error(CLOSED_BEFORE_SENDING);
+      }
+    }
+    this.busy = true;
+
     try {
-      return await exchange(conn);
-    } catch (error) {
-      this.closeConnection(conn);
-      throw error;
+      const conn = await this.getConnection(closeCount);
+      try {
+        return await exchange(conn);
+      } catch (error) {
+        this.closeConnection(conn);
+        throw error;
+      }
+    } finally {
+      // After close() the turn belongs to the calls made since then
+      if (closeCount === this.closeCount) {
+        const next = this.waiting.shift();
+        if (next) {
+          next.resolve();
+        } else {
+          this.busy = false;
+        }
+      }
     }
   }
 
@@ -331,6 +384,9 @@ export class InstallationProxyService extends BaseService {
     }
     try {
       conn.close();
+      // close() stops reading the socket and only ends it. A reply that arrives after that would
+      // keep the socket open for good.
+      conn.getSocket().destroy();
     } catch (error) {
       log.error('Error closing connection:', error);
     }
