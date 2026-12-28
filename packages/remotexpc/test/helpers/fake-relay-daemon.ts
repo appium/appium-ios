@@ -6,29 +6,30 @@ import {createPlist} from '../../src/lib/plist/plist-creator.js';
 import {PlistServiceDecoder} from '../../src/lib/plist/plist-decoder.js';
 import type {PlistDictionary} from '../../src/lib/types.js';
 
+/** The StartActivity reply of a relay that accepted the request. */
 export const STARTED = {Status: 'RequestSuccessful'};
 
+/** A running fake relay and the controls a test has over it. */
 export interface FakeRelayDaemon {
   port: number;
+  /** Requests received so far on all connections, without the RSDCheckin ones. */
   requests: PlistDictionary[];
   openConnections: () => number;
+  /** Drops every open connection with an RST (`reset`, the default) or a FIN (`end`). */
   dropConnections: (how?: 'reset' | 'end') => void;
+  /** Destroys the open connections and stops listening. */
   close: () => Promise<void>;
 }
 
+/** What the fake relay sends to its clients. */
 export interface FakeRelayOptions {
+  /**
+   * Builds the bytes to answer a request with. `null` leaves the request unanswered and the
+   * connection open. Every request is accepted with `STARTED` by default.
+   */
   reply?: (request: PlistDictionary) => Buffer | null;
+  /** Bytes appended to the checkin replies, in the same write. */
   afterCheckin?: Buffer;
-}
-
-/**
- * Length-prefixes a plist message the way lockdown services frame it on the wire.
- */
-function framePlist(message: PlistDictionary): Buffer {
-  const body = Buffer.from(createPlist(message), 'utf8');
-  const header = Buffer.alloc(4);
-  header.writeUInt32BE(body.length, 0);
-  return Buffer.concat([header, body]);
 }
 
 /**
@@ -95,4 +96,14 @@ export async function startFakeRelayDaemon({
       await new Promise((resolve) => server.close(resolve));
     },
   };
+}
+
+/**
+ * Length-prefixes a plist message the way lockdown services frame it on the wire.
+ */
+function framePlist(message: PlistDictionary): Buffer {
+  const body = Buffer.from(createPlist(message), 'utf8');
+  const header = Buffer.alloc(4);
+  header.writeUInt32BE(body.length, 0);
+  return Buffer.concat([header, body]);
 }
