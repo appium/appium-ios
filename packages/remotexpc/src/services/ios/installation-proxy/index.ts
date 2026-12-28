@@ -122,12 +122,20 @@ export class InstallationProxyService extends BaseService {
    * Lookup application information by bundle IDs
    */
   async lookup(bundleIds?: string[], options: Partial<LookupOptions> = {}): Promise<Record<string, AppInfo>> {
-    const clientOptions: Record<string, string | string[]> = {
-      ...options,
-    };
+    const {bundleIDs, returnAttributes, applicationType} = options;
+    // The device only knows these names and ignores any other key. An option that is not set
+    // must be left out, as it would be sent as an empty string.
+    const clientOptions: Record<string, string | string[]> = {};
 
-    if (bundleIds && bundleIds.length > 0) {
-      clientOptions.BundleIDs = bundleIds;
+    const requestedBundleIds = bundleIds && bundleIds.length > 0 ? bundleIds : bundleIDs;
+    if (requestedBundleIds && requestedBundleIds.length > 0) {
+      clientOptions.BundleIDs = requestedBundleIds;
+    }
+    if (Array.isArray(returnAttributes)) {
+      clientOptions.ReturnAttributes = returnAttributes;
+    }
+    if (applicationType) {
+      clientOptions.ApplicationType = applicationType;
     }
 
     const request: PlistDictionary = {
