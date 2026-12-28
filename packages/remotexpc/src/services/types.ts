@@ -1375,8 +1375,9 @@ export interface SyslogService extends EventEmitter {
   on(event: 'start', listener: (response: any) => void): this;
 
   /**
-   * Event emitter for 'stop' events. Emitted when the capture ends for any reason, unless an 'error'
-   * listener has already started a new one
+   * Event emitter for 'stop' events. Emitted when the capture ends for any reason. If an 'error'
+   * listener immediately starts a new capture, 'stop' for the lost one is only emitted if the new
+   * one fails to start
    */
   on(event: 'stop', listener: () => void): this;
 
@@ -1784,8 +1785,8 @@ export interface CrashReportsWatchOptions {
   readTimeoutMs?: number;
   /**
    * Abort signal to stop watching. When aborted, the generator throws an `AbortError`,
-   * which also settles any pending iteration. Without a signal, the watch can only end
-   * between reports (via `return()`/`break`), not while it is waiting for one.
+   * which also settles any pending iteration. Without a signal, the caller can only end the
+   * watch between reports (via `return()`/`break`), not while it is waiting for one.
    */
   signal?: AbortSignal;
 }

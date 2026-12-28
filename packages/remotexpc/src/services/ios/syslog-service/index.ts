@@ -87,6 +87,11 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
   private socket: net.Socket | null = null;
   private isCapturing = false;
   private captureGeneration = 0;
+  /**
+   * Whether an 'error' listener is starting a new capture to replace a lost one. If it fails to
+   * start then 'stop' still has to be emitted for the lost one.
+   */
+  private replacesLostCapture = false;
   private enableVerboseLogging = false;
   private rawDataHandler: ((data: Buffer) => void) | null = null;
   private readonly syslogParser: SyslogProtocolParser;
@@ -167,6 +172,10 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
     } catch (error) {
       if (generation === this.captureGeneration) {
         this.isCapturing = false;
+        if (this.replacesLostCapture) {
+          this.replacesLostCapture = false;
+          this.emit('stop');
+        }
       }
       throw error;
     }
@@ -220,17 +229,20 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
     });
     socket.once('close', () => this.handleSocketClose(socket, socketError));
     this.socket = socket;
+    this.replacesLostCapture = false;
   }
 
   /**
    * Ends the capture if its socket was closed by anything but stop(), for example because the
-   * device closed it. Emits 'error' and then 'stop', unless a new capture was started in between.
+   * device closed it. Emits 'error' and then 'stop'. If an 'error' listener starts a new capture
+   * then 'stop' is only emitted if that one fails to start.
    */
   private handleSocketClose(socket: net.Socket, cause?: Error): void {
     if (this.socket !== socket) {
       return;
     }
     this.resetCapture();
+    const generation = this.captureGeneration;
     const error = cause
       ? new Error(`Syslog connection was lost: ${cause.message}`, {cause})
       : new Error('Syslog connection was lost');
@@ -240,8 +252,13 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
     } else {
       log.warn(error.message);
     }
-    // An 'error' listener may have already started a new capture, which must not be reported as stopped
-    if (!this.isCapturing) {
+    if (generation !== this.captureGeneration) {
+      // An 'error' listener has called stop(), which has already emitted 'stop'
+      return;
+    }
+    if (this.isCapturing) {
+      this.replacesLostCapture = true;
+    } else {
       this.emit('stop');
     }
   }
@@ -262,6 +279,7 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
     this.syslogParser.reset();
 
     this.isCapturing = false;
+    this.replacesLostCapture = false;
   }
 
   /**

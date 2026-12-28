@@ -1,37 +1,26 @@
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
-import net, {type AddressInfo, type Socket} from 'node:net';
 import {Duplex} from 'node:stream';
 import {type TestContext, describe, it} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 
-import {LengthBasedSplitter} from '../../../src/lib/plist/length-based-splitter.js';
-import {createPlist} from '../../../src/lib/plist/plist-creator.js';
-import {PlistServiceDecoder} from '../../../src/lib/plist/plist-decoder.js';
-import type {PlistDictionary} from '../../../src/lib/types.js';
 import {BaseService} from '../../../src/services/ios/base-service.js';
 import type SyslogServiceClass from '../../../src/services/ios/syslog-service/index.js';
 import {SyslogLogLevel} from '../../../src/services/ios/syslog-service/syslog-entry-parser.js';
+import {
+  type FakeRelayDaemon,
+  type FakeRelayOptions,
+  STARTED,
+  frameActivityReply,
+  startFakeRelayDaemon,
+} from '../../helpers/fake-relay-daemon.js';
 import {mockImport} from '../../helpers/mock-module.js';
 
 const BINARY_SERVICE = {serviceName: 'com.apple.os_trace_relay.shim.remote', port: '1'};
 const TEXT_SERVICE = {serviceName: 'com.apple.syslog_relay.shim.remote', port: '1'};
-const STARTED = {Status: 'RequestSuccessful'};
 const REFUSED = {Status: 'RequestFailed'};
 const SETTLE_MS = 100;
-
-interface FakeRelayDaemon {
-  port: number;
-  requests: PlistDictionary[];
-  openConnections: () => number;
-  dropConnections: (how?: 'reset' | 'end') => void;
-  close: () => Promise<void>;
-}
-
-interface FakeRelayOptions {
-  reply?: (request: PlistDictionary) => Buffer | null;
-  afterCheckin?: Buffer;
-}
+const RESTART_TIMEOUT_MS = 5000;
 
 function createSyslogEntryBuffer(message: string): Buffer {
   const filename = '/usr/bin/myapp\0';
@@ -66,82 +55,6 @@ function frameSyslogEntry(message: string): Buffer {
 }
 
 /**
- * Length-prefixes a plist message the way lockdown services frame it on the wire.
- */
-function framePlist(message: PlistDictionary): Buffer {
-  const body = Buffer.from(createPlist(message), 'utf8');
-  const header = Buffer.alloc(4);
-  header.writeUInt32BE(body.length, 0);
-  return Buffer.concat([header, body]);
-}
-
-/**
- * Frames a StartActivity reply the way os_trace_relay does: a uint32 LE size of the length
- * field, the plist length in that many little-endian bytes, then the plist.
- */
-function frameActivityReply(message: PlistDictionary): Buffer {
-  const body = Buffer.from(createPlist(message), 'utf8');
-  const lengthSize = Buffer.alloc(4);
-  lengthSize.writeUInt32LE(4, 0);
-  const length = Buffer.alloc(4);
-  length.writeUInt32LE(body.length, 0);
-  return Buffer.concat([lengthSize, length, body]);
-}
-
-/**
- * Starts a TCP server that behaves like a syslog relay shim. The RSDCheckin echo, the
- * StartService greeting and `afterCheckin` go out in one write, as does each reply, so
- * log data that follows a plist shares a TCP read with it. A `null` reply sends nothing.
- */
-async function startFakeRelayDaemon({
-  reply = () => frameActivityReply(STARTED),
-  afterCheckin = Buffer.alloc(0),
-}: FakeRelayOptions): Promise<FakeRelayDaemon> {
-  const requests: PlistDictionary[] = [];
-  const sockets = new Set<Socket>();
-  const server = net.createServer((socket: Socket) => {
-    sockets.add(socket);
-    socket.on('close', () => sockets.delete(socket));
-    const decoder = socket.pipe(new LengthBasedSplitter()).pipe(new PlistServiceDecoder());
-    decoder.on('data', (request: PlistDictionary) => {
-      if (request.Request === 'RSDCheckin') {
-        socket.write(
-          Buffer.concat([framePlist({Request: 'RSDCheckin'}), framePlist({Request: 'StartService'}), afterCheckin]),
-        );
-        return;
-      }
-      requests.push(request);
-      const response = reply(request);
-      if (response) {
-        socket.write(response);
-      }
-    });
-  });
-  server.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  return {
-    port: (server.address() as AddressInfo).port,
-    requests,
-    openConnections: () => sockets.size,
-    dropConnections: (how = 'reset') => {
-      for (const socket of sockets) {
-        if (how === 'end') {
-          socket.end();
-        } else {
-          socket.resetAndDestroy();
-        }
-      }
-    },
-    close: async () => {
-      for (const socket of sockets) {
-        socket.destroy();
-      }
-      await new Promise((resolve) => server.close(resolve));
-    },
-  };
-}
-
-/**
  * Runs `body` against a SyslogService whose shim services resolve to a fresh fake daemon,
  * then tears both down.
  */
@@ -166,12 +79,12 @@ async function withSyslog(
     },
   );
   const service = new Service('test-udid');
-  try {
-    await body(service, daemon);
-  } finally {
+  // Unlike a finally block, this also runs if the test times out
+  t.after(async () => {
     await service.stop();
     await daemon.close();
-  }
+  });
+  await body(service, daemon);
 }
 
 /**
@@ -196,6 +109,16 @@ function collectEndEvents(service: SyslogServiceClass): {names: string[]; errors
   });
   service.on('stop', () => names.push('stop'));
   return {names, errors};
+}
+
+/**
+ * Starts a new capture from an 'error' listener once the current one is lost.
+ * @returns Promise that settles along with the new capture's start()
+ */
+async function restartOnError(service: SyslogServiceClass): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    service.once('error', () => void service.start(BINARY_SERVICE).then(resolve, reject));
+  });
 }
 
 describe('SyslogService against a shim daemon', function () {
@@ -325,22 +248,60 @@ describe('SyslogService against a shim daemon', function () {
     });
   });
 
-  it('does not emit stop if an error listener has started a new capture', async function (t) {
-    const reply = () => Buffer.concat([frameActivityReply(STARTED), frameSyslogEntry('an entry')]);
-    await withSyslog(t, {reply}, async (service, daemon) => {
-      const messages = collectMessages(service);
-      const {names} = collectEndEvents(service);
-      service.once('error', () => void service.start(BINARY_SERVICE));
-      service.once('stop', () => void service.stop());
-      await service.start(BINARY_SERVICE);
-      daemon.dropConnections();
-      await delay(SETTLE_MS);
+  it(
+    'does not emit stop if an error listener has started a new capture',
+    {timeout: RESTART_TIMEOUT_MS},
+    async function (t) {
+      const reply = () => Buffer.concat([frameActivityReply(STARTED), frameSyslogEntry('an entry')]);
+      await withSyslog(t, {reply}, async (service, daemon) => {
+        const messages = collectMessages(service);
+        const {names} = collectEndEvents(service);
+        const restarted = restartOnError(service);
+        await service.start(BINARY_SERVICE);
+        daemon.dropConnections();
+        await restarted;
 
-      assert.deepEqual(names, ['error']);
-      assert.equal(messages.length, 2);
-      assert.equal(daemon.openConnections(), 1);
-    });
-  });
+        assert.deepEqual(names, ['error']);
+        assert.equal(messages.length, 2);
+        assert.equal(daemon.openConnections(), 1);
+      });
+    },
+  );
+
+  it(
+    'emits stop once if the capture started by an error listener fails',
+    {timeout: RESTART_TIMEOUT_MS},
+    async function (t) {
+      const replies = [STARTED, REFUSED];
+      const reply = () => frameActivityReply(replies.shift() ?? REFUSED);
+      await withSyslog(t, {reply}, async (service, daemon) => {
+        const {names} = collectEndEvents(service);
+        const restarted = restartOnError(service);
+        await service.start(BINARY_SERVICE);
+        daemon.dropConnections();
+
+        await assert.rejects(restarted, /StartActivity failed/);
+        assert.deepEqual(names, ['error', 'stop']);
+      });
+    },
+  );
+
+  it(
+    'emits stop once if error listeners start and stop a new capture',
+    {timeout: RESTART_TIMEOUT_MS},
+    async function (t) {
+      await withSyslog(t, {}, async (service, daemon) => {
+        const {names} = collectEndEvents(service);
+        const restarted = restartOnError(service);
+        service.once('error', () => void service.stop());
+        await service.start(BINARY_SERVICE);
+        daemon.dropConnections();
+
+        await assert.rejects(restarted, /stopped while starting/);
+        assert.deepEqual(names, ['error', 'stop']);
+      });
+    },
+  );
 
   it('sends Restart without waiting for a reply', async function (t) {
     await withSyslog(t, {reply: () => null}, async (service, daemon) => {
