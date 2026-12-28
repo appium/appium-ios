@@ -2,18 +2,33 @@ import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
 import type {PlistDictionary} from '../../../src/lib/types.js';
-import {InstallationProxyService} from '../../../src/services/ios/installation-proxy/index.js';
-import {type FakeShimDaemon, type ShimReply, startFakeShimDaemon} from '../../helpers/fake-shim-daemon.js';
+import {
+  DEFAULT_RETURN_ATTRIBUTES,
+  InstallationProxyService,
+  MAX_BROWSE_DURATION_MS,
+} from '../../../src/services/ios/installation-proxy/index.js';
+import {
+  type FakeShimDaemon,
+  type ShimReply,
+  holdFirstReply,
+  startFakeShimDaemon,
+} from '../../helpers/fake-shim-daemon.js';
 
 const UDID = 'phone-udid';
 const USER_APP = 'com.example.app';
 const SYSTEM_APP = 'com.apple.Preferences';
+const DEFAULT_TIMEOUT_MS = 30_000;
+const TIMED_OUT = /Timed out waiting for plist response/;
+const CONNECTION_CLOSED = /Connection closed while waiting for plist response/;
 
 /** What the fake device knows about its apps. */
 const INSTALLED_APPS: Record<string, PlistDictionary> = {
   [USER_APP]: {
     CFBundleIdentifier: USER_APP,
+    CFBundleName: 'Example',
+    CFBundleDisplayName: 'Example',
     CFBundleVersion: '42',
+    CFBundleShortVersionString: '4.2',
     CFBundleExecutable: 'Example',
     ApplicationType: 'User',
     Path: '/private/var/containers/Bundle/Application/1/Example.app',
@@ -36,11 +51,18 @@ const DISK_USAGE: PlistDictionary = {StaticDiskUsage: 1024, DynamicDiskUsage: 20
  * InstallationProxyService that resolves its shim service to the fake daemon instead of a tunnel.
  */
 class TestInstallationProxyService extends InstallationProxyService {
-  constructor(private readonly port: number) {
-    super(UDID);
+  /** Number of connections the service has opened. */
+  connects = 0;
+
+  constructor(
+    private readonly port: number,
+    timeout?: number,
+  ) {
+    super(UDID, timeout);
   }
 
   protected override async resolveServiceAddress(): Promise<[string, number]> {
+    this.connects++;
     return ['127.0.0.1', this.port];
   }
 }
@@ -80,9 +102,10 @@ function lookupReply(request: PlistDictionary): PlistDictionary {
 async function withService(
   body: (service: TestInstallationProxyService, daemon: FakeShimDaemon) => Promise<void>,
   reply: ShimReply = lookupReply,
+  timeout?: number,
 ): Promise<void> {
   const daemon = await startFakeShimDaemon(reply);
-  const service = new TestInstallationProxyService(daemon.port);
+  const service = new TestInstallationProxyService(daemon.port, timeout);
   try {
     await body(service, daemon);
   } finally {
@@ -164,6 +187,194 @@ describe('InstallationProxyService', function () {
         assert.equal(apps[USER_APP].DynamicDiskUsage, 2048);
         assert.equal(apps[USER_APP].CFBundleIdentifier, USER_APP);
       });
+    });
+
+    it('returns only the default attributes and the disk usage when sizes are requested', async function () {
+      await withService(async (service) => {
+        const [withSizes, withoutSizes] = [await service.getApps('Any', true), await service.getApps()];
+
+        assert.deepEqual(
+          Object.keys(withSizes[USER_APP]).toSorted(),
+          [...DEFAULT_RETURN_ATTRIBUTES, 'StaticDiskUsage', 'DynamicDiskUsage'].toSorted(),
+        );
+        assert.deepEqual(withoutSizes[USER_APP], INSTALLED_APPS[USER_APP]);
+      });
+    });
+  });
+
+  describe('lookup timeout', function () {
+    it('waits longer than the default for a reply with sizes', async function (t) {
+      t.mock.timers.enable({apis: ['setTimeout']});
+      const held = holdFirstReply(lookupReply);
+      await withService(async (service) => {
+        const sized = service.getApps('Any', true);
+        await held.received;
+        t.mock.timers.tick(MAX_BROWSE_DURATION_MS - 1);
+        held.release();
+
+        assert.equal((await sized)[USER_APP].StaticDiskUsage, 1024);
+      }, held.reply);
+    });
+
+    it('gives up on a reply with sizes in the end', async function (t) {
+      t.mock.timers.enable({apis: ['setTimeout']});
+      const held = holdFirstReply(lookupReply);
+      await withService(async (service) => {
+        const timedOut = assert.rejects(
+          service.lookup([USER_APP], {returnAttributes: ['DynamicDiskUsage']}),
+          new RegExp(`${TIMED_OUT.source} after ${MAX_BROWSE_DURATION_MS}ms`),
+        );
+        await held.received;
+        t.mock.timers.tick(MAX_BROWSE_DURATION_MS);
+        await timedOut;
+      }, held.reply);
+    });
+
+    it('keeps the default for a reply without sizes', async function (t) {
+      t.mock.timers.enable({apis: ['setTimeout']});
+      const held = holdFirstReply(lookupReply);
+      await withService(async (service) => {
+        const timedOut = assert.rejects(service.getApps(), TIMED_OUT);
+        await held.received;
+        t.mock.timers.tick(DEFAULT_TIMEOUT_MS);
+        await timedOut;
+      }, held.reply);
+    });
+
+    it('uses the timeout given to the service for a reply with sizes too', async function (t) {
+      t.mock.timers.enable({apis: ['setTimeout']});
+      const held = holdFirstReply(lookupReply);
+      await withService(
+        async (service) => {
+          const timedOut = assert.rejects(service.getApps('Any', true), TIMED_OUT);
+          await held.received;
+          t.mock.timers.tick(45_000);
+          await timedOut;
+        },
+        held.reply,
+        45_000,
+      );
+    });
+  });
+
+  describe('connection after a failed request', function () {
+    it('does not hand the late reply of a timed out lookup to the next one', async function (t) {
+      t.mock.timers.enable({apis: ['setTimeout']});
+      const held = holdFirstReply(lookupReply);
+      await withService(async (service) => {
+        const timedOut = assert.rejects(service.lookup([USER_APP]), {
+          message: `Timed out waiting for plist response after ${DEFAULT_TIMEOUT_MS}ms`,
+        });
+        await held.received;
+        t.mock.timers.tick(DEFAULT_TIMEOUT_MS);
+        await timedOut;
+        held.release();
+
+        assert.deepEqual(Object.keys(await service.lookup([SYSTEM_APP])), [SYSTEM_APP]);
+        assert.equal(service.connects, 2);
+      }, held.reply);
+    });
+
+    it('rejects a lookup that waits on the same connection', async function (t) {
+      t.mock.timers.enable({apis: ['setTimeout']});
+      const held = holdFirstReply(lookupReply);
+      await withService(async (service) => {
+        const timedOut = assert.rejects(service.lookup([USER_APP]), TIMED_OUT);
+        await held.received;
+        t.mock.timers.tick(DEFAULT_TIMEOUT_MS / 2);
+        const inFlight = assert.rejects(service.lookup([SYSTEM_APP]), CONNECTION_CLOSED);
+        t.mock.timers.tick(DEFAULT_TIMEOUT_MS / 2);
+        await timedOut;
+        held.release();
+        await inFlight;
+
+        assert.deepEqual(Object.keys(await service.lookup([SYSTEM_APP])), [SYSTEM_APP]);
+        assert.equal(service.connects, 2);
+      }, held.reply);
+    });
+
+    it('keeps the new connection when an older call fails later', async function () {
+      await withService(
+        async (service) => {
+          let resumeInstall: () => void = () => {};
+          const paused = new Promise<void>((resolve) => {
+            resumeInstall = resolve;
+          });
+          let install: Promise<void> | undefined;
+          await new Promise<void>((resolve) => {
+            install = service.install('/PublicStaging/app.ipa', {}, () => {
+              resolve();
+              return paused;
+            });
+          });
+          // Fails while the install is still busy with its progress callback
+          await assert.rejects(service.browse(), /BrowseFailed/);
+          await service.lookup([USER_APP]);
+          resumeInstall();
+          await assert.rejects(install!, CONNECTION_CLOSED);
+
+          assert.deepEqual(Object.keys(await service.lookup([SYSTEM_APP])), [SYSTEM_APP]);
+          assert.equal(service.connects, 2);
+        },
+        (request) => {
+          switch (request.Command) {
+            case 'Install':
+              return {PercentComplete: 10, Status: 'CreatingStagingDirectory'};
+            case 'Browse':
+              return {Error: 'BrowseFailed'};
+            default:
+              return lookupReply(request);
+          }
+        },
+        500,
+      );
+    });
+
+    for (const [name, run] of [
+      ['browse', (service) => service.browse()],
+      ['install', (service) => service.install('/PublicStaging/app.ipa')],
+    ] as [string, (service: InstallationProxyService) => Promise<unknown>][]) {
+      it(`reconnects after a timed out ${name}`, async function () {
+        await withService(
+          async (service) => {
+            await assert.rejects(run(service), TIMED_OUT);
+
+            assert.deepEqual(Object.keys(await service.lookup([USER_APP])), [USER_APP]);
+            assert.equal(service.connects, 2);
+          },
+          (request) => (request.Command === 'Lookup' ? lookupReply(request) : {Status: 'InProgress'}),
+          500,
+        );
+      });
+    }
+
+    it('reconnects after a progress callback that throws', async function () {
+      const failure = new Error('callback failed');
+      await withService(
+        async (service) => {
+          const install = service.install('/PublicStaging/app.ipa', {}, () => {
+            throw failure;
+          });
+          await assert.rejects(install, (error) => error === failure);
+
+          assert.deepEqual(Object.keys(await service.lookup([USER_APP])), [USER_APP]);
+          assert.equal(service.connects, 2);
+        },
+        (request) =>
+          request.Command === 'Lookup' ? lookupReply(request) : {PercentComplete: 10, Status: 'InProgress'},
+      );
+    });
+
+    it('keeps the connection after a lookup the device refused', async function () {
+      await withService(
+        async (service) => {
+          await assert.rejects(service.lookup([USER_APP]), {message: 'LookupFailed: No description'});
+
+          assert.deepEqual(Object.keys(await service.lookup([USER_APP])), [USER_APP]);
+          assert.equal(service.connects, 1);
+        },
+        (request, index) => (index === 0 ? {Error: 'LookupFailed'} : lookupReply(request)),
+      );
     });
   });
 });

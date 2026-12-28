@@ -21,7 +21,10 @@ const log = getLogger('InstallationProxyService');
 const DEFAULT_TIMEOUT_MS = 30000;
 
 export interface InstallationProxyServiceOptions extends BaseServiceOptions {
-  /** Request timeout in milliseconds */
+  /**
+   * Request timeout in milliseconds. Defaults to 30 seconds, or to {@link MAX_BROWSE_DURATION_MS}
+   * for a lookup that asks for the disk usage.
+   */
   timeout?: number;
 }
 
@@ -36,7 +39,9 @@ export const DEFAULT_RETURN_ATTRIBUTES = [
   'ApplicationType',
 ];
 
-export const SIZE_ATTRIBUTES = ['CFBundleIdentifier', 'StaticDiskUsage', 'DynamicDiskUsage'];
+const DISK_USAGE_ATTRIBUTES = ['StaticDiskUsage', 'DynamicDiskUsage'];
+
+export const SIZE_ATTRIBUTES = ['CFBundleIdentifier', ...DISK_USAGE_ATTRIBUTES];
 
 /**
  * Maximum duration for browse/lookup operations in milliseconds
@@ -56,6 +61,7 @@ export const MAX_INSTALL_DURATION_MS = 10 * 60 * 1000; // 10 minutes
 export class InstallationProxyService extends BaseService {
   static readonly RSD_SERVICE_NAME = 'com.apple.mobile.installation_proxy.shim.remote';
   private readonly timeout: number;
+  private readonly sizedLookupTimeout: number;
   private connection: ServiceConnection | null = null;
 
   /**
@@ -66,6 +72,7 @@ export class InstallationProxyService extends BaseService {
     const options = typeof timeoutOrOptions === 'number' ? {timeout: timeoutOrOptions} : (timeoutOrOptions ?? {});
     super(udid, options);
     this.timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
+    this.sizedLookupTimeout = options.timeout ?? MAX_BROWSE_DURATION_MS;
   }
 
   /**
@@ -88,38 +95,40 @@ export class InstallationProxyService extends BaseService {
       ClientOptions: clientOptions,
     };
 
-    const conn = await this.getConnection();
-    conn.sendPlist(request);
+    return await this.withConnection(async (conn) => {
+      conn.sendPlist(request);
 
-    const result: AppInfo[] = [];
-    const startTime = performance.now();
+      const result: AppInfo[] = [];
+      const startTime = performance.now();
 
-    while (true) {
-      if (performance.now() - startTime > MAX_BROWSE_DURATION_MS) {
-        throw new Error(
-          `Browse operation exceeded maximum duration (${MAX_BROWSE_DURATION_MS / 1000}s). ` +
-            'This likely indicates a stalled operation or API issue.',
-        );
+      while (true) {
+        if (performance.now() - startTime > MAX_BROWSE_DURATION_MS) {
+          throw new Error(
+            `Browse operation exceeded maximum duration (${MAX_BROWSE_DURATION_MS / 1000}s). ` +
+              'This likely indicates a stalled operation or API issue.',
+          );
+        }
+
+        const response = (await conn.receive(this.timeout)) as BrowseResponse;
+
+        this.checkForError(response);
+
+        if (response.CurrentList && response.CurrentList.length > 0) {
+          result.push(...response.CurrentList);
+        }
+
+        if (response.Status === 'Complete') {
+          break;
+        }
       }
 
-      const response = (await conn.receive(this.timeout)) as BrowseResponse;
-
-      this.checkForError(response);
-
-      if (response.CurrentList && response.CurrentList.length > 0) {
-        result.push(...response.CurrentList);
-      }
-
-      if (response.Status === 'Complete') {
-        break;
-      }
-    }
-
-    return result;
+      return result;
+    });
   }
 
   /**
-   * Lookup application information by bundle IDs
+   * Lookup application information by bundle IDs. The reply is a single message, so a lookup that
+   * asks for the disk usage gets a longer default timeout.
    */
   async lookup(bundleIds?: string[], options: Partial<LookupOptions> = {}): Promise<Record<string, AppInfo>> {
     const {bundleIDs, returnAttributes, applicationType} = options;
@@ -143,8 +152,9 @@ export class InstallationProxyService extends BaseService {
       ClientOptions: clientOptions,
     };
 
-    const conn = await this.getConnection();
-    const response = (await conn.sendPlistRequest(request, this.timeout)) as LookupResponse;
+    const asksForSizes = DISK_USAGE_ATTRIBUTES.some((name) => clientOptions.ReturnAttributes?.includes(name));
+    const timeout = asksForSizes ? this.sizedLookupTimeout : this.timeout;
+    const response = (await this.withConnection((conn) => conn.sendPlistRequest(request, timeout))) as LookupResponse;
 
     this.checkForError(response);
 
@@ -158,6 +168,11 @@ export class InstallationProxyService extends BaseService {
 
   /**
    * Get all installed applications with optional size calculation
+   * @param applicationType Type of the applications to return
+   * @param calculateSizes Whether to return the disk usage. If `true`, each app only has
+   * {@link DEFAULT_RETURN_ATTRIBUTES}, `StaticDiskUsage` and `DynamicDiskUsage`. Other attributes, such
+   * as `Path` or `Container`, are left out. If `false`, each app has all its attributes but no disk usage.
+   * @param bundleIds Bundle IDs to limit the result to
    */
   async getApps(
     applicationType: ApplicationType = DEFAULT_APPLICATION_TYPE,
@@ -170,7 +185,7 @@ export class InstallationProxyService extends BaseService {
 
     if (calculateSizes) {
       // Combine default attributes with size attributes in a single call
-      options.returnAttributes = [...DEFAULT_RETURN_ATTRIBUTES, 'StaticDiskUsage', 'DynamicDiskUsage'];
+      options.returnAttributes = [...DEFAULT_RETURN_ATTRIBUTES, ...DISK_USAGE_ATTRIBUTES];
     }
 
     if (bundleIds && bundleIds.length > 0) {
@@ -274,15 +289,8 @@ export class InstallationProxyService extends BaseService {
    * Close the connection
    */
   close(): void {
-    try {
-      if (this.connection) {
-        this.connection.close();
-      }
-    } catch (error) {
-      log.error('Error closing connection:', error);
-    } finally {
-      // Always set to null even if close fails
-      this.connection = null;
+    if (this.connection) {
+      this.closeConnection(this.connection);
     }
   }
 
@@ -299,41 +307,69 @@ export class InstallationProxyService extends BaseService {
     return this.connection;
   }
 
+  /**
+   * Runs one exchange on the cached connection. If it fails, the connection is closed, so a late
+   * reply can never be read as the answer to the next request. Other calls that still wait on that
+   * connection are rejected, and the next call opens a new one.
+   */
+  private async withConnection<T>(exchange: (conn: ServiceConnection) => Promise<T>): Promise<T> {
+    const conn = await this.getConnection();
+    try {
+      return await exchange(conn);
+    } catch (error) {
+      this.closeConnection(conn);
+      throw error;
+    }
+  }
+
+  private closeConnection(conn: ServiceConnection): void {
+    // A newer connection may already be cached by the time an old call fails
+    if (this.connection === conn) {
+      this.connection = null;
+    }
+    try {
+      conn.close();
+    } catch (error) {
+      log.error('Error closing connection:', error);
+    }
+  }
+
   private async executeWithProgress(
     request: PlistDictionary,
     progressCallback?: ProgressCallback,
     timeoutMs: number = MAX_INSTALL_DURATION_MS,
   ): Promise<void> {
-    const conn = await this.getConnection();
-    conn.sendPlist(request);
+    await this.withConnection(async (conn) => {
+      conn.sendPlist(request);
 
-    const startTime = performance.now();
+      const startTime = performance.now();
 
-    while (true) {
-      if (performance.now() - startTime > timeoutMs) {
-        throw new Error(
-          `Operation exceeded maximum duration (${timeoutMs / 1000}s). ` +
-            'This likely indicates a stalled operation or API issue.',
-        );
+      while (true) {
+        if (performance.now() - startTime > timeoutMs) {
+          throw new Error(
+            `Operation exceeded maximum duration (${timeoutMs / 1000}s). ` +
+              'This likely indicates a stalled operation or API issue.',
+          );
+        }
+
+        const response = (await conn.receive(this.timeout)) as ProgressResponse;
+
+        if (!response) {
+          throw new Error('No response received from service');
+        }
+
+        this.checkForError(response);
+
+        // Report progress if available
+        if (response.PercentComplete !== undefined && response.Status) {
+          await progressCallback?.(response.PercentComplete, response.Status);
+        }
+
+        if (response.Status === 'Complete') {
+          break;
+        }
       }
-
-      const response = (await conn.receive(this.timeout)) as ProgressResponse;
-
-      if (!response) {
-        throw new Error('No response received from service');
-      }
-
-      this.checkForError(response);
-
-      // Report progress if available
-      if (response.PercentComplete !== undefined && response.Status) {
-        await progressCallback?.(response.PercentComplete, response.Status);
-      }
-
-      if (response.Status === 'Complete') {
-        break;
-      }
-    }
+    });
   }
 
   private checkForError(response: ProgressResponse | BrowseResponse | LookupResponse): void {
