@@ -1458,6 +1458,8 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
       return nil;
     }
     for (XCPointerEventPath *eventPath in eventPaths) {
+      // XCTest may register the later of two overlapping touches twice, even with correct offsets:
+      // https://github.com/appium/appium-ios/pull/360#issuecomment-8133404667
       [eventRecord addPointerEventPath:eventPath];
     }
   }
