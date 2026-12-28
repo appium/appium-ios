@@ -325,6 +325,23 @@ describe('SyslogService against a shim daemon', function () {
     });
   });
 
+  it('does not emit stop if an error listener has started a new capture', async function (t) {
+    const reply = () => Buffer.concat([frameActivityReply(STARTED), frameSyslogEntry('an entry')]);
+    await withSyslog(t, {reply}, async (service, daemon) => {
+      const messages = collectMessages(service);
+      const {names} = collectEndEvents(service);
+      service.once('error', () => void service.start(BINARY_SERVICE));
+      service.once('stop', () => void service.stop());
+      await service.start(BINARY_SERVICE);
+      daemon.dropConnections();
+      await delay(SETTLE_MS);
+
+      assert.deepEqual(names, ['error']);
+      assert.equal(messages.length, 2);
+      assert.equal(daemon.openConnections(), 1);
+    });
+  });
+
   it('sends Restart without waiting for a reply', async function (t) {
     await withSyslog(t, {reply: () => null}, async (service, daemon) => {
       await service.restart(BINARY_SERVICE);

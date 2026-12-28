@@ -1375,7 +1375,8 @@ export interface SyslogService extends EventEmitter {
   on(event: 'start', listener: (response: any) => void): this;
 
   /**
-   * Event emitter for 'stop' events. Emitted when the capture ends for any reason
+   * Event emitter for 'stop' events. Emitted when the capture ends for any reason, unless an 'error'
+   * listener has already started a new one
    */
   on(event: 'stop', listener: () => void): this;
 

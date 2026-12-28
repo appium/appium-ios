@@ -224,7 +224,7 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
 
   /**
    * Ends the capture if its socket was closed by anything but stop(), for example because the
-   * device closed it. Emits 'error' and then 'stop'.
+   * device closed it. Emits 'error' and then 'stop', unless a new capture was started in between.
    */
   private handleSocketClose(socket: net.Socket, cause?: Error): void {
     if (this.socket !== socket) {
@@ -240,7 +240,10 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
     } else {
       log.warn(error.message);
     }
-    this.emit('stop');
+    // An 'error' listener may have already started a new capture, which must not be reported as stopped
+    if (!this.isCapturing) {
+      this.emit('stop');
+    }
   }
 
   /** Closes the capture socket and clears the capture state */
