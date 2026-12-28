@@ -171,9 +171,10 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
       this.emit('start', response);
     } catch (error) {
       if (generation === this.captureGeneration) {
-        this.isCapturing = false;
-        if (this.replacesLostCapture) {
-          this.replacesLostCapture = false;
+        // The socket is set if the capture was running and a 'start' listener has thrown
+        const endsCapture = this.replacesLostCapture || this.socket !== null;
+        this.resetCapture();
+        if (endsCapture) {
           this.emit('stop');
         }
       }

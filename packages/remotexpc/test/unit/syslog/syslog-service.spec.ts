@@ -20,7 +20,7 @@ const BINARY_SERVICE = {serviceName: 'com.apple.os_trace_relay.shim.remote', por
 const TEXT_SERVICE = {serviceName: 'com.apple.syslog_relay.shim.remote', port: '1'};
 const REFUSED = {Status: 'RequestFailed'};
 const SETTLE_MS = 100;
-const RESTART_TIMEOUT_MS = 5000;
+const EVENT_TIMEOUT_MS = 5000;
 
 function createSyslogEntryBuffer(message: string): Buffer {
   const filename = '/usr/bin/myapp\0';
@@ -112,6 +112,15 @@ function collectEndEvents(service: SyslogServiceClass): {names: string[]; errors
 }
 
 /**
+ * Waits for the next 'stop' event. Unlike once(), it does not reject if 'error' comes first.
+ */
+async function waitForStop(service: SyslogServiceClass): Promise<void> {
+  await new Promise<void>((resolve) => {
+    service.once('stop', () => resolve());
+  });
+}
+
+/**
  * Starts a new capture from an 'error' listener once the current one is lost.
  * @returns Promise that settles along with the new capture's start()
  */
@@ -195,12 +204,13 @@ describe('SyslogService against a shim daemon', function () {
     ['text', TEXT_SERVICE, true, 'reset', /^Syslog connection was lost: .*ECONNRESET/],
     ['text', TEXT_SERVICE, true, 'end', /^Syslog connection was lost$/],
   ] as const) {
-    it(`reports a lost connection in ${mode} mode (${how})`, async function (t) {
+    it(`reports a lost connection in ${mode} mode (${how})`, {timeout: EVENT_TIMEOUT_MS}, async function (t) {
       await withSyslog(t, {}, async (syslog, daemon) => {
         const {names, errors} = collectEndEvents(syslog);
         await syslog.start(service, {textMode});
+        const stopped = waitForStop(syslog);
         daemon.dropConnections(how);
-        await delay(SETTLE_MS);
+        await stopped;
 
         assert.deepEqual(names, ['error', 'stop']);
         assert.match(errors[0].message, message);
@@ -231,16 +241,16 @@ describe('SyslogService against a shim daemon', function () {
     });
   });
 
-  it('can start again after the connection was lost', async function (t) {
+  it('can start again after the connection was lost', {timeout: EVENT_TIMEOUT_MS}, async function (t) {
     const reply = () => Buffer.concat([frameActivityReply(STARTED), frameSyslogEntry('an entry')]);
     await withSyslog(t, {reply}, async (service, daemon) => {
       const messages = collectMessages(service);
       const {names} = collectEndEvents(service);
       await service.start(BINARY_SERVICE);
+      const stopped = waitForStop(service);
       daemon.dropConnections();
-      await delay(SETTLE_MS);
+      await stopped;
       await service.start(BINARY_SERVICE);
-      await delay(SETTLE_MS);
 
       assert.equal(messages.length, 2);
       assert.deepEqual(names, ['error', 'stop']);
@@ -250,7 +260,7 @@ describe('SyslogService against a shim daemon', function () {
 
   it(
     'does not emit stop if an error listener has started a new capture',
-    {timeout: RESTART_TIMEOUT_MS},
+    {timeout: EVENT_TIMEOUT_MS},
     async function (t) {
       const reply = () => Buffer.concat([frameActivityReply(STARTED), frameSyslogEntry('an entry')]);
       await withSyslog(t, {reply}, async (service, daemon) => {
@@ -270,7 +280,7 @@ describe('SyslogService against a shim daemon', function () {
 
   it(
     'emits stop once if the capture started by an error listener fails',
-    {timeout: RESTART_TIMEOUT_MS},
+    {timeout: EVENT_TIMEOUT_MS},
     async function (t) {
       const replies = [STARTED, REFUSED];
       const reply = () => frameActivityReply(replies.shift() ?? REFUSED);
@@ -288,7 +298,7 @@ describe('SyslogService against a shim daemon', function () {
 
   it(
     'emits stop once if error listeners start and stop a new capture',
-    {timeout: RESTART_TIMEOUT_MS},
+    {timeout: EVENT_TIMEOUT_MS},
     async function (t) {
       await withSyslog(t, {}, async (service, daemon) => {
         const {names} = collectEndEvents(service);
@@ -302,6 +312,42 @@ describe('SyslogService against a shim daemon', function () {
       });
     },
   );
+
+  it(
+    'emits stop once if a newer start replaces the one of an error listener and fails',
+    {timeout: EVENT_TIMEOUT_MS},
+    async function (t) {
+      const replies = [STARTED];
+      const reply = () => frameActivityReply(replies.shift() ?? REFUSED);
+      await withSyslog(t, {reply}, async (service, daemon) => {
+        const {names} = collectEndEvents(service);
+        const restarted = restartOnError(service);
+        await service.start(BINARY_SERVICE);
+        const lost = once(service, 'error');
+        daemon.dropConnections();
+        await lost;
+
+        await Promise.all([assert.rejects(service.start(BINARY_SERVICE)), assert.rejects(restarted)]);
+        assert.deepEqual(names, ['error', 'stop']);
+      });
+    },
+  );
+
+  it('ends the capture if a start listener throws', {timeout: EVENT_TIMEOUT_MS}, async function (t) {
+    await withSyslog(t, {}, async (service) => {
+      const {names} = collectEndEvents(service);
+      const failure = new Error('listener failed');
+      service.once('start', () => {
+        throw failure;
+      });
+
+      await assert.rejects(service.start(BINARY_SERVICE), (error) => error === failure);
+      assert.deepEqual(names, ['stop']);
+
+      await service.start(BINARY_SERVICE);
+      assert.deepEqual(names, ['stop']);
+    });
+  });
 
   it('sends Restart without waiting for a reply', async function (t) {
     await withSyslog(t, {reply: () => null}, async (service, daemon) => {

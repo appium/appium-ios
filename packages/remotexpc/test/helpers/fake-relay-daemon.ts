@@ -24,8 +24,8 @@ export interface FakeRelayDaemon {
 /** What the fake relay sends to its clients. */
 export interface FakeRelayOptions {
   /**
-   * Builds the bytes to answer a request with. `null` leaves the request unanswered and the
-   * connection open. Every request is accepted with `STARTED` by default.
+   * Builds the answer to any request except RSDCheckin. `null` leaves the request unanswered
+   * and the connection open. Answers with `STARTED` by default.
    */
   reply?: (request: PlistDictionary) => Buffer | null;
   /** Bytes appended to the checkin replies, in the same write. */
