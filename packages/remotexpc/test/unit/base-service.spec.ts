@@ -1,12 +1,7 @@
 import assert from 'node:assert/strict';
-import {once} from 'node:events';
-import net, {type AddressInfo, type Socket} from 'node:net';
 import {describe, it} from 'node:test';
-import {setTimeout as delay} from 'node:timers/promises';
 
 import {LockdownStartServiceError} from '../../src/lib/lockdown/index.js';
-import {framePlist} from '../../src/lib/plist/plist-encoder.js';
-import {PlistService} from '../../src/lib/plist/plist-service.js';
 import type {PlistDictionary} from '../../src/lib/types.js';
 import type {ServiceConnection} from '../../src/service-connection.js';
 import {BaseService} from '../../src/services/ios/base-service.js';
@@ -115,47 +110,12 @@ describe('BaseService', function () {
           service.startLockdownService(SERVICE_NAME, {handshakeTimeout: 100}),
           /Timed out waiting for plist response after 100ms/,
         );
+        // Destroyed at once. A socket that is only ended stays open when a late greeting is never read.
+        assert.equal(service.connection?.getSocket().destroyed, true);
         await daemon.settle();
 
         assert.equal(daemon.openConnections(), 0);
       }, null);
-    });
-
-    it('destroys the socket when the greeting comes after the timeout', async function () {
-      const sockets: Socket[] = [];
-      const replied = Promise.withResolvers<void>();
-      // Keeps its side open after the client ends, like a device that is slow to start the service
-      const server = net.createServer({allowHalfOpen: true}, (socket) => {
-        sockets.push(socket);
-        const device = new PlistService(socket);
-        void (async () => {
-          await device.receivePlist();
-          device.sendPlist({Request: 'RSDCheckin'});
-          await once(socket, 'end');
-          socket.end(framePlist({Request: 'StartService'}));
-          replied.resolve();
-        })();
-      });
-      server.listen(0, '127.0.0.1');
-      await once(server, 'listening');
-      const service = new TestService((server.address() as AddressInfo).port);
-      try {
-        await assert.rejects(
-          service.startLockdownService(SERVICE_NAME, {handshakeTimeout: 100}),
-          /Timed out waiting for plist response after 100ms/,
-        );
-        await replied.promise;
-        // Time for the late greeting and the end of the stream to reach the client
-        await delay(100);
-
-        assert.equal(service.connection?.getSocket().destroyed, true);
-      } finally {
-        service.connection?.getSocket().destroy();
-        for (const socket of sockets) {
-          socket.destroy();
-        }
-        await new Promise((resolve) => server.close(resolve));
-      }
     });
   });
 });

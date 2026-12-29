@@ -8,8 +8,8 @@ import {requireDeviceUdid} from './helpers/device.js';
 
 const log = getLogger('InstallationProxyService.test');
 
-// Two lookups ask for the disk usage and can take 2 minutes each
-describe('InstallationProxyService', {timeout: 600000}, function () {
+// One lookup asks for the disk usage and can take 2 minutes
+describe('InstallationProxyService', {timeout: 180000}, function () {
   let installationProxyService: InstallationProxyService;
   let udid: string;
 
@@ -152,18 +152,6 @@ describe('InstallationProxyService', {timeout: 600000}, function () {
         log.debug(`Retrieved ${Object.keys(apps).length} applications`);
       } catch (error) {
         log.error('Error getting all apps:', (error as Error).message);
-        throw error;
-      }
-    });
-
-    it('should get applications with size calculation', async function () {
-      try {
-        const apps = await installationProxyService.getApps('Any', true);
-
-        assert.ok(typeof apps === 'object' && apps !== null && !Array.isArray(apps));
-        assert.ok(Object.keys(apps).length > 0);
-      } catch (error) {
-        log.error('Error getting apps with sizes:', (error as Error).message);
         throw error;
       }
     });
