@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [10.1.1](https://github.com/appium/appium-ios/compare/node-simctl@10.1.0...node-simctl@10.1.1) (2026-12-29)
+
+### Bug Fixes
+
+* **simctl:** use teen_process exec with input in convertPlistToJson ([#371](https://github.com/appium/appium-ios/issues/371)) ([f65b9ec](https://github.com/appium/appium-ios/commit/f65b9ec86836119793051995c1a74b5c9e1dc735))
+
+
 ## [10.1.0](https://github.com/appium/appium-ios/compare/node-simctl@10.0.10...node-simctl@10.1.0) (2026-12-28)
 
 ### Features
