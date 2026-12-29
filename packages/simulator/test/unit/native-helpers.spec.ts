@@ -340,6 +340,47 @@ describe('native helpers', function () {
       assert.equal(proc.stderr.destroyed, true);
     });
 
+    it('includes stderr arriving after a non-zero exit without running the stderr check', async function () {
+      const proc = createFakeProcess((child) => {
+        child.emit('exit', 1, null);
+        setImmediate(() => child.stderr.end('permission denied\n'));
+      });
+      const sim = {spawnProcess: sinon.stub().resolves(proc)} as unknown as NativeSimctl;
+
+      await assert.rejects(spawnAndWait(sim, UDID, LAUNCHCTL_PATH, [], {checkStderr: assert.fail}), {
+        name: 'Error',
+        message: "'/bin/launchctl' failed with exit code 1: permission denied",
+      });
+    });
+
+    it('preserves a non-zero exit at the original deadline if stderr stays open', async function () {
+      const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+      try {
+        const proc = Object.assign(new EventEmitter(), {
+          stdout: new PassThrough(),
+          stderr: new PassThrough(),
+          kill: sinon.stub(),
+        });
+        const sim = {spawnProcess: sinon.stub().resolves(proc)} as unknown as NativeSimctl;
+        const result = assert.rejects(
+          spawnAndWait(sim, UDID, LAUNCHCTL_PATH, [], {timeoutMs: 100, checkStderr: assert.fail}),
+          {name: 'Error', message: "'/bin/launchctl' failed with exit code 1: denied"},
+        );
+        await clock.tickAsync(98);
+        proc.stderr.write('denied');
+        proc.emit('exit', 1, null);
+        await clock.tickAsync(1);
+        assert.equal(proc.stderr.destroyed, false);
+        await Promise.all([clock.tickAsync(1), result]);
+        sinon.assert.notCalled(proc.kill);
+        assert.equal(proc.stderr.listenerCount('end'), 0);
+        assert.equal(proc.stderr.destroyed, true);
+        assert.equal(proc.stdout.destroyed, true);
+      } finally {
+        clock.restore();
+      }
+    });
+
     it('omits stderr suffix when stderr is empty or whitespace-only', async function () {
       const spawnProcess = sinon.stub().callsFake(async () =>
         createFakeProcess((proc) => {

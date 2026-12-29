@@ -22,7 +22,8 @@ export const DEFAULTS_PATH = '/usr/bin/defaults';
  *
  * If the process has not exited by the deadline, send SIGKILL and reject without waiting
  * for the termination callback. If a caller supplies a stderr check, the same
- * deadline covers draining stderr after a successful exit.
+ * deadline covers draining stderr after exit. A failed exit takes precedence
+ * over a timeout while draining stderr.
  *
  * @param nativeSimctl The native driver to spawn through.
  * @param udid UDID of the target device.
@@ -64,18 +65,7 @@ export async function spawnAndWait(
   proc.stderr.on('data', onStderr);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const [code, signal] = await once(proc, 'exit', {signal: controller.signal});
-    if (code !== 0) {
-      const reason = signal ? `signal ${signal}` : `exit code ${code}`;
-      throw new Error(`'${path}' failed with ${reason}${stderrSuffix()}`);
-    }
-    if (checkStderr) {
-      // The exit event may precede the last stderr chunk. Drain under the same deadline.
-      await finished(proc.stderr, {writable: false, cleanup: true, signal: controller.signal});
-      checkStderr(stderr);
-    }
-  } catch (err) {
+  const handleWaitError = (err: unknown): never => {
     if (!controller.signal.aborted) {
       throw err;
     }
@@ -90,6 +80,24 @@ export async function spawnAndWait(
     const timeout = new Error(message, {cause});
     timeout.name = 'TimeoutError';
     throw timeout;
+  };
+  try {
+    const [code, signal] = await once(proc, 'exit', {signal: controller.signal}).catch(handleWaitError);
+    if (checkStderr) {
+      // Exit can precede the last chunk. A drain failure must not mask a failed command.
+      try {
+        await finished(proc.stderr, {writable: false, cleanup: true, signal: controller.signal});
+      } catch (err) {
+        if (code === 0) {
+          handleWaitError(err);
+        }
+      }
+    }
+    if (code !== 0) {
+      const reason = signal ? `signal ${signal}` : `exit code ${code}`;
+      throw new Error(`'${path}' failed with ${reason}${stderrSuffix()}`);
+    }
+    checkStderr?.(stderr);
   } finally {
     clearTimeout(timer);
     proc.stderr.off('data', onStderr);
