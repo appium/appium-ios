@@ -95,6 +95,28 @@
                                     <action selector="showCoordinateProbe:" destination="BYZ-38-t0r" eventType="touchUpInside" id="cPr-03-Act"/>
                                 </connections>
                             </button>
+                            <button opaque="NO" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" buttonType="system" lineBreakMode="middleTruncation" translatesAutoresizingMaskIntoConstraints="NO" id="iEv-01-Btn">
+                                <rect key="frame" x="139" y="456" width="136" height="30"/>
+                                <accessibility key="accessibilityConfiguration" identifier="input-events"/>
+                                <constraints>
+                                    <constraint firstAttribute="height" constant="30" id="iEv-02-Hgt"/>
+                                </constraints>
+                                <state key="normal" title="Touch Event Recorder"/>
+                                <connections>
+                                    <action selector="showInputEvents:" destination="BYZ-38-t0r" eventType="touchUpInside" id="iEv-03-Act"/>
+                                </connections>
+                            </button>
+                            <button opaque="NO" contentMode="scaleToFill" contentHorizontalAlignment="center" contentVerticalAlignment="center" buttonType="system" lineBreakMode="middleTruncation" translatesAutoresizingMaskIntoConstraints="NO" id="gTm-01-Btn">
+                                <rect key="frame" x="139" y="494" width="136" height="30"/>
+                                <accessibility key="accessibilityConfiguration" identifier="gesture-timing"/>
+                                <constraints>
+                                    <constraint firstAttribute="height" constant="30" id="gTm-02-Hgt"/>
+                                </constraints>
+                                <state key="normal" title="Gesture Timing"/>
+                                <connections>
+                                    <action selector="showInputEvents:" destination="BYZ-38-t0r" eventType="touchUpInside" id="gTm-03-Act"/>
+                                </connections>
+                            </button>
                         </subviews>
                         <color key="backgroundColor" systemColor="systemBackgroundColor"/>
                         <accessibility key="accessibilityConfiguration" label="MainView"/>
@@ -115,6 +137,10 @@
                             <constraint firstItem="dHi-01-Btn" firstAttribute="top" secondItem="1Ht-AF-MGW" secondAttribute="bottom" constant="8" id="dHi-05-Top"/>
                             <constraint firstItem="cPr-01-Btn" firstAttribute="centerX" secondItem="8bC-Xf-vdC" secondAttribute="centerX" id="cPr-04-Cnt"/>
                             <constraint firstItem="cPr-01-Btn" firstAttribute="top" secondItem="dHi-01-Btn" secondAttribute="bottom" constant="8" id="cPr-05-Top"/>
+                            <constraint firstItem="gTm-01-Btn" firstAttribute="centerX" secondItem="8bC-Xf-vdC" secondAttribute="centerX" id="gTm-04-Cnt"/>
+                            <constraint firstItem="gTm-01-Btn" firstAttribute="top" secondItem="iEv-01-Btn" secondAttribute="bottom" constant="8" id="gTm-05-Top"/>
+                            <constraint firstItem="iEv-01-Btn" firstAttribute="centerX" secondItem="8bC-Xf-vdC" secondAttribute="centerX" id="iEv-04-Cnt"/>
+                            <constraint firstItem="iEv-01-Btn" firstAttribute="top" secondItem="cPr-01-Btn" secondAttribute="bottom" constant="8" id="iEv-05-Top"/>
                         </constraints>
                     </view>
                     <navigationItem key="navigationItem" id="dmu-Fe-aoT"/>
