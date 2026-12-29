@@ -229,6 +229,11 @@ export class RpcClient {
     return this.connected;
   }
 
+  /** Aborts when the current connection closes. Reconnecting creates a new signal. */
+  get connectionSignal(): AbortSignal {
+    return this.connectionController.signal;
+  }
+
   /**
    * Gets the event emitter for target subscriptions.
    *
