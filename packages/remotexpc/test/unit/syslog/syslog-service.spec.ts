@@ -4,6 +4,7 @@ import {Duplex} from 'node:stream';
 import {type TestContext, describe, it} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 
+import type {PlistDictionary} from '../../../src/lib/types.js';
 import {BaseService} from '../../../src/services/ios/base-service.js';
 import type SyslogServiceClass from '../../../src/services/ios/syslog-service/index.js';
 import {SyslogLogLevel} from '../../../src/services/ios/syslog-service/syslog-entry-parser.js';
@@ -160,7 +161,7 @@ describe('SyslogService against a shim daemon', function () {
       const starting = service.start(BINARY_SERVICE);
       await service.stop();
 
-      await assert.rejects(starting, /stopped while starting/);
+      await assert.rejects(starting, /while starting/);
       await delay(SETTLE_MS);
       assert.equal(daemon.openConnections(), 0);
     });
@@ -171,7 +172,7 @@ describe('SyslogService against a shim daemon', function () {
       const starting = service.start(TEXT_SERVICE, {textMode: true});
       await service.stop();
 
-      await assert.rejects(starting, /stopped while starting/);
+      await assert.rejects(starting, /while starting/);
       await delay(SETTLE_MS);
       assert.equal(daemon.openConnections(), 0);
     });
@@ -307,7 +308,7 @@ describe('SyslogService against a shim daemon', function () {
         await service.start(BINARY_SERVICE);
         daemon.dropConnections();
 
-        await assert.rejects(restarted, /stopped while starting/);
+        await assert.rejects(restarted, /while starting/);
         assert.deepEqual(names, ['error', 'stop']);
       });
     },
@@ -333,6 +334,54 @@ describe('SyslogService against a shim daemon', function () {
     },
   );
 
+  for (const olderReply of [REFUSED, STARTED]) {
+    it(
+      `keeps the newest capture if start calls overlap (${olderReply.Status} for the older one)`,
+      {timeout: EVENT_TIMEOUT_MS},
+      async function (t) {
+        const reply = ({Pid}: PlistDictionary) => frameActivityReply(Pid === 99 ? olderReply : STARTED);
+        await withSyslog(t, {reply}, async (service, daemon) => {
+          await service.start(BINARY_SERVICE);
+
+          const older = service.start(BINARY_SERVICE, {pid: 99});
+          const newer = service.start(BINARY_SERVICE, {pid: 2});
+          await Promise.all([assert.rejects(older), newer]);
+          await delay(SETTLE_MS);
+          assert.equal(daemon.openConnections(), 1);
+
+          await service.stop();
+          await delay(SETTLE_MS);
+          assert.equal(daemon.openConnections(), 0);
+        });
+      },
+    );
+  }
+
+  it('can be stopped while replacing a running capture', {timeout: EVENT_TIMEOUT_MS}, async function (t) {
+    await withSyslog(t, {}, async (service, daemon) => {
+      await service.start(BINARY_SERVICE);
+
+      const starting = service.start(BINARY_SERVICE);
+      await Promise.all([assert.rejects(starting, /while starting/), service.stop()]);
+      await delay(SETTLE_MS);
+      assert.equal(daemon.openConnections(), 0);
+    });
+  });
+
+  it('keeps the capture that a stop listener starts', {timeout: EVENT_TIMEOUT_MS}, async function (t) {
+    await withSyslog(t, {}, async (service, daemon) => {
+      await service.start(BINARY_SERVICE);
+      const restarted = new Promise<void>((resolve, reject) => {
+        service.once('stop', () => void service.start(BINARY_SERVICE).then(resolve, reject));
+      });
+
+      await assert.rejects(service.start(BINARY_SERVICE), /while starting/);
+      await restarted;
+      await delay(SETTLE_MS);
+      assert.equal(daemon.openConnections(), 1);
+    });
+  });
+
   it('ends the capture if a start listener throws', {timeout: EVENT_TIMEOUT_MS}, async function (t) {
     await withSyslog(t, {}, async (service) => {
       const {names} = collectEndEvents(service);
@@ -346,6 +395,22 @@ describe('SyslogService against a shim daemon', function () {
 
       await service.start(BINARY_SERVICE);
       assert.deepEqual(names, ['stop']);
+    });
+  });
+
+  it('keeps the start error if a stop listener throws too', {timeout: EVENT_TIMEOUT_MS}, async function (t) {
+    await withSyslog(t, {}, async (service, daemon) => {
+      const failure = new Error('start listener failed');
+      service.once('start', () => {
+        throw failure;
+      });
+      service.once('stop', () => {
+        throw new Error('stop listener failed');
+      });
+
+      await assert.rejects(service.start(BINARY_SERVICE), (error) => error === failure);
+      await delay(SETTLE_MS);
+      assert.equal(daemon.openConnections(), 0);
     });
   });
 

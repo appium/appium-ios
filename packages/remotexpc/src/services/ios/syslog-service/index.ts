@@ -27,6 +27,9 @@ const DEFAULT_SYSLOG_REQUEST = {
 /** How long to wait for the device to answer StartActivity */
 const START_ACTIVITY_TIMEOUT_MS = 10000;
 
+/** Why start() rejects if its capture was ended before it was running */
+const CAPTURE_ENDED_MESSAGE = 'Syslog capture was stopped or replaced while starting';
+
 /** Delimiter used by syslog_relay text protocol: newline + null byte */
 const SYSLOG_LINE_SPLITTER = Buffer.from([0x0a, 0x00]);
 
@@ -120,7 +123,11 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
   async start(service: Service, options: SyslogOptions = {}): Promise<void> {
     if (this.isCapturing) {
       log.info('Syslog capture already in progress. Stopping previous capture.');
-      await this.stop();
+      this.endCapture();
+      if (this.isCapturing) {
+        // A 'stop' listener has called start(), and the latest call wins
+        throw new Error(CAPTURE_ENDED_MESSAGE);
+      }
     }
 
     const {pid = -1, enableVerboseLogging = false, textMode = false} = options;
@@ -175,7 +182,12 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
         const endsCapture = this.replacesLostCapture || this.socket !== null;
         this.resetCapture();
         if (endsCapture) {
-          this.emit('stop');
+          try {
+            this.emit('stop');
+          } catch (stopError) {
+            // The caller needs the error that has ended the capture
+            log.warn(`A 'stop' listener has thrown an error: ${formatError(stopError)}`);
+          }
         }
       }
       throw error;
@@ -190,9 +202,7 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
       log.info('No syslog capture in progress.');
       return;
     }
-    this.resetCapture();
-    log.info('Syslog capture stopped');
-    this.emit('stop');
+    this.endCapture();
   }
 
   /**
@@ -215,13 +225,13 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
   }
 
   /**
-   * Makes `socket` the capture socket, or closes it and throws if stop() ran while start()
-   * was waiting for it
+   * Makes `socket` the capture socket, or closes it and throws if stop() or a newer start() ended
+   * the capture while start() was waiting for it
    */
   private adoptSocket(socket: net.Socket, generation: number): void {
     if (generation !== this.captureGeneration) {
       socket.destroy();
-      throw new Error('Syslog capture was stopped while starting');
+      throw new Error(CAPTURE_ENDED_MESSAGE);
     }
     let socketError: Error | undefined;
     socket.on('error', (error: Error) => {
@@ -254,7 +264,7 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
       log.warn(error.message);
     }
     if (generation !== this.captureGeneration) {
-      // An 'error' listener has called stop(), which has already emitted 'stop'
+      // The capture an 'error' listener has started was already ended, which has emitted 'stop'
       return;
     }
     if (this.isCapturing) {
@@ -262,6 +272,16 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
     } else {
       this.emit('stop');
     }
+  }
+
+  /**
+   * Ends the capture and emits 'stop'. Synchronous, so that only a 'stop' listener can call start()
+   * or stop() before the capture that replaces it is marked as running.
+   */
+  private endCapture(): void {
+    this.resetCapture();
+    log.info('Syslog capture stopped');
+    this.emit('stop');
   }
 
   /** Closes the capture socket and clears the capture state */
