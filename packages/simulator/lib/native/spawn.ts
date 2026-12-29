@@ -87,14 +87,14 @@ export async function spawnAndWait(
       // The process may have exited before its termination callback reached us.
       cause = killError;
     }
-    // Descendants can keep these pipes open even after the process has exited.
-    proc.stdout.destroy();
-    proc.stderr.destroy();
     const timeout = new Error(message, {cause});
     timeout.name = 'TimeoutError';
     throw timeout;
   } finally {
     clearTimeout(timer);
     proc.stderr.off('data', onStderr);
+    // Descendants can keep these pipes open even after the process has exited.
+    proc.stdout.destroy();
+    proc.stderr.destroy();
   }
 }

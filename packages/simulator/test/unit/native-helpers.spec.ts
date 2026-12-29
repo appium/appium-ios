@@ -23,11 +23,8 @@ import {
 
 const UDID = 'SIM-UDID-1234';
 
-function createFakeProcess(
-  onReady: (proc: EventEmitter & {stderr: EventEmitter}) => void,
-): EventEmitter & {stderr: EventEmitter} {
-  const proc = new EventEmitter() as EventEmitter & {stderr: EventEmitter};
-  proc.stderr = new EventEmitter();
+function createFakeProcess(onReady: (proc: EventEmitter & {stderr: PassThrough}) => void) {
+  const proc = Object.assign(new EventEmitter(), {stdout: new PassThrough(), stderr: new PassThrough()});
   setImmediate(() => onReady(proc));
   return proc;
 }
@@ -274,7 +271,7 @@ describe('native helpers', function () {
       sinon.assert.notCalled(spawnProcess);
     });
 
-    it('clears the deadline when the command exits normally', async function () {
+    it('clears the deadline and closes both pipes when the command exits normally', async function () {
       const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
       try {
         const proc = createFakeProcess((child) => child.emit('exit', 0, null));
@@ -282,6 +279,8 @@ describe('native helpers', function () {
 
         await spawnAndWait(nativeSimctl, UDID, LAUNCHCTL_PATH);
         assert.strictEqual(clock.countTimers(), 0);
+        assert.equal(proc.stdout.destroyed, true);
+        assert.equal(proc.stderr.destroyed, true);
         assert.strictEqual(proc.stderr.listenerCount('data'), 0);
       } finally {
         clock.restore();
@@ -325,20 +324,20 @@ describe('native helpers', function () {
       });
     });
 
-    it('includes trimmed stderr in the error when the process exits non-zero', async function () {
-      const spawnProcess = sinon.stub().callsFake(async () =>
-        createFakeProcess((proc) => {
-          proc.stderr.emit('data', Buffer.from('permission '));
-          proc.stderr.emit('data', Buffer.from('denied\n'));
-          proc.emit('exit', 1, null);
-        }),
-      );
-      const nativeSimctl = {spawnProcess} as unknown as NativeSimctl;
+    it('closes both pipes and includes trimmed stderr when the process exits non-zero', async function () {
+      const proc = createFakeProcess((child) => {
+        child.stderr.emit('data', Buffer.from('permission '));
+        child.stderr.emit('data', Buffer.from('denied\n'));
+        child.emit('exit', 1, null);
+      });
+      const nativeSimctl = {spawnProcess: sinon.stub().resolves(proc)} as unknown as NativeSimctl;
 
       await assert.rejects(spawnAndWait(nativeSimctl, UDID, LAUNCHCTL_PATH, ['unload', '/tmp/a.plist']), {
         name: 'Error',
         message: "'/bin/launchctl' failed with exit code 1: permission denied",
       });
+      assert.equal(proc.stdout.destroyed, true);
+      assert.equal(proc.stderr.destroyed, true);
     });
 
     it('omits stderr suffix when stderr is empty or whitespace-only', async function () {

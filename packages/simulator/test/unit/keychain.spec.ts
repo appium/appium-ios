@@ -24,7 +24,7 @@ const {LAUNCHCTL_PATH} = await import('../../lib/native/spawn.js');
 const UDID = 'SIM-KEYCHAIN-UDID';
 
 function fakeSuccessfulExit(stderr = '') {
-  const proc = Object.assign(new EventEmitter(), {stderr: new PassThrough()});
+  const proc = Object.assign(new EventEmitter(), {stdout: new PassThrough(), stderr: new PassThrough()});
   setImmediate(() => {
     proc.emit('exit', 0, null);
     setImmediate(() => proc.stderr.end(stderr));
