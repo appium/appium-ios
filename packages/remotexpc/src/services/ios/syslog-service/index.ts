@@ -123,9 +123,9 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
   async start(service: Service, options: SyslogOptions = {}): Promise<void> {
     if (this.isCapturing) {
       log.info('Syslog capture already in progress. Stopping previous capture.');
-      this.endCapture();
-      if (this.isCapturing) {
-        // A 'stop' listener has called start(), and the latest call wins
+      const endedGeneration = this.endCapture();
+      if (this.isCapturing || endedGeneration !== this.captureGeneration) {
+        // A 'stop' listener has called start(), maybe followed by stop(), and the latest call wins
         throw new Error(CAPTURE_ENDED_MESSAGE);
       }
     }
@@ -276,12 +276,15 @@ class SyslogService extends EventEmitter implements SyslogServiceInterface {
 
   /**
    * Ends the capture and emits 'stop'. Synchronous, so that only a 'stop' listener can call start()
-   * or stop() before the capture that replaces it is marked as running.
+   * or stop() before the capture that replaces it is marked as running. Returns the generation of
+   * the reset, which is outdated if a 'stop' listener has started a capture and ended it again.
    */
-  private endCapture(): void {
+  private endCapture(): number {
     this.resetCapture();
+    const generation = this.captureGeneration;
     log.info('Syslog capture stopped');
     this.emit('stop');
+    return generation;
   }
 
   /** Closes the capture socket and clears the capture state */

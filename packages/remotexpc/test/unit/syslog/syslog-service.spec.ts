@@ -382,6 +382,22 @@ describe('SyslogService against a shim daemon', function () {
     });
   });
 
+  it('stays stopped if a stop listener starts a capture and stops it', {timeout: EVENT_TIMEOUT_MS}, async function (t) {
+    await withSyslog(t, {}, async (service, daemon) => {
+      await service.start(BINARY_SERVICE);
+      const starts: Promise<void>[] = [];
+      service.once('stop', () => {
+        starts.push(service.start(BINARY_SERVICE));
+        void service.stop();
+      });
+      starts.push(service.start(BINARY_SERVICE));
+
+      await Promise.all(starts.map((starting) => assert.rejects(starting, /while starting/)));
+      await delay(SETTLE_MS);
+      assert.equal(daemon.openConnections(), 0);
+    });
+  });
+
   it('ends the capture if a start listener throws', {timeout: EVENT_TIMEOUT_MS}, async function (t) {
     await withSyslog(t, {}, async (service) => {
       const {names} = collectEndEvents(service);
