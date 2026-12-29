@@ -28,6 +28,21 @@ const CALLED_FROM_PROGRESS_CALLBACK =
   'A progress callback cannot make another call on the same installation proxy service. ' +
   'Make the call after the current operation is over, or use another service instance';
 
+/** A progress callback that an instance waits for */
+interface ProgressScope {
+  /** The instance that waits for the callback. Cleared when the callback is over. */
+  service: InstallationProxyService | null;
+  /** Value of `closeCount` of that instance when the callback started */
+  closeCount: number;
+}
+
+/**
+ * The progress callbacks that the current code runs in, of all instances. One storage per instance
+ * would stay registered in Node 22 after the instance is gone, and each one slows down every async
+ * operation of the process.
+ */
+const progressScopes = new AsyncLocalStorage<readonly ProgressScope[]>();
+
 export interface InstallationProxyServiceOptions extends BaseServiceOptions {
   /**
    * Request timeout in milliseconds. Defaults to 30 seconds, or to {@link MAX_BROWSE_DURATION_MS}
@@ -81,8 +96,6 @@ export class InstallationProxyService extends BaseService {
   private readonly waiting: PromiseWithResolvers<void>[] = [];
   /** Number of close() calls. A call compares it to tell that close() came after it was made. */
   private closeCount = 0;
-  /** Tells the calls made from a progress callback of this instance apart from all others */
-  private readonly progressScope = new AsyncLocalStorage<{running: boolean; closeCount: number}>();
 
   /**
    * @param udid Device UDID
@@ -276,7 +289,8 @@ export class InstallationProxyService extends BaseService {
   }
 
   /**
-   * Check if an app is installed on the device
+   * Check if an app is installed on the device. A lookup that fails is reported as an app that is
+   * not installed, unless close() came during the call. Then the call is rejected.
    * @param bundleIdentifier Bundle ID of the app to check
    * @returns Object with installation status and version info if installed
    */
@@ -287,6 +301,7 @@ export class InstallationProxyService extends BaseService {
   }> {
     // Must not be reported as an app that is not installed
     this.assertOutsideProgressCallback();
+    const closeCount = this.closeCount;
     try {
       const installedApps = await this.lookup([bundleIdentifier]);
       const appInfo = installedApps[bundleIdentifier];
@@ -303,6 +318,10 @@ export class InstallationProxyService extends BaseService {
         appInfo,
       };
     } catch (error) {
+      if (closeCount !== this.closeCount) {
+        // close() came during this call, so the failure says nothing about the app
+        throw error;
+      }
       log.error(`Error checking if app is installed: ${formatError(error)}`);
       // If lookup fails, assume app is not installed
       return {isInstalled: false};
@@ -393,18 +412,22 @@ export class InstallationProxyService extends BaseService {
    * running after it returned may queue, and so may calls made after close().
    */
   private assertOutsideProgressCallback(): void {
-    const scope = this.progressScope.getStore();
-    if (scope?.running && scope.closeCount === this.closeCount) {
+    const scopes = progressScopes.getStore() ?? [];
+    if (scopes.some((scope) => scope.service === this && scope.closeCount === this.closeCount)) {
       throw new Error(CALLED_FROM_PROGRESS_CALLBACK);
     }
   }
 
   private async reportProgress(progressCallback: ProgressCallback, percent: number, status: string): Promise<void> {
-    const scope = {running: true, closeCount: this.closeCount};
+    const scope: ProgressScope = {service: this, closeCount: this.closeCount};
+    // The callback may itself run in a callback of another instance. Scopes that are over are left out.
+    const outerScopes = (progressScopes.getStore() ?? []).filter(({service}) => service);
     try {
-      await this.progressScope.run(scope, async () => await progressCallback(percent, status));
+      await progressScopes.run([...outerScopes, scope], async () => await progressCallback(percent, status));
     } finally {
-      scope.running = false;
+      // Marks the scope as over. Work that the callback left running still holds it, and that must
+      // not keep the instance alive.
+      scope.service = null;
     }
   }
 

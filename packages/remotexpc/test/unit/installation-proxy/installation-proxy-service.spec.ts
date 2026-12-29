@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {AsyncLocalStorage} from 'node:async_hooks';
 import {once} from 'node:events';
 import net, {type AddressInfo, type Socket} from 'node:net';
 import {describe, it} from 'node:test';
@@ -500,6 +501,82 @@ describe('InstallationProxyService', function () {
       }, completeInstall);
     });
 
+    it('rejects a call on each instance whose callback is still running', async function () {
+      await withService(async (service, daemon) => {
+        const other = new TestInstallationProxyService(daemon.port);
+        const rejected: Promise<void>[] = [];
+        const expectRejected = (call: Promise<unknown>) =>
+          rejected.push(assert.rejects(call, CALLED_FROM_PROGRESS_CALLBACK));
+        try {
+          await service.install('/PublicStaging/app.ipa', {}, async () => {
+            await other.install('/PublicStaging/app.ipa', {}, () => {
+              // Both installs wait for this callback
+              expectRejected(service.lookup([USER_APP]));
+              expectRejected(other.lookup([USER_APP]));
+            });
+            // Only the first install still waits
+            expectRejected(service.lookup([USER_APP]));
+            assert.deepEqual(Object.keys(await other.lookup([USER_APP])), [USER_APP]);
+          });
+          await Promise.all(rejected);
+
+          assert.equal(rejected.length, 3);
+          assert.deepEqual(Object.keys(await service.lookup([USER_APP])), [USER_APP]);
+        } finally {
+          other.close();
+        }
+      }, completeInstall);
+    });
+
+    it('queues a call that is made after the callback of another instance returned', async function () {
+      await withService(async (service, daemon) => {
+        const other = new TestInstallationProxyService(daemon.port);
+        const otherIsOver = Promise.withResolvers<void>();
+        const bothAreOver = Promise.withResolvers<void>();
+        const later: Promise<object>[] = [];
+        const rejected: Promise<void>[] = [];
+        try {
+          await service.install('/PublicStaging/app.ipa', {}, async () => {
+            await other.install('/PublicStaging/app.ipa', {}, () => {
+              // Both run in the context of this callback, but only after it returned
+              later.push(
+                otherIsOver.promise.then(async () => {
+                  rejected.push(assert.rejects(service.lookup([USER_APP]), CALLED_FROM_PROGRESS_CALLBACK));
+                  return await other.lookup([USER_APP]);
+                }),
+                bothAreOver.promise.then(async () => await service.lookup([SYSTEM_APP])),
+              );
+            });
+            otherIsOver.resolve();
+            assert.deepEqual(Object.keys(await later[0]), [USER_APP]);
+          });
+          bothAreOver.resolve();
+
+          assert.deepEqual(Object.keys(await later[1]), [SYSTEM_APP]);
+          await Promise.all(rejected);
+          assert.equal(rejected.length, 1);
+        } finally {
+          other.close();
+        }
+      }, completeInstall);
+    });
+
+    it('uses one async context storage for all instances', async function (t) {
+      // Node 22 keeps every storage that was used registered for the rest of the process
+      const run = t.mock.method(AsyncLocalStorage.prototype, 'run');
+      await withService(async (service, daemon) => {
+        const other = new TestInstallationProxyService(daemon.port);
+        try {
+          await service.install('/PublicStaging/app.ipa', {}, () => {});
+          await other.install('/PublicStaging/app.ipa', {}, () => {});
+        } finally {
+          other.close();
+        }
+      }, completeInstall);
+
+      assert.equal(new Set(run.mock.calls.map((call) => call.this)).size, 1);
+    });
+
     it('allows a call after the callback closed the service', async function () {
       await withService(async (service) => {
         let apps: object = {};
@@ -511,6 +588,22 @@ describe('InstallationProxyService', function () {
 
         assert.deepEqual(Object.keys(apps), [USER_APP]);
         assert.equal(service.connects, 2);
+      }, completeInstall);
+    });
+
+    it('rejects a call from the callback of an install that was made after close()', async function () {
+      await withService(async (service) => {
+        const rejected: Promise<void>[] = [];
+        await service.install('/PublicStaging/app.ipa', {}, async () => {
+          service.close();
+          // The outer callback no longer counts for the service, but this one does
+          await service.install('/PublicStaging/app.ipa', {}, () => {
+            rejected.push(assert.rejects(service.lookup([USER_APP]), CALLED_FROM_PROGRESS_CALLBACK));
+          });
+        });
+        await Promise.all(rejected);
+
+        assert.equal(rejected.length, 1);
       }, completeInstall);
     });
   });
@@ -552,6 +645,44 @@ describe('InstallationProxyService', function () {
         assert.deepEqual(Object.keys(await service.lookup([SYSTEM_APP])), [SYSTEM_APP]);
         assert.equal(service.connects, 2);
       }, held.reply);
+    });
+  });
+
+  describe('isAppInstalled', function () {
+    it('is rejected when close() comes while the connection is being opened', async function () {
+      await withService(async (service, daemon) => {
+        const connecting = assert.rejects(service.isAppInstalled(USER_APP), CLOSED_BEFORE_SENDING);
+        service.close();
+        await connecting;
+
+        assert.equal(daemon.requests.length, 0);
+      });
+    });
+
+    it('is rejected when close() comes while it runs or waits for its turn', async function () {
+      const held = holdFirstReply(lookupReply);
+      await withService(async (service, daemon) => {
+        const running = assert.rejects(service.isAppInstalled(USER_APP), CONNECTION_CLOSED);
+        await held.received;
+        const waiting = assert.rejects(service.isAppInstalled(SYSTEM_APP), CLOSED_BEFORE_SENDING);
+        service.close();
+        await Promise.all([running, waiting]);
+        held.release();
+
+        assert.equal(daemon.requests.length, 1);
+        assert.equal((await service.isAppInstalled(SYSTEM_APP)).isInstalled, true);
+      }, held.reply);
+    });
+
+    it('reports an app as not installed when the lookup fails after an earlier close()', async function () {
+      await withService(
+        async (service) => {
+          service.close();
+
+          assert.deepEqual(await service.isAppInstalled(USER_APP), {isInstalled: false});
+        },
+        () => ({Error: 'LookupFailed'}),
+      );
     });
   });
 
