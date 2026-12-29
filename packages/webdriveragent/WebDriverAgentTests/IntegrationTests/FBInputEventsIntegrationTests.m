@@ -49,6 +49,32 @@
   XCTAssertEqualObjects(self.report[@"eventCount"], @0);
 }
 
+- (void)testRightwardDragStaysOnRecorder
+{
+  [self launchApplication];
+  XCUIElementQuery *buttons = self.testedApplication.buttons;
+  [buttons[@"input-events"] tap];
+  XCUIElement *pad = buttons[@"input_pad"];
+  NSArray *actions = @[@{
+    @"type": @"pointer", @"id": @"finger", @"parameters": @{@"pointerType": @"touch"},
+    @"actions": @[
+      @{@"type": @"pointerMove", @"duration": @0, @"origin": pad, @"x": @(-100), @"y": @0},
+      @{@"type": @"pointerDown"},
+      @{@"type": @"pointerMove", @"duration": @400, @"origin": pad, @"x": @120, @"y": @0},
+      @{@"type": @"pointerUp"},
+    ],
+  }];
+  NSError *error = nil;
+  XCTAssertTrue([self.testedApplication fb_performW3CActions:actions elementCache:nil error:&error], @"%@", error);
+  [buttons[@"input_read"] tap];
+  NSArray *events = self.report[@"events"];
+  XCTAssertEqualObjects(events.firstObject[@"action"], @"ACTION_DOWN");
+  XCTAssertEqualObjects(events.lastObject[@"action"], @"ACTION_UP");
+  CGFloat start = [events.firstObject[@"pointers"][0][@"x"] doubleValue];
+  CGFloat end = [events.lastObject[@"pointers"][0][@"x"] doubleValue];
+  XCTAssertGreaterThan(end - start, 180);
+}
+
 - (void)testPadAndHoldCallbacks
 {
   [self launchApplication];

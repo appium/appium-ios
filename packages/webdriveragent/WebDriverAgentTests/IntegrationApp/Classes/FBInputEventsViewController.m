@@ -6,7 +6,6 @@
 @property (nonatomic) NSMutableArray<UITouch *> *active;
 @property (nonatomic) NSMutableArray<NSDictionary *> *events;
 @property (nonatomic) NSMutableArray<NSNumber *> *pointerIds;
-@property (nonatomic) NSUInteger nextId;
 @property (nonatomic) NSUInteger count;
 @property (nonatomic) long long downTime;
 @property (nonatomic) long long duration;
@@ -73,10 +72,11 @@
 {
   for (UITouch *touch in touches) {
     NSUInteger index = self.active.count;
-    if (!index) {
-      self.nextId = 0;
+    NSUInteger pointerId = 0;
+    while ([self.pointerIds containsObject:@(pointerId)]) {
+      pointerId++;
     }
-    [self.pointerIds addObject:@(self.nextId++)];
+    [self.pointerIds addObject:@(pointerId)];
     [self.active addObject:touch];
     [self record:index ? @"ACTION_POINTER_DOWN" : @"ACTION_DOWN" index:index event:event];
   }
@@ -150,6 +150,7 @@
   UIButton *_scroll;
   UIButton *_busy;
   NSTimer *_clock;
+  __weak UIGestureRecognizer *_disabledContentPop;
   UILabel *_summary;
   UILabel *_history;
   NSUInteger _delay;
@@ -320,21 +321,36 @@
     return;
   }
   __weak UIButton *pad = _pad;
-  _clock = [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer) {
+  _clock = [NSTimer timerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer) {
     NSString *time = [NSString stringWithFormat:@"%.0f", NSProcessInfo.processInfo.systemUptime * 1000];
-    [pad setTitle:time forState:UIControlStateNormal];
+    [UIView performWithoutAnimation:^{
+      [pad setTitle:time forState:UIControlStateNormal];
+    }];
   }];
+  [NSRunLoop.mainRunLoop addTimer:_clock forMode:NSRunLoopCommonModes];
 }
 
 - (void)viewWillAppear:(BOOL)animated
 {
   [super viewWillAppear:animated];
+#if !TARGET_OS_TV && __IPHONE_OS_VERSION_MAX_ALLOWED >= 260000
+  if (@available(iOS 26.0, *)) {
+    // Keep rightward drags on the pad from navigating back.
+    UIGestureRecognizer *pop = self.navigationController.interactiveContentPopGestureRecognizer;
+    if (pop.enabled) {
+      _disabledContentPop = pop;
+      pop.enabled = NO;
+    }
+  }
+#endif
   [self updateClock];
 }
 
 - (void)viewWillDisappear:(BOOL)animated
 {
   [super viewWillDisappear:animated];
+  _disabledContentPop.enabled = YES;
+  _disabledContentPop = nil;
   [_clock invalidate];
 }
 

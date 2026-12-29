@@ -21,7 +21,8 @@ remaining touches and `lastDurationMs` measures the last completed gesture.
 ## UIKit conventions
 
 - Coordinates are window points. Times are milliseconds since system startup.
-- Each touch gets a gesture-local ID. Simultaneous beginnings and endings
+- Each new touch takes the lowest free ID, starting at zero. IDs stay stable
+  until lift and can then be reused. Simultaneous beginnings and endings
   produce separate DOWN/UP entries with the same timestamp. Ordering within
   a UIKit touch set is unspecified. Use `actionIndex` to identify the changed
   pointer. MOVE reports all active pointers once per move callback.
@@ -35,6 +36,7 @@ Tap `input_shift` to move `input_target` between the left and right edges.
 Drag `input_scroll` inside `input_viewport` to compare a scroll with a click.
 On compact screens, drag outside the pad to scroll the outer controls.
 Reset restores both scroll positions and the target position. It preserves
-`input_busy` (a 100 ms clock on the pad) and `input_load` (a 0, 120 or
+`input_busy` (a 100 ms clock on the pad that updates
+without animation, including during scrolling) and `input_load` (a 0, 120 or
 350 ms main-thread delay in the Check callback). Opening a new screen
 starts a fresh session.
