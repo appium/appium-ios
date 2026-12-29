@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.15](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.14...appium-ios-remotexpc@6.2.15) (2026-12-29)
+
+### Bug Fixes
+
+* **remotexpc:** report a lost syslog connection ([#367](https://github.com/appium/appium-ios/issues/367)) ([f7761ba](https://github.com/appium/appium-ios/commit/f7761baf79d86efc4ce4a80e1d8b7561082cb701))
+
+
 ## [6.2.14](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.13...appium-ios-remotexpc@6.2.14) (2026-12-27)
 
 ### Miscellaneous Chores
