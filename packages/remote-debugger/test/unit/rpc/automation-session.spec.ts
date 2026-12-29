@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {EventEmitter} from 'node:events';
+import {EventEmitter, getEventListeners} from 'node:events';
 import {describe, it, beforeEach} from 'node:test';
 
 import {errors} from '@appium/base-driver';
@@ -14,6 +14,11 @@ const FAKE_LOG: any = {debug: () => {}, info: () => {}, warn: () => {}, error: (
 
 class FakeRpcClient extends EventEmitter {
   send = sinon.stub();
+  connection = new AbortController();
+
+  get connectionSignal(): AbortSignal {
+    return this.connection.signal;
+  }
 }
 
 describe('AutomationSession', function () {
@@ -70,6 +75,7 @@ describe('AutomationSession', function () {
       await automationSession.ensureStarted(APP_ID_KEY, 1000);
       assert.strictEqual(automationSession.isStarted, true);
       assert.strictEqual(rpcClient.listenerCount('_rpc_forwardGetListing:'), 0);
+      assert.strictEqual(getEventListeners(rpcClient.connectionSignal, 'abort').length, 0);
 
       const commands = rpcClient.send.getCalls().map((call) => call.args[0]);
       assert.deepStrictEqual(commands, [
@@ -95,7 +101,26 @@ describe('AutomationSession', function () {
     it('should time out if the automation target never appears in a listing', async function () {
       rpcClient.send.callsFake(async () => undefined);
       await assert.rejects(automationSession.ensureStarted(APP_ID_KEY, 50), /Timed out.*automation target/);
+      assert.strictEqual(rpcClient.send.callCount, 2);
+      for (const {args} of rpcClient.send.getCalls()) {
+        assert.ok(args[3] instanceof AbortSignal);
+        assert.ok(args[3].aborted);
+      }
+      assert.strictEqual(getEventListeners(rpcClient.connectionSignal, 'abort').length, 0);
       assert.strictEqual(rpcClient.listenerCount('_rpc_forwardGetListing:'), 0);
+    });
+
+    it('should propagate a disconnect after both sends have finished', async function () {
+      const failure = new Error('Web Inspector disconnected');
+      rpcClient.send.callsFake(async () => undefined);
+      const started = automationSession.ensureStarted(APP_ID_KEY, 1000);
+      setImmediate(() => rpcClient.connection.abort(failure));
+
+      await assert.rejects(started, (err) => err === failure);
+      assert.strictEqual(rpcClient.send.callCount, 2);
+      assert.strictEqual(rpcClient.listenerCount('_rpc_forwardGetListing:'), 0);
+      assert.strictEqual(getEventListeners(rpcClient.connectionSignal, 'abort').length, 0);
+      assert.strictEqual(automationSession.isStarted, false);
     });
 
     it('should not request a listing after the session request times out', async function () {
@@ -106,6 +131,7 @@ describe('AutomationSession', function () {
       request.resolve();
       await request.promise;
       assert.strictEqual(rpcClient.send.callCount, 1);
+      assert.ok(rpcClient.send.firstCall.args[3].aborted);
       assert.strictEqual(rpcClient.listenerCount('_rpc_forwardGetListing:'), 0);
     });
 

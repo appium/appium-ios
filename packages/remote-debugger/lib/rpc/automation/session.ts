@@ -459,7 +459,10 @@ export class AutomationSession {
     };
 
     // The listing can arrive during the send, and a failed send may never produce one.
+    const connection = this.rpcClient.connectionSignal;
+    connection.throwIfAborted();
     const controller = new AbortController();
+    connection.addEventListener('abort', () => listing.reject(connection.reason), {signal: controller.signal});
     this.rpcClient.on(LISTING_EVENT, onListing);
     try {
       const [entry] = await withTimeout(

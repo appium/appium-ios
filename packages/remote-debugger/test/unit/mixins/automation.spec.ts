@@ -21,6 +21,7 @@ const SAFARI_INFO: AppInfo = {
 class FakeRpcClient extends EventEmitter {
   send = sinon.stub();
   isConnected = true;
+  connectionSignal = new AbortController().signal;
 }
 
 describe('automation', function () {
