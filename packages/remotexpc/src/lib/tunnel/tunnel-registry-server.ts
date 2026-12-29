@@ -20,8 +20,10 @@ const RESERVED_TUNNEL_UDID_SEGMENTS = new Set(['metadata']);
 export interface TunnelRegistryServerOptions {
   readiness?: TunnelReadinessCoordinator;
   /**
-   * Re-run RSD discover-and-close for `udid` and return the updated registry entry.
-   * Wired by tunnel-creation; required for POST refresh-services.
+   * Discover the RSD catalog and return an updated entry. Required for POST refresh-services.
+   * The server publishes the result only if the original entry and endpoint are still
+   * current. When refreshes overlap, the first successful write wins. If the entry
+   * changed during discovery, the server returns the current ready entry or 404.
    */
   refreshServices?: (udid: string, entry: TunnelRegistryEntry) => Promise<TunnelRegistryEntry>;
 }
@@ -285,8 +287,16 @@ export class TunnelRegistryServer {
         return;
       }
 
+      const {address, rsdPort} = entry;
       const updated = await this.refreshServices(udid, entry);
-      this.upsertReadyEntry(udid, updated);
+      const current = this.tunnels[udid];
+      if (current === entry && current.address === address && current.rsdPort === rsdPort) {
+        this.upsertReadyEntry(udid, updated);
+      } else if (!current || !isTunnelEntryReady(current)) {
+        sendJSON(res, 404, {error: `Tunnel not found for UDID: ${udid}`});
+        return;
+      }
+
       sendJSON(res, 200, this.tunnels[udid]);
     } catch (error) {
       log.error(`Error refreshing services for ${udid}: ${formatError(error)}`);

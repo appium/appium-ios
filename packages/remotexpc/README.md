@@ -149,14 +149,14 @@ const { socket, cert, key, deviceCert } = await startCoreDeviceProxyTcp(
 const tunnel = await TunnelManager.getTunnel(socket, { cert, key, deviceCert });
 console.log(`Tunnel created at ${tunnel.Address} with RSD port ${tunnel.RsdPort}`);
 
-// Discover RSD services (concurrent calls for the same device are coalesced;
-// the RSD connection is closed before the promise resolves)
 if (!tunnel.RsdPort) {
   throw new Error('Tunnel did not report an RSD port');
 }
-const services = await discoverServices(udid, tunnel.Address, tunnel.RsdPort);
+const services = await discoverServices(udid, tunnel.Address, tunnel.RsdPort, tunnel);
 console.log(services);
 ```
+
+`discoverServices` closes the RSD connection before resolving. By default, concurrent calls with the same UDID, address and RSD port share a lookup. Pass the same tunnel object as the fourth argument to share a lookup only within that connection. A new tunnel object starts a separate lookup even if the endpoint is reused.
 
 ### iPhone / iPad over WiFi (usbmuxd “network” devices)
 

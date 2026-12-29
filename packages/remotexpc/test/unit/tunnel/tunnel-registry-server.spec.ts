@@ -148,40 +148,106 @@ describe('TunnelRegistryServer', function () {
   });
 
   describe('POST /remotexpc/tunnels/:udid/refresh-services', function () {
-    it('should refresh and return the updated catalog', async function () {
-      const refreshPort = testPort + 2;
-      const refreshRegistry = {
-        tunnels: {
-          'refresh-udid': {
-            ...testRegistry.tunnels['test-udid-123'],
-            udid: 'refresh-udid',
-          },
-        },
-        metadata: testRegistry.metadata,
-      };
+    const refreshPort = testPort + 2;
+    const udid = 'refresh-udid';
+    const url = `http://127.0.0.1:${refreshPort}/remotexpc/tunnels/${udid}`;
+    const entry = {...testRegistry.tunnels['test-udid-123'], udid, address: 'fd00::1'};
+    const firstCatalog = {'com.apple.dvt.shim.remote': {port: '1111'}};
+    const secondCatalog = {'com.apple.dvt.shim.remote': {port: '2222'}};
+    const headers = {Connection: 'close'};
+    const refresh = () => fetch(`${url}/refresh-services`, {method: 'POST', headers});
 
-      const refreshServices = async (udid: string, entry: TunnelRegistryEntry) => ({
-        ...entry,
-        services: {
-          'com.apple.dvt.shim.remote': {port: '62078'},
+    async function put(entry: TunnelRegistryEntry) {
+      const response = await fetch(url, {method: 'PUT', headers, body: JSON.stringify(entry)});
+      assert.strictEqual(response.status, 200);
+    }
+
+    /** Hold the first lookup until the change completes, then compare the POST response with a fresh GET. */
+    async function refreshDuring(change?: (server: TunnelRegistryServer) => void | Promise<void>) {
+      const started = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const registry = {tunnels: {[udid]: structuredClone(entry)}, metadata: testRegistry.metadata};
+      let first = true;
+      const refreshServer = await startTunnelRegistryServer(registry, refreshPort, {
+        refreshServices: async (_udid, current) => {
+          if (!first) {
+            return {...current, services: secondCatalog};
+          }
+          first = false;
+          started.resolve();
+          await release.promise;
+          return {...current, services: firstCatalog, catalogUpdatedAt: Date.now()};
         },
-        catalogUpdatedAt: Date.now(),
       });
 
-      const refreshServer = await startTunnelRegistryServer(refreshRegistry, refreshPort, {refreshServices});
-
+      const pending = refresh();
       try {
-        const response = await fetch(
-          `http://127.0.0.1:${refreshPort}/remotexpc/tunnels/refresh-udid/refresh-services`,
-          {method: 'POST'},
-        );
-        const data = (await response.json()) as TunnelRegistryEntry;
-
-        assert.strictEqual(response.status, 200);
-        assert.strictEqual(data.services['com.apple.dvt.shim.remote']?.port, '62078');
+        const earlyResponse = await Promise.race([started.promise, pending]);
+        assert.strictEqual(earlyResponse, undefined, 'Refresh returned before discovery');
+        await change?.(refreshServer);
+        release.resolve();
+        const response = await pending;
+        const stored = await fetch(url, {headers});
+        assert.strictEqual(stored.status, response.status);
+        const data = await response.json();
+        assert.deepStrictEqual(await stored.json(), data);
+        return {status: response.status, data};
       } finally {
+        release.resolve();
         await refreshServer.stop();
       }
+    }
+
+    it('should refresh and return the updated catalog', async function () {
+      const {status, data} = await refreshDuring();
+      assert.strictEqual(status, 200);
+      assert.deepStrictEqual((data as TunnelRegistryEntry).services, firstCatalog);
+    });
+
+    it('does not restore a tunnel removed during discovery', async function () {
+      const {status} = await refreshDuring((server) => server.removeTunnelEntry(udid));
+      assert.strictEqual(status, 404);
+    });
+
+    it('does not mark a pending replacement ready', async function () {
+      const {status} = await refreshDuring(() => put({...entry, address: 'fd00::2', services: {}}));
+      assert.strictEqual(status, 404);
+    });
+
+    for (const [operation, address, rsdPort] of [
+      ['reconnect', 'fd00::2', entry.rsdPort],
+      ['reconnect', entry.address, entry.rsdPort],
+      ['PUT', entry.address, entry.rsdPort + 1],
+      ['in-place update', 'fd00::2', entry.rsdPort],
+      ['in-place update', entry.address, entry.rsdPort + 1],
+    ] as const) {
+      it(`preserves [${address}]:${rsdPort} after ${operation} during discovery`, async function () {
+        const replacement = {...entry, address, rsdPort, services: secondCatalog};
+        const {status, data} = await refreshDuring(async (server) => {
+          if (operation === 'PUT') {
+            await put(replacement);
+          } else if (operation === 'in-place update') {
+            Object.assign(server.getRegistry().tunnels[udid], replacement);
+          } else {
+            server.removeTunnelEntry(udid);
+            server.upsertReadyEntry(udid, replacement);
+          }
+        });
+
+        assert.strictEqual(status, 200);
+        assert.partialDeepStrictEqual(data, {address, rsdPort, services: secondCatalog});
+      });
+    }
+
+    it('returns the same catalog to both callers when the second refresh finishes first', async function () {
+      const {status, data} = await refreshDuring(async () => {
+        const second = await refresh();
+        assert.strictEqual(second.status, 200);
+        assert.deepStrictEqual(((await second.json()) as TunnelRegistryEntry).services, secondCatalog);
+      });
+
+      assert.strictEqual(status, 200);
+      assert.deepStrictEqual((data as TunnelRegistryEntry).services, secondCatalog);
     });
   });
 
