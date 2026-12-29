@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.7.4](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.7.3...appium-webdriveragent@17.7.4) (2026-12-29)
+
+### Bug Fixes
+
+* **webdriveragent:** start the first touch at pointerDown ([#360](https://github.com/appium/appium-ios/issues/360)) ([f0f4f42](https://github.com/appium/appium-ios/commit/f0f4f423c47915955c6c75e00ab40b84feb15c9a))
+
+
 ## [17.7.3](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.7.2...appium-webdriveragent@17.7.3) (2026-12-27)
 
 ### Bug Fixes
