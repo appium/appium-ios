@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.8.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.7.4...appium-webdriveragent@17.8.0) (2026-12-29)
+
+### Features
+
+* **wda:** add touch recording and gesture timing to IntegrationApp ([#380](https://github.com/appium/appium-ios/issues/380)) ([7efa51d](https://github.com/appium/appium-ios/commit/7efa51d10b92d2c230260df2a2d6ddf36dd95c42))
+
+
 ## [17.7.4](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.7.3...appium-webdriveragent@17.7.4) (2026-12-29)
 
 ### Bug Fixes
