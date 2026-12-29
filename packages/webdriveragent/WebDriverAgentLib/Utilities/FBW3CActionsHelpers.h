@@ -10,6 +10,11 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/*! Validation failures which the actions endpoint reports as invalid argument. */
+FOUNDATION_EXPORT NSErrorDomain const FBW3CInvalidArgumentDomain;
+/*! Set the validation error for an invalid action argument. */
+void FBInvalidActionArgument(NSString *message, NSError **_Nullable error);
+
 /**
  * Extracts value property for a key action
  *
@@ -27,7 +32,7 @@ NSString *_Nullable FBRequireValue(NSDictionary<NSString *, id> *actionItem, NSE
  * @param error Contains the acttual error in case of failure
  * @returns Either the extracted value or nil in case of failure
  */
-NSNumber *_Nullable FBOptDuration(NSDictionary<NSString *, id> *actionItem, NSNumber *_Nullable defaultValue, NSError **error);
+NSNumber *_Nullable FBOptDuration(NSDictionary<NSString *, id> *actionItem, NSNumber *_Nullable defaultValue, NSError **_Nullable error);
 
 /**
  * Maps W3C meta modifier to XCUITest compatible-one

@@ -34,6 +34,9 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
 
 @interface FBW3CActionsSynthesizer : FBBaseActionsSynthesizer
 
+/*! Total duration in seconds of the last synthesized tick sequence, including trailing pauses. */
+@property (readonly, nonatomic) NSTimeInterval duration;
+
 /*! YES if the actions are a single key source with modifiers or special keys, which plain text cannot express */
 @property (readonly, nonatomic) BOOL requiresKeyRecords;
 

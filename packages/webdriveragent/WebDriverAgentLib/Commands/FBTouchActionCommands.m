@@ -11,6 +11,7 @@
 #import "FBRoute.h"
 #import "FBRouteRequest.h"
 #import "FBSession.h"
+#import "FBW3CActionsHelpers.h"
 #import "XCUIApplication+FBTouchAction.h"
 
 @implementation FBTouchActionCommands
@@ -31,8 +32,14 @@
 {
   XCUIApplication *application = request.session.activeApplication;
   NSArray *actions = (NSArray *)request.arguments[@"actions"];
+  if (![actions isKindOfClass:NSArray.class]) {
+    return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:@"Actions must be an array" traceback:nil]);
+  }
   NSError *error;
   if (![application fb_performW3CActions:actions elementCache:request.session.elementCache error:&error]) {
+    if ([error.domain isEqualToString:FBW3CInvalidArgumentDomain]) {
+      return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:error.localizedDescription traceback:nil]);
+    }
     return FBResponseWithUnknownError(error);
   }
   return FBResponseWithOK();

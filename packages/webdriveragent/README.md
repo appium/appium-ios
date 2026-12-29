@@ -35,6 +35,25 @@ It leaves the WDA process and session state intact. Repeated calls are safe.
 The next `launch()` creates fresh connection pools. `quit()` already releases
 the proxies as part of shutdown.
 
+## W3C actions on iOS
+
+When `GET /status` reports `supportsW3CActionTicks: true`, preserve zero-duration
+pauses in `POST /session/:sessionId/actions`. Actions at the same index share a
+[tick](https://www.w3.org/TR/webdriver2/#dispatching-actions). The longest pause
+or pointer move determines when the next tick starts. A `none` source can
+supply pauses without creating a touch.
+
+For example, if one finger pauses for 50 ms and another pauses for 400 ms in
+the same tick, both wait 400 ms before their next action. A `pointerMove`
+without a duration uses the full tick. An explicit `duration: 0` requests an
+immediate move. XCTest can round event times.
+
+Use non-negative safe integers in milliseconds for pause and move durations.
+Pause-only sequences and waits after the last event are limited to 300 seconds.
+Pointer down, move and up accept numeric `pressure` from 0 through 1. For
+compatibility, `null` pressure is treated as omitted. Validation does not
+enable pressure interaction on devices that lack it.
+
 ## Multiple displays
 
 See [Multiple displays](docs/multiple-displays.md) for display selection, capture,

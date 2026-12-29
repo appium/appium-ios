@@ -12,6 +12,15 @@
 #import "XCUIElement.h"
 #import "FBLogger.h"
 
+NSErrorDomain const FBW3CInvalidArgumentDomain = @"com.appium.WebDriverAgent.invalidActionArgument";
+
+void FBInvalidActionArgument(NSString *message, NSError **error)
+{
+  if (error) {
+    *error = [NSError errorWithDomain:FBW3CInvalidArgumentDomain code:1 userInfo:@{NSLocalizedDescriptionKey: message}];
+  }
+}
+
 static NSString *const FB_ACTION_ITEM_KEY_VALUE = @"value";
 static NSString *const FB_ACTION_ITEM_KEY_DURATION = @"duration";
 
@@ -42,11 +51,12 @@ NSNumber *_Nullable FBOptDuration(NSDictionary<NSString *, id> *actionItem, NSNu
     }
     return defaultValue;
   }
-  if ([durationObj doubleValue] < 0.0) {
-    NSString *description = [NSString stringWithFormat:@"Duration must be a valid positive number for '%@' action item", actionItem];
-    if (error) {
-      *error = [[FBErrorBuilder.builder withDescription:description] build];
-    }
+  // JSON booleans bridge to NSNumber as well. WebDriver durations are safe integers in ms.
+  if (![durationObj isKindOfClass:NSNumber.class]
+      || CFGetTypeID((__bridge CFTypeRef)durationObj) == CFBooleanGetTypeID()
+      || !isfinite(durationObj.doubleValue) || durationObj.doubleValue < 0
+      || durationObj.doubleValue > 9007199254740991.0 || floor(durationObj.doubleValue) < durationObj.doubleValue) {
+    FBInvalidActionArgument(@"Duration must be a non-negative safe integer in milliseconds", error);
     return nil;
   }
   return durationObj;
