@@ -73,6 +73,8 @@ export class BaseService {
       return connection;
     } catch (error) {
       connection.close();
+      // close() only ends the socket. A greeting that arrives after that would keep it open for good.
+      connection.getSocket().destroy();
       throw error;
     }
   }

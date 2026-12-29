@@ -1,3 +1,5 @@
+import {AsyncLocalStorage} from 'node:async_hooks';
+
 import {formatError} from '../../../lib/format-error.js';
 import {getLogger} from '../../../lib/logger.js';
 import type {PlistDictionary} from '../../../lib/types.js';
@@ -21,6 +23,10 @@ const log = getLogger('InstallationProxyService');
 const DEFAULT_TIMEOUT_MS = 30000;
 
 const CLOSED_BEFORE_SENDING = 'The installation proxy service was closed before the request was sent';
+
+const CALLED_FROM_PROGRESS_CALLBACK =
+  'A progress callback cannot make another call on the same installation proxy service. ' +
+  'Make the call after the current operation is over, or use another service instance';
 
 export interface InstallationProxyServiceOptions extends BaseServiceOptions {
   /**
@@ -61,8 +67,8 @@ export const MAX_INSTALL_DURATION_MS = 10 * 60 * 1000; // 10 minutes
  * InstallationProxyService provides an API to manage app installation and queries.
  *
  * All calls share one connection and run one at a time, in the order they were made. The timeout of
- * a call starts when its request is sent. A progress callback must not wait for another call on the
- * same instance, as that call only starts after the current one.
+ * a call starts when its request is sent. A call made from a progress callback of the same instance is
+ * rejected, as it could only start after the operation that waits for the callback.
  */
 export class InstallationProxyService extends BaseService {
   static readonly RSD_SERVICE_NAME = 'com.apple.mobile.installation_proxy.shim.remote';
@@ -75,6 +81,8 @@ export class InstallationProxyService extends BaseService {
   private readonly waiting: PromiseWithResolvers<void>[] = [];
   /** Number of close() calls. A call compares it to tell that close() came after it was made. */
   private closeCount = 0;
+  /** Tells the calls made from a progress callback of this instance apart from all others */
+  private readonly progressScope = new AsyncLocalStorage<{running: boolean; closeCount: number}>();
 
   /**
    * @param udid Device UDID
@@ -277,6 +285,8 @@ export class InstallationProxyService extends BaseService {
     version?: string;
     appInfo?: AppInfo;
   }> {
+    // Must not be reported as an app that is not installed
+    this.assertOutsideProgressCallback();
     try {
       const installedApps = await this.lookup([bundleIdentifier]);
       const appInfo = installedApps[bundleIdentifier];
@@ -345,6 +355,7 @@ export class InstallationProxyService extends BaseService {
    * The next exchange opens a new one.
    */
   private async withConnection<T>(exchange: (conn: ServiceConnection) => Promise<T>): Promise<T> {
+    this.assertOutsideProgressCallback();
     const closeCount = this.closeCount;
     if (this.busy) {
       const turn = Promise.withResolvers<void>();
@@ -374,6 +385,26 @@ export class InstallationProxyService extends BaseService {
           this.busy = false;
         }
       }
+    }
+  }
+
+  /**
+   * Rejects a call that would wait for the operation that waits for it. Work that a callback leaves
+   * running after it returned may queue, and so may calls made after close().
+   */
+  private assertOutsideProgressCallback(): void {
+    const scope = this.progressScope.getStore();
+    if (scope?.running && scope.closeCount === this.closeCount) {
+      throw new Error(CALLED_FROM_PROGRESS_CALLBACK);
+    }
+  }
+
+  private async reportProgress(progressCallback: ProgressCallback, percent: number, status: string): Promise<void> {
+    const scope = {running: true, closeCount: this.closeCount};
+    try {
+      await this.progressScope.run(scope, async () => await progressCallback(percent, status));
+    } finally {
+      scope.running = false;
     }
   }
 
@@ -419,8 +450,8 @@ export class InstallationProxyService extends BaseService {
         this.checkForError(response);
 
         // Report progress if available
-        if (response.PercentComplete !== undefined && response.Status) {
-          await progressCallback?.(response.PercentComplete, response.Status);
+        if (progressCallback && response.PercentComplete !== undefined && response.Status) {
+          await this.reportProgress(progressCallback, response.PercentComplete, response.Status);
         }
 
         if (response.Status === 'Complete') {

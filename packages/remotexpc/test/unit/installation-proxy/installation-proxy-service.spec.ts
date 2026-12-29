@@ -28,6 +28,7 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const TIMED_OUT = /Timed out waiting for plist response/;
 const CONNECTION_CLOSED = /Connection closed while waiting for plist response/;
 const CLOSED_BEFORE_SENDING = /The installation proxy service was closed before the request was sent/;
+const CALLED_FROM_PROGRESS_CALLBACK = /A progress callback cannot make another call on the same installation proxy/;
 
 /** What the fake device knows about its apps. */
 const INSTALLED_APPS: Record<string, PlistDictionary> = {
@@ -418,6 +419,99 @@ describe('InstallationProxyService', function () {
         (request) =>
           request.Command === 'Install' ? {PercentComplete: 100, Status: 'Complete'} : lookupReply(request),
       );
+    });
+  });
+
+  describe('calls made from a progress callback', function () {
+    const completeInstall: ShimReply = (request) =>
+      request.Command === 'Install' ? {PercentComplete: 100, Status: 'Complete'} : lookupReply(request);
+
+    for (const [name, call] of [
+      ['lookup', (service) => service.lookup([USER_APP])],
+      ['isAppInstalled', (service) => service.isAppInstalled(USER_APP)],
+      ['uninstall', (service) => service.uninstall(USER_APP)],
+    ] as [string, (service: InstallationProxyService) => Promise<unknown>][]) {
+      it(`fails an install that waits for ${name}`, async function () {
+        await withService(async (service, daemon) => {
+          const install = service.install('/PublicStaging/app.ipa', {timeoutMs: 200}, async () => {
+            await call(service);
+          });
+          const waiting = service.lookup([SYSTEM_APP]);
+          await assert.rejects(install, CALLED_FROM_PROGRESS_CALLBACK);
+
+          // A call made outside of the callback still gets its turn
+          assert.deepEqual(Object.keys(await waiting), [SYSTEM_APP]);
+          assert.deepEqual(
+            daemon.requests.map((request) => request.Command),
+            ['Install', 'Lookup'],
+          );
+        }, completeInstall);
+      });
+    }
+
+    it('lets the install go on when the callback handles the error', async function () {
+      await withService(async (service) => {
+        await service.install('/PublicStaging/app.ipa', {}, async () => {
+          await assert.rejects(service.lookup([USER_APP]), CALLED_FROM_PROGRESS_CALLBACK);
+        });
+
+        assert.deepEqual(Object.keys(await service.lookup([USER_APP])), [USER_APP]);
+        assert.equal(service.connects, 1);
+      }, completeInstall);
+    });
+
+    it('queues a call that is made after the callback returned', async function () {
+      await withService(
+        async (service, daemon) => {
+          let later: Promise<object> | undefined;
+          await service.install('/PublicStaging/app.ipa', {}, async () => {
+            if (later) {
+              // Keeps the install running until the lookup below was made
+              await delay(100);
+              assert.equal(daemon.requests.length, 1);
+              return;
+            }
+            later = delay(20).then(async () => await service.lookup([USER_APP]));
+          });
+
+          assert.deepEqual(Object.keys((await later) ?? {}), [USER_APP]);
+          assert.equal(service.connects, 1);
+        },
+        (request) =>
+          request.Command === 'Install'
+            ? [
+                {PercentComplete: 10, Status: 'CreatingStagingDirectory'},
+                {PercentComplete: 100, Status: 'Complete'},
+              ]
+            : lookupReply(request),
+      );
+    });
+
+    it('allows calls on another instance', async function () {
+      await withService(async (service, daemon) => {
+        const other = new TestInstallationProxyService(daemon.port);
+        try {
+          await service.install('/PublicStaging/app.ipa', {}, async () => {
+            assert.deepEqual(Object.keys(await other.lookup([USER_APP])), [USER_APP]);
+          });
+        } finally {
+          other.close();
+        }
+      }, completeInstall);
+    });
+
+    it('allows a call after the callback closed the service', async function () {
+      await withService(async (service) => {
+        let apps: object = {};
+        const install = service.install('/PublicStaging/app.ipa', {}, async () => {
+          service.close();
+          apps = await service.lookup([USER_APP]);
+        });
+        await install;
+
+        assert.deepEqual(Object.keys(apps), [USER_APP]);
+        assert.equal(service.connects, 2);
+      }, completeInstall);
     });
   });
 

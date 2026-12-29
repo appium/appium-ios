@@ -8,7 +8,8 @@ import {requireDeviceUdid} from './helpers/device.js';
 
 const log = getLogger('InstallationProxyService.test');
 
-describe('InstallationProxyService', {timeout: 60000}, function () {
+// Two lookups ask for the disk usage and can take 2 minutes each
+describe('InstallationProxyService', {timeout: 600000}, function () {
   let installationProxyService: InstallationProxyService;
   let udid: string;
 
@@ -168,11 +169,16 @@ describe('InstallationProxyService', {timeout: 60000}, function () {
     });
 
     it('should return the sizes of a user app and honor the lookup filters', async function (t) {
-      const userApps = await installationProxyService.getApps('User', true);
-      if (Object.keys(userApps).length === 0) {
+      // Does not depend on the filter under test
+      const installed = await installationProxyService.lookup();
+      const userBundleId = Object.keys(installed).find((id) => installed[id].ApplicationType === 'User');
+      if (!userBundleId) {
         t.skip('no user app is installed');
         return;
       }
+
+      const userApps = await installationProxyService.getApps('User', true);
+      assert.ok(userBundleId in userApps);
 
       // Not every app reports its sizes, so take one that does
       const sized = Object.entries(userApps).find(
