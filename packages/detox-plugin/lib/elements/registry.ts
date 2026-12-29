@@ -49,13 +49,14 @@ export class ElementRegistry {
     warn = () => {},
   }: ElementRegistryOptions = {}) {
     this.warn = warn;
-    this.maxMatcherChars = maxMatcherChars;
+    // One matcher cannot exceed the total; `lru-cache` throws if it may
+    this.maxMatcherChars = Math.min(maxMatcherChars, maxChars);
     this.maxElements = maxElements;
     this.maxChars = maxChars;
     this.entries = new LRUCache<string, Entry>({
       max: maxElements,
       maxSize: maxChars,
-      maxEntrySize: maxMatcherChars,
+      maxEntrySize: this.maxMatcherChars,
       sizeCalculation: ({key}) => key.length,
       // Keeps the reverse index in step with every removal: eviction, clear and overwrite
       dispose: ({key}) => this.ids.delete(key),

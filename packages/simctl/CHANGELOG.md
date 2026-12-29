@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [10.1.0](https://github.com/appium/appium-ios/compare/node-simctl@10.0.10...node-simctl@10.1.0) (2026-12-28)
+
+### Features
+
+* **simctl:** support stdin input in Simctl.exec and use it for pbcopy ([#373](https://github.com/appium/appium-ios/issues/373)) ([1913e5f](https://github.com/appium/appium-ios/commit/1913e5f9b275b42f4780155be33fa2d9301328b0))
+
+### Miscellaneous Chores
+
+* check package architecture with @appium/archward ([#296](https://github.com/appium/appium-ios/issues/296)) ([33ed6a6](https://github.com/appium/appium-ios/commit/33ed6a6ad16e69193b4feefa9c38fedb578cba82))
+
+
 ## [10.0.10](https://github.com/appium/appium-ios/compare/node-simctl@10.0.9...node-simctl@10.0.10) (2026-12-09)
 
 **Note:** Version bump only for package node-simctl

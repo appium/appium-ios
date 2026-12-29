@@ -147,6 +147,7 @@ export class Simctl {
    * @param opts - Execution options
    * @return Either the result of teen process's `exec` or
    * `SubProcess` instance depending of `opts.asynchronous` value.
+   * @throws {TypeError} If input is provided for asynchronous execution.
    * @throws {Error} If the simctl subcommand command returns non-zero return code.
    */
   async exec<T extends ExecOpts>(subcommand: string, opts?: T): Promise<ExecResult<T>> {
@@ -154,11 +155,15 @@ export class Simctl {
       args: initialArgs = [],
       env: initialEnv = {},
       asynchronous = false,
+      input,
       encoding,
       logErrors = true,
       architectures,
       timeout,
     } = opts ?? ({} as T);
+    if (asynchronous && input !== undefined) {
+      throw new TypeError('Cannot provide input for asynchronous execution. Write to the subprocess stdin instead.');
+    }
     // run a particular simctl command
     const args = ['simctl', ...(this.devicesSetPath ? ['--set', this.devicesSetPath] : []), subcommand, ...initialArgs];
     // Prefix all passed in environment variables with 'SIMCTL_CHILD_', simctl
@@ -176,6 +181,7 @@ export class Simctl {
       encoding,
     };
     if (!asynchronous) {
+      execOpts.input = input;
       execOpts.timeout = timeout || this.execTimeout;
     }
     const xcrun = await this.requireXcrun();
