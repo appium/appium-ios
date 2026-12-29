@@ -311,11 +311,19 @@ void DebugSslError(const char* tag, int ssl_error) {
 
 // Linux sends no keepalive probes while a socket has unacknowledged data. If the device is gone by
 // then, the connection only fails once the kernel gives up on retransmissions, after about 15 minutes.
-// The limit also applies while the device acknowledges but does not read. It has no effect on a Unix
-// socket to usbmuxd, which closes it when the device is gone.
+// The timeout also applies when a zero receive window prevents queued data from being sent.
+// It overrides the keepalive failure threshold and has no effect on Unix sockets to usbmuxd.
 void LimitUnacknowledgedTime([[maybe_unused]] int tcp_fd) {
 #ifdef __linux__
-  setsockopt(tcp_fd, IPPROTO_TCP, TCP_USER_TIMEOUT, &kUnacknowledgedTimeoutMs, sizeof(kUnacknowledgedTimeoutMs));
+  if (setsockopt(tcp_fd, IPPROTO_TCP, TCP_USER_TIMEOUT, &kUnacknowledgedTimeoutMs, sizeof(kUnacknowledgedTimeoutMs)) ==
+      0) {
+    return;
+  }
+  const int socket_error = errno;
+  // Unix sockets always fail with this error
+  if (socket_error != EOPNOTSUPP) {
+    tuntap::FwdDebug("forwarder-user-timeout-error", "socket_error=%d", socket_error);
+  }
 #endif
 }
 
