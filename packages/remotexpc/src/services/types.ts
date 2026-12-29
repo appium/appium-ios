@@ -1375,7 +1375,9 @@ export interface SyslogService extends EventEmitter {
   on(event: 'start', listener: (response: any) => void): this;
 
   /**
-   * Event emitter for 'stop' events
+   * Event emitter for 'stop' events. Emitted when the capture ends for any reason. If an 'error'
+   * listener immediately starts a new capture, 'stop' for the lost one is only emitted if the new
+   * one fails to start
    */
   on(event: 'stop', listener: () => void): this;
 
@@ -1395,7 +1397,7 @@ export interface SyslogService extends EventEmitter {
   on(event: 'plist', listener: (data: any) => void): this;
 
   /**
-   * Event emitter for 'error' events
+   * Event emitter for 'error' events. Emitted before 'stop' if the connection to the device is lost
    */
   on(event: 'error', listener: (error: Error) => void): this;
 
@@ -1783,8 +1785,8 @@ export interface CrashReportsWatchOptions {
   readTimeoutMs?: number;
   /**
    * Abort signal to stop watching. When aborted, the generator throws an `AbortError`,
-   * which also settles any pending iteration. Without a signal, the watch can only end
-   * between reports (via `return()`/`break`), not while it is waiting for one.
+   * which also settles any pending iteration. Without a signal, the caller can only end the
+   * watch between reports (via `return()`/`break`), not while it is waiting for one.
    */
   signal?: AbortSignal;
 }
@@ -1847,7 +1849,7 @@ export interface CrashReportsService {
 
   /**
    * Monitor creation of new crash reports and yield each one as it is saved.
-   * Runs until the consumer stops iterating.
+   * Runs until the consumer stops iterating, and throws if the syslog connection is lost.
    * @param options Watch options (process name filter, per-report read timeout)
    */
   watch(options?: CrashReportsWatchOptions): AsyncGenerator<CrashReport, void, void>;

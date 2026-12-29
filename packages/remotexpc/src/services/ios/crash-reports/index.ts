@@ -215,7 +215,7 @@ export class CrashReportsService {
    *
    * Watches the device syslog for `osanalyticshelper` "Saved type" messages, reads the
    * referenced `.ips`/`.panic` file (retrying until it becomes readable) and yields it.
-   * Runs until the consumer stops iterating.
+   * Runs until the consumer stops iterating, and throws if the syslog connection is lost.
    * @param options Watch options (process name filter, per-report read timeout)
    * @returns Async generator yielding newly created crash reports
    */

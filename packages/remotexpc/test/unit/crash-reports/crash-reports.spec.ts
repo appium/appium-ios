@@ -4,13 +4,17 @@ import {afterEach, describe, it} from 'node:test';
 
 import sinon from 'sinon';
 
+import {BaseService} from '../../../src/services/ios/base-service.js';
 import {
   CrashReportsService,
   extractSavedReportFileName,
   parseCrashReportMetadata,
 } from '../../../src/services/ios/crash-reports/index.js';
 import {NotificationProxyService} from '../../../src/services/ios/notification-proxy/index.js';
+import SyslogService from '../../../src/services/ios/syslog-service/index.js';
 import type {SyslogEntry} from '../../../src/services/ios/syslog-service/syslog-entry-parser.js';
+import {startFakeRelayDaemon} from '../../helpers/fake-relay-daemon.js';
+import {mockImport} from '../../helpers/mock-module.js';
 
 function createSyslogEntry(overrides: Partial<SyslogEntry> = {}): SyslogEntry {
   return {
@@ -134,4 +138,35 @@ describe('CrashReportsService waiting for sysdiagnose completion', function () {
       },
     );
   });
+});
+
+describe('CrashReportsService watch', function () {
+  afterEach(function () {
+    sinon.restore();
+  });
+
+  for (const how of ['reset', 'end'] as const) {
+    it(`rejects a pending next() if the syslog connection is lost (${how})`, {timeout: 5000}, async function (t) {
+      const daemon = await startFakeRelayDaemon();
+      t.after(() => daemon.close());
+      const {CrashReportsService: Service} = await mockImport<{CrashReportsService: typeof CrashReportsService}>(
+        t,
+        '../../../src/services/ios/crash-reports/index.js',
+        import.meta.url,
+        {
+          '../../../src/lib/tunnel/tunnel-service-resolver.js': {
+            resolveTunnelService: async () => ({port: daemon.port}),
+          },
+        },
+      );
+      sinon.stub(BaseService.prototype as any, 'resolveServiceAddress').resolves(['127.0.0.1', daemon.port]);
+      const {start} = SyslogService.prototype;
+      sinon.stub(SyslogService.prototype, 'start').callsFake(async function (this: SyslogService, ...args) {
+        await start.apply(this, args);
+        daemon.dropConnections(how);
+      });
+
+      await assert.rejects(new Service('udid').watch().next(), /Syslog connection was lost/);
+    });
+  }
 });

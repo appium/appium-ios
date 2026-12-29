@@ -268,6 +268,8 @@ describe('Crash Reports Service (advanced)', {timeout: 25 * 60 * 1000}, function
         // The generator connects lazily on the first next(); prime it and give the
         // syslog capture a moment to start before inducing the crash
         pendingReport = watcher.next();
+        // It may reject before it is awaited below, which must not be an unhandled rejection
+        pendingReport.catch(() => {});
         await delay(5000);
 
         const pid = await dvt.processControl.launch({
