@@ -14,6 +14,7 @@ import {
   removeApp,
   terminateApp,
 } from '../../src/commands/app.js';
+import type {AppLaunchOptions, NativeSimctl} from '../../src/index.js';
 
 describe('coresim app commands', () => {
   const udid = 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE';
@@ -49,6 +50,20 @@ describe('coresim app commands', () => {
     assert.deepEqual(device.uninstallApp.mock.calls[0].arguments, ['com.example.app', {}]);
     assert.deepEqual(device.launchApp.mock.calls[0].arguments, ['com.example.app', {arguments: ['--test']}]);
     assert.deepEqual(device.terminateApp.mock.calls[0].arguments, ['com.example.app']);
+  });
+
+  it('type-checks launchApp options', () => {
+    // Never called: `tsc` is the assertion.
+    const _typeCheck = async (sim: NativeSimctl, untyped: Record<string, unknown>) => {
+      const opts: AppLaunchOptions = {arguments: ['--test']};
+      await sim.launchApp(udid, 'com.example.app', opts);
+      await sim.launchApp(udid, 'com.example.app', {arguments: ['--test'] as const, environment: process.env});
+      await sim.launchApp(udid, 'com.example.app', untyped);
+      const unrelated = {foo: 1};
+      await sim.launchApp(udid, 'com.example.app', unrelated);
+      // @ts-expect-error wait_for_debugger must be a boolean
+      await sim.launchApp(udid, 'com.example.app', {wait_for_debugger: 'yes'});
+    };
   });
 
   describe('getAppContainer', () => {

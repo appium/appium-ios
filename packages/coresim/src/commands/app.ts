@@ -65,7 +65,7 @@ export async function removeApp(
  *
  * @param udid — UDID of the target device
  * @param bundleId — bundle identifier of the app to launch
- * @param options — how to launch the app
+ * @param options — {@link AppLaunchOptions} passed through to CoreSimulator
  * @returns the launched process's pid
  */
 export async function launchApp(

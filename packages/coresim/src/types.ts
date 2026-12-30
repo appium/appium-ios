@@ -290,24 +290,26 @@ export interface SpawnOptions {
 
 /**
  * Options for `NativeSimctl.launchApp`, passed through to CoreSimulator's
- * `launchApplicationWithID:options:error:`. Only keys confirmed empirically are typed here.
- * `binpref` is also recognized, but architecture names in it crash the device's `CoreSimulatorBridge`.
+ * `launchApplicationWithID:options:error:` without validation. Only keys confirmed empirically are
+ * typed here. Do not pass architecture names in `binpref`: they crash the device's `CoreSimulatorBridge`.
  */
 export interface AppLaunchOptions {
   /** Command line arguments of the app. */
-  arguments?: string[];
-  /** Environment variables of the app's process. */
-  environment?: Record<string, string>;
-  /** Terminate a running copy of the app first. */
+  arguments?: readonly string[];
+  /** Environment variables of the app's process. Undefined values are skipped. */
+  environment?: Record<string, string | undefined>;
+  /** Terminate a running copy of the app first. Otherwise its pid is returned and it stays as is. */
   terminate_running_process?: boolean;
   /** Launch without bringing the app to the foreground. */
   activate_suspended?: boolean;
   /** Start the app suspended, until a debugger resumes it. */
   wait_for_debugger?: boolean;
-  /** File for the app's standard output, as a path inside the device's data directory. */
+  /** File for standard output: an absolute simulator path like `/tmp/app.log`. Relative ones may write to the host. */
   stdout?: string;
   /** Same as `stdout`, for the standard error. */
   stderr?: string;
+  /** Other keys are passed through too. */
+  [key: string]: unknown;
 }
 
 /** One running process/launchd job inside a device, as reported by `NativeSimctl.listProcesses`. */
