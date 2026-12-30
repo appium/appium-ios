@@ -768,6 +768,44 @@ static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
 #define FBKeyModifierShift 2
 #define MAX_ACTIONS_PAUSES_MS 300000
 
+// A viewport position is in WebDriver points. XCTest screen points can be
+// in portrait coordinates even when the application is in landscape.
+@interface FBW3CTapPosition : NSObject
+@property (nonatomic) CGPoint point;
+@property (nonatomic, nullable) FBPointerMoveItem *viewportOrigin;
+@property (nonatomic, nullable) NSValue *screenPoint;
+@property (nonatomic) UIInterfaceOrientation orientation;
+- (BOOL)needsLookupForOrientation:(UIInterfaceOrientation)orientation;
+- (nullable NSValue *)screenPointForOrientation:(UIInterfaceOrientation)orientation error:(NSError **)error;
+@end
+
+@implementation FBW3CTapPosition
+
+- (BOOL)needsLookupForOrientation:(UIInterfaceOrientation)orientation
+{
+  return nil != self.viewportOrigin && (nil == self.screenPoint || self.orientation != orientation);
+}
+
+- (nullable NSValue *)screenPointForOrientation:(UIInterfaceOrientation)orientation error:(NSError **)error
+{
+  if (nil == self.viewportOrigin) {
+    return [NSValue valueWithCGPoint:self.point];
+  }
+  if ([self needsLookupForOrientation:orientation]) {
+    XCUICoordinate *coordinate = [self.viewportOrigin hitpointWithElement:nil
+                                                          positionOffset:[NSValue valueWithCGPoint:self.point]
+                                                                   error:error];
+    if (nil == coordinate) {
+      return nil;
+    }
+    self.screenPoint = [NSValue valueWithCGPoint:coordinate.screenPoint];
+    self.orientation = orientation;
+  }
+  return self.screenPoint;
+}
+
+@end
+
 // A completed contact with no movement while pressed. Keep tick indices
 // because separate taps can have identical millisecond offsets.
 @interface FBW3CTap : NSObject
@@ -775,6 +813,7 @@ static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
 @property (nonatomic) NSUInteger down;
 @property (nonatomic) NSUInteger up;
 @property (nonatomic, copy) NSArray<FBPointerMoveItem *> *moves;
+@property (nonatomic) FBW3CTapPosition *position;
 @end
 
 @implementation FBW3CTap
@@ -908,6 +947,7 @@ static void FBAddEventPaths(XCSynthesizedEventRecord *record,
 @property (nonatomic, nullable) NSMutableArray<FBW3CTap *> *taps;
 @property (nonatomic, copy) NSArray<NSArray<FBW3CTap *> *> *tapGroups;
 @property (nonatomic) FBGestureCoordinateContext *tapContext;
+@property (nonatomic) UIInterfaceOrientation tapOrientation;
 @end
 
 @implementation FBW3CActionsSynthesizer
@@ -1760,6 +1800,7 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
     }
     self.tapGroups = groups;
     self.tapContext = coordinateContext;
+    self.tapOrientation = eventRecord.interfaceOrientation;
   }
   return eventRecord;
 }
@@ -1835,63 +1876,93 @@ static void FBWaitUntil(NSTimeInterval deadline)
   return [element coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)];
 }
 
-- (nullable NSValue *)positionForTap:(FBW3CTap *)tap
-                           previous:(CGPoint)point
-                               base:(NSTimeInterval)base
-                         groupStart:(double)start
-                              error:(NSError **)error
+- (void)updateTapOrientation:(UIInterfaceOrientation)orientation
 {
+  if (orientation != self.tapOrientation) {
+    self.tapOrientation = orientation;
+    [self.tapContext invalidateWindowAnchors];
+  }
+}
+
+- (nullable FBW3CTapPosition *)positionForTap:(FBW3CTap *)tap
+                                    previous:(nullable FBW3CTapPosition *)previous
+                                        base:(NSTimeInterval)base
+                                  groupStart:(double)start
+                                       error:(NSError **)error
+{
+  if (tap.moves.count == 0) {
+    return previous;
+  }
+  FBW3CTapPosition *position = [FBW3CTapPosition new];
+  position.viewportOrigin = previous.viewportOrigin;
+  CGPoint point = nil == previous ? CGPointZero : previous.point;
   for (FBPointerMoveItem *move in tap.moves) {
     id origin = move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN];
     if ([origin isEqual:FB_ORIGIN_TYPE_POINTER]) {
       point.x += [move.actionItem[FB_ACTION_ITEM_KEY_X] doubleValue];
       point.y += [move.actionItem[FB_ACTION_ITEM_KEY_Y] doubleValue];
     } else if ([origin isKindOfClass:XCUIElement.class]) {
+      // The element may move again between the move tick and the press.
       FBWaitUntil(base + FBMillisToSeconds(MIN(move.offset, start)));
+      if (self.tapContext.usesWindowCoordinates && [origin elementType] == XCUIElementTypeApplication) {
+        [self updateTapOrientation:self.application.interfaceOrientation];
+      }
       XCUICoordinate *coordinate = [self tapCoordinateForMove:move error:error];
       if (nil == coordinate) {
         return nil;
       }
+      position.viewportOrigin = nil;
       point = coordinate.screenPoint;
     } else {
-      point = move.screenPoint;
+      position.viewportOrigin = move;
+      point = CGPointMake([move.actionItem[FB_ACTION_ITEM_KEY_X] doubleValue],
+                          [move.actionItem[FB_ACTION_ITEM_KEY_Y] doubleValue]);
     }
   }
-  return [NSValue valueWithCGPoint:point];
+  position.point = point;
+  // Use the idle part of a gap for the window lookup. Dispatch checks
+  // orientation again in case it changes during the remaining wait.
+  if (position.viewportOrigin != nil && base + FBMillisToSeconds(start) > NSProcessInfo.processInfo.systemUptime) {
+    [self updateTapOrientation:self.application.interfaceOrientation];
+    if (nil == [position screenPointForOrientation:self.tapOrientation error:error]) {
+      return nil;
+    }
+  }
+  return position;
 }
 
-- (BOOL)performRepeatedTapsWithError:(NSError **)error
+- (nullable XCSynthesizedEventRecord *)tapRecordAtIndex:(NSUInteger)index
+                                                 count:(NSUInteger)count
+                                                 start:(double)start
+                                                 error:(NSError **)error
 {
-  // synthesizeWithError: has already validated every input, including the
-  // last element origin. Re-resolve later element moves after prior taps.
-  NSMutableDictionary<NSString *, NSValue *> *positions = [NSMutableDictionary dictionary];
   // The command already validated the selected display. Avoid another
   // main-screen lookup between taps on a single display.
   BOOL useMainScreen = !self.tapContext.usesWindowCoordinates;
-  NSTimeInterval base = NSProcessInfo.processInfo.systemUptime;
-  NSUInteger index = 0;
-  while (index < self.tapGroups.count) {
-    NSUInteger count = [self tapGroupCountForRecordAtIndex:index];
-    double start = self.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
+  for (NSUInteger attempt = 0; attempt < 2; attempt++) {
     XCSynthesizedEventRecord *record = useMainScreen
       ? [self mainScreenEventRecord]
       : [self eventRecordForContext:self.tapContext error:error];
     if (nil == record) {
-      return NO;
+      return nil;
     }
-    for (NSUInteger i = 0; i < count; i++) {
+    [self updateTapOrientation:record.interfaceOrientation];
+    BOOL rotated = NO;
+    for (NSUInteger i = 0; i < count && !rotated; i++) {
       NSArray<FBW3CTap *> *group = self.tapGroups[index + i];
       NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray arrayWithCapacity:group.count];
       for (FBW3CTap *tap in group) {
-        NSValue *position = [self positionForTap:tap
-                                        previous:positions[tap.source].CGPointValue
-                                            base:base
-                                      groupStart:start
-                                           error:error];
+        BOOL needsLookup = [tap.position needsLookupForOrientation:self.tapOrientation];
+        NSValue *position = [tap.position screenPointForOrientation:self.tapOrientation error:error];
         if (nil == position) {
-          return NO;
+          return nil;
         }
-        positions[tap.source] = position;
+        // A window lookup can run the main loop. Check before another
+        // lookup can rotate us back and hide a change of orientation.
+        if (needsLookup && self.application.interfaceOrientation != self.tapOrientation) {
+          rotated = YES;
+          break;
+        }
         // Equal offsets can merge contacts or restart the XCTest runner.
         // Order the edges 1 ms apart without changing the W3C tick clock.
         double down = count > 1 ? 2 * (double)i : self.tickOffsets[tap.down].doubleValue - start;
@@ -1901,10 +1972,50 @@ static void FBWaitUntil(NSTimeInterval deadline)
         [path liftUpAtOffset:FBMillisToSeconds(up)];
         [paths addObject:path];
       }
-      FBAddEventPaths(record, paths, group);
+      if (!rotated) {
+        FBAddEventPaths(record, paths, group);
+      }
+    }
+    // Retry only the unsent record, without replaying relative moves.
+    if (!rotated) {
+      return record;
+    }
+  }
+  [[[FBErrorBuilder builder] withDescription:@"The interface kept rotating while resolving tap coordinates"]
+    buildError:error];
+  return nil;
+}
+
+- (BOOL)performRepeatedTapsWithError:(NSError **)error
+{
+  // synthesizeWithError: has already validated every input, including the
+  // last element origin. Re-resolve later element moves after prior taps.
+  NSMutableDictionary<NSString *, FBW3CTapPosition *> *positions = [NSMutableDictionary dictionary];
+  NSTimeInterval base = NSProcessInfo.processInfo.systemUptime;
+  NSUInteger index = 0;
+  while (index < self.tapGroups.count) {
+    NSUInteger count = [self tapGroupCountForRecordAtIndex:index];
+    double start = self.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
+    for (NSUInteger i = 0; i < count; i++) {
+      for (FBW3CTap *tap in self.tapGroups[index + i]) {
+        tap.position = [self positionForTap:tap
+                                   previous:positions[tap.source]
+                                       base:base
+                                 groupStart:start
+                                      error:error];
+        if (nil == tap.position) {
+          return NO;
+        }
+        positions[tap.source] = tap.position;
+      }
+    }
+    // The interface may rotate during a pause. Sample it at dispatch.
+    FBWaitUntil(base + FBMillisToSeconds(start));
+    XCSynthesizedEventRecord *record = [self tapRecordAtIndex:index count:count start:start error:error];
+    if (nil == record) {
+      return NO;
     }
     index += count;
-    FBWaitUntil(base + FBMillisToSeconds(start));
     // A late record must not consume the pause following that record.
     base = NSProcessInfo.processInfo.systemUptime - FBMillisToSeconds(start);
     if (![FBXCTestDaemonsProxy synthesizeEventWithRecord:record wakeOnCompletion:YES error:error]) {

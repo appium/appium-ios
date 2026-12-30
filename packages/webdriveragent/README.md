@@ -52,7 +52,20 @@ For repeated taps, send a move to the first position followed by a
 `pointerDown` and `pointerUp` for each tap. Between taps, another move can
 select a new element or apply an offset from the previous touch position.
 WDA validates the sequence before sending the first tap and looks up the
-position of later element moves again when dispatching the next group.
+position of later element moves again at their move tick.
+
+Between independent taps, WDA checks the interface orientation before
+sending each XCTest record. For a pointer positioned from the viewport,
+it keeps the requested x and y in viewport points and adds pointer-relative
+offsets in that space. After rotation, the next tap uses the new window
+geometry on the selected display. If the interface rotates during the
+viewport lookup, WDA rebuilds the unsent record once. A second change
+during the retry stops the command.
+
+An element move uses the element's position at lookup time. A touch
+already in progress stays in its original XCTest record. Rotation while
+XCTest is delivering that record can change the coordinates the app
+reports or cause UIKit to cancel the touch.
 
 WDA can send up to ten consecutive one-finger or two-finger taps in one
 XCTest record when the finger count stays the same and all presses and
@@ -78,7 +91,7 @@ from the other contacts by a positive gap on the shared clock.
 
 XCTest can still add a brief contact at the later finger's position
 before its scheduled press. A zero-duration tap during a hold can
-also last until the end of the hold and move toward the screen origin.
+also last until the end of the hold and move toward a screen corner.
 Avoid these gestures when the exact number of taps matters. Held
 touches do not persist across requests.
 
