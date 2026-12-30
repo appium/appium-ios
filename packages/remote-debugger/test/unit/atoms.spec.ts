@@ -142,9 +142,12 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
     });
 
     it('class name accepts a name with a no-break space, which does not separate classes', async function () {
-      window.document.getElementById('somediv')!.className = 'a\u00a0b';
-      const found = await runInjectAtom(window, 'find_elements', ['class name', 'a\u00a0b']);
-      assert.strictEqual(found.length, 1);
+      const div = window.document.getElementById('somediv')!;
+      for (const name of ['a\u00a0b', '\u00a0foo', 'foo\u00a0', '\u00a0']) {
+        div.className = name;
+        const found = await runInjectAtom(window, 'find_elements', ['class name', ` ${name}\t`]);
+        assert.strictEqual(found.length, 1, JSON.stringify(name));
+      }
     });
 
     it('class name searches within a shadow root', async function () {
@@ -489,6 +492,23 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
           assert.deepStrictEqual(
             events.filter((type) => type !== 'focus'),
             types.filter((type) => type !== 'focus'),
+          );
+        });
+      }
+
+      for (const [change, apply] of [
+        ['hides', (el: any) => (el.style.display = 'none')],
+        ['disables', (el: any) => (el.disabled = true)],
+      ] as const) {
+        it(`fires pointerup, but no mouseup or click, if a mousedown handler ${change} the element`, async function () {
+          const events = await clickAndRecord('#textinput', (e) => {
+            if (e.type === 'mousedown') {
+              apply(e.target);
+            }
+          });
+          assert.deepStrictEqual(
+            events.filter((type) => type !== 'focus'),
+            ['pointerdown', 'mousedown', 'pointerup'],
           );
         });
       }

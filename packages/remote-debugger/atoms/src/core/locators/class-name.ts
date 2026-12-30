@@ -15,11 +15,11 @@ export function many(target: string, root: Document | Element): NodeListOf<Eleme
 }
 
 function toSelector(target: string): string {
-  const name = target?.trim();
+  // HTML separates class names by ASCII whitespace only: a no-break space is part of a name
+  const name = target?.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
   if (!name) {
     throw new BotError(ErrorCode.INVALID_SELECTOR_ERROR, 'No class name specified');
   }
-  // HTML separates class names by ASCII whitespace only: a no-break space is part of a name
   if (/[\t\n\f\r ]/.test(name)) {
     throw new BotError(ErrorCode.INVALID_SELECTOR_ERROR, 'Compound class names not permitted');
   }

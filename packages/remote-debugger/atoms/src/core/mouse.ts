@@ -61,6 +61,8 @@ export class Mouse extends Device {
   private nextClickIsDoubleClick = false;
   /** Set if the page cancelled pointerdown, which suppresses mousedown, mouseup and focus. */
   private pointerDownCancelled = false;
+  /** Set if pointerdown was dispatched, which makes a pointerup due. */
+  private pointerDownFired = false;
   /** Set if a pointerdown handler made the element non-interactable; the click is still due. */
   private disabledByPointerDown = false;
   /** Whether this Mouse has ever explicitly interacted with any element. */
@@ -94,6 +96,7 @@ export class Mouse extends Device {
    * receive focus as a result.
    */
   private fireMousedown(): boolean {
+    this.pointerDownFired = false;
     this.pointerDownCancelled = false;
     this.disabledByPointerDown = false;
     // On some browsers, a mousedown on an OPTION or SELECT causes the SELECT to open, blocking
@@ -105,6 +108,7 @@ export class Mouse extends Device {
 
     // a false result for a non-interactable element means "not fired", not "cancelled"
     const wasInteractable = isInteractable(this.getElement());
+    this.pointerDownFired = wasInteractable;
     this.pointerDownCancelled = !this.fireMouseEventInternal(events.EventType.POINTERDOWN) && wasInteractable;
     this.disabledByPointerDown = wasInteractable && !isInteractable(this.getElement());
     return (
@@ -143,13 +147,9 @@ export class Mouse extends Device {
     // complete a click, the click event must be dispatched even if the element becomes
     // non-interactable after the mouseup.
     const elementInteractableBeforeMouseup = this.disabledByPointerDown || isInteractable(this.getElement());
-    if (!isElement(this.getElement(), 'OPTION') && !isElement(this.getElement(), 'SELECT')) {
-      this.fireMouseEventInternal(
-        events.EventType.POINTERUP,
-        undefined,
-        undefined,
-        force || this.disabledByPointerDown,
-      );
+    // pairs the pointerdown, whatever the handlers did to the element since
+    if (this.pointerDownFired) {
+      this.fireMouseEventInternal(events.EventType.POINTERUP, undefined, undefined, true);
     }
     if (!this.pointerDownCancelled) {
       // a pointerup handler must not take away a mouseup which was due
