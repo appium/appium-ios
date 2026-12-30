@@ -141,11 +141,16 @@ jobs:
 
       # Same slimmed-down, settled simulator the WebDriverAgent functional tests start from
       - name: Start simulator
+        id: simulator
         if: ${{ inputs.ios-version != '' }}
         uses: ./.github/actions/simulator-startup
         with:
           model: ${{ inputs.device-name }}
           version: ${{ inputs.ios-version }}
+          # No test needs the UI app, and DeviceHub would sync the host pasteboard into the device
+          open-ui: 'false'
 
       - name: Run ${{ inputs.test-name }}
         run: npm run ${{ inputs.test-command }} --workspace packages/coresim
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}

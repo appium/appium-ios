@@ -39,6 +39,10 @@ const IS_CI = Boolean(process.env.CI);
 const SKIP_EXPENSIVE_IN_CI = IS_CI
   ? 'too expensive for CI: requires booting a second throwaway device beyond this suite’s shared one'
   : false;
+// The simulator the CI job has already booted and slimmed; without it the suite creates its own one
+const SHARED_UDID = process.env.SIMULATOR_UDID || undefined;
+// The last tests shut down and erase the device, which only a CI simulator may undergo
+const SKIP_LIFECYCLE = SHARED_UDID && !IS_CI ? 'would erase the SIMULATOR_UDID simulator' : false;
 
 /**
  * `deleteDevice:error:` returns success synchronously but the actual removal (filesystem cleanup)
@@ -131,8 +135,9 @@ async function readTCCGranted(udid: string, tccService: string, bundleId: string
     'TCC.db',
   );
   const query = async (sql: string) => {
-    const {stdout} = await execFileAsync('sqlite3', ['-line', dbPath, sql]);
-    return Number(stdout.split('=')[1]?.trim() ?? '0');
+    // Bare values: the labels of `-line` differ between sqlite3 versions
+    const {stdout} = await execFileAsync('sqlite3', ['-list', '-noheader', dbPath, sql]);
+    return Number(stdout.trim());
   };
   const rowExists =
     (await query(
@@ -311,7 +316,11 @@ interface RuntimeFixture {
  * their several main displays make the display-less capture APIs ambiguous by design.
  */
 async function availableRuntimeFixtures(sim: NativeSimctl): Promise<RuntimeFixture[]> {
-  const [runtimes, devices] = await Promise.all([sim.getSupportedRuntimes(), sim.getDevices()]);
+  const [runtimes, allDevices] = await Promise.all([sim.getSupportedRuntimes(), sim.getDevices()]);
+  const devices = SHARED_UDID ? allDevices.filter((d) => d.udid === SHARED_UDID) : allDevices;
+  if (SHARED_UDID && devices.length === 0) {
+    throw new Error(`There is no simulator with SIMULATOR_UDID=${SHARED_UDID}`);
+  }
   const runtimeById = new Map(runtimes.map((r) => [r.identifier, r]));
   const deviceTypeByRuntime = new Map<string, string>();
   for (const device of devices) {
@@ -407,9 +416,9 @@ const targets = await selectTarget(fixtures);
 const certPath = await createSelfSignedCert();
 
 /**
- * Mutating coverage against the real CoreSimulator device set, run against one throwaway device
- * per simulator runtime — created/booted once and shared by every check against it, never a
- * developer's pre-existing simulators. Read-only checks live under test/unit instead.
+ * Mutating coverage against the real CoreSimulator device set, run against one device shared by
+ * every check: a throwaway one, or the one given by SIMULATOR_UDID. Read-only checks live under
+ * test/unit instead.
  */
 describe('NativeSimctl integration', () => {
   if (targets.length === 0) {
@@ -425,16 +434,22 @@ describe('NativeSimctl integration', () => {
       let device: SimDeviceInfo | undefined;
 
       before(async () => {
-        device = await sim.createDevice(
-          `coresim-test-${Date.now()}`,
-          fixture.deviceTypeIdentifier,
-          fixture.runtimeIdentifier,
-        );
-        // createDevice's own async work always resolves the device out of the transient Creating
-        // state before the promise settles.
-        assert.strictEqual(device.state, SimDeviceState.Shutdown);
-        await disableDeviceHubPasteboardSync(device.udid);
-        await sim.bootDevice(device.udid);
+        if (SHARED_UDID) {
+          device = (await sim.getDevices()).find((d) => d.udid === SHARED_UDID)!;
+        } else {
+          device = await sim.createDevice(
+            `coresim-test-${Date.now()}`,
+            fixture.deviceTypeIdentifier,
+            fixture.runtimeIdentifier,
+          );
+          // createDevice's own async work always resolves the device out of the transient Creating
+          // state before the promise settles.
+          assert.strictEqual(device.state, SimDeviceState.Shutdown);
+        }
+        if (device.state === SimDeviceState.Shutdown) {
+          await disableDeviceHubPasteboardSync(device.udid);
+          await sim.bootDevice(device.udid);
+        }
         // SimDeviceState reaching Booted only means the OS kernel/launchd has started — data
         // migration and system-app (SpringBoard) startup can still take tens of seconds longer
         // (see CLAUDE.md), and unlike getEnv() (a plain host-filesystem read), not every endpoint
@@ -446,7 +461,7 @@ describe('NativeSimctl integration', () => {
       });
 
       after(async () => {
-        if (!device) {
+        if (!device || SHARED_UDID) {
           return;
         }
         // The eraseDevice test (last, below) leaves the device already Shutdown — shutdownDevice()
@@ -471,14 +486,21 @@ describe('NativeSimctl integration', () => {
 
       it('renames the booted device and restores its name', async () => {
         const nameOf = async () => (await sim.getDevices()).find((d) => d.udid === device!.udid)?.name;
-        const original = await nameOf();
+        // The new name can show up in this process shortly after renameDevice() resolves
+        const waitForName = (expected: string) =>
+          waitForCondition(async () => (await nameOf()) === expected, {
+            waitMs: 5000,
+            intervalMs: 100,
+            error: `expected the device to be named '${expected}'`,
+          });
+        const original = (await nameOf())!;
         await sim.renameDevice(device!.udid, `${original}-renamed`);
         try {
-          assert.strictEqual(await nameOf(), `${original}-renamed`);
+          await waitForName(`${original}-renamed`);
         } finally {
-          await sim.renameDevice(device!.udid, original!);
+          await sim.renameDevice(device!.udid, original);
         }
-        assert.strictEqual(await nameOf(), original);
+        await waitForName(original);
       });
 
       it('reads getenv from the booted device', async () => {
@@ -1674,6 +1696,9 @@ describe('NativeSimctl integration', () => {
       // CLAUDE.md), so it must still notice the device going away instead of polling a dead surface
       // forever.
       it('ends running video and JPEG streams with an error once the device shuts down', async (t) => {
+        if (SKIP_LIFECYCLE) {
+          return t.skip(SKIP_LIFECYCLE);
+        }
         let video: Awaited<ReturnType<typeof sim.startVideoStream>> | undefined;
         let jpeg: Awaited<ReturnType<typeof sim.startJpegStream>> | undefined;
         try {
@@ -1719,7 +1744,10 @@ describe('NativeSimctl integration', () => {
       // Last: eraseDevice requires Shutdown (see CLAUDE.md), and leaves the device that way — no
       // later test here can assume Booted again. The outer after() hook tolerates this without
       // rebooting the device just to shut it down a second time.
-      it('erases the device once shut down', async () => {
+      it('erases the device once shut down', async (t) => {
+        if (SKIP_LIFECYCLE) {
+          return t.skip(SKIP_LIFECYCLE);
+        }
         // Normally Shutdown already (the stream test above); shutdownDevice() rejects on such a
         // device rather than being a no-op, so only call it if that test was skipped or filtered out.
         const current = (await sim.getDevices()).find((d) => d.udid === device!.udid);
