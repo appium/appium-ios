@@ -71,7 +71,7 @@ deleted elsewhere surfaces as a normal "not found" error. The public surface int
 streaming `spawnProcess`) that only make sense once you're not just wrapping a CLI.
 
 **Tests and CI**: unit tests cover everything read-only; integration tests cover the mutating device
-lifecycle against one throwaway device on a real simulator, validated in CI across a matrix of
+lifecycle against one real simulator (the job's booted one in CI), validated across a matrix of
 Xcode/CoreSimulator versions (a different Xcode ships a different CoreSimulator build — the axis
 that actually matters here). The native addon build treats compiler warnings as errors on every
 toolchain (`make` and `xcodebuild`).
