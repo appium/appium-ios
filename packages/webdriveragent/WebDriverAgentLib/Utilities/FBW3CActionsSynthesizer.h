@@ -40,7 +40,7 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
 /*! Whether the validated sequence contains independent groups of taps. */
 @property (readonly, nonatomic) BOOL hasRepeatedTaps;
 
-/*! Dispatch the validated tap groups separately so XCTest does not merge them. */
+/*! Dispatch the validated tap groups, preserving waits on the shared tick clock. */
 - (BOOL)performRepeatedTapsWithError:(NSError **)error;
 
 /*! YES if the actions are a single key source with modifiers or special keys, which plain text cannot express */

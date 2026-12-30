@@ -630,6 +630,63 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   ]];
 }
 
+- (void)testInstantTapsShareARecordUntilTheClockAdvances
+{
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *zero = @{@"type": @"pause", @"duration": @0};
+  NSDictionary *right = @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @30, @"y": @0};
+  NSDictionary *source = FBTouchSequence(@"tap", @[FBMove(10, 20), down, up, zero, down, up, zero,
+                                                    down, up, right, down, up]);
+  NSDictionary *clock = @{@"type": @"none", @"id": @"clock",
+                          @"actions": @[zero, zero, zero, zero, zero, zero, @{@"type": @"pause", @"duration": @1}]};
+  NSError *error = nil;
+  FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[source, clock]
+                                                                    forApplication:(XCUIApplication *)self.application
+                                                                      elementCache:nil error:&error];
+  XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
+  XCTAssertEqualWithAccuracy(synth.duration, 0.001, 0.00001);
+  NSMutableArray *records = [NSMutableArray array];
+  [self stubClassMethod:@selector(synthesizeEventWithRecord:spinner:error:) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, FBRunLoopSpinner *spinner, NSError **outError) {
+    NSMutableArray *edges = [NSMutableArray array];
+    for (XCPointerEventPath *path in record.eventPaths) {
+      for (XCPointerEvent *event in path.pointerEvents) {
+        [edges addObject:@[@(event.coordinate.x), @(round(event.offset * 1000))]];
+      }
+    }
+    [records addObject:edges];
+    return YES;
+  }];
+  XCTAssertTrue([synth performRepeatedTapsWithError:&error], @"%@", error);
+  XCTAssertEqualObjects(records, (@[
+    @[@[@10, @0], @[@10, @1], @[@10, @2], @[@10, @3]],
+    @[@[@10, @0], @[@10, @1], @[@40, @2], @[@40, @3]],
+  ]));
+}
+
+- (void)testLongTapSequencesUseBoundedRecords
+{
+  NSMutableArray *items = [NSMutableArray arrayWithObject:FBMove(10, 20)];
+  for (NSUInteger i = 0; i < 21; i++) {
+    [items addObjectsFromArray:@[@{@"type": @"pointerDown"}, @{@"type": @"pointerUp"}]];
+  }
+  NSError *error = nil;
+  NSArray *sources = @[FBTouchSequence(@"tap", items)];
+  FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:sources
+                                                                    forApplication:(XCUIApplication *)self.application
+                                                                      elementCache:nil error:&error];
+  XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
+  NSMutableArray *counts = [NSMutableArray array];
+  [self stubClassMethod:@selector(synthesizeEventWithRecord:spinner:error:) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, FBRunLoopSpinner *spinner, NSError **outError) {
+    [counts addObject:@(record.eventPaths.count)];
+    return YES;
+  }];
+  XCTAssertTrue([synth performRepeatedTapsWithError:&error], @"%@", error);
+  XCTAssertEqualObjects(counts, (@[@10, @10, @1]));
+}
+
 - (void)testRepeatedTapsStopOnFirstDispatchFailure
 {
   NSDictionary *down = @{@"type": @"pointerDown"};

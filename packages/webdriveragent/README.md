@@ -54,11 +54,19 @@ select a new element or apply an offset from the previous touch position.
 WDA validates the sequence before sending the first tap and looks up the
 position of later element moves again when dispatching the next group.
 
-WDA sends separate XCTest records only after all fingers have lifted. It
-keeps overlapping touches together. Drags, force presses, implicit touches
-and mixed keyboard and touch sequences use a single record. Dispatching a
-new record takes time, so short gaps can be longer than requested. The
-combined waits outside XCTest are limited to 300 seconds.
+WDA can send up to ten consecutive one-finger or two-finger taps in one
+XCTest record when the finger count stays the same and all presses and
+releases have the same timestamp on the shared clock. For two fingers,
+both must press together and release together. WDA spaces successive
+presses and releases 1 ms apart in the record to keep them in order.
+UIKit may report the same timestamp for all of them.
+
+A positive pause between taps, including one from a `none` source, starts
+a new record. So does a new element lookup, even with no pause.
+Dispatching a new record takes time, so short gaps can be longer than
+requested. The combined waits outside XCTest are limited to 300 seconds.
+WDA keeps overlapping touches together. Drags, force presses, implicit
+touches and mixed keyboard and touch sequences use a single record.
 
 For two or three stationary fingers pressed on the same tick, WDA orders
 the XCTest paths by release time to keep each held finger in place. When

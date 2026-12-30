@@ -1735,6 +1735,65 @@ static void FBWaitUntil(NSTimeInterval deadline)
   }
 }
 
+// XCTest collapses the gap between independent paths in one record.
+// Only combine instantaneous taps at the same time on the shared clock.
+// Limit each record to the one- and two-finger sequences tested on device.
+- (NSUInteger)tapGroupCountForRecordAtIndex:(NSUInteger)index
+{
+  NSUInteger fingers = self.tapGroups[index].count;
+  if (fingers > 2) {
+    return 1;
+  }
+  double start = self.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
+  NSUInteger limit = MIN(self.tapGroups.count - index, 10u);
+  for (NSUInteger i = 0; i < limit; i++) {
+    NSArray<FBW3CTap *> *group = self.tapGroups[index + i];
+    if (group.count != fingers) {
+      return i;
+    }
+    for (FBW3CTap *tap in group) {
+      if (tap.down != group.firstObject.down || tap.up != group.firstObject.up
+          || self.tickOffsets[tap.up].doubleValue > start) {
+        return MAX(i, 1u);
+      }
+      // A preceding tap may have moved the target.
+      if (i > 0) {
+        for (FBPointerMoveItem *move in tap.moves) {
+          if ([move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isKindOfClass:XCUIElement.class]) {
+            return i;
+          }
+        }
+      }
+    }
+  }
+  return limit;
+}
+
+- (nullable NSValue *)positionForTap:(FBW3CTap *)tap
+                           previous:(CGPoint)point
+                               base:(NSTimeInterval)base
+                         groupStart:(double)start
+                              error:(NSError **)error
+{
+  for (FBPointerMoveItem *move in tap.moves) {
+    id origin = move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN];
+    if ([origin isEqual:FB_ORIGIN_TYPE_POINTER]) {
+      point.x += [move.actionItem[FB_ACTION_ITEM_KEY_X] doubleValue];
+      point.y += [move.actionItem[FB_ACTION_ITEM_KEY_Y] doubleValue];
+    } else if ([origin isKindOfClass:XCUIElement.class]) {
+      FBWaitUntil(base + FBMillisToSeconds(MIN(move.offset, start)));
+      XCUICoordinate *coordinate = [move positionWithError:error];
+      if (nil == coordinate) {
+        return nil;
+      }
+      point = coordinate.screenPoint;
+    } else {
+      point = move.screenPoint;
+    }
+  }
+  return [NSValue valueWithCGPoint:point];
+}
+
 - (BOOL)performRepeatedTapsWithError:(NSError **)error
 {
   // synthesizeWithError: has already validated every input, including the
@@ -1745,38 +1804,39 @@ static void FBWaitUntil(NSTimeInterval deadline)
   FBRunLoopSpinner *tapSpinner = [[FBRunLoopSpinner new] interval:0.005];
   FBRunLoopSpinner *defaultSpinner = [FBRunLoopSpinner new];
   NSTimeInterval base = NSProcessInfo.processInfo.systemUptime;
-  for (NSArray<FBW3CTap *> *group in self.tapGroups) {
-    double start = self.tickOffsets[group.firstObject.down].doubleValue;
-    NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray arrayWithCapacity:group.count];
+  NSUInteger index = 0;
+  while (index < self.tapGroups.count) {
+    NSUInteger count = [self tapGroupCountForRecordAtIndex:index];
+    double start = self.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
     XCSynthesizedEventRecord *record = [self eventRecordForContext:self.tapContext error:error];
     if (nil == record) {
       return NO;
     }
-    for (FBW3CTap *tap in group) {
-      CGPoint point = positions[tap.source].CGPointValue;
-      for (FBPointerMoveItem *move in tap.moves) {
-        id origin = move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN];
-        if ([origin isEqual:FB_ORIGIN_TYPE_POINTER]) {
-          point.x += [move.actionItem[FB_ACTION_ITEM_KEY_X] doubleValue];
-          point.y += [move.actionItem[FB_ACTION_ITEM_KEY_Y] doubleValue];
-        } else if ([origin isKindOfClass:XCUIElement.class]) {
-          FBWaitUntil(base + FBMillisToSeconds(MIN(move.offset, start)));
-          XCUICoordinate *coordinate = [move positionWithError:error];
-          if (nil == coordinate) {
-            return NO;
-          }
-          point = coordinate.screenPoint;
-        } else {
-          point = move.screenPoint;
+    for (NSUInteger i = 0; i < count; i++) {
+      NSArray<FBW3CTap *> *group = self.tapGroups[index + i];
+      NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray arrayWithCapacity:group.count];
+      for (FBW3CTap *tap in group) {
+        NSValue *position = [self positionForTap:tap
+                                        previous:positions[tap.source].CGPointValue
+                                            base:base
+                                      groupStart:start
+                                           error:error];
+        if (nil == position) {
+          return NO;
         }
+        positions[tap.source] = position;
+        // Equal offsets can merge contacts or restart the XCTest runner.
+        // Order the edges 1 ms apart without changing the W3C tick clock.
+        double down = count > 1 ? 2 * (double)i : self.tickOffsets[tap.down].doubleValue - start;
+        double up = count > 1 ? down + 1 : self.tickOffsets[tap.up].doubleValue - start;
+        XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTouchAtPoint:position.CGPointValue
+                                                                           offset:FBMillisToSeconds(down)];
+        [path liftUpAtOffset:FBMillisToSeconds(up)];
+        [paths addObject:path];
       }
-      positions[tap.source] = [NSValue valueWithCGPoint:point];
-      XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTouchAtPoint:point
-                                                                         offset:FBMillisToSeconds(self.tickOffsets[tap.down].doubleValue - start)];
-      [path liftUpAtOffset:FBMillisToSeconds(self.tickOffsets[tap.up].doubleValue - start)];
-      [paths addObject:path];
+      FBAddEventPaths(record, paths, group);
     }
-    FBAddEventPaths(record, paths, group);
+    index += count;
     FBWaitUntil(base + FBMillisToSeconds(start));
     // A late record must not consume the pause following that record.
     base = NSProcessInfo.processInfo.systemUptime - FBMillisToSeconds(start);
@@ -1785,7 +1845,7 @@ static void FBWaitUntil(NSTimeInterval deadline)
       return NO;
     }
     // Even if XCTest returns early, only sleep for the validated idle time.
-    NSTimeInterval end = FBMillisToSeconds(start) + record.maximumOffset;
+    NSTimeInterval end = FBMillisToSeconds(start) + (count > 1 ? 0 : record.maximumOffset);
     base = MIN(base, NSProcessInfo.processInfo.systemUptime - end);
   }
   FBWaitUntil(base + self.duration);

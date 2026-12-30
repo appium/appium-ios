@@ -285,6 +285,27 @@
   }
 }
 
+- (void)testSharedPauseSeparatesTwoDoubleTaps
+{
+  [self launchApplication];
+  [self.testedApplication.buttons[@"input-events"] tap];
+  NSDictionary *move = [self finger:@"finger" offset:@0][@"actions"][0];
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *zero = @{@"type": @"pause", @"duration": @0};
+  NSArray *clock = @[zero, zero, zero, zero, zero, zero, @{@"type": @"pause", @"duration": @1000}];
+  NSArray *items = @[move, down, up, zero, down, up, zero, down, up, zero, down, up];
+  NSDictionary *report = [self recordSequence:items withClock:clock];
+  NSArray *events = [self contactsInReport:report];
+  XCTAssertEqualObjects(report[@"clicks"], @4);
+  XCTAssertEqualObjects(report[@"doubleTaps"], @2);
+  XCTAssertEqual(events.count, 8u);
+  if (events.count == 8) {
+    long long gap = [events[4][@"eventTime"] longLongValue] - [events[3][@"eventTime"] longLongValue];
+    XCTAssertGreaterThanOrEqual(gap, 900);
+  }
+}
+
 - (void)testSecondTapResolvesMovedElementAfterFirstTap
 {
   [self launchApplication];
@@ -297,15 +318,14 @@
   };
   NSDictionary *down = @{@"type": @"pointerDown"};
   NSDictionary *up = @{@"type": @"pointerUp"};
-  NSArray *items = @[move(buttons[@"input_shift"]), down, up, @{@"type": @"pause", @"duration": @350},
-                     move(target), down, up];
+  NSArray *items = @[move(buttons[@"input_shift"]), down, up, move(target), down, up];
   NSDictionary *report = [self recordSequence:items withClock:@[]];
   XCTAssertGreaterThan(CGRectGetMidX(target.frame), startX);
   XCTAssertEqualObjects(report[@"clicks"], @2);
   XCTAssertEqualObjects(report[@"lastClicked"], @"input_target");
 }
 
-- (void)testTwoFingerTapsStayTogetherAcrossRepetitions
+- (void)verifyTwoFingerTapsWithHold:(NSNumber *)duration
 {
   [self launchApplication];
   XCUIElementQuery *buttons = self.testedApplication.buttons;
@@ -313,8 +333,10 @@
   NSMutableArray *actions = [NSMutableArray array];
   for (NSNumber *offset in @[@(-40), @40]) {
     NSMutableDictionary *finger = [self finger:offset.stringValue offset:offset].mutableCopy;
-    NSArray *items = finger[@"actions"];
-    finger[@"actions"] = [items arrayByAddingObjectsFromArray:@[items[1], items[2], items[3]]];
+    NSMutableArray *items = [finger[@"actions"] mutableCopy];
+    items[2] = @{@"type": @"pause", @"duration": duration};
+    [items addObjectsFromArray:@[items[1], items[2], items[3]]];
+    finger[@"actions"] = items;
     [actions addObject:finger];
   }
   NSError *error = nil;
@@ -325,6 +347,16 @@
   NSArray *events = [self contactsInReport:report];
   NSArray *pair = @[@"ACTION_DOWN", @"ACTION_POINTER_DOWN", @"ACTION_POINTER_UP", @"ACTION_UP"];
   XCTAssertEqualObjects([events valueForKey:@"action"], [pair arrayByAddingObjectsFromArray:pair]);
+}
+
+- (void)testTwoFingerTapsStayTogetherAcrossRepetitions
+{
+  [self verifyTwoFingerTapsWithHold:@100];
+}
+
+- (void)testRapidTwoFingerTapsStayTogether
+{
+  [self verifyTwoFingerTapsWithHold:@0];
 }
 
 - (void)testRightwardDragStaysOnRecorder
