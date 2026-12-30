@@ -254,7 +254,7 @@ function backboardPlistPath(udid: string): string {
  * Overwrites `plistPath`'s `BKDigitizerPersistentServiceProperties` with a single fresh entry
  * reporting `graphicsOrientation` — a way to simulate a rotation for getOrientation/video_encoder.mm
  * to pick up without relying on setOrientation, whose mach delivery no-ops for a device created and
- * booted in-process (see the "accepts setOrientation" test).
+ * booted by this process (see the "accepts setOrientation" test).
  */
 async function injectGraphicsOrientation(plistPath: string, graphicsOrientation: number): Promise<void> {
   await execFileAsync('/usr/libexec/PlistBuddy', [
@@ -1011,7 +1011,7 @@ describe('NativeSimctl integration', () => {
           }
           // Let the writer establish its track at the native (portrait) dimensions first.
           await new Promise((resolve) => setTimeout(resolve, 1000));
-          // setOrientation's mach delivery no-ops for this suite's in-process device (see the
+          // setOrientation's mach delivery no-ops for a device booted by this process (see the
           // "accepts setOrientation" test) — inject the rotation instead, the same way the
           // getOrientation staleness test does, so the encoder's poll (every 3s) picks it up.
           await injectGraphicsOrientation(plistPath, 3);
@@ -1492,8 +1492,8 @@ describe('NativeSimctl integration', () => {
         });
 
         it('accepts setOrientation for every orientation value without throwing', async () => {
-          // Not asserted against an actual screenshot rotation — this suite's throwaway device is
-          // created and booted in-process, which CoreSimulator silently no-ops mach delivery for
+          // Not asserted against an actual screenshot rotation — CoreSimulator silently no-ops mach
+          // delivery for a device which this process has created and booted itself
           // (see CLAUDE.md). Confirmed manually, in a fresh process, that this actually rotates.
           for (const orientation of [
             DeviceOrientation.LandscapeLeft,
@@ -1515,7 +1515,7 @@ describe('NativeSimctl integration', () => {
           // Regression test: a reboot can leave the previous boot's entry in backboardd's
           // preference file until it rewrites it, sometimes several seconds later — getOrientation
           // must not report that stale entry as current (see CLAUDE.md). setOrientation can't set up
-          // this scenario for real (its mach delivery no-ops for this suite's in-process device —
+          // this scenario for real (its mach delivery no-ops for a device booted by this process —
           // see the test above), so the stale entry is injected directly instead.
           const plistPath = backboardPlistPath(device!.udid);
           const original = await fs.promises.readFile(plistPath).catch(() => null);

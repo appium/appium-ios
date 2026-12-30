@@ -36,7 +36,7 @@ src/
 
 test/
   unit/            # no simulator required
-  integration/     # exercises real devices; one throwaway device per simulator runtime
+  integration/     # exercises real devices; one device per run, SIMULATOR_UDID or a throwaway one
 
 scripts/install.mjs # install-time no-op off macOS, so `npm install` never fails on other platforms
 ```
