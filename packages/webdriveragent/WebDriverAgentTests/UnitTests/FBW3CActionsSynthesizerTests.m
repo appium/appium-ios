@@ -446,98 +446,42 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   }
 }
 
-- (void)testInstantTapsDuringAHoldKeepTheirOffsetsInEitherSourceOrder
+- (void)testPressesDuringAHoldOnlyChangeRegistrationOrder
 {
   NSDictionary *down = @{@"type": @"pointerDown"};
   NSDictionary *up = @{@"type": @"pointerUp"};
-  NSDictionary *zero = @{@"type": @"pause", @"duration": @0};
+  NSDictionary *zero = @{@"type": @"pause"};
   NSDictionary *wait = @{@"type": @"pause", @"duration": @100};
-  NSDictionary *held = FBTouchSequence(@"held", @[FBMove(10, 20), down, wait, zero, zero, wait, zero, zero, wait, up]);
-  NSDictionary *single = FBTouchSequence(@"tap", @[FBMove(50, 20), zero, wait, down, up]);
-  NSDictionary *twice = FBTouchSequence(@"tap", @[FBMove(50, 20), zero, wait, down, up, wait, down, up]);
-  NSArray *tap = @[@[@50, @20, @100], @[@50, @20, @100]];
-  for (NSArray *sources in @[@[held, single], @[single, held]]) {
-    [self verifySequences:sources synthesizeTouches:@[
-      @[@[@10, @20, @0], @[@10, @20, @99], @[@10, @20, @101], @[@10, @20, @300]], tap,
-    ]];
+  NSDictionary *held = FBTouchSequence(@"held", @[FBMove(10, 20), down, wait, zero, wait, zero,
+                                                 wait, zero, wait, zero, wait, up]);
+  NSDictionary *once = FBTouchSequence(@"tap", @[FBMove(50, 20), zero, wait, down, wait, up]);
+  NSDictionary *twice = FBTouchSequence(@"tap", @[FBMove(50, 20), zero, wait, down, wait, up,
+                                                 FBMove(60, 20), down, wait, up]);
+  NSArray *hold = @[@[@10, @20, @0], @[@10, @20, @500]];
+  NSArray *press = @[@[@50, @20, @100], @[@50, @20, @200]];
+  NSArray *next = @[@[@60, @20, @300], @[@60, @20, @400]];
+  for (NSArray *sources in @[@[held, once], @[once, held]]) {
+    [self verifySequences:sources synthesizeTouches:@[hold, press]];
   }
   for (NSArray *sources in @[@[held, twice], @[twice, held]]) {
-    [self verifySequences:sources synthesizeTouches:@[
-      tap, @[@[@50, @20, @200], @[@50, @20, @200]],
-      @[@[@10, @20, @0], @[@10, @20, @99], @[@10, @20, @101],
-        @[@10, @20, @199], @[@10, @20, @201], @[@10, @20, @300]],
-    ]];
+    [self verifySequences:sources synthesizeTouches:@[press, next, hold]];
   }
+  NSDictionary *third = FBTouchSequence(@"third", @[FBMove(60, 20), zero, wait, zero, wait, zero, wait, down, wait, up]);
+  [self verifySequences:@[held, once, third] synthesizeTouches:@[hold, press, next]];
 }
 
-- (void)testThreeLaterTapsCanChangePositionButMustUseOneSource
+- (void)testInstantaneousAndSharedLiftsDoNotChangeTheHeldPath
 {
   NSDictionary *down = @{@"type": @"pointerDown"};
   NSDictionary *up = @{@"type": @"pointerUp"};
   NSDictionary *zero = @{@"type": @"pause"};
   NSDictionary *wait = @{@"type": @"pause", @"duration": @100};
-  NSDictionary *held = FBTouchSequence(@"held", @[FBMove(10, 20), down, wait, zero, zero, wait, zero, zero, wait, zero, zero, wait, up]);
-  NSDictionary *three = FBTouchSequence(@"tap", @[FBMove(50, 20), zero, wait, down, up, FBMove(60, 20), down, up,
-                                                 FBMove(70, 20), down, up]);
-  for (NSArray *sources in @[@[held, three], @[three, held]]) {
-    [self verifySequences:sources synthesizeTouches:@[
-      @[@[@50, @20, @100], @[@50, @20, @100]],
-      @[@[@60, @20, @200], @[@60, @20, @200]],
-      @[@[@10, @20, @0], @[@10, @20, @99], @[@10, @20, @101], @[@10, @20, @199],
-        @[@10, @20, @201], @[@10, @20, @299], @[@10, @20, @301], @[@10, @20, @400]],
-      @[@[@70, @20, @300], @[@70, @20, @300]],
-    ]];
-  }
-  NSDictionary *a = FBTouchSequence(@"a", @[FBMove(50, 20), zero, wait, down, up]);
-  NSDictionary *b = FBTouchSequence(@"b", @[FBMove(60, 20), zero, wait, zero, zero, wait, down, up]);
-  [self verifySequences:@[held, a, b] synthesizeTouches:@[
-    @[@[@10, @20, @0], @[@10, @20, @400]],
-    @[@[@50, @20, @100], @[@50, @20, @100]],
-    @[@[@60, @20, @200], @[@60, @20, @200]],
-  ]];
-}
-
-- (void)testTapsOneMillisecondApartStayInsideTheHold
-{
-  NSDictionary *down = @{@"type": @"pointerDown"};
-  NSDictionary *up = @{@"type": @"pointerUp"};
-  NSDictionary *zero = @{@"type": @"pause"};
-  NSDictionary *wait = @{@"type": @"pause", @"duration": @1};
-  NSDictionary *held = FBTouchSequence(@"held", @[FBMove(10, 20), down, wait, zero, zero, wait, zero, zero, wait, up]);
-  NSDictionary *twice = FBTouchSequence(@"tap", @[FBMove(50, 20), zero, wait, down, up, wait, down, up]);
-  NSError *error = nil;
-  XCSynthesizedEventRecord *record = [self synthesizeActions:@[held, twice] error:&error];
-  XCTAssertNotNil(record, @"%@", error);
-  XCPointerEventPath *path = record.eventPaths.lastObject;
-  NSArray<XCPointerEvent *> *samples = path.pointerEvents;
-  XCTAssertEqual(samples.count, 6u);
-  if (samples.count == 6) {
-    XCTAssertGreaterThan(samples[1].offset, 0);
-    XCTAssertLessThan(samples[1].offset, 0.001);
-    XCTAssertGreaterThan(samples[2].offset, 0.001);
-    XCTAssertLessThan(samples[2].offset, samples[3].offset);
-    XCTAssertLessThan(samples[3].offset, 0.002);
-    XCTAssertGreaterThan(samples[4].offset, 0.002);
-    XCTAssertLessThan(samples[4].offset, 0.003);
-    XCTAssertEqualWithAccuracy(samples[5].offset, 0.003, 0.000001);
-  }
-}
-
-- (void)testLaterPressKeepsItsDurationAndSharedLiftIsNotANestedTap
-{
-  NSDictionary *down = @{@"type": @"pointerDown"};
-  NSDictionary *up = @{@"type": @"pointerUp"};
-  NSDictionary *zero = @{@"type": @"pause"};
-  NSDictionary *wait = @{@"type": @"pause", @"duration": @100};
-  NSDictionary *held = FBTouchSequence(@"held", @[FBMove(10, 20), down, wait, zero, wait, zero, wait, up]);
-  NSDictionary *press = FBTouchSequence(@"press", @[FBMove(50, 20), zero, wait, down, wait, up]);
-  [self verifySequences:@[press, held] synthesizeTouches:@[
-    @[@[@10, @20, @0], @[@10, @20, @300]], @[@[@50, @20, @100], @[@50, @20, @200]],
-  ]];
-  NSDictionary *tap = FBTouchSequence(@"tap", @[FBMove(50, 20), zero, wait, zero, wait, zero, wait, down, up]);
-  [self verifySequences:@[tap, held] synthesizeTouches:@[
-    @[@[@50, @20, @300], @[@50, @20, @300]], @[@[@10, @20, @0], @[@10, @20, @300]],
-  ]];
+  NSDictionary *held = FBTouchSequence(@"held", @[FBMove(10, 20), down, wait, zero, zero, wait, up]);
+  NSDictionary *instant = FBTouchSequence(@"tap", @[FBMove(50, 20), zero, wait, down, up]);
+  NSDictionary *shared = FBTouchSequence(@"tap", @[FBMove(50, 20), zero, wait, down, zero, wait, up]);
+  NSArray *hold = @[@[@10, @20, @0], @[@10, @20, @200]];
+  [self verifySequences:@[instant, held] synthesizeTouches:@[@[@[@50, @20, @100], @[@50, @20, @100]], hold]];
+  [self verifySequences:@[shared, held] synthesizeTouches:@[@[@[@50, @20, @100], @[@50, @20, @200]], hold]];
 }
 
 - (void)testThreeSimultaneousTapsPreserveReleaseTimesForEverySourceOrder

@@ -71,17 +71,16 @@ touches and mixed keyboard and touch sequences use a single record.
 For two or three stationary fingers pressed on the same tick, WDA orders
 the XCTest paths by release time to keep each held finger in place.
 
-While one finger stays down at a fixed position, a second finger can
-tap up to ten times. Schedule each tap at a distinct time strictly
-after the first finger presses and before it lifts.
-Each tap must have zero elapsed time from `pointerDown` to `pointerUp`
-on the shared clock. A pause on another source can extend that interval.
-WDA samples the held position just before and after each tap so XCTest
-does not add a contact at the start of the hold.
+When one stationary finger stays down during one to ten later presses
+by another finger, WDA also orders the paths to keep the held finger in
+place. Each later press must have positive duration and be separated
+from the other contacts by a positive gap on the shared clock.
 
-XCTest can still produce extra contacts or move a finger for longer
-presses, more taps or overlapping drags. Held touches do not persist
-across requests.
+XCTest can still add a brief contact at the later finger's position
+before its scheduled press. A zero-duration tap during a hold can
+also last until the end of the hold and move toward the screen origin.
+Avoid these gestures when the exact number of taps matters. Held
+touches do not persist across requests.
 
 For repeated taps, the XCTest completion callback wakes WDA directly.
 The next record still has to wait for the previous one to finish. On an
