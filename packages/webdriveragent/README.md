@@ -12,6 +12,7 @@ WebDriverAgent is a [WebDriver server](https://w3c.github.io/webdriver/webdriver
 ## Features
 * Both iOS and tvOS platforms are supported with devices & simulators
 * Implements most of [WebDriver Spec](https://w3c.github.io/webdriver/webdriver-spec.html)
+* [W3C actions on iOS](docs/w3c-actions.md)
 * Implements part of [Mobile JSON Wire Protocol Spec](https://github.com/SeleniumHQ/mobile-spec/blob/master/spec-draft.md)
 * USB support for devices is implemented via the [appium-ios-remotexpc](https://github.com/appium/appium-ios/tree/main/packages/remotexpc) library and has zero dependencies on third-party tools.
 * Easy development cycle as it can be launched & debugged directly via Xcode
@@ -34,26 +35,6 @@ idle HTTP and HTTPS connections and lets active and queued requests finish.
 It leaves the WDA process and session state intact. Repeated calls are safe.
 The next `launch()` creates fresh connection pools. `quit()` already releases
 the proxies as part of shutdown.
-
-## W3C actions on iOS
-
-When `GET /status` reports `supportsW3CActionTicks: true`, preserve zero-duration
-pauses in `POST /session/:sessionId/actions`. Actions at the same index share a
-[tick](https://www.w3.org/TR/webdriver2/#dispatching-actions). The longest pause
-or pointer move determines when the next tick starts. A `none` source can
-supply pauses without creating a touch.
-
-For stationary taps and holds on the main display of an iPhone, iPhone Duo
-or iPad running iOS or iPadOS 17 or later, WDA first tries to compose a
-Recap event stream. XCTest plays that stream. If WDA cannot prepare it,
-WDA uses ordinary XCTest pointer paths. WDA never replays a failed dispatch.
-
-A zero-duration pause preserves its tick. The smallest positive pause is
-1 ms. These values describe the requested timeline. UIKit delivery and
-the delay between separate XCTest records can affect the observed timing.
-
-See [W3C actions on iOS](docs/w3c-actions.md) for examples, timing limits,
-multi-finger gestures, rotation, private APIs and fallback behavior.
 
 ## Multiple displays
 

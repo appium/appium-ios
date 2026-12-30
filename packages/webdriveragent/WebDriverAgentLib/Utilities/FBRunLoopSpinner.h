@@ -22,7 +22,10 @@ typedef __nullable id (^FBRunLoopSpinnerObjectBlock)(void);
  */
 + (void)spinUntilCompletion:(void (^)(void(^completion)(void)))block;
 
-/*! Process run loop events and wake on completion without polling. */
+/**
+ Process events on the current run loop until the supplied completion block
+ signals it to wake. The caller must arrange for completion on every path.
+ */
 + (void)spinUntilSignaled:(void (^)(void(^completion)(void)))block;
 
 /**

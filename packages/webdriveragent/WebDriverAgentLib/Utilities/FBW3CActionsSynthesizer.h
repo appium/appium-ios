@@ -22,7 +22,7 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
   FBKeyActionKindKey,
 };
 
-/*! A device independent step of performing key actions */
+/** One keyboard operation. The kind determines which fields apply. */
 @interface FBKeyAction : NSObject
 
 @property (nonatomic) FBKeyActionKind kind;
@@ -32,29 +32,54 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
 
 @end
 
+/** Validate W3C sources and schedule their actions on a shared tick clock. */
 @interface FBW3CActionsSynthesizer : FBBaseActionsSynthesizer
+
+/**
+ Validate all sources and prepare their XCTest paths without dispatching events.
+ After success, check `hasRepeatedTaps` to choose the playback method.
+ Return nil and set `error` if validation or coordinate resolution fails.
+ */
+- (nullable XCSynthesizedEventRecord *)synthesizeWithError:(NSError **)error;
 
 /*! Total duration in seconds of the last synthesized tick sequence, including trailing pauses. */
 @property (readonly, nonatomic) NSTimeInterval duration;
 
-/*! Dispatch a validated touch record, preserving its original paths for timing. */
+/**
+ Send the record returned by `synthesizeWithError:` when `hasRepeatedTaps` is false.
+ Prefer a Recap stream for eligible touches. Use the original XCTest paths if
+ preparation fails. Return NO and set `error` on a playback failure without retrying.
+ */
 - (BOOL)dispatchTouchRecord:(XCSynthesizedEventRecord *)record error:(NSError **)error;
 
 /*! Whether the validated sequence contains independent groups of taps. */
 @property (readonly, nonatomic) BOOL hasRepeatedTaps;
 
-/*! Dispatch the validated tap groups, preserving waits on the shared tick clock. */
+/**
+ Send the groups prepared by `synthesizeWithError:` when `hasRepeatedTaps` is true.
+ Resolve later element targets at their move ticks and honor trailing waits.
+ Return NO and set `error` on the first failure. Earlier groups may already have run.
+ */
 - (BOOL)performRepeatedTapsWithError:(NSError **)error;
 
-/*! YES if the actions are a single key source with modifiers or special keys, which plain text cannot express */
+@end
+
+@interface FBW3CActionsSynthesizer (Keyboard)
+
+/** Whether a single active keyboard needs separate records for modifiers or special keys. */
 @property (readonly, nonatomic) BOOL requiresKeyRecords;
 
 /**
- Plans the steps of the single key source, which are performed by `performKeyActionsWithError:`
+ Plan the active keyboard source without sending events. Include delays from
+ idle sources. Return nil and set `error` if the key sequence is invalid.
  */
 - (nullable NSArray<FBKeyAction *> *)keyActionsWithError:(NSError **)error;
 
-/*! Performs the actions as single-key records that keep modifiers pressed. Requires `requiresKeyRecords` */
+/**
+ Execute the keyboard plan when `requiresKeyRecords` is true. Keep modifiers
+ pressed across records and attempt to release them on failure.
+ Return NO and set `error` if planning or dispatch fails.
+ */
 - (BOOL)performKeyActionsWithError:(NSError **)error;
 
 @end
