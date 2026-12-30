@@ -50,6 +50,7 @@ of the second tick even though the finger's own pause is zero.
 | Input | Accepted values |
 | --- | --- |
 | Pause or move duration | Whole milliseconds from 0 to 9,007,199,254,740,991. The smallest positive value is 1 ms. |
+| Press duration and gap between independent taps | Zero is allowed. Keep down and up in separate ticks even at equal timestamps. |
 | Move coordinates | Finite numbers. A pointer-relative offset may be negative. |
 | Button | Non-negative safe integer. Use 0 for a primary touch. |
 | Pressure | 0 through 1. WDA treats `null` as omitted. |
@@ -60,4 +61,9 @@ of the second tick even though the finger's own pause is zero.
 
 WDA validates pointer properties before sending touches. Validation does
 not emulate pen hardware or enable pressure interaction on unsupported
-devices. WDA limits trailing waits and total pauses per key source to 300,000 ms each.
+devices. WDA limits trailing waits, total idle time around repeated tap
+groups and total pauses per key source to 300,000 ms each.
+
+## Repeated taps
+
+WDA checks all actions before dispatch and resolves later element moves again at their move tick.

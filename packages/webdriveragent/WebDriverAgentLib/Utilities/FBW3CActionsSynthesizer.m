@@ -36,6 +36,81 @@ static NSString *const FB_POINTER_TYPE_TOUCH = @"touch";
 static NSString *const FB_KEY_PARAMETERS = @"parameters";
 static NSString *const FB_ACTION_ITEM_TYPE_POINTER_CANCEL = @"pointerCancel";
 
+#pragma mark - Stationary contacts
+
+// A completed contact with no movement while pressed. Keep tick indices
+// because separate taps can have identical millisecond offsets.
+@interface FBW3CTap : NSObject
+@property (nonatomic, copy) NSString *source;
+@property (nonatomic) NSUInteger down;
+@property (nonatomic) NSUInteger up;
+@property (nonatomic, copy) NSArray<FBPointerMoveItem *> *moves;
+@property (nonatomic) NSValue *position;
+@end
+
+@implementation FBW3CTap
+@end
+
+// Only split ordinary taps. Keep drags, force presses, implicit touches and
+// incomplete sequences on the original XCTest path.
+static BOOL FBCollectTaps(NSArray<FBW3CGestureItem *> *items, NSString *source, NSMutableArray<FBW3CTap *> *taps)
+{
+  FBW3CTap *tap = nil;
+  NSMutableArray *moves = [NSMutableArray array];
+  for (NSUInteger i = 0; i < items.count; i++) {
+    FBW3CGestureItem *item = items[i];
+    if ([item isKindOfClass:FBPointerMoveItem.class]) {
+      if (nil != tap) {
+        return NO;
+      }
+      [moves addObject:item];
+    } else if ([item isKindOfClass:FBPointerDownItem.class]) {
+      if (nil != tap || ((FBPointerDownItem *)item).isForcePress) {
+        return NO;
+      }
+      tap = [FBW3CTap new];
+      tap.source = source;
+      tap.down = i;
+      tap.moves = moves;
+      [moves removeAllObjects];
+    } else if ([item isKindOfClass:FBPointerUpItem.class]) {
+      if (nil == tap) {
+        return NO;
+      }
+      tap.up = i;
+      [taps addObject:tap];
+      tap = nil;
+    }
+  }
+  return nil == tap && moves.count == 0;
+}
+
+static NSArray<NSArray<FBW3CTap *> *> *FBGroupTaps(NSArray<FBW3CTap *> *taps)
+{
+  NSArray *ordered = [taps sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(FBW3CTap *a, FBW3CTap *b) {
+    return [@(a.down) compare:@(b.down)];
+  }];
+  NSMutableArray *groups = [NSMutableArray array];
+  NSMutableArray *group = nil;
+  NSUInteger lastUp = 0;
+  for (FBW3CTap *tap in ordered) {
+    // Never split between contacts that overlap or share a tick.
+    if (nil == group || tap.down > lastUp) {
+      group = [NSMutableArray array];
+      [groups addObject:group];
+    }
+    [group addObject:tap];
+    lastUp = MAX(lastUp, tap.up);
+  }
+  return groups;
+}
+
+@interface FBW3CActionsSynthesizer ()
+@property (nonatomic, nullable) NSMutableArray<FBW3CTap *> *taps;
+@property (nonatomic, copy) NSArray<NSArray<FBW3CTap *> *> *tapGroups;
+@property (nonatomic) FBGestureCoordinateContext *tapContext;
+@end
+
 @implementation FBW3CActionsSynthesizer
 
 #pragma mark - Shared tick clock and input sources
@@ -232,6 +307,9 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
     [chain addItem:gestureItem];
   }
 
+  if (self.taps && !FBCollectTaps(chain.items, actionId, self.taps)) {
+    self.taps = nil;
+  }
   return [chain asEventPathsWithError:error];
 }
 
@@ -255,6 +333,8 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
     return [self eventPathsWithGestureAction:actionDescription forActionId:actionId coordinateContext:coordinateContext error:error];
   }
 
+  // Keyboard state and touch paths must stay in the same record.
+  self.taps = nil;
   return [self eventPathsWithKeyAction:actionDescription forActionId:actionId error:error];
 }
 
@@ -414,6 +494,7 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
 
 - (nullable XCSynthesizedEventRecord *)synthesizeWithError:(NSError **)error
 {
+  self.tapGroups = @[];
   NSArray<NSDictionary<NSString *, id> *> *actions = [self validatedActionsWithError:error];
   if (nil == actions) {
     return nil;
@@ -423,6 +504,7 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
     return nil;
   }
   self.tickOffsets = offsets;
+  self.taps = [NSMutableArray array];
   // A fresh context owns routing and anchors for every pointer source in this command.
   FBGestureCoordinateContext *coordinateContext = [FBGestureCoordinateContext
     contextWithDisplayRequired:[self actionsRequireDisplay:actions] error:error];
@@ -445,16 +527,155 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
     }
     [paths addObjectsFromArray:eventPaths];
   }
+  NSArray<NSArray<FBW3CTap *> *> *groups = FBGroupTaps(self.taps);
   for (XCPointerEventPath *path in paths) {
     [eventRecord addPointerEventPath:path];
   }
+  self.taps = nil;
+  self.tapContext = coordinateContext;
   // Bound waits outside XCTest just as we bound sleeps in the keyboard planner.
   if (self.duration - eventRecord.maximumOffset > FBMillisToSeconds(MAX_ACTIONS_PAUSES_MS)) {
     FBInvalidActionArgument([NSString stringWithFormat:@"Trailing pauses must not exceed %@ seconds",
                              @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
     return nil;
   }
+  if (groups.count > 1) {
+    double idleMs = offsets.lastObject.doubleValue;
+    for (NSArray<FBW3CTap *> *group in groups) {
+      NSUInteger lastUp = 0;
+      for (FBW3CTap *tap in group) {
+        lastUp = MAX(lastUp, tap.up);
+      }
+      idleMs -= offsets[lastUp].doubleValue - offsets[group.firstObject.down].doubleValue;
+    }
+    if (idleMs > MAX_ACTIONS_PAUSES_MS) {
+      FBInvalidActionArgument([NSString stringWithFormat:@"Total waits between tap records must not exceed %@ seconds",
+                               @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
+      return nil;
+    }
+    self.tapGroups = groups;
+  }
   return eventRecord;
+}
+
+- (BOOL)hasRepeatedTaps
+{
+  return self.tapGroups.count > 1;
+}
+
+#pragma mark - Repeated taps
+
+// Do not add the time spent in XCTest to each requested pause.
+static void FBWaitUntil(NSTimeInterval deadline)
+{
+  NSTimeInterval remaining = deadline - NSProcessInfo.processInfo.systemUptime;
+  if (remaining > 0) {
+    [NSThread sleepForTimeInterval:remaining];
+  }
+}
+
+// For an explicit center offset, the normalized anchor is independent of
+// the element size. A fresh snapshot checks existence and a nonempty frame
+// without fetching exists, frame and wdFrame separately between touches.
+- (nullable XCUICoordinate *)tapCoordinateForMove:(FBPointerMoveItem *)move error:(NSError **)error
+{
+  NSDictionary *item = move.actionItem;
+  if (self.tapContext.usesWindowCoordinates || ![item[FB_ACTION_ITEM_KEY_X] isEqual:@0]
+      || ![item[FB_ACTION_ITEM_KEY_Y] isEqual:@0]) {
+    return [move positionWithError:error];
+  }
+  XCUIElement *element = item[FB_ACTION_ITEM_KEY_ORIGIN];
+  id<XCUIElementSnapshot> snapshot = [element snapshotWithError:error];
+  if (nil == snapshot) {
+    return nil;
+  }
+  if (CGRectIsEmpty(snapshot.frame)) {
+    [[[FBErrorBuilder builder] withDescriptionFormat:
+      @"The element '%@' is not visible on the screen and thus is not interactable", element.description] buildError:error];
+    return nil;
+  }
+  return [element coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)];
+}
+
+- (nullable NSValue *)positionForTap:(FBW3CTap *)tap
+                           previous:(nullable NSValue *)previous
+                               base:(NSTimeInterval)base
+                         groupStart:(double)start
+                              error:(NSError **)error
+{
+  CGPoint point = previous.CGPointValue;
+  for (FBPointerMoveItem *move in tap.moves) {
+    id origin = move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN];
+    if ([origin isEqual:FB_ORIGIN_TYPE_POINTER]) {
+      point.x += [move.actionItem[FB_ACTION_ITEM_KEY_X] doubleValue];
+      point.y += [move.actionItem[FB_ACTION_ITEM_KEY_Y] doubleValue];
+    } else {
+      XCUICoordinate *coordinate;
+      if ([origin isKindOfClass:XCUIElement.class]) {
+        FBWaitUntil(base + FBMillisToSeconds(MIN(move.offset, start)));
+        coordinate = [self tapCoordinateForMove:move error:error];
+      } else {
+        coordinate = [move positionWithError:error];
+      }
+      if (nil == coordinate) {
+        return nil;
+      }
+      point = coordinate.screenPoint;
+    }
+  }
+  return [NSValue valueWithCGPoint:point];
+}
+
+- (nullable XCSynthesizedEventRecord *)tapRecordAtIndex:(NSUInteger)index
+                                                 start:(double)start
+                                                 error:(NSError **)error
+{
+  XCSynthesizedEventRecord *record = [self eventRecordForContext:self.tapContext error:error];
+  if (nil == record) {
+    return nil;
+  }
+  for (FBW3CTap *tap in self.tapGroups[index]) {
+    double down = self.tickOffsets[tap.down].doubleValue - start;
+    double up = self.tickOffsets[tap.up].doubleValue - start;
+    XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTouchAtPoint:tap.position.CGPointValue
+                                                                       offset:FBMillisToSeconds(down)];
+    [path liftUpAtOffset:FBMillisToSeconds(up)];
+    [record addPointerEventPath:path];
+  }
+  return record;
+}
+
+- (BOOL)performRepeatedTapsWithError:(NSError **)error
+{
+  // synthesizeWithError: has already validated every input, including the
+  // last element origin. Re-resolve later element moves after prior taps.
+  NSMutableDictionary<NSString *, NSValue *> *positions = [NSMutableDictionary dictionary];
+  NSTimeInterval base = NSProcessInfo.processInfo.systemUptime;
+  for (NSUInteger index = 0; index < self.tapGroups.count; index++) {
+    double start = self.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
+    for (FBW3CTap *tap in self.tapGroups[index]) {
+      tap.position = [self positionForTap:tap previous:positions[tap.source] base:base groupStart:start error:error];
+      if (nil == tap.position) {
+        return NO;
+      }
+      positions[tap.source] = tap.position;
+    }
+    FBWaitUntil(base + FBMillisToSeconds(start));
+    XCSynthesizedEventRecord *record = [self tapRecordAtIndex:index start:start error:error];
+    if (nil == record) {
+      return NO;
+    }
+    // A late record must not consume the pause following that record.
+    base = NSProcessInfo.processInfo.systemUptime - FBMillisToSeconds(start);
+    if (![FBXCTestDaemonsProxy synthesizeEventWithRecord:record error:error]) {
+      return NO;
+    }
+    // Even if XCTest returns early, only sleep for the validated idle time.
+    NSTimeInterval end = FBMillisToSeconds(start) + record.maximumOffset;
+    base = MIN(base, NSProcessInfo.processInfo.systemUptime - end);
+  }
+  FBWaitUntil(base + self.duration);
+  return YES;
 }
 
 @end

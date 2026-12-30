@@ -92,6 +92,9 @@ static BOOL FBIsFinitePoint(CGPoint point)
   if (nil == eventRecord) {
     return [self.class handleEventSynthesWithError:*error];
   }
+  if (synthesizer.hasRepeatedTaps) {
+    return [synthesizer performRepeatedTapsWithError:error];
+  }
   // A pause-only sequence has no XCTest path. A trailing pause has no
   // following event whose offset would keep the command open.
   NSTimeInterval start = NSProcessInfo.processInfo.systemUptime;
