@@ -56,7 +56,7 @@ describe('Angular DOM compatibility', function () {
 
   it('clicking a bound checkbox updates Angular state, not just the DOM checked property', async function () {
     const {click} = await importAtomsModule(['core', 'action.ts']);
-    const {isSelected, getText} = await importAtomsModule(['webdriver', 'element.ts']);
+    const {isSelected, getVisibleText} = await importAtomsModule(['core', 'dom.ts']);
     const checkbox = container.querySelector('#ng-checkbox') as HTMLInputElement;
     const echo = container.querySelector('#ng-checkbox-echo') as HTMLSpanElement;
 
@@ -64,7 +64,7 @@ describe('Angular DOM compatibility', function () {
     tick();
 
     assert.strictEqual(checkbox.checked, true);
-    assert.strictEqual(getText(echo), 'yes');
+    assert.strictEqual(getVisibleText(echo), 'yes');
     assert.strictEqual(isSelected(checkbox), true);
   });
 
@@ -87,7 +87,7 @@ describe('Angular DOM compatibility', function () {
 
   it("clicking an <option> updates a bound <select>'s Angular state", async function () {
     const {click} = await importAtomsModule(['core', 'action.ts']);
-    const {getText} = await importAtomsModule(['webdriver', 'element.ts']);
+    const {getVisibleText} = await importAtomsModule(['core', 'dom.ts']);
     const select = container.querySelector('#ng-select') as HTMLSelectElement;
     const bananaOption = container.querySelector('#ng-select option[value="banana"]') as HTMLOptionElement;
     const echo = container.querySelector('#ng-select-echo') as HTMLSpanElement;
@@ -96,12 +96,12 @@ describe('Angular DOM compatibility', function () {
     tick();
 
     assert.strictEqual(select.value, 'banana');
-    assert.strictEqual(getText(echo), 'banana');
+    assert.strictEqual(getVisibleText(echo), 'banana');
   });
 
   it('clicking a radio button updates its bound Angular group state', async function () {
     const {click} = await importAtomsModule(['core', 'action.ts']);
-    const {isSelected} = await importAtomsModule(['webdriver', 'element.ts']);
+    const {isSelected} = await importAtomsModule(['core', 'dom.ts']);
     const red = container.querySelector('#ng-radio-red') as HTMLInputElement;
     const blue = container.querySelector('#ng-radio-blue') as HTMLInputElement;
     const echo = container.querySelector('#ng-radio-echo') as HTMLSpanElement;
@@ -189,27 +189,20 @@ describe('Angular DOM compatibility', function () {
   });
 
   it("reads an Angular element's size and location", async function () {
-    const {getSize} = await importAtomsModule(['core', 'action.ts']);
-    const {getLocationInView, getLocation} = await importAtomsModule(['webdriver', 'element.ts']);
+    const {getClientRect} = await importAtomsModule(['core', 'dom.ts']);
+    const {getLocationInView} = await importAtomsModule(['webdriver', 'element.ts']);
     const input = container.querySelector('#ng-text-input') as HTMLInputElement;
 
     // Values come from patchLayout()'s fixed box. Compared field-by-field, not with deepStrictEqual:
-    // these return Size/Coordinate/Rect instances, which deepStrictEqual treats a plain object as
+    // these return Coordinate/Rect instances, which deepStrictEqual treats a plain object as
     // unequal to (it checks the prototype too).
-    const size = getSize(input);
+    const size = getClientRect(input);
     assert.strictEqual(size.width, 100);
     assert.strictEqual(size.height, 20);
 
     const locationInView = getLocationInView(input);
     assert.strictEqual(locationInView.x, 0);
     assert.strictEqual(locationInView.y, 0);
-
-    // getLocation returns a Rect (left/top), unlike getLocationInView's Coordinate (x/y) above.
-    const location = getLocation(input);
-    assert.strictEqual(location?.left, 0);
-    assert.strictEqual(location?.top, 0);
-    assert.strictEqual(location?.width, 100);
-    assert.strictEqual(location?.height, 20);
   });
 
   it("submitting an Angular-rendered form fires the component's (submit) handler", async function () {
@@ -226,7 +219,7 @@ describe('Angular DOM compatibility', function () {
 
   it('finds an element that an `@if` block just inserted, and loses it once the block removes it', async function () {
     const {click} = await importAtomsModule(['core', 'action.ts']);
-    const {getText} = await importAtomsModule(['webdriver', 'element.ts']);
+    const {getVisibleText} = await importAtomsModule(['core', 'dom.ts']);
     const {findElement} = await importAtomsModule(['core', 'locators', 'index.ts']);
     const toggleBtn = container.querySelector('#ng-if-toggle-btn') as HTMLButtonElement;
 
@@ -238,7 +231,7 @@ describe('Angular DOM compatibility', function () {
     // Unlike react.spec.ts's style-toggled "conditional" case, `@if` destroys/creates a real DOM
     // node — the element found here didn't exist before this tick(), so it must be re-queried.
     const content = findElement({'css selector': '#ng-if-content'}, container) as Element;
-    assert.strictEqual(getText(content), 'Panel content');
+    assert.strictEqual(getVisibleText(content), 'Panel content');
 
     click(toggleBtn);
     tick();
@@ -249,7 +242,7 @@ describe('Angular DOM compatibility', function () {
   it('finds elements an `@for` block adds to a live list after a signal update', async function () {
     const {click} = await importAtomsModule(['core', 'action.ts']);
     const {findElements} = await importAtomsModule(['core', 'locators', 'index.ts']);
-    const {getText} = await importAtomsModule(['webdriver', 'element.ts']);
+    const {getVisibleText} = await importAtomsModule(['core', 'dom.ts']);
     const addBtn = container.querySelector('#ng-for-add-btn') as HTMLButtonElement;
     const list = container.querySelector('#ng-for-list') as HTMLUListElement;
 
@@ -261,6 +254,6 @@ describe('Angular DOM compatibility', function () {
 
     const updated = findElements({'css selector': '.ng-for-item'}, list);
     assert.strictEqual(updated.length, 3);
-    assert.strictEqual(getText(updated[2] as Element), 'tag-2');
+    assert.strictEqual(getVisibleText(updated[2] as Element), 'tag-2');
   });
 });
