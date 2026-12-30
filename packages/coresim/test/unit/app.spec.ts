@@ -53,7 +53,7 @@ describe('coresim app commands', () => {
     assert.deepEqual(device.terminateApp.mock.calls[0].arguments, ['com.example.app']);
   });
 
-  it('denies launch output paths that write to the host unless allowed', async () => {
+  it('denies launch output paths that write to the host', async () => {
     const dataPath = await mkdtemp(path.join(os.tmpdir(), 'coresim-data-'));
     try {
       await mkdir(path.join(dataPath, 'tmp'));
@@ -72,17 +72,16 @@ describe('coresim app commands', () => {
         `${dataPath}-sibling`,
       ];
       for (const output of denied) {
-        await assert.rejects(launch({stdout: output}), /'stdout' .*allowHostPaths/, output);
-        await assert.rejects(launch({stderr: output}), /'stderr' .*allowHostPaths/, output);
+        await assert.rejects(launch({stdout: output}), /'stdout' /, output);
+        await assert.rejects(launch({stderr: output}), /'stderr' /, output);
       }
       await assert.rejects(launch({stdout: 1 as any}), /must be an absolute path/);
       assert.equal(device.launchApp.mock.callCount(), 0);
 
       await launch({stdout: '/tmp/app.log', stderr: `${dataPath}/tmp/err.log`});
-      await launch({stdout: 'tmp/app.log', allowHostPaths: true});
       assert.deepEqual(
         device.launchApp.mock.calls.map((call) => (call.arguments as unknown[])[1]),
-        [{stdout: '/tmp/app.log', stderr: `${dataPath}/tmp/err.log`}, {stdout: 'tmp/app.log'}],
+        [{stdout: '/tmp/app.log', stderr: `${dataPath}/tmp/err.log`}],
       );
     } finally {
       await rm(dataPath, {recursive: true, force: true});

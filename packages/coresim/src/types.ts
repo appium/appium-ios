@@ -308,8 +308,6 @@ export interface AppLaunchOptions {
   stdout?: string;
   /** Same as `stdout`, for the standard error. */
   stderr?: string;
-  /** Let `stdout`/`stderr` write to the host. Not passed to CoreSimulator. */
-  allowHostPaths?: boolean;
   /** Other keys are passed through too. */
   [key: string]: unknown;
 }

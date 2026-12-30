@@ -69,7 +69,7 @@ export async function removeApp(
  * @param bundleId — bundle identifier of the app to launch
  * @param options — {@link AppLaunchOptions} passed through to CoreSimulator
  * @returns the launched process's pid
- * @throws if `stdout`/`stderr` would write to the host and `allowHostPaths` is not set
+ * @throws if `stdout`/`stderr` would write to the host
  */
 export async function launchApp(
   this: NativeSimctl,
@@ -77,17 +77,14 @@ export async function launchApp(
   bundleId: string,
   options: AppLaunchOptions = {},
 ): Promise<number> {
-  const {allowHostPaths = false, ...launchOptions} = options;
   return runCatchingAsync(async () => {
     const device = await this._findDevice(udid);
-    if (!allowHostPaths) {
-      for (const key of ['stdout', 'stderr'] as const) {
-        if (launchOptions[key] !== undefined) {
-          await assertDevicePath(device.dataPath(), key, launchOptions[key]);
-        }
+    for (const key of ['stdout', 'stderr'] as const) {
+      if (options[key] !== undefined) {
+        await assertDevicePath(device.dataPath(), key, options[key]);
       }
     }
-    return device.launchApp(bundleId, launchOptions);
+    return device.launchApp(bundleId, options);
   });
 }
 
@@ -207,7 +204,7 @@ export async function getAppContainer(
 // CoreSimulator appends the path to `dataPath`, unless it already starts with that string.
 async function assertDevicePath(dataPath: string, key: string, value: unknown): Promise<void> {
   const fail = (reason: string) => {
-    throw new Error(`'${key}' ${reason}. Set 'allowHostPaths' to write to the host.`);
+    throw new Error(`'${key}' ${reason}`);
   };
   if (typeof value !== 'string' || !path.isAbsolute(value)) {
     return fail('must be an absolute path');
