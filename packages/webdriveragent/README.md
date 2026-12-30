@@ -69,9 +69,19 @@ WDA keeps overlapping touches together. Drags, force presses, implicit
 touches and mixed keyboard and touch sequences use a single record.
 
 For two or three stationary fingers pressed on the same tick, WDA orders
-the XCTest paths by release time to keep each held finger in place. When
-a finger joins an existing touch on a later tick, XCTest can still produce
-an extra brief contact. Held touches do not persist across requests.
+the XCTest paths by release time to keep each held finger in place.
+
+While one finger stays down at a fixed position, a second finger can
+tap up to ten times. Schedule each tap at a distinct time strictly
+after the first finger presses and before it lifts.
+Each tap must have zero elapsed time from `pointerDown` to `pointerUp`
+on the shared clock. A pause on another source can extend that interval.
+WDA samples the held position just before and after each tap so XCTest
+does not add a contact at the start of the hold.
+
+XCTest can still produce extra contacts or move a finger for longer
+presses, more taps or overlapping drags. Held touches do not persist
+across requests.
 
 For repeated taps, the XCTest completion callback wakes WDA directly.
 The next record still has to wait for the previous one to finish. On an

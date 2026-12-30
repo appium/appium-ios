@@ -837,6 +837,53 @@ static NSArray<NSArray<FBW3CTap *> *> *FBGroupTaps(NSArray<FBW3CTap *> *taps)
   return groups;
 }
 
+// A later touch can appear twice in XCTest, once at the preceding sample
+// of the held finger and again at the requested time:
+// https://github.com/appium/appium-ios/pull/360#issuecomment-8133404667
+static NSArray<XCPointerEventPath *> *FBPathsForTapsDuringHold(NSArray<XCPointerEventPath *> *paths,
+                                                              NSArray<FBW3CTap *> *taps)
+{
+  // Paths arrive in source order or down-tick order. With two fingers
+  // the hold comes first or last, and the other taps are chronological.
+  NSUInteger heldIndex = taps.firstObject.down < taps.lastObject.down ? 0 : paths.count - 1;
+  NSUInteger first = heldIndex == 0 ? 1 : 0;
+  NSUInteger last = heldIndex == 0 ? paths.count - 1 : paths.count - 2;
+  XCPointerEventPath *held = paths[heldIndex];
+  XCPointerEvent *start = held.pointerEvents.firstObject;
+  NSTimeInterval end = held.maximumOffset;
+  XCPointerEventPath *pinned = [[XCPointerEventPath alloc] initForTouchAtPoint:start.coordinate offset:start.offset];
+  for (NSUInteger i = first; i <= last; i++) {
+    XCPointerEvent *down = paths[i].pointerEvents.firstObject;
+    NSTimeInterval time = down.offset;
+    if (![taps[i].source isEqualToString:taps[first].source]
+        || time <= pinned.maximumOffset || paths[i].maximumOffset >= end) {
+      return paths;
+    }
+    if (paths[i].maximumOffset > time) {
+      // Registering the held finger first prevents drift, but pinning
+      // cannot remove the extra contact for a nonzero press.
+      return paths.count == 2 ? @[held, paths[i]] : paths;
+    }
+    // Bracket each instantaneous tap with stationary samples. Keep the
+    // samples strictly inside the surrounding gaps, even for 1 ms waits.
+    XCPointerEvent *next = i < last ? paths[i + 1].pointerEvents.firstObject : nil;
+    NSTimeInterval untilNext = (next ? next.offset : end) - time;
+    NSTimeInterval delta = MIN(0.001, MIN(time - pinned.maximumOffset, untilNext) / 4);
+    if (delta <= 0 || time - delta >= time || time + delta <= time) {
+      return paths;
+    }
+    [pinned moveToPoint:start.coordinate atOffset:time - delta];
+    [pinned moveToPoint:start.coordinate atOffset:time + delta];
+  }
+  [pinned liftUpAtOffset:end];
+  // On iOS 26 and 27 the held touch stays in place in slot 1 for a
+  // single tap and slot 3 for multiple taps. Other orders can move it to (0, 0).
+  NSMutableArray<XCPointerEventPath *> *ordered = paths.mutableCopy;
+  [ordered removeObjectAtIndex:heldIndex];
+  [ordered insertObject:pinned atIndex:ordered.count == 1 ? 0 : 2];
+  return ordered;
+}
+
 static void FBAddEventPaths(XCSynthesizedEventRecord *record,
                             NSArray<XCPointerEventPath *> *paths,
                             NSArray<FBW3CTap *> *taps)
@@ -845,8 +892,8 @@ static void FBAddEventPaths(XCSynthesizedEventRecord *record,
   // finger into a released finger's slot. On iOS 26 and 27 the stable
   // release order is path 2, then 1, then 3 (when present). Keep equal
   // lifts in source order. Do not extrapolate to larger groups or drags.
-  if (paths.count == taps.count && (paths.count == 2 || paths.count == 3)
-      && taps[0].down == taps[1].down && taps[0].down == taps.lastObject.down) {
+  BOOL stationary = paths.count == taps.count && paths.count >= 2;
+  if (stationary && paths.count <= 3 && taps[0].down == taps[1].down && taps[0].down == taps.lastObject.down) {
     NSMutableArray<XCPointerEventPath *> *ordered = paths.mutableCopy;
     [ordered sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(XCPointerEventPath *a, XCPointerEventPath *b) {
       return [@(a.maximumOffset) compare:@(b.maximumOffset)];
@@ -855,9 +902,10 @@ static void FBAddEventPaths(XCSynthesizedEventRecord *record,
       [ordered exchangeObjectAtIndex:0 withObjectAtIndex:1];
     }
     paths = ordered;
+  } else if (stationary && paths.count <= 11) {
+    // One held path and at most ten taps. Longer records can lose taps.
+    paths = FBPathsForTapsDuringHold(paths, taps);
   }
-  // XCTest may register the later of two overlapping touches twice, even with correct offsets:
-  // https://github.com/appium/appium-ios/pull/360#issuecomment-8133404667
   for (XCPointerEventPath *path in paths) {
     [record addPointerEventPath:path];
   }
