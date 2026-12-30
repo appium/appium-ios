@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.2.16](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.15...appium-ios-remotexpc@6.2.16) (2026-12-30)
+
+### Bug Fixes
+
+* **remotexpc:** discard stale tunnel service refreshes ([#382](https://github.com/appium/appium-ios/issues/382)) ([e17b382](https://github.com/appium/appium-ios/commit/e17b382210fa32eaddcf8550d19505e579a3fd41))
+
+
 ## [6.2.15](https://github.com/appium/appium-ios/compare/appium-ios-remotexpc@6.2.14...appium-ios-remotexpc@6.2.15) (2026-12-29)
 
 ### Bug Fixes
