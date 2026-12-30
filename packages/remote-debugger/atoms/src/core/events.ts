@@ -122,6 +122,34 @@ class MouseEventFactory extends EventFactory {
   }
 }
 
+class PointerEventFactory extends EventFactory {
+  override create(target: EventTarget_, opt_args?: EventArgs): Event {
+    const args = opt_args as MouseArgs;
+    const doc = 'ownerDocument' in target ? target.ownerDocument : target.document;
+    const view = doc.defaultView as Window & typeof globalThis;
+    return new view.PointerEvent(this.type, {
+      bubbles: this.bubbles,
+      cancelable: this.cancelable,
+      composed: true,
+      view,
+      pointerId: 1,
+      pointerType: 'mouse',
+      isPrimary: true,
+      button: args.button,
+      // the buttons held down, as a bit mask
+      buttons: this.type === 'pointerdown' ? [1, 4, 2][args.button] : 0,
+      screenX: args.clientX,
+      screenY: args.clientY,
+      clientX: args.clientX,
+      clientY: args.clientY,
+      ctrlKey: args.ctrlKey,
+      altKey: args.altKey,
+      shiftKey: args.shiftKey,
+      metaKey: args.metaKey,
+    });
+  }
+}
+
 class KeyboardEventFactory extends EventFactory {
   override create(target: EventTarget_, opt_args?: EventArgs): Event {
     const args = opt_args as KeyboardArgs;
@@ -228,6 +256,10 @@ export const EventType = {
   MOUSEOVER: new MouseEventFactory('mouseover', true, true),
   MOUSEUP: new MouseEventFactory('mouseup', true, true),
   MOUSEWHEEL: new MouseEventFactory('mousewheel', true, true),
+
+  // Pointer events.
+  POINTERDOWN: new PointerEventFactory('pointerdown', true, true),
+  POINTERUP: new PointerEventFactory('pointerup', true, true),
 
   // Keyboard events.
   KEYDOWN: new KeyboardEventFactory('keydown', true, true),

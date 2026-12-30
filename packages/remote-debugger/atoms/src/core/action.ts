@@ -134,6 +134,7 @@ export function type(
       fire(element, EventType.TOUCHEND);
       fire(element, EventType.FOCUS);
       setElementValue(element, match[0]);
+      fire(element, EventType.INPUT);
       fire(element, EventType.CHANGE);
       fire(element, EventType.BLUR);
       return;

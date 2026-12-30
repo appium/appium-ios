@@ -132,6 +132,42 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
   });
 
   describe('locator strategies', function () {
+    it('class name finds a class which is not a valid CSS selector', async function () {
+      window.document.getElementById('somediv')!.classList.add('sm:flex', 'w-1/2', '2xl');
+      for (const name of ['sm:flex', 'w-1/2', '2xl']) {
+        const el = await runInjectAtom(window, 'find_element_fragment', ['class name', name]);
+        assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'id']), 'somediv', name);
+        assert.strictEqual((await runInjectAtom(window, 'find_elements', ['class name', name])).length, 1, name);
+      }
+    });
+
+    it('class name accepts a name with a no-break space, which does not separate classes', async function () {
+      window.document.getElementById('somediv')!.className = 'a\u00a0b';
+      const found = await runInjectAtom(window, 'find_elements', ['class name', 'a\u00a0b']);
+      assert.strictEqual(found.length, 1);
+    });
+
+    it('class name searches within a shadow root', async function () {
+      const host = window.document.getElementById('somediv')!;
+      host.attachShadow({mode: 'open'}).innerHTML = '<span id="inner" class="sm:flex"></span>';
+      const root = await runInjectAtom(window, 'execute_script', [
+        'return document.getElementById("somediv").shadowRoot;',
+        [],
+        true,
+      ]);
+      const el = await runInjectAtom(window, 'find_element_fragment', ['class name', 'sm:flex', root]);
+      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'id']), 'inner');
+    });
+
+    it('class name rejects a blank or compound name, whatever whitespace separates it', async function () {
+      for (const name of ['  ', 'testclass other', 'testclass\tother']) {
+        await assert.rejects(
+          runInjectAtom(window, 'find_element_fragment', ['class name', name]),
+          errors.InvalidSelectorError,
+        );
+      }
+    });
+
     it('xpath finds an element by an XPath expression', async function () {
       const el = await runInjectAtom(window, 'find_element_fragment', ['xpath', '//*[@id="somediv"]']);
       assert.strictEqual(await runInjectAtom(window, 'get_text', [el]), 'This is in #somediv');
@@ -376,6 +412,91 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
       assert.strictEqual(await runInjectAtom(window, 'is_selected', [el]), false);
       await runInjectAtom(window, 'click', [el]);
       assert.strictEqual(await runInjectAtom(window, 'is_selected', [el]), true);
+    });
+
+    it('type fires input and change on a date input', async function () {
+      const events: string[] = [];
+      const input = window.document.getElementById('dateinput')!;
+      for (const type of ['input', 'change']) {
+        input.addEventListener(type, () => events.push(type));
+      }
+      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#dateinput']);
+      await runInjectAtom(window, 'type', [el, '2024-01-31']);
+      assert.deepStrictEqual(events, ['input', 'change']);
+    });
+
+    describe('click events', function () {
+      const types = ['pointerdown', 'mousedown', 'focus', 'pointerup', 'mouseup', 'click'];
+
+      async function clickAndRecord(selector: string, onEvent?: (e: any) => void): Promise<string[]> {
+        const events: string[] = [];
+        const target = window.document.querySelector(selector)!;
+        for (const type of types) {
+          target.addEventListener(type, (e: any) => {
+            events.push(type);
+            onEvent?.(e);
+          });
+        }
+        const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', selector]);
+        await runInjectAtom(window, 'click', [el]);
+        return events;
+      }
+
+      it('fires pointer events around the mouse events', async function () {
+        const pointers: unknown[] = [];
+        const events = await clickAndRecord('#textinput', (e) => {
+          if (e.type.startsWith('pointer')) {
+            pointers.push([e instanceof window.PointerEvent, e.pointerType, e.button, e.buttons]);
+          }
+        });
+        assert.deepStrictEqual(events, types);
+        assert.deepStrictEqual(pointers, [
+          [true, 'mouse', 0, 1],
+          [true, 'mouse', 0, 0],
+        ]);
+      });
+
+      it('skips the mouse events and the focus, but clicks, if pointerdown is cancelled', async function () {
+        const events = await clickAndRecord('#textinput', (e) => {
+          if (e.type === 'pointerdown') {
+            e.preventDefault();
+          }
+        });
+        assert.deepStrictEqual(events, ['pointerdown', 'pointerup', 'click']);
+      });
+
+      it('fires mouseup and click if a pointerup handler disables pointer events', async function () {
+        const events = await clickAndRecord('#textinput', (e) => {
+          if (e.type === 'pointerup') {
+            e.target.style.pointerEvents = 'none';
+          }
+        });
+        assert.deepStrictEqual(events, types);
+      });
+
+      for (const [change, apply] of [
+        ['hides', (el: any) => (el.style.display = 'none')],
+        ['turns off pointer events of', (el: any) => (el.style.pointerEvents = 'none')],
+        ['disables', (el: any) => (el.disabled = true)],
+      ] as const) {
+        it(`still clicks if a pointerdown handler ${change} the element`, async function () {
+          const events = await clickAndRecord('#textinput', (e) => {
+            if (e.type === 'pointerdown') {
+              apply(e.target);
+            }
+          });
+          // jsdom and WebKit differ on whether a disabled element gets the focus
+          assert.deepStrictEqual(
+            events.filter((type) => type !== 'focus'),
+            types.filter((type) => type !== 'focus'),
+          );
+        });
+      }
+
+      it('fires no pointer events on a select', async function () {
+        const events = await clickAndRecord('#theselect');
+        assert.ok(!events.some((type) => type.startsWith('pointer')), `${events}`);
+      });
     });
 
     it('submit does not throw for a form element', async function () {
@@ -824,6 +945,18 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
         errors.StaleElementReferenceError,
       );
     });
+
+    for (const event of ['unload', 'pagehide']) {
+      it(`gives an error on ${event} before the callback is called`, async function () {
+        const callback = 'function (res) { window.atomsSpecAsyncError = res; }';
+        window.eval(await getScriptForAtom('execute_async_script', ['', [], 1000], [], callback));
+        window.dispatchEvent(new window.Event(event));
+        assert.throws(
+          () => convertJavascriptEvaluationResult(crossRealmToLocal((window as any).atomsSpecAsyncError)),
+          (err: Error) => err instanceof errors.UnknownError && /page unload/.test(err.message),
+        );
+      });
+    }
 
     it('sends one response when the callback is called synchronously and onDone throws', async function () {
       const atom = (await getAtom('execute_async_script')).toString('utf8');

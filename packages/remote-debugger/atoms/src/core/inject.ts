@@ -220,6 +220,9 @@ export function executeScript(
   return stringify ? JSON.stringify(ret) : ret;
 }
 
+/** iOS Safari can fire pagehide without unload, e.g. for the back/forward cache. */
+export const PAGE_LEAVE_EVENTS = ['unload', 'pagehide'];
+
 /**
  * Executes an injected script expected to finish asynchronously before `timeout`. When the
  * script finishes (by invoking its supplied callback) or an error/timeout occurs, `onDone` is
@@ -242,7 +245,9 @@ export function executeAsyncScript(
     }
     // Before onDone: a throwing onDone must not get a second response
     responseSent = true;
-    win.removeEventListener('unload', onunload, true);
+    for (const event of PAGE_LEAVE_EVENTS) {
+      win.removeEventListener(event, onunload, true);
+    }
     win.clearTimeout(timeoutId);
 
     let wrapped: ResponseObject;
@@ -260,7 +265,7 @@ export function executeAsyncScript(
   function onunload(): void {
     sendResponse(
       ErrorCode.UNKNOWN_ERROR,
-      Error('Detected a page unload event; asynchronous script execution does not work across page loads.'),
+      Error('Detected a page unload or pagehide event; asynchronous script execution does not work across page loads.'),
     );
   }
 
@@ -269,7 +274,9 @@ export function executeAsyncScript(
     return;
   }
 
-  win.addEventListener('unload', onunload, true);
+  for (const event of PAGE_LEAVE_EVENTS) {
+    win.addEventListener(event, onunload, true);
+  }
 
   const startTime = Date.now();
   try {

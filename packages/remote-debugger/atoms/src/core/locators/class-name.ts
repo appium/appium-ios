@@ -4,39 +4,25 @@ import {BotError, ErrorCode} from '../error.js';
  * Finds an element by (a single, non-compound) class name.
  */
 export function single(target: string, root: Document | Element): Element | null {
-  if (!target) {
-    throw new BotError(ErrorCode.INVALID_SELECTOR_ERROR, 'No class name specified');
-  }
-
-  target = target.trim();
-  if (target.includes(' ')) {
-    throw new BotError(ErrorCode.INVALID_SELECTOR_ERROR, 'Compound class names not permitted');
-  }
-
-  try {
-    // A '.' inside a class name must be escaped for use in a CSS selector.
-    return root.querySelector(`.${target.replace(/\./g, '\\.')}`) || null;
-  } catch {
-    throw new BotError(ErrorCode.INVALID_SELECTOR_ERROR, 'An invalid or illegal class name was specified');
-  }
+  return root.querySelector(toSelector(target));
 }
 
 /**
  * Finds all elements with (a single, non-compound) class name.
  */
 export function many(target: string, root: Document | Element): NodeListOf<Element> {
-  if (!target) {
+  return root.querySelectorAll(toSelector(target));
+}
+
+function toSelector(target: string): string {
+  const name = target?.trim();
+  if (!name) {
     throw new BotError(ErrorCode.INVALID_SELECTOR_ERROR, 'No class name specified');
   }
-
-  target = target.trim();
-  if (target.includes(' ')) {
+  // HTML separates class names by ASCII whitespace only: a no-break space is part of a name
+  if (/[\t\n\f\r ]/.test(name)) {
     throw new BotError(ErrorCode.INVALID_SELECTOR_ERROR, 'Compound class names not permitted');
   }
-
-  try {
-    return root.querySelectorAll(`.${target.replace(/\./g, '\\.')}`);
-  } catch {
-    throw new BotError(ErrorCode.INVALID_SELECTOR_ERROR, 'An invalid or illegal class name was specified');
-  }
+  // every character as a CSS escape, so any name is a valid selector
+  return `.${Array.from(name, (char) => `\\${Number(char.codePointAt(0)).toString(16)} `).join('')}`;
 }

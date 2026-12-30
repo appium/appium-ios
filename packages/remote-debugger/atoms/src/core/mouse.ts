@@ -46,6 +46,8 @@ const MOUSE_BUTTON_VALUE_MAP = new ArrayMap<events.EventTypeValue, Array<number 
 MOUSE_BUTTON_VALUE_MAP.set(events.EventType.DBLCLICK, MOUSE_BUTTON_VALUE_MAP.get(events.EventType.CLICK)!);
 MOUSE_BUTTON_VALUE_MAP.set(events.EventType.MOUSEDOWN, MOUSE_BUTTON_VALUE_MAP.get(events.EventType.MOUSEUP)!);
 MOUSE_BUTTON_VALUE_MAP.set(events.EventType.MOUSEOVER, MOUSE_BUTTON_VALUE_MAP.get(events.EventType.MOUSEOUT)!);
+MOUSE_BUTTON_VALUE_MAP.set(events.EventType.POINTERDOWN, MOUSE_BUTTON_VALUE_MAP.get(events.EventType.MOUSEUP)!);
+MOUSE_BUTTON_VALUE_MAP.set(events.EventType.POINTERUP, MOUSE_BUTTON_VALUE_MAP.get(events.EventType.MOUSEUP)!);
 /* eslint-enable @typescript-eslint/no-non-null-assertion */
 
 /**
@@ -57,6 +59,10 @@ export class Mouse extends Device {
   private elementPressed: Element | null = null;
   private clientXY: Coordinate = new Coordinate(0, 0);
   private nextClickIsDoubleClick = false;
+  /** Set if the page cancelled pointerdown, which suppresses mousedown, mouseup and focus. */
+  private pointerDownCancelled = false;
+  /** Set if a pointerdown handler made the element non-interactable; the click is still due. */
+  private disabledByPointerDown = false;
   /** Whether this Mouse has ever explicitly interacted with any element. */
   private hasEverInteracted = false;
 
@@ -84,10 +90,12 @@ export class Mouse extends Device {
   }
 
   /**
-   * Attempts to fire a mousedown event and returns whether the element should receive focus as a
-   * result.
+   * Attempts to fire pointerdown and mousedown events and returns whether the element should
+   * receive focus as a result.
    */
   private fireMousedown(): boolean {
+    this.pointerDownCancelled = false;
+    this.disabledByPointerDown = false;
     // On some browsers, a mousedown on an OPTION or SELECT causes the SELECT to open, blocking
     // further JS execution; always focus in this case.
     const blocksOnMousedown = isElement(this.getElement(), 'OPTION') || isElement(this.getElement(), 'SELECT');
@@ -95,7 +103,14 @@ export class Mouse extends Device {
       return true;
     }
 
-    return this.fireMouseEventInternal(events.EventType.MOUSEDOWN);
+    // a false result for a non-interactable element means "not fired", not "cancelled"
+    const wasInteractable = isInteractable(this.getElement());
+    this.pointerDownCancelled = !this.fireMouseEventInternal(events.EventType.POINTERDOWN) && wasInteractable;
+    this.disabledByPointerDown = wasInteractable && !isInteractable(this.getElement());
+    return (
+      !this.pointerDownCancelled &&
+      this.fireMouseEventInternal(events.EventType.MOUSEDOWN, undefined, undefined, wasInteractable)
+    );
   }
 
   /**
@@ -127,8 +142,24 @@ export class Mouse extends Device {
     // If a mouseup event is dispatched to an interactable element, and that mouseup would
     // complete a click, the click event must be dispatched even if the element becomes
     // non-interactable after the mouseup.
-    const elementInteractableBeforeMouseup = isInteractable(this.getElement());
-    this.fireMouseEventInternal(events.EventType.MOUSEUP, undefined, undefined, force);
+    const elementInteractableBeforeMouseup = this.disabledByPointerDown || isInteractable(this.getElement());
+    if (!isElement(this.getElement(), 'OPTION') && !isElement(this.getElement(), 'SELECT')) {
+      this.fireMouseEventInternal(
+        events.EventType.POINTERUP,
+        undefined,
+        undefined,
+        force || this.disabledByPointerDown,
+      );
+    }
+    if (!this.pointerDownCancelled) {
+      // a pointerup handler must not take away a mouseup which was due
+      this.fireMouseEventInternal(
+        events.EventType.MOUSEUP,
+        undefined,
+        undefined,
+        force || elementInteractableBeforeMouseup,
+      );
+    }
 
     try {
       // https://github.com/SeleniumHQ/selenium/issues/1509
