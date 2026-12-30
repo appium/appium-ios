@@ -1176,19 +1176,23 @@ describe('NativeSimctl integration', () => {
         try {
           for await (const unit of stream.accessUnits(controller.signal)) {
             units.push(unit);
-            if (units.length === 2) {
+            if (units.length === 1) {
+              // A static screen yields nothing more without this request
+              stream.requestKeyFrame();
+            } else if (unit.isKeyFrame || units.length === 10) {
+              // A repainting one may deliver a few delta frames encoded before the request
               break;
             }
-            // Nothing repaints the screen from here on, so only the request can yield another unit
-            stream.requestKeyFrame();
           }
         } finally {
           clearTimeout(timeout);
           await stream.stop();
         }
 
-        assert.strictEqual(units.length, 2, 'expected a second unit after requesting a keyframe');
-        assert.strictEqual(units[1].isKeyFrame, true, 'the unit after the request must be a keyframe');
+        assert.ok(
+          units.slice(1).some((unit) => unit.isKeyFrame),
+          `expected a keyframe after the request, got ${units.length - 1} more unit(s) without one`,
+        );
       });
 
       it('keeps streaming past an orientation poll tick without crashing', async (t) => {
