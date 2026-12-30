@@ -502,9 +502,39 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   [self verifySequences:@[shared, held] synthesizeTouches:@[@[@[@50, @20, @100], @[@50, @20, @200]], hold]];
 }
 
+- (void)testHoldUsesOriginalRecordWhenDaemonLacksStreamSelector
+{
+  // A test runner can expose a proxy without supporting stream playback.
+  NSObject *proxy = [NSObject new];
+  [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^id(id cls) { return proxy; }];
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *zero = @{@"type": @"pause"};
+  NSDictionary *wait = @{@"type": @"pause", @"duration": @100};
+  NSDictionary *held = FBTouchSequence(@"held", @[FBMove(10, 20), down, wait, zero, wait, zero, wait, up]);
+  NSDictionary *tap = FBTouchSequence(@"tap", @[FBMove(50, 20), zero, wait, down, wait, up]);
+  NSError *error = nil;
+  FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[tap, held]
+                                                                    forApplication:(XCUIApplication *)self.application
+                                                                      elementCache:nil error:&error];
+  XCSynthesizedEventRecord *original = [synth synthesizeWithError:&error];
+  XCTAssertEqual(original.eventPaths.count, 2u);
+  __block NSUInteger calls = 0;
+  [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, BOOL wake, NSError **outError) {
+    calls++;
+    XCTAssertEqual(record, original);
+    XCTAssertEqualWithAccuracy(record.maximumOffset, 0.3, 0.00001);
+    return YES;
+  }];
+  XCTAssertTrue([synth dispatchTouchRecord:original error:&error], @"%@", error);
+  XCTAssertEqual(calls, 1u);
+}
+
 - (void)testHoldStreamFailureIsNeverReplayedAndSharedLiftsKeepOrdinaryPaths
 {
-  if (@available(iOS 26.0, *)) {
+  if (@available(iOS 17.0, *)) {
     // The stream is emitted only at dispatch. The ordinary record
     // retains the original duration, even when the daemon reports an error.
     FBTouchStreamProxyDouble *proxy = [FBTouchStreamProxyDouble new];
@@ -823,7 +853,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 
 - (void)testShortGapsUseOneStreamAndNeverRetryAfterDispatch
 {
-  if (@available(iOS 26.0, *)) {
+  if (@available(iOS 17.0, *)) {
     FBTouchStreamProxyDouble *proxy = [FBTouchStreamProxyDouble new];
     [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
                 withBlock:^id(id cls) { return proxy; }];
@@ -861,7 +891,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 
 - (void)testTouchStreamBoundariesAndFallback
 {
-  if (@available(iOS 26.0, *)) {
+  if (@available(iOS 17.0, *)) {
     // Fail the first dispatch on both paths so even the five-second
     // boundary can be checked without waiting or sending real touches.
     FBTouchStreamProxyDouble *proxy = [FBTouchStreamProxyDouble new];
@@ -909,7 +939,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 
 - (void)testStaggeredPressesUseAStreamForEitherLiftOrder
 {
-  if (@available(iOS 26.0, *)) {
+  if (@available(iOS 17.0, *)) {
     FBTouchStreamProxyDouble *proxy = [FBTouchStreamProxyDouble new];
     [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
                 withBlock:^id(id cls) { return proxy; }];
@@ -974,7 +1004,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 
 - (void)testFailedStreamCompositionAppliesRelativeMovesOnlyOnce
 {
-  if (@available(iOS 26.0, *)) {
+  if (@available(iOS 17.0, *)) {
     dlopen("/System/Library/PrivateFrameworks/Recap.framework/Recap", RTLD_LAZY);
     Class stream = NSClassFromString(@"RCPSyntheticEventStream");
     SEL factory = NSSelectorFromString(@"eventStreamWithEventActions:");

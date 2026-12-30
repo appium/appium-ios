@@ -976,7 +976,7 @@ static NSArray<XCPointerEventPath *> *FBAddEventPaths(XCSynthesizedEventRecord *
 
 static Class<FBTouchStream> FBTouchStreamClass(void)
 {
-  if (@available(iOS 26.0, *)) {
+  if (@available(iOS 17.0, *)) {
     static Class stream;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{

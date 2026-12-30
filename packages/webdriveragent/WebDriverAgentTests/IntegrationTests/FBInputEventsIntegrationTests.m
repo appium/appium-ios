@@ -144,7 +144,7 @@
   NSArray *twice = [once arrayByAddingObjectsFromArray:@[wait, down, wait, up]];
   NSArray *instant = @[other[@"actions"][0], zero, wait, down, up];
   BOOL stream = NO;
-  if (@available(iOS 26.0, *)) {
+  if (@available(iOS 17.0, *)) {
     stream = YES;
   }
   for (NSArray *actions in (stream ? @[once, twice, instant] : @[once, twice])) {
@@ -269,7 +269,7 @@
 
 - (void)testStaggeredFingersLiftInPressOrder
 {
-  if (@available(iOS 26.0, *)) {
+  if (@available(iOS 17.0, *)) {
     [self launchApplication];
     XCUIElementQuery *buttons = self.testedApplication.buttons;
     [buttons[@"input-events"] tap];
@@ -345,7 +345,7 @@
 
 - (void)testFiveFingersLiftInPlaceInSeparateTicks
 {
-  if (@available(iOS 26.0, *)) {
+  if (@available(iOS 17.0, *)) {
     [self verifySeparateLiftsAtOffsets:@[@(-100), @(-50), @0, @50, @100]];
   }
 }
@@ -439,7 +439,7 @@
 
 - (void)testShortTapGapsUseTheSharedClock
 {
-  if (@available(iOS 26.0, *)) {
+  if (@available(iOS 17.0, *)) {
     [self launchApplication];
     [self.testedApplication.buttons[@"input-events"] tap];
     NSDictionary *move = [self finger:@"finger" offset:@(-40)][@"actions"][0];
@@ -468,7 +468,7 @@
 
 - (void)testLongPressesKeepTheirReleaseToPressGaps
 {
-  if (@available(iOS 26.0, *)) {
+  if (@available(iOS 17.0, *)) {
     [self launchApplication];
     XCUIElementQuery *buttons = self.testedApplication.buttons;
     [buttons[@"input-events"] tap];
@@ -496,7 +496,7 @@
 
 - (void)testTwoFingersJoinAnExistingHoldTwice
 {
-  if (@available(iOS 26.0, *)) {
+  if (@available(iOS 17.0, *)) {
     [self launchApplication];
     XCUIElementQuery *buttons = self.testedApplication.buttons;
     [buttons[@"input-events"] tap];

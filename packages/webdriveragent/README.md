@@ -74,7 +74,7 @@ both must press together and release together. WDA spaces successive
 presses and releases 1 ms apart in the record to keep them in order.
 UIKit may report the same timestamp for all of them.
 
-On iOS and iPadOS 26 or later, WDA can schedule stationary touches on
+On iOS and iPadOS 17 or later, WDA can schedule stationary touches on
 one XCTest event stream. The stream uses the shared tick clock, including
 pauses from a `none` source. It avoids waiting for XCTest to complete a
 separate record between taps. It requires the main display and private
@@ -104,8 +104,10 @@ XCTest and Recap APIs at runtime.
   of the record start. Leave a positive gap between taps. The taps
   themselves can have zero duration.
 
-WDA checks eligibility before playback. It returns playback errors
-without retrying. If streaming is unavailable, positive gaps use
+WDA checks the required Recap and XCTest methods at runtime. If a
+required method is missing or WDA cannot build the stream, it uses
+ordinary XCTest paths. WDA returns playback errors without retrying
+to avoid duplicate touches. If streaming is unavailable, positive gaps use
 separate records. For two or three stationary fingers pressed together,
 WDA orders the fallback paths by release time to keep held fingers in
 place. Separate paths can still produce an extra contact, change a
