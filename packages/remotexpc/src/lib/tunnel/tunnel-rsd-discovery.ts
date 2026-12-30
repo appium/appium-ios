@@ -5,27 +5,40 @@ import type {TunnelServiceCatalog} from '../types.js';
 
 const log = getLogger('TunnelRsdDiscovery');
 
-const inFlightByUdid = new Map<string, Promise<Service[]>>();
+const DEFAULT_SCOPE = {};
+const IN_FLIGHT_BY_SCOPE = new WeakMap<object, Map<string, Promise<Service[]>>>();
 
 /**
- * Open RSD, read the service catalog, and close. Concurrent calls for the same
- * UDID coalesce into one in-flight discover (singleflight).
+ * Open RSD, read the service catalog, and close. Concurrent calls share a lookup
+ * when the UDID, address, RSD port and scope all match.
+ *
+ * @param scope - Reuse the same object for one tunnel. A fresh object starts a
+ * separate lookup even at the same endpoint. Calls that omit it share a default scope.
  */
-export async function discoverServices(udid: string, address: string, rsdPort: number): Promise<Service[]> {
-  const existing = inFlightByUdid.get(udid);
+export async function discoverServices(
+  udid: string,
+  address: string,
+  rsdPort: number,
+  scope: object = DEFAULT_SCOPE,
+): Promise<Service[]> {
+  let inFlight = IN_FLIGHT_BY_SCOPE.get(scope);
+  if (!inFlight) {
+    inFlight = new Map();
+    IN_FLIGHT_BY_SCOPE.set(scope, inFlight);
+  }
+  const key = JSON.stringify([udid, address, rsdPort]);
+  const existing = inFlight.get(key);
   if (existing) {
     return existing;
   }
 
-  const promise = (async () => {
-    try {
-      return await discoverServicesOnce(address, rsdPort);
-    } finally {
-      inFlightByUdid.delete(udid);
-    }
-  })();
-  inFlightByUdid.set(udid, promise);
-  return promise;
+  const promise = discoverServicesOnce(address, rsdPort);
+  inFlight.set(key, promise);
+  try {
+    return await promise;
+  } finally {
+    inFlight.delete(key);
+  }
 }
 
 /** Serialize RSD handshake services into registry catalog shape. */
