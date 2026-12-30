@@ -837,6 +837,26 @@ static NSArray<NSArray<FBW3CTap *> *> *FBGroupTaps(NSArray<FBW3CTap *> *taps)
   return groups;
 }
 
+static void FBAddEventPaths(XCSynthesizedEventRecord *record,
+                            NSArray<XCPointerEventPath *> *paths,
+                            NSArray<FBW3CTap *> *taps)
+{
+  // With two simultaneous taps, lifting the first path can make XCTest
+  // move the remaining contact to the lifted finger's position. Register
+  // the longer path first so the second path is the one that ends early.
+  if (paths.count == 2 && taps.count == 2 && taps[0].down == taps[1].down
+      && paths[0].maximumOffset < paths[1].maximumOffset) {
+    [record addPointerEventPath:paths[1]];
+    [record addPointerEventPath:paths[0]];
+    return;
+  }
+  // XCTest may register the later of two overlapping touches twice, even with correct offsets:
+  // https://github.com/appium/appium-ios/pull/360#issuecomment-8133404667
+  for (XCPointerEventPath *path in paths) {
+    [record addPointerEventPath:path];
+  }
+}
+
 @interface FBW3CActionsSynthesizer ()
 // Start of each tick in milliseconds plus the end of the last tick.
 @property (nonatomic, copy) NSArray<NSNumber *> *tickOffsets;
@@ -1653,6 +1673,7 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
   if (nil == eventRecord) {
     return nil;
   }
+  NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray array];
   for (NSDictionary<NSString *, id> *actionDescription in actions) {
     if ([actionDescription[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_NONE]) {
       continue;
@@ -1662,12 +1683,9 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
     if (nil == eventPaths) {
       return nil;
     }
-    for (XCPointerEventPath *eventPath in eventPaths) {
-      // XCTest may register the later of two overlapping touches twice, even with correct offsets:
-      // https://github.com/appium/appium-ios/pull/360#issuecomment-8133404667
-      [eventRecord addPointerEventPath:eventPath];
-    }
+    [paths addObjectsFromArray:eventPaths];
   }
+  FBAddEventPaths(eventRecord, paths, self.taps);
   // Bound waits outside XCTest just as we bound sleeps in the keyboard planner.
   if (self.duration - eventRecord.maximumOffset > FBMillisToSeconds(MAX_ACTIONS_PAUSES_MS)) {
     FBInvalidActionArgument([NSString stringWithFormat:@"Trailing pauses must not exceed %@ seconds",
@@ -1718,6 +1736,7 @@ static void FBWaitUntil(NSTimeInterval deadline)
   NSTimeInterval base = NSProcessInfo.processInfo.systemUptime;
   for (NSArray<FBW3CTap *> *group in self.tapGroups) {
     double start = self.tickOffsets[group.firstObject.down].doubleValue;
+    NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray arrayWithCapacity:group.count];
     XCSynthesizedEventRecord *record = [self eventRecordForContext:self.tapContext error:error];
     if (nil == record) {
       return NO;
@@ -1744,8 +1763,9 @@ static void FBWaitUntil(NSTimeInterval deadline)
       XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTouchAtPoint:point
                                                                          offset:FBMillisToSeconds(self.tickOffsets[tap.down].doubleValue - start)];
       [path liftUpAtOffset:FBMillisToSeconds(self.tickOffsets[tap.up].doubleValue - start)];
-      [record addPointerEventPath:path];
+      [paths addObject:path];
     }
+    FBAddEventPaths(record, paths, group);
     FBWaitUntil(base + FBMillisToSeconds(start));
     // A late record must not consume the pause following that record.
     base = NSProcessInfo.processInfo.systemUptime - FBMillisToSeconds(start);

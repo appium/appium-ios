@@ -417,6 +417,21 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   }
 }
 
+- (void)testSimultaneousTapsRegisterTheLongerContactFirst
+{
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *pause = @{@"type": @"pause", @"duration": @100};
+  NSDictionary *left = FBTouchSequence(@"left", @[FBMove(10, 20), down, pause, up]);
+  NSDictionary *right = FBTouchSequence(@"right", @[FBMove(50, 20), down, pause, pause, up]);
+  for (NSArray *sources in @[@[left, right], @[right, left]]) {
+    [self verifySequences:sources synthesizeTouches:@[
+      @[@[@50, @20, @0], @[@50, @20, @200]],
+      @[@[@10, @20, @0], @[@10, @20, @100]],
+    ]];
+  }
+}
+
 - (void)testPauseBeforeMoveHoldsTheStartPosition
 {
   NSDictionary *zero = @{@"type": @"pause", @"duration": @0};

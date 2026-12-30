@@ -84,6 +84,50 @@
   }
 }
 
+- (void)testLiftingOneFingerKeepsTheOtherInPlace
+{
+  [self launchApplication];
+  XCUIElementQuery *buttons = self.testedApplication.buttons;
+  [buttons[@"input-events"] tap];
+  NSDictionary *left = [self finger:@"left" offset:@(-40)];
+  NSMutableDictionary *right = [self finger:@"right" offset:@40].mutableCopy;
+  NSMutableArray *items = [right[@"actions"] mutableCopy];
+  [items insertObject:@{@"type": @"pause", @"duration": @0} atIndex:3];
+  [items insertObject:@{@"type": @"pause", @"duration": @500} atIndex:4];
+  right[@"actions"] = items;
+  for (NSArray *sources in @[@[left, right], @[right, left]]) {
+    [buttons[@"input_reset"] tap];
+    NSError *error = nil;
+    XCTAssertTrue([self.testedApplication fb_performW3CActions:sources elementCache:nil error:&error], @"%@", error);
+    [buttons[@"input_read"] tap];
+    NSDictionary *report = self.report;
+    NSArray *events = [self contactsInReport:report];
+    XCTAssertEqualObjects(report[@"activePointers"], @0);
+    XCTAssertEqualObjects([events valueForKey:@"action"],
+                          (@[@"ACTION_DOWN", @"ACTION_POINTER_DOWN", @"ACTION_POINTER_UP", @"ACTION_UP"]));
+    if (events.count != 4) {
+      continue;
+    }
+    // UIKit assigns touch IDs in either order. Identify the held finger by its initial x.
+    NSArray *both = events[1][@"pointers"];
+    XCTAssertEqual(both.count, 2u);
+    if (both.count != 2) {
+      continue;
+    }
+    NSDictionary *held = [both[0][@"x"] doubleValue] > [both[1][@"x"] doubleValue] ? both[0] : both[1];
+    NSArray *remaining = events[3][@"pointers"];
+    XCTAssertEqualObjects([remaining valueForKey:@"id"], @[held[@"id"]]);
+    XCTAssertGreaterThanOrEqual([events[3][@"eventTime"] doubleValue] - [events[2][@"eventTime"] doubleValue], 450);
+    for (NSDictionary *event in report[@"events"]) {
+      for (NSDictionary *pointer in event[@"pointers"]) {
+        if ([pointer[@"id"] isEqual:held[@"id"]]) {
+          XCTAssertEqualWithAccuracy([pointer[@"x"] doubleValue], [held[@"x"] doubleValue], 1);
+        }
+      }
+    }
+  }
+}
+
 - (void)testOmittedMoveDurationUsesPauseOfNoneSource
 {
   [self launchApplication];
