@@ -37,9 +37,11 @@
   }
   NSError *error;
   if (![application fb_performW3CActions:actions elementCache:request.session.elementCache error:&error]) {
+#if !TARGET_OS_TV && !TARGET_OS_WATCH
     if ([error.domain isEqualToString:FBW3CInvalidArgumentDomain]) {
       return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:error.localizedDescription traceback:nil]);
     }
+#endif
     return FBResponseWithUnknownError(error);
   }
   return FBResponseWithOK();
