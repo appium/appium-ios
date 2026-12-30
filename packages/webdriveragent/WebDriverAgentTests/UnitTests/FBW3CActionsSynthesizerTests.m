@@ -748,6 +748,9 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 
 - (void)testInstantTapsShareARecordUntilTheClockAdvances
 {
+  // Exercise separate records on runtimes without stream playback.
+  [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^id(id cls) { return nil; }];
   NSDictionary *down = @{@"type": @"pointerDown"};
   NSDictionary *up = @{@"type": @"pointerUp"};
   NSDictionary *zero = @{@"type": @"pause", @"duration": @0};
@@ -784,6 +787,9 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 
 - (void)testShortGapsKeepTheValidatedDisplayAndSeparateRecords
 {
+  // Exercise separate records on runtimes without stream playback.
+  [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^id(id cls) { return nil; }];
   NSDictionary *down = @{@"type": @"pointerDown"};
   NSDictionary *up = @{@"type": @"pointerUp"};
   NSDictionary *pause = @{@"type": @"pause", @"duration": @100};
@@ -814,6 +820,86 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   XCTAssertEqual(lookups, 0u);
 }
 
+- (void)testShortGapsUseOneStreamAndNeverRetryAfterDispatch
+{
+  if (@available(iOS 26.0, *)) {
+    FBTouchStreamProxyDouble *proxy = [FBTouchStreamProxyDouble new];
+    [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
+                withBlock:^id(id cls) { return proxy; }];
+    [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:) onClass:FBXCTestDaemonsProxy.class
+                withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, BOOL wake, NSError **outError) {
+      XCTFail(@"A timed stream must not also send the ordinary paths");
+      return NO;
+    }];
+    NSDictionary *down = @{@"type": @"pointerDown"};
+    NSDictionary *up = @{@"type": @"pointerUp"};
+    NSDictionary *wait = @{@"type": @"pause", @"duration": @100};
+    NSDictionary *zero = @{@"type": @"pause"};
+    NSArray *items = @[down, up, zero, down, wait, up, wait, down, up];
+    NSDictionary *a = FBTouchSequence(@"a", [@[FBMove(10, 20)] arrayByAddingObjectsFromArray:items]);
+    NSDictionary *b = FBTouchSequence(@"b", [@[FBMove(70, 20)] arrayByAddingObjectsFromArray:items]);
+    NSDictionary *clock = @{@"type": @"none", @"id": @"clock", @"actions": @[zero, zero, zero, wait]};
+    for (NSArray *sources in @[@[a, clock], @[a, b, clock]]) {
+      proxy.calls = 0;
+      proxy.failure = sources.count == 3 ? [NSError errorWithDomain:@"test" code:42 userInfo:nil] : nil;
+      NSError *error = nil;
+      FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:sources
+                                                                        forApplication:(XCUIApplication *)self.application
+                                                                          elementCache:nil error:&error];
+      XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
+      XCTAssertEqualWithAccuracy(synth.duration, 0.3, 0.00001);
+      XCTAssertEqual([synth performRepeatedTapsWithError:&error], proxy.failure == nil);
+      XCTAssertEqualObjects(error, proxy.failure);
+      XCTAssertEqual(proxy.calls, 1u);
+      XCTAssertEqual(proxy.record.eventPaths.count, 1u);
+      XCPointerEventPath *path = proxy.record.eventPaths.firstObject;
+      XCTAssertGreaterThan(path.eventStream.length, 0u);
+    }
+  }
+}
+
+- (void)testFailedStreamCompositionAppliesRelativeMovesOnlyOnce
+{
+  if (@available(iOS 26.0, *)) {
+    [[NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/Recap.framework"] load];
+    Class stream = NSClassFromString(@"RCPSyntheticEventStream");
+    SEL factory = NSSelectorFromString(@"eventStreamWithEventActions:");
+    XCTSkipUnless([stream respondsToSelector:factory], @"Requires Recap");
+    __block NSUInteger attempts = 0;
+    [self stubClassMethod:factory onClass:stream withBlock:^id(id cls, id actions) {
+      attempts++;
+      return nil;
+    }];
+    FBTouchStreamProxyDouble *proxy = [FBTouchStreamProxyDouble new];
+    [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
+                withBlock:^id(id cls) { return proxy; }];
+    NSMutableArray *positions = [NSMutableArray array];
+    [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:) onClass:FBXCTestDaemonsProxy.class
+                withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, BOOL wake, NSError **outError) {
+      XCPointerEventPath *path = record.eventPaths.firstObject;
+      XCPointerEvent *press = path.pointerEvents.firstObject;
+      [positions addObject:@(press.coordinate.x)];
+      return YES;
+    }];
+    NSDictionary *down = @{@"type": @"pointerDown"};
+    NSDictionary *up = @{@"type": @"pointerUp"};
+    NSDictionary *right = @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @5, @"y": @0};
+    // A longer gap commits the first position before we try the short pair.
+    NSArray *items = @[FBMove(10, 20), down, up, @{@"type": @"pause", @"duration": @251},
+                       right, down, up, @{@"type": @"pause", @"duration": @1}, right, down, up];
+    NSError *error = nil;
+    NSArray *sources = @[FBTouchSequence(@"tap", items)];
+    FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:sources
+                                                                      forApplication:(XCUIApplication *)self.application
+                                                                        elementCache:nil error:&error];
+    XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
+    XCTAssertTrue([synth performRepeatedTapsWithError:&error], @"%@", error);
+    XCTAssertEqual(attempts, 1u);
+    XCTAssertEqual(proxy.calls, 0u);
+    XCTAssertEqualObjects(positions, (@[@10, @15, @20]));
+  }
+}
+
 - (void)testRepeatedCenterTapChecksTheNewFrameBeforeDispatch
 {
   FBTapElementDouble *target = (FBTapElementDouble *)[FBTapElementDouble doubleWithType:XCUIElementTypeButton
@@ -821,7 +907,8 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   NSDictionary *move = @{@"type": @"pointerMove", @"origin": target, @"x": @0, @"y": @0};
   NSDictionary *down = @{@"type": @"pointerDown"};
   NSDictionary *up = @{@"type": @"pointerUp"};
-  NSDictionary *source = FBTouchSequence(@"tap", @[move, down, up, move, down, up, move, down, up]);
+  NSDictionary *source = FBTouchSequence(@"tap", @[move, down, up, @{@"type": @"pause", @"duration": @1},
+                                                    move, down, up, move, down, up]);
   NSError *error = nil;
   FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[source]
                                                                     forApplication:(XCUIApplication *)self.application

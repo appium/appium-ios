@@ -964,6 +964,8 @@ static NSArray<XCPointerEventPath *> *FBAddEventPaths(XCSynthesizedEventRecord *
 - (void)advanceTime:(NSTimeInterval)duration;
 - (void)touchDown:(CGPoint)point;
 - (void)liftUp:(CGPoint)point;
+- (void)touchDownAtPoints:(CGPoint *)points touchCount:(NSUInteger)count;
+- (void)liftUpAtPoints:(CGPoint *)points touchCount:(NSUInteger)count;
 - (NSData *)dataRepresentation;
 @end
 
@@ -991,10 +993,11 @@ static Class<FBTouchStream> FBTouchStreamClass(void)
   return Nil;
 }
 
-static XCSynthesizedEventRecord *FBRecordForHold(NSArray<XCPointerEventPath *> *paths, XCUIScreen *screen)
+static XCSynthesizedEventRecord *FBTouchStreamRecord(XCUIScreen *screen,
+                                                     void (^compose)(id<FBTouchStream>, CGAffineTransform))
 {
   Class<FBTouchStream> cls = FBTouchStreamClass();
-  if (!cls || paths.firstObject.maximumOffset > FBMillisToSeconds(MAX_ACTIONS_PAUSES_MS)) {
+  if (!cls) {
     return nil;
   }
   // XCUICoordinate.screenPoint already uses portrait screen coordinates.
@@ -1013,6 +1016,32 @@ static XCSynthesizedEventRecord *FBRecordForHold(NSArray<XCPointerEventPath *> *
       return;
     }
     CGAffineTransform transform = CGAffineTransformMakeScale(size.width / target.width, size.height / target.height);
+    compose(composer, transform);
+    composed = YES;
+  }];
+  NSData *data = stream.dataRepresentation;
+  if (!composed || data.length == 0) {
+    return nil;
+  }
+  XCPointerEventPath *path = [[XCPointerEventPath alloc] initForEventStream:data
+                                                                    frame:(CGRect){CGPointZero, target}
+                                                                    speed:1];
+  if (!path) {
+    return nil;
+  }
+  XCSynthesizedEventRecord *result = [[XCSynthesizedEventRecord alloc] initWithName:@"W3C touch stream"
+                                                                         displayID:(unsigned long long)screen.displayID
+                                                              interfaceOrientation:UIInterfaceOrientationPortrait];
+  [result addPointerEventPath:path];
+  return result;
+}
+
+static XCSynthesizedEventRecord *FBRecordForHold(NSArray<XCPointerEventPath *> *paths, XCUIScreen *screen)
+{
+  if (paths.firstObject.maximumOffset > FBMillisToSeconds(MAX_ACTIONS_PAUSES_MS)) {
+    return nil;
+  }
+  return FBTouchStreamRecord(screen, ^(id<FBTouchStream> composer, CGAffineTransform transform) {
     XCPointerEvent *start = paths.firstObject.pointerEvents.firstObject;
     CGPoint held = CGPointApplyAffineTransform(start.coordinate, transform);
     [composer advanceTime:start.offset];
@@ -1029,23 +1058,36 @@ static XCSynthesizedEventRecord *FBRecordForHold(NSArray<XCPointerEventPath *> *
     }
     [composer advanceTime:paths.firstObject.maximumOffset - previous];
     [composer liftUp:held];
-    composed = YES;
-  }];
-  NSData *data = stream.dataRepresentation;
-  if (!composed || data.length == 0) {
+  });
+}
+
+// Each group contains either a single tap or two fingers sharing both
+// edges. Advance from the previous lift, not from the previous press.
+static XCSynthesizedEventRecord *FBRecordForTimedTaps(NSArray<XCPointerEventPath *> *paths,
+                                                      NSUInteger fingers, XCUIScreen *screen)
+{
+  Class cls = FBTouchStreamClass();
+  if (fingers == 0 || fingers > 2 || paths.count < 2 * fingers || paths.count % fingers != 0
+      || ![cls instancesRespondToSelector:@selector(touchDownAtPoints:touchCount:)]
+      || ![cls instancesRespondToSelector:@selector(liftUpAtPoints:touchCount:)]) {
     return nil;
   }
-  XCPointerEventPath *path = [[XCPointerEventPath alloc] initForEventStream:data
-                                                                    frame:(CGRect){CGPointZero, target}
-                                                                    speed:1];
-  if (!path) {
-    return nil;
-  }
-  XCSynthesizedEventRecord *result = [[XCSynthesizedEventRecord alloc] initWithName:@"W3C held touch"
-                                                                         displayID:(unsigned long long)screen.displayID
-                                                              interfaceOrientation:UIInterfaceOrientationPortrait];
-  [result addPointerEventPath:path];
-  return result;
+  return FBTouchStreamRecord(screen, ^(id<FBTouchStream> composer, CGAffineTransform transform) {
+    NSTimeInterval previous = 0;
+    for (NSUInteger i = 0; i < paths.count; i += fingers) {
+      CGPoint points[2];
+      for (NSUInteger j = 0; j < fingers; j++) {
+        XCPointerEvent *event = paths[i + j].pointerEvents.firstObject;
+        points[j] = CGPointApplyAffineTransform(event.coordinate, transform);
+      }
+      XCPointerEvent *down = paths[i].pointerEvents.firstObject;
+      [composer advanceTime:down.offset - previous];
+      [composer touchDownAtPoints:points touchCount:fingers];
+      [composer advanceTime:paths[i].maximumOffset - down.offset];
+      [composer liftUpAtPoints:points touchCount:fingers];
+      previous = paths[i].maximumOffset;
+    }
+  });
 }
 
 @interface FBW3CActionsSynthesizer ()
@@ -1914,22 +1956,21 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
   return eventRecord;
 }
 
-- (BOOL)dispatchTouchRecord:(XCSynthesizedEventRecord *)record error:(NSError **)error
+- (nullable id)touchStreamProxy
 {
   // The stream uses the main display's point dimensions. An iPad can
   // enumerate additional screens even with the app on its main screen.
-  XCSynthesizedEventRecord *stream = nil;
-  id proxy = nil;
-  if (self.holdPaths && self.tapContext.screen.displayID == XCUIScreen.mainScreen.displayID) {
-    stream = FBRecordForHold(self.holdPaths, self.tapContext.screen);
-    if (stream) {
-      proxy = FBXCTestDaemonsProxy.testRunnerProxy;
-    }
+  // Single-display commands already checked the display at validation.
+  if (!FBTouchStreamClass() || (self.tapContext.usesWindowCoordinates
+      && self.tapContext.screen.displayID != XCUIScreen.mainScreen.displayID)) {
+    return nil;
   }
-  if (![proxy respondsToSelector:@selector(_XCT_synthesizeEvent:implicitConfirmationInterval:completion:)]) {
-    return [FBXCTestDaemonsProxy synthesizeEventWithRecord:record wakeOnCompletion:self.hasRepeatedTaps error:error];
-  }
+  id proxy = FBXCTestDaemonsProxy.testRunnerProxy;
+  return [proxy respondsToSelector:@selector(_XCT_synthesizeEvent:implicitConfirmationInterval:completion:)] ? proxy : nil;
+}
 
+static BOOL FBDispatchTouchStream(id proxy, XCSynthesizedEventRecord *stream, NSError **error)
+{
   // The high-level synthesizer rejects a target frame. Send the
   // stream to XCTest directly and never replay on a dispatch error.
   __block NSError *failure = nil;
@@ -1943,6 +1984,18 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
     *error = failure;
   }
   return failure == nil;
+}
+
+- (BOOL)dispatchTouchRecord:(XCSynthesizedEventRecord *)record error:(NSError **)error
+{
+  id proxy = self.holdPaths ? self.touchStreamProxy : nil;
+  if (proxy) {
+    XCSynthesizedEventRecord *stream = FBRecordForHold(self.holdPaths, self.tapContext.screen);
+    if (stream) {
+      return FBDispatchTouchStream(proxy, stream, error);
+    }
+  }
+  return [FBXCTestDaemonsProxy synthesizeEventWithRecord:record wakeOnCompletion:self.hasRepeatedTaps error:error];
 }
 
 - (BOOL)hasRepeatedTaps
@@ -1959,38 +2012,53 @@ static void FBWaitUntil(NSTimeInterval deadline)
   }
 }
 
-// XCTest collapses the gap between independent paths in one record.
-// Only combine instantaneous taps at the same time on the shared clock.
-// Limit each record to the one- and two-finger sequences tested on device.
-- (NSUInteger)tapGroupCountForRecordAtIndex:(NSUInteger)index
+// Bound how far ahead positions are committed to XCTest. A longer wait
+// or a fresh element lookup needs a new record and a new orientation check.
+static const double FBMaxTapIntervalMs = 250;
+static const double FBMaxTapStreamMs = 2000;
+
+static BOOL FBCanBatchTapGroup(NSArray<FBW3CTap *> *group, BOOL firstGroup)
+{
+  for (FBW3CTap *tap in group) {
+    if (tap.down != group.firstObject.down || tap.up != group.firstObject.up) {
+      return NO;
+    }
+    // A preceding tap may have moved the target.
+    if (!firstGroup) {
+      for (FBPointerMoveItem *move in tap.moves) {
+        if ([move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isKindOfClass:XCUIElement.class]) {
+          return NO;
+        }
+      }
+    }
+  }
+  return YES;
+}
+
+- (NSUInteger)tapGroupCountForRecordAtIndex:(NSUInteger)index timed:(BOOL)timed
 {
   NSUInteger fingers = self.tapGroups[index].count;
   if (fingers > 2) {
     return 1;
   }
   double start = self.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
+  double previous = start;
+  BOOL hasGap = NO;
+  NSUInteger count = 0;
   NSUInteger limit = MIN(self.tapGroups.count - index, 10u);
-  for (NSUInteger i = 0; i < limit; i++) {
-    NSArray<FBW3CTap *> *group = self.tapGroups[index + i];
-    if (group.count != fingers) {
-      return i;
+  for (; count < limit; count++) {
+    NSArray<FBW3CTap *> *group = self.tapGroups[index + count];
+    double down = self.tickOffsets[group.firstObject.down].doubleValue;
+    double up = self.tickOffsets[group.firstObject.up].doubleValue;
+    if (group.count != fingers || (!timed && up > start)
+        || down - previous > FBMaxTapIntervalMs || up - down > FBMaxTapIntervalMs
+        || up - start > FBMaxTapStreamMs || !FBCanBatchTapGroup(group, count == 0)) {
+      break;
     }
-    for (FBW3CTap *tap in group) {
-      if (tap.down != group.firstObject.down || tap.up != group.firstObject.up
-          || self.tickOffsets[tap.up].doubleValue > start) {
-        return MAX(i, 1u);
-      }
-      // A preceding tap may have moved the target.
-      if (i > 0) {
-        for (FBPointerMoveItem *move in tap.moves) {
-          if ([move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isKindOfClass:XCUIElement.class]) {
-            return i;
-          }
-        }
-      }
-    }
+    hasGap |= down > previous;
+    previous = up;
   }
-  return limit;
+  return timed && !hasGap ? 1 : MAX(count, 1u);
 }
 
 // For an explicit center offset, the normalized anchor is independent of
@@ -2074,6 +2142,7 @@ static void FBWaitUntil(NSTimeInterval deadline)
 - (nullable XCSynthesizedEventRecord *)tapRecordAtIndex:(NSUInteger)index
                                                  count:(NSUInteger)count
                                                  start:(double)start
+                                                 timed:(BOOL)timed
                                                  error:(NSError **)error
 {
   // The command already validated the selected display. Avoid another
@@ -2103,10 +2172,10 @@ static void FBWaitUntil(NSTimeInterval deadline)
           rotated = YES;
           break;
         }
-        // Equal offsets can merge contacts or restart the XCTest runner.
-        // Order the edges 1 ms apart without changing the W3C tick clock.
-        double down = count > 1 ? 2 * (double)i : self.tickOffsets[tap.down].doubleValue - start;
-        double up = count > 1 ? down + 1 : self.tickOffsets[tap.up].doubleValue - start;
+        // Only ordinary XCTest paths need 1 ms between simultaneous
+        // edges. A Recap stream preserves their order at equal offsets.
+        double down = count > 1 && !timed ? 2 * (double)i : self.tickOffsets[tap.down].doubleValue - start;
+        double up = count > 1 && !timed ? down + 1 : self.tickOffsets[tap.up].doubleValue - start;
         XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTouchAtPoint:position.CGPointValue
                                                                            offset:FBMillisToSeconds(down)];
         [path liftUpAtOffset:FBMillisToSeconds(up)];
@@ -2133,36 +2202,55 @@ static void FBWaitUntil(NSTimeInterval deadline)
   NSMutableDictionary<NSString *, FBW3CTapPosition *> *positions = [NSMutableDictionary dictionary];
   NSTimeInterval base = NSProcessInfo.processInfo.systemUptime;
   NSUInteger index = 0;
+  BOOL allowStream = YES;
   while (index < self.tapGroups.count) {
-    NSUInteger count = [self tapGroupCountForRecordAtIndex:index];
+    NSUInteger count = allowStream ? [self tapGroupCountForRecordAtIndex:index timed:YES] : 1;
+    id proxy = count > 1 ? self.touchStreamProxy : nil;
+    if (!proxy) {
+      count = [self tapGroupCountForRecordAtIndex:index timed:NO];
+    }
+    // Keep speculative positions local until we have composed the stream.
+    NSMutableDictionary *nextPositions = proxy ? [NSMutableDictionary dictionary] : positions;
     double start = self.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
     for (NSUInteger i = 0; i < count; i++) {
       for (FBW3CTap *tap in self.tapGroups[index + i]) {
         tap.position = [self positionForTap:tap
-                                   previous:positions[tap.source]
+                                   previous:nextPositions[tap.source] ?: positions[tap.source]
                                        base:base
                                  groupStart:start
                                       error:error];
         if (nil == tap.position) {
           return NO;
         }
-        positions[tap.source] = tap.position;
+        nextPositions[tap.source] = tap.position;
       }
     }
     // The interface may rotate during a pause. Sample it at dispatch.
     FBWaitUntil(base + FBMillisToSeconds(start));
-    XCSynthesizedEventRecord *record = [self tapRecordAtIndex:index count:count start:start error:error];
+    XCSynthesizedEventRecord *record = [self tapRecordAtIndex:index count:count start:start timed:proxy != nil error:error];
     if (nil == record) {
       return NO;
+    }
+    XCSynthesizedEventRecord *stream = nil;
+    if (proxy) {
+      stream = FBRecordForTimedTaps(record.eventPaths, self.tapGroups[index].count, self.tapContext.screen);
+      if (!stream) {
+        // No events were sent. Replan from the last committed positions
+        // so a relative move is never applied twice on fallback.
+        allowStream = NO;
+        continue;
+      }
+      [positions addEntriesFromDictionary:nextPositions];
     }
     index += count;
     // A late record must not consume the pause following that record.
     base = NSProcessInfo.processInfo.systemUptime - FBMillisToSeconds(start);
-    if (![self dispatchTouchRecord:record error:error]) {
+    BOOL sent = stream ? FBDispatchTouchStream(proxy, stream, error) : [self dispatchTouchRecord:record error:error];
+    if (!sent) {
       return NO;
     }
     // Even if XCTest returns early, only sleep for the validated idle time.
-    NSTimeInterval end = FBMillisToSeconds(start) + (count > 1 ? 0 : record.maximumOffset);
+    NSTimeInterval end = FBMillisToSeconds(start) + (count > 1 && !stream ? 0 : record.maximumOffset);
     base = MIN(base, NSProcessInfo.processInfo.systemUptime - end);
   }
   FBWaitUntil(base + self.duration);

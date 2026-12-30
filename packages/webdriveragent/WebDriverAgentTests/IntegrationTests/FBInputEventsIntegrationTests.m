@@ -337,6 +337,35 @@
   }
 }
 
+- (void)testShortTapGapsUseTheSharedClock
+{
+  if (@available(iOS 26.0, *)) {
+    [self launchApplication];
+    [self.testedApplication.buttons[@"input-events"] tap];
+    NSDictionary *move = [self finger:@"finger" offset:@(-40)][@"actions"][0];
+    NSDictionary *down = @{@"type": @"pointerDown"};
+    NSDictionary *up = @{@"type": @"pointerUp"};
+    NSDictionary *zero = @{@"type": @"pause", @"duration": @0};
+    NSDictionary *wait = @{@"type": @"pause", @"duration": @100};
+    NSDictionary *right = @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @80, @"y": @0, @"duration": @0};
+    NSArray *items = @[move, down, up, zero, down, wait, up, wait, right, down, up];
+    NSDictionary *report = [self recordSequence:items withClock:@[zero, zero, zero, wait]];
+    NSArray *events = [self contactsInReport:report];
+    XCTAssertEqualObjects(report[@"clicks"], @3);
+    XCTAssertEqualObjects([events valueForKey:@"action"], (@[@"ACTION_DOWN", @"ACTION_UP", @"ACTION_DOWN",
+                                                              @"ACTION_UP", @"ACTION_DOWN", @"ACTION_UP"]));
+    if (events.count == 6) {
+      // Check the first gap, the second press and the second gap independently.
+      for (NSUInteger i = 1; i <= 3; i++) {
+        double elapsed = [events[i + 1][@"eventTime"] doubleValue] - [events[i][@"eventTime"] doubleValue];
+        XCTAssertEqualWithAccuracy(elapsed, 100, 40);
+      }
+      double x = [events[0][@"pointers"][0][@"x"] doubleValue];
+      XCTAssertEqualWithAccuracy([events[4][@"pointers"][0][@"x"] doubleValue], x + 80, 1);
+    }
+  }
+}
+
 - (void)testRapidRepeatedTapsRemainSeparate
 {
   [self launchApplication];

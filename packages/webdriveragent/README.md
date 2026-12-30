@@ -54,18 +54,18 @@ select a new element or apply an offset from the previous touch position.
 WDA validates the sequence before sending the first tap and looks up the
 position of later element moves again at their move tick.
 
-Between independent taps, WDA checks the interface orientation before
-sending each XCTest record. For a pointer positioned from the viewport,
-it keeps the requested x and y in viewport points and adds pointer-relative
-offsets in that space. After rotation, the next tap uses the new window
-geometry on the selected display. If the interface rotates during the
-viewport lookup, WDA rebuilds the unsent record once. A second change
-during the retry stops the command.
+WDA checks the interface orientation before sending each XCTest record.
+For a pointer positioned from the viewport, it keeps the requested
+x and y in viewport points and adds pointer-relative offsets in that
+space. After rotation, the next record uses the new window geometry on
+the selected display. If the interface rotates during the viewport lookup,
+WDA rebuilds the unsent record once. A second change during the retry
+stops the command.
 
-An element move uses the element's position at lookup time. A touch
-already in progress stays in its original XCTest record. Rotation while
-XCTest is delivering that record can change the coordinates the app
-reports or cause UIKit to cancel the touch.
+An element move uses the element's position at lookup time. Once a
+record is sent, WDA cannot retarget any touch in it, including taps
+scheduled after a pause. Rotation during playback can change the
+coordinates the app reports or cause UIKit to cancel a touch.
 
 WDA can send up to ten consecutive one-finger or two-finger taps in one
 XCTest record when the finger count stays the same and all presses and
@@ -74,10 +74,20 @@ both must press together and release together. WDA spaces successive
 presses and releases 1 ms apart in the record to keep them in order.
 UIKit may report the same timestamp for all of them.
 
-A positive pause between taps, including one from a `none` source, starts
-a new record. So does a new element lookup, even with no pause.
-Dispatching a new record takes time, so short gaps can be longer than
-requested. The combined waits outside XCTest are limited to 300 seconds.
+On iOS and iPadOS 26 or later, WDA can also play up to ten taps with
+short gaps in a single XCTest event stream. It schedules each press
+and lift on the shared clock, including pauses from a `none` source.
+This avoids waiting for XCTest to complete a separate record between
+taps. The same finger count and two-finger synchronization rules apply.
+At least one gap must be positive. Each gap and press can last up to
+250 ms, with at most 2 seconds from the first press to the last lift.
+
+This requires the main display and private XCTest and Recap APIs.
+If unavailable, WDA uses separate records for positive gaps. A new
+element lookup after a tap always starts a new record so WDA can find
+a target that moved. The combined idle time before, between and after
+tap groups is limited to 300 seconds.
+
 WDA keeps overlapping touches together. Drags, force presses, implicit
 touches and mixed keyboard and touch sequences use a single record.
 
