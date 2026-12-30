@@ -858,6 +858,94 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   }
 }
 
+- (void)testTouchStreamBoundariesAndFallback
+{
+  if (@available(iOS 26.0, *)) {
+    // Fail the first dispatch on both paths so even the five-second
+    // boundary can be checked without waiting or sending real touches.
+    FBTouchStreamProxyDouble *proxy = [FBTouchStreamProxyDouble new];
+    proxy.failure = [NSError errorWithDomain:@"test" code:42 userInfo:nil];
+    [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
+                withBlock:^id(id cls) { return proxy; }];
+    __block NSUInteger ordinary = 0;
+    [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:) onClass:FBXCTestDaemonsProxy.class
+                withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, BOOL wake, NSError **outError) {
+      ordinary++;
+      *outError = proxy.failure;
+      return NO;
+    }];
+    NSDictionary *down = @{@"type": @"pointerDown"};
+    NSDictionary *up = @{@"type": @"pointerUp"};
+    void (^check)(NSUInteger, NSUInteger, NSUInteger, BOOL) =
+      ^(NSUInteger fingers, NSUInteger hold, NSUInteger gap, BOOL stream) {
+      NSMutableArray *sources = [NSMutableArray array];
+      NSDictionary *press = @{@"type": @"pause", @"duration": @(hold)};
+      NSDictionary *wait = @{@"type": @"pause", @"duration": @(gap)};
+      for (NSUInteger i = 0; i < fingers; i++) {
+        NSArray *items = @[FBMove(10 + 30 * i, 20), down, press, up, wait, down, press, up];
+        [sources addObject:FBTouchSequence(@(i).stringValue, items)];
+      }
+      NSError *error = nil;
+      FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:sources
+                                                                        forApplication:(XCUIApplication *)self.application
+                                                                          elementCache:nil error:&error];
+      XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
+      proxy.calls = ordinary = 0;
+      XCTAssertFalse([synth performRepeatedTapsWithError:&error]);
+      XCTAssertEqualObjects(error, proxy.failure);
+      XCTAssertEqual(proxy.calls, stream ? 1u : 0u);
+      XCTAssertEqual(ordinary, stream ? 0u : 1u);
+    };
+    check(1, 2000, 1000, YES);
+    check(1, 750, 0, YES);
+    check(3, 0, 0, YES);
+    check(5, 100, 500, YES);
+    check(6, 100, 500, NO);
+    check(1, 2001, 100, NO);
+    check(1, 750, 1001, NO);
+  }
+}
+
+- (void)testOnlyNestedStaggeredPressesUseAStream
+{
+  if (@available(iOS 26.0, *)) {
+    FBTouchStreamProxyDouble *proxy = [FBTouchStreamProxyDouble new];
+    [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
+                withBlock:^id(id cls) { return proxy; }];
+    __block NSUInteger ordinary = 0;
+    [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:) onClass:FBXCTestDaemonsProxy.class
+                withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, BOOL wake, NSError **outError) {
+      ordinary++;
+      return YES;
+    }];
+    NSDictionary *down = @{@"type": @"pointerDown"};
+    NSDictionary *up = @{@"type": @"pointerUp"};
+    NSDictionary *wait = @{@"type": @"pause", @"duration": @100};
+    for (NSNumber *nested in @[@YES, @NO]) {
+      NSMutableArray *sources = [NSMutableArray array];
+      for (NSUInteger i = 0; i < 3; i++) {
+        NSMutableArray *items = [NSMutableArray arrayWithObject:FBMove(10 + 30 * i, 20)];
+        NSUInteger lift = nested.boolValue ? 5 - i : 3 + i;
+        for (NSUInteger tick = 0; tick <= lift; tick++) {
+          [items addObject:tick == i ? down : tick == lift ? up : wait];
+        }
+        [sources addObject:FBTouchSequence(@(i).stringValue, items)];
+      }
+      NSError *error = nil;
+      FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:sources
+                                                                        forApplication:(XCUIApplication *)self.application
+                                                                          elementCache:nil error:&error];
+      XCSynthesizedEventRecord *record = [synth synthesizeWithError:&error];
+      XCTAssertNotNil(record, @"%@", error);
+      XCTAssertFalse(synth.hasRepeatedTaps);
+      proxy.calls = ordinary = 0;
+      XCTAssertTrue([synth dispatchTouchRecord:record error:&error], @"%@", error);
+      XCTAssertEqual(proxy.calls, nested.boolValue ? 1u : 0u);
+      XCTAssertEqual(ordinary, nested.boolValue ? 0u : 1u);
+    }
+  }
+}
+
 - (void)testFailedStreamCompositionAppliesRelativeMovesOnlyOnce
 {
   if (@available(iOS 26.0, *)) {
@@ -884,8 +972,8 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     NSDictionary *down = @{@"type": @"pointerDown"};
     NSDictionary *up = @{@"type": @"pointerUp"};
     NSDictionary *right = @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @5, @"y": @0};
-    // A longer gap commits the first position before we try the short pair.
-    NSArray *items = @[FBMove(10, 20), down, up, @{@"type": @"pause", @"duration": @251},
+    // A longer press commits the first position before we try the short pair.
+    NSArray *items = @[FBMove(10, 20), down, @{@"type": @"pause", @"duration": @2001}, up,
                        right, down, up, @{@"type": @"pause", @"duration": @1}, right, down, up];
     NSError *error = nil;
     NSArray *sources = @[FBTouchSequence(@"tap", items)];
@@ -957,7 +1045,8 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 {
   NSDictionary *down = @{@"type": @"pointerDown"};
   NSDictionary *up = @{@"type": @"pointerUp"};
-  NSDictionary *hold = @{@"type": @"pause", @"duration": @500};
+  // Force separate records even when Recap is available.
+  NSDictionary *hold = @{@"type": @"pause", @"duration": @2001};
   NSDictionary *source = FBTouchSequence(@"tap", @[FBMove(10, 20), down, up, down, hold, up, down, up]);
   NSError *error = nil;
   FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[source]

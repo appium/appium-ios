@@ -197,13 +197,13 @@
   }
 }
 
-- (void)testThreeFingersLiftInPlaceInSeparateTicks
+- (void)verifySeparateLiftsAtOffsets:(NSArray<NSNumber *> *)offsets
 {
   [self launchApplication];
   XCUIElementQuery *buttons = self.testedApplication.buttons;
   [buttons[@"input-events"] tap];
   NSMutableArray *sources = [NSMutableArray array];
-  for (NSNumber *offset in @[@(-60), @0, @60]) {
+  for (NSNumber *offset in offsets) {
     NSMutableDictionary *finger = [self finger:offset.stringValue offset:offset].mutableCopy;
     NSMutableArray *items = [finger[@"actions"] mutableCopy];
     for (NSUInteger i = 0; i < sources.count; i++) {
@@ -212,15 +212,27 @@
     finger[@"actions"] = items;
     [sources addObject:finger];
   }
+  if (offsets.count == 5) {
+    // Send the last finger to lift first in the source list.
+    [sources insertObject:sources.lastObject atIndex:0];
+    [sources removeLastObject];
+  }
   NSError *error = nil;
   XCTAssertTrue([self.testedApplication fb_performW3CActions:sources elementCache:nil error:&error], @"%@", error);
   [buttons[@"input_read"] tap];
   NSDictionary *report = self.report;
   NSArray *contacts = [self contactsInReport:report];
   XCTAssertEqualObjects(report[@"activePointers"], @0);
-  XCTAssertEqualObjects([contacts valueForKey:@"action"], (@[@"ACTION_DOWN", @"ACTION_POINTER_DOWN",
-    @"ACTION_POINTER_DOWN", @"ACTION_POINTER_UP", @"ACTION_POINTER_UP", @"ACTION_UP"]));
-  if (contacts.count != 6) {
+  NSMutableArray *edges = [NSMutableArray arrayWithObject:@"ACTION_DOWN"];
+  for (NSUInteger i = 1; i < offsets.count; i++) {
+    [edges addObject:@"ACTION_POINTER_DOWN"];
+  }
+  for (NSUInteger i = 1; i < offsets.count; i++) {
+    [edges addObject:@"ACTION_POINTER_UP"];
+  }
+  [edges addObject:@"ACTION_UP"];
+  XCTAssertEqualObjects([contacts valueForKey:@"action"], edges);
+  if (contacts.count != edges.count) {
     return;
   }
   // UIKit can report simultaneous presses in any order. Track each ID
@@ -236,10 +248,10 @@
       XCTAssertEqualWithAccuracy([point[@"y"] doubleValue], [positions[identifier][@"y"] doubleValue], 1);
     }
   }
-  XCTAssertEqual(positions.count, 3u);
+  XCTAssertEqual(positions.count, offsets.count);
   NSArray *expected = [[positions.allValues valueForKey:@"x"] sortedArrayUsingSelector:@selector(compare:)];
   NSMutableArray *released = [NSMutableArray array];
-  for (NSDictionary *event in [contacts subarrayWithRange:NSMakeRange(3, 3)]) {
+  for (NSDictionary *event in [contacts subarrayWithRange:NSMakeRange(offsets.count, offsets.count)]) {
     NSUInteger index = [event[@"actionIndex"] unsignedIntegerValue];
     NSArray *pointers = event[@"pointers"];
     XCTAssertLessThan(index, pointers.count);
@@ -248,6 +260,18 @@
     }
   }
   XCTAssertEqualObjects(released, expected);
+}
+
+- (void)testThreeFingersLiftInPlaceInSeparateTicks
+{
+  [self verifySeparateLiftsAtOffsets:@[@(-60), @0, @60]];
+}
+
+- (void)testFiveFingersLiftInPlaceInSeparateTicks
+{
+  if (@available(iOS 26.0, *)) {
+    [self verifySeparateLiftsAtOffsets:@[@(-100), @(-50), @0, @50, @100]];
+  }
 }
 
 - (void)testOmittedMoveDurationUsesPauseOfNoneSource
@@ -362,6 +386,85 @@
       }
       double x = [events[0][@"pointers"][0][@"x"] doubleValue];
       XCTAssertEqualWithAccuracy([events[4][@"pointers"][0][@"x"] doubleValue], x + 80, 1);
+    }
+  }
+}
+
+- (void)testLongPressesKeepTheirReleaseToPressGaps
+{
+  if (@available(iOS 26.0, *)) {
+    [self launchApplication];
+    XCUIElementQuery *buttons = self.testedApplication.buttons;
+    [buttons[@"input-events"] tap];
+    NSDictionary *move = @{@"type": @"pointerMove", @"origin": buttons[@"input_hold"], @"duration": @0,
+                           @"x": @0, @"y": @0};
+    NSDictionary *down = @{@"type": @"pointerDown"};
+    NSDictionary *up = @{@"type": @"pointerUp"};
+    NSDictionary *hold = @{@"type": @"pause", @"duration": @750};
+    NSArray *items = @[move, down, hold, up, @{@"type": @"pause", @"duration": @100},
+                       down, hold, up, @{@"type": @"pause", @"duration": @500}, down, hold, up];
+    NSDictionary *report = [self recordSequence:items withClock:@[]];
+    XCTAssertEqualObjects(report[@"longClicks"], @3);
+    NSArray *events = [self contactsInReport:report];
+    XCTAssertEqualObjects([events valueForKey:@"action"], (@[@"ACTION_DOWN", @"ACTION_UP", @"ACTION_DOWN",
+                                                              @"ACTION_UP", @"ACTION_DOWN", @"ACTION_UP"]));
+    if (events.count == 6) {
+      NSArray *intervals = @[@750, @100, @750, @500, @750];
+      for (NSUInteger i = 0; i < intervals.count; i++) {
+        double delta = [events[i + 1][@"eventTime"] doubleValue] - [events[i][@"eventTime"] doubleValue];
+        XCTAssertEqualWithAccuracy(delta, [intervals[i] doubleValue], 45);
+      }
+    }
+  }
+}
+
+- (void)testTwoFingersJoinAnExistingHoldTwice
+{
+  if (@available(iOS 26.0, *)) {
+    [self launchApplication];
+    XCUIElementQuery *buttons = self.testedApplication.buttons;
+    [buttons[@"input-events"] tap];
+    NSDictionary *down = @{@"type": @"pointerDown"};
+    NSDictionary *up = @{@"type": @"pointerUp"};
+    NSDictionary *zero = @{@"type": @"pause"};
+    NSDictionary *gap = @{@"type": @"pause", @"duration": @200};
+    NSDictionary *wait = @{@"type": @"pause", @"duration": @100};
+    NSMutableArray *sources = [NSMutableArray array];
+    for (NSNumber *offset in @[@(-50), @0, @50]) {
+      NSMutableDictionary *finger = [self finger:offset.stringValue offset:offset].mutableCopy;
+      NSDictionary *move = finger[@"actions"][0];
+      finger[@"actions"] = sources.count == 0
+        ? @[move, down, gap, zero, wait, zero, gap, zero, wait, zero, gap, up]
+        : @[move, zero, gap, down, wait, up, gap, down, wait, up];
+      [sources addObject:finger];
+    }
+    NSError *error = nil;
+    XCTAssertTrue([self.testedApplication fb_performW3CActions:sources elementCache:nil error:&error], @"%@", error);
+    [buttons[@"input_read"] tap];
+    NSDictionary *report = self.report;
+    NSArray *events = [self contactsInReport:report];
+    XCTAssertEqualObjects(report[@"activePointers"], @0);
+    NSArray *pair = @[@"ACTION_POINTER_DOWN", @"ACTION_POINTER_DOWN", @"ACTION_POINTER_UP", @"ACTION_POINTER_UP"];
+    NSMutableArray *expected = [NSMutableArray arrayWithObject:@"ACTION_DOWN"];
+    [expected addObjectsFromArray:pair];
+    [expected addObjectsFromArray:pair];
+    [expected addObject:@"ACTION_UP"];
+    XCTAssertEqualObjects([events valueForKey:@"action"], expected);
+    if (events.count == expected.count) {
+      NSDictionary *held = events.firstObject[@"pointers"][0];
+      for (NSDictionary *event in report[@"events"]) {
+        NSDictionary *first = event[@"pointers"][0];
+        XCTAssertEqualObjects(first[@"id"], held[@"id"]);
+        XCTAssertEqualWithAccuracy([first[@"x"] doubleValue], [held[@"x"] doubleValue], 1);
+      }
+      for (NSDictionary *both in @[events[2], events[6]]) {
+        NSArray *xs = [[both[@"pointers"] valueForKey:@"x"] sortedArrayUsingSelector:@selector(compare:)];
+        XCTAssertEqual(xs.count, 3u);
+        if (xs.count == 3) {
+          XCTAssertEqualWithAccuracy([xs[1] doubleValue] - [held[@"x"] doubleValue], 50, 1);
+          XCTAssertEqualWithAccuracy([xs[2] doubleValue] - [held[@"x"] doubleValue], 100, 1);
+        }
+      }
     }
   }
 }

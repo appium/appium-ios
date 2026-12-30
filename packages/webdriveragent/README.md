@@ -74,41 +74,43 @@ both must press together and release together. WDA spaces successive
 presses and releases 1 ms apart in the record to keep them in order.
 UIKit may report the same timestamp for all of them.
 
-On iOS and iPadOS 26 or later, WDA can also play up to ten taps with
-short gaps in a single XCTest event stream. It schedules each press
-and lift on the shared clock, including pauses from a `none` source.
-This avoids waiting for XCTest to complete a separate record between
-taps. The same finger count and two-finger synchronization rules apply.
-At least one gap must be positive. Each gap and press can last up to
-250 ms, with at most 2 seconds from the first press to the last lift.
+On iOS and iPadOS 26 or later, WDA can schedule stationary touches on
+one XCTest event stream. The stream uses the shared tick clock, including
+pauses from a `none` source. It avoids waiting for XCTest to complete a
+separate record between taps. It requires the main display and private
+XCTest and Recap APIs at runtime.
 
-This requires the main display and private XCTest and Recap APIs.
-If unavailable, WDA uses separate records for positive gaps. A new
-element lookup after a tap always starts a new record so WDA can find
-a target that moved. The combined idle time before, between and after
-tap groups is limited to 300 seconds.
+- **Repeated taps and long presses.** A stream can include up to ten
+  taps with one to five fingers per tap. All fingers in a tap must press
+  together and lift together. The finger count can change between taps.
+  Each press can last up to 2 seconds, each gap up to 1 second and the
+  sequence up to 5 seconds from the first press to the last lift.
+  A later element lookup starts a new record so WDA can find a target
+  that moved. Longer waits also start a new record.
+- **Overlapping touches with three to five fingers.** Fingers can join
+  or leave at different ticks, with up to ten contacts and 5 seconds per
+  record. Each active finger needs a distinct position. WDA registers
+  simultaneous presses in reverse release order to preserve touch IDs.
+  Fingers that join later must lift before earlier fingers. WDA uses
+  ordinary XCTest paths if this order cannot be preserved or if one
+  tick contains both a press and a lift.
+- **One finger holding while another taps.** WDA can send one to ten
+  taps strictly inside one stationary hold ending within 300 seconds
+  of the record start. Leave a positive gap between taps. The taps
+  themselves can have zero duration.
 
-WDA keeps overlapping touches together. Drags, force presses, implicit
-touches and mixed keyboard and touch sequences use a single record.
+WDA checks eligibility before playback. It returns playback errors
+without retrying. If streaming is unavailable, positive gaps use
+separate records. For two or three stationary fingers pressed together,
+WDA orders the fallback paths by release time to keep held fingers in
+place. Separate paths can still produce an extra contact, change a
+finger’s position or send an instant tap toward a screen corner.
 
-For two or three stationary fingers pressed on the same tick, WDA orders
-the XCTest paths by release time to keep each held finger in place.
-
-On iOS and iPadOS 26 or later, WDA can send one stationary hold and
-one to ten taps by a second finger as a single XCTest event stream.
-This prevents an extra brief contact before each tap. Each tap must
-start after the hold begins and end before it finishes. Leave a positive
-gap between taps. The taps themselves can have zero duration.
-
-This requires the main display, a hold ending within 300 seconds of the
-record start and private XCTest and Recap APIs available at runtime.
-WDA checks these conditions before sending the gesture. A playback
-error is returned to the caller without retrying the gesture.
-
-Otherwise WDA uses separate XCTest paths. For positive-duration presses
-WDA orders those paths to keep the held finger in place. On this path
-XCTest can still deliver an extra tap or move a zero-duration touch
-toward a screen corner. Held touches do not persist across requests.
+The combined idle time before, between and after tap groups is limited
+to 300 seconds. Drags, force presses, implicit touches and mixed keyboard
+and touch sequences use the ordinary XCTest record. Held touches do not
+persist across requests. Event timing and gesture recognition depend on
+XCTest and UIKit, especially near a long-press threshold.
 
 For repeated taps, the XCTest completion callback wakes WDA directly.
 The next record still has to wait for the previous one to finish. On an

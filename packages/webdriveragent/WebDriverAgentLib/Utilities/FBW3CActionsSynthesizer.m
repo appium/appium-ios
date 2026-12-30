@@ -964,6 +964,7 @@ static NSArray<XCPointerEventPath *> *FBAddEventPaths(XCSynthesizedEventRecord *
 - (void)advanceTime:(NSTimeInterval)duration;
 - (void)touchDown:(CGPoint)point;
 - (void)liftUp:(CGPoint)point;
+- (void)moveToPoints:(CGPoint *)points touchCount:(NSUInteger)count duration:(NSTimeInterval)duration;
 - (void)touchDownAtPoints:(CGPoint *)points touchCount:(NSUInteger)count;
 - (void)liftUpAtPoints:(CGPoint *)points touchCount:(NSUInteger)count;
 - (NSData *)dataRepresentation;
@@ -1061,31 +1062,139 @@ static XCSynthesizedEventRecord *FBRecordForHold(NSArray<XCPointerEventPath *> *
   });
 }
 
-// Each group contains either a single tap or two fingers sharing both
-// edges. Advance from the previous lift, not from the previous press.
-static XCSynthesizedEventRecord *FBRecordForTimedTaps(NSArray<XCPointerEventPath *> *paths,
-                                                      NSUInteger fingers, XCUIScreen *screen)
+// Keep ticks separate even if a pause is zero. Within a tick XCTest
+// needs all simultaneous presses (or lifts) in one Recap event.
+enum { FBMaxStreamFingers = 5 };
+static const double FBMaxTapGapMs = 1000;
+static const double FBMaxTapHoldMs = 2000;
+static const double FBMaxTapStreamMs = 5000;
+
+@interface FBTouchStep : NSObject
+@property (nonatomic) BOOL lift;
+@property (nonatomic) NSTimeInterval offset;
+@property (nonatomic) NSMutableArray<NSValue *> *points;
+@end
+
+@implementation FBTouchStep
+@end
+
+static NSArray<FBTouchStep *> *FBTouchSteps(NSArray<XCPointerEventPath *> *paths, NSArray<FBW3CTap *> *taps)
+{
+  if (paths.count != taps.count || taps.count == 0) {
+    return nil;
+  }
+  NSMutableDictionary<NSNumber *, FBTouchStep *> *steps = [NSMutableDictionary dictionary];
+  for (NSUInteger i = 0; i < taps.count; i++) {
+    FBW3CTap *tap = taps[i];
+    XCPointerEvent *down = paths[i].pointerEvents.firstObject;
+    NSValue *point = [NSValue valueWithCGPoint:down.coordinate];
+    for (NSNumber *tick in @[@(tap.down), @(tap.up)]) {
+      BOOL lift = tick.unsignedIntegerValue == tap.up;
+      NSTimeInterval offset = lift ? paths[i].maximumOffset : down.offset;
+      FBTouchStep *step = steps[tick];
+      if (!step) {
+        step = [FBTouchStep new];
+        step.points = [NSMutableArray array];
+        step.offset = offset;
+        step.lift = lift;
+        steps[tick] = step;
+      } else if (step.lift != lift) {
+        // Do not invent an order for a shared press and lift.
+        return nil;
+      }
+      if (step.points.count >= FBMaxStreamFingers) {
+        return nil;
+      }
+      [step.points addObject:point];
+    }
+  }
+  NSArray *ticks = [steps.allKeys sortedArrayUsingSelector:@selector(compare:)];
+  NSMutableArray<FBTouchStep *> *result = [NSMutableArray arrayWithCapacity:ticks.count];
+  NSMutableArray<NSValue *> *active = [NSMutableArray array];
+  // Recap releases the last registered fingers, even if given other
+  // coordinates. Walk backwards from the lifts to register simultaneous
+  // presses longest first. Reject crossings that would swap touch IDs.
+  NSTimeInterval next = FBMillisToSeconds(FBMaxTapStreamMs);
+  for (NSNumber *tick in ticks.reverseObjectEnumerator) {
+    FBTouchStep *step = steps[tick];
+    if (step.offset > next) {
+      return nil;
+    }
+    next = step.offset;
+    if (step.lift) {
+      for (NSValue *point in step.points) {
+        if (active.count >= FBMaxStreamFingers || [active containsObject:point]) {
+          return nil;
+        }
+        [active addObject:point];
+      }
+    } else {
+      NSUInteger count = step.points.count;
+      if (count > active.count) {
+        return nil;
+      }
+      NSRange range = NSMakeRange(active.count - count, count);
+      NSArray *points = [active subarrayWithRange:range];
+      if (![[NSSet setWithArray:points] isEqualToSet:[NSSet setWithArray:step.points]]) {
+        return nil;
+      }
+      step.points = points.mutableCopy;
+      [active removeObjectsInRange:range];
+    }
+    [result addObject:step];
+  }
+  return active.count == 0 ? result.reverseObjectEnumerator.allObjects : nil;
+}
+
+static NSArray<FBTouchStep *> *FBOverlappingSteps(NSArray<XCPointerEventPath *> *paths, NSArray<FBW3CTap *> *taps)
+{
+  if (taps.count < 3 || taps.count > 10) {
+    return nil;
+  }
+  NSMutableSet *sources = [NSMutableSet set];
+  for (FBW3CTap *tap in taps) {
+    [sources addObject:tap.source];
+  }
+  return sources.count >= 3 && sources.count <= FBMaxStreamFingers ? FBTouchSteps(paths, taps) : nil;
+}
+
+static XCSynthesizedEventRecord *FBRecordForTouchSteps(NSArray<FBTouchStep *> *steps, XCUIScreen *screen)
 {
   Class cls = FBTouchStreamClass();
-  if (fingers == 0 || fingers > 2 || paths.count < 2 * fingers || paths.count % fingers != 0
-      || ![cls instancesRespondToSelector:@selector(touchDownAtPoints:touchCount:)]
+  if (!steps.count || ![cls instancesRespondToSelector:@selector(touchDownAtPoints:touchCount:)]
       || ![cls instancesRespondToSelector:@selector(liftUpAtPoints:touchCount:)]) {
     return nil;
   }
   return FBTouchStreamRecord(screen, ^(id<FBTouchStream> composer, CGAffineTransform transform) {
     NSTimeInterval previous = 0;
-    for (NSUInteger i = 0; i < paths.count; i += fingers) {
-      CGPoint points[2];
-      for (NSUInteger j = 0; j < fingers; j++) {
-        XCPointerEvent *event = paths[i + j].pointerEvents.firstObject;
-        points[j] = CGPointApplyAffineTransform(event.coordinate, transform);
+    FBTouchStep *last = nil;
+    NSUInteger active = 0;
+    for (FBTouchStep *step in steps) {
+      NSUInteger count = step.points.count;
+      CGPoint points[FBMaxStreamFingers];
+      for (NSUInteger i = 0; i < count; i++) {
+        points[i] = CGPointApplyAffineTransform(step.points[i].CGPointValue, transform);
       }
-      XCPointerEvent *down = paths[i].pointerEvents.firstObject;
-      [composer advanceTime:down.offset - previous];
-      [composer touchDownAtPoints:points touchCount:fingers];
-      [composer advanceTime:paths[i].maximumOffset - down.offset];
-      [composer liftUpAtPoints:points touchCount:fingers];
-      previous = paths[i].maximumOffset;
+      NSTimeInterval delay = step.offset - previous;
+      // A long silent interval can end a press early. Sample the same
+      // positions just before lift, only for a fully synchronized hold.
+      if (step.lift && !last.lift && active == count && delay > 0.25
+          && [last.points isEqualToArray:step.points]
+          && [composer respondsToSelector:@selector(moveToPoints:touchCount:duration:)]) {
+        [composer advanceTime:delay - 0.03];
+        [composer moveToPoints:points touchCount:count duration:0];
+        delay = 0.03;
+      }
+      [composer advanceTime:delay];
+      if (step.lift) {
+        [composer liftUpAtPoints:points touchCount:count];
+        active -= count;
+      } else {
+        [composer touchDownAtPoints:points touchCount:count];
+        active += count;
+      }
+      previous = step.offset;
+      last = step;
     }
   });
 }
@@ -1098,6 +1207,7 @@ static XCSynthesizedEventRecord *FBRecordForTimedTaps(NSArray<XCPointerEventPath
 @property (nonatomic) FBGestureCoordinateContext *tapContext;
 @property (nonatomic) UIInterfaceOrientation tapOrientation;
 @property (nonatomic, nullable) NSArray<XCPointerEventPath *> *holdPaths;
+@property (nonatomic, nullable) NSArray<FBTouchStep *> *overlappingSteps;
 @end
 
 @implementation FBW3CActionsSynthesizer
@@ -1894,6 +2004,7 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
 {
   self.tapGroups = @[];
   self.holdPaths = nil;
+  self.overlappingSteps = nil;
   NSArray<NSDictionary<NSString *, id> *> *actions = [self validatedActionsWithError:error];
   if (nil == actions) {
     return nil;
@@ -1935,6 +2046,9 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
     return nil;
   }
   NSArray<NSArray<FBW3CTap *> *> *groups = FBGroupTaps(self.taps);
+  if (groups.count == 1 && !self.holdPaths) {
+    self.overlappingSteps = FBOverlappingSteps(paths, self.taps);
+  }
   self.taps = nil;
   if (groups.count > 1) {
     double idleMs = offsets.lastObject.doubleValue;
@@ -1988,9 +2102,11 @@ static BOOL FBDispatchTouchStream(id proxy, XCSynthesizedEventRecord *stream, NS
 
 - (BOOL)dispatchTouchRecord:(XCSynthesizedEventRecord *)record error:(NSError **)error
 {
-  id proxy = self.holdPaths ? self.touchStreamProxy : nil;
+  id proxy = self.holdPaths || self.overlappingSteps ? self.touchStreamProxy : nil;
   if (proxy) {
-    XCSynthesizedEventRecord *stream = FBRecordForHold(self.holdPaths, self.tapContext.screen);
+    XCSynthesizedEventRecord *stream = self.holdPaths
+      ? FBRecordForHold(self.holdPaths, self.tapContext.screen)
+      : FBRecordForTouchSteps(self.overlappingSteps, self.tapContext.screen);
     if (stream) {
       return FBDispatchTouchStream(proxy, stream, error);
     }
@@ -2014,9 +2130,6 @@ static void FBWaitUntil(NSTimeInterval deadline)
 
 // Bound how far ahead positions are committed to XCTest. A longer wait
 // or a fresh element lookup needs a new record and a new orientation check.
-static const double FBMaxTapIntervalMs = 250;
-static const double FBMaxTapStreamMs = 2000;
-
 static BOOL FBCanBatchTapGroup(NSArray<FBW3CTap *> *group, BOOL firstGroup)
 {
   for (FBW3CTap *tap in group) {
@@ -2038,27 +2151,27 @@ static BOOL FBCanBatchTapGroup(NSArray<FBW3CTap *> *group, BOOL firstGroup)
 - (NSUInteger)tapGroupCountForRecordAtIndex:(NSUInteger)index timed:(BOOL)timed
 {
   NSUInteger fingers = self.tapGroups[index].count;
-  if (fingers > 2) {
+  if (fingers > (timed ? FBMaxStreamFingers : 2)) {
     return 1;
   }
   double start = self.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
   double previous = start;
-  BOOL hasGap = NO;
+  BOOL needsStream = fingers > 2;
   NSUInteger count = 0;
   NSUInteger limit = MIN(self.tapGroups.count - index, 10u);
   for (; count < limit; count++) {
     NSArray<FBW3CTap *> *group = self.tapGroups[index + count];
     double down = self.tickOffsets[group.firstObject.down].doubleValue;
     double up = self.tickOffsets[group.firstObject.up].doubleValue;
-    if (group.count != fingers || (!timed && up > start)
-        || down - previous > FBMaxTapIntervalMs || up - down > FBMaxTapIntervalMs
+    if (group.count > FBMaxStreamFingers || (!timed && (group.count != fingers || up > start))
+        || down - previous > FBMaxTapGapMs || up - down > FBMaxTapHoldMs
         || up - start > FBMaxTapStreamMs || !FBCanBatchTapGroup(group, count == 0)) {
       break;
     }
-    hasGap |= down > previous;
+    needsStream |= up > start || group.count != fingers;
     previous = up;
   }
-  return timed && !hasGap ? 1 : MAX(count, 1u);
+  return timed && !needsStream ? 1 : MAX(count, 1u);
 }
 
 // For an explicit center offset, the normalized anchor is independent of
@@ -2183,6 +2296,7 @@ static BOOL FBCanBatchTapGroup(NSArray<FBW3CTap *> *group, BOOL firstGroup)
       }
       if (!rotated) {
         self.holdPaths = FBAddEventPaths(record, paths, group);
+        self.overlappingSteps = count == 1 && !self.holdPaths ? FBOverlappingSteps(paths, group) : nil;
       }
     }
     // Retry only the unsent record, without replaying relative moves.
@@ -2233,7 +2347,11 @@ static BOOL FBCanBatchTapGroup(NSArray<FBW3CTap *> *group, BOOL firstGroup)
     }
     XCSynthesizedEventRecord *stream = nil;
     if (proxy) {
-      stream = FBRecordForTimedTaps(record.eventPaths, self.tapGroups[index].count, self.tapContext.screen);
+      NSMutableArray *taps = [NSMutableArray arrayWithCapacity:record.eventPaths.count];
+      for (NSUInteger i = 0; i < count; i++) {
+        [taps addObjectsFromArray:self.tapGroups[index + i]];
+      }
+      stream = FBRecordForTouchSteps(FBTouchSteps(record.eventPaths, taps), self.tapContext.screen);
       if (!stream) {
         // No events were sent. Replan from the last committed positions
         // so a relative move is never applied twice on fallback.
