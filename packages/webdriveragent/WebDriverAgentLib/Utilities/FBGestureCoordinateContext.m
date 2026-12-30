@@ -64,6 +64,11 @@
   return self;
 }
 
+- (void)invalidateWindowAnchors
+{
+  [self.windowAnchors removeAllObjects];
+}
+
 - (CGRect)windowFrameForApplication:(XCUIElement *)application error:(NSError **)error
 {
   if (!self.usesWindowCoordinates) {
