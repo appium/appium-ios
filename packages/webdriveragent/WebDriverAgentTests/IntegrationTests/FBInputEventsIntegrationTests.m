@@ -349,50 +349,63 @@
     [self launchApplication];
     XCUIElementQuery *buttons = self.testedApplication.buttons;
     [buttons[@"input-events"] tap];
-    NSDictionary *down = @{@"type": @"pointerDown"};
-    NSDictionary *up = @{@"type": @"pointerUp"};
-    NSDictionary *zero = @{@"type": @"pause"};
-    NSDictionary *wait = @{@"type": @"pause", @"duration": @100};
-    // Press left, center, right. Lift center, left, right. Repeat after 100 ms.
-    NSArray *order = @[@0, @1, @2, @1, @0, @2];
-    NSArray *offsets = @[@(-50), @0, @50];
-    NSMutableArray *sources = [NSMutableArray array];
-    for (NSUInteger i = 0; i < offsets.count; i++) {
-      NSMutableDictionary *finger = [self finger:@(i).stringValue offset:offsets[i]].mutableCopy;
-      NSMutableArray *items = [NSMutableArray arrayWithObject:finger[@"actions"][0]];
-      for (NSUInteger tick = 0; tick < 2 * order.count; tick++) {
-        NSUInteger step = tick % order.count;
-        NSDictionary *edge = step < offsets.count ? down : up;
-        [items addObject:[order[step] unsignedIntegerValue] == i ? edge : zero];
-        [items addObject:wait];
-      }
-      finger[@"actions"] = items;
-      [sources insertObject:finger atIndex:0];
+    [self verifyRepeatedStaggeredTouchesAtOffsets:@[@(-50), @0, @50]];
+    [buttons[@"input_reset"] tap];
+    [self verifyRepeatedStaggeredTouchesAtOffsets:@[@(-100), @(-50), @0, @50, @100]];
+  }
+}
+
+- (void)verifyRepeatedStaggeredTouchesAtOffsets:(NSArray<NSNumber *> *)offsets
+{
+  XCUIElementQuery *buttons = self.testedApplication.buttons;
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *zero = @{@"type": @"pause"};
+  NSDictionary *wait = @{@"type": @"pause", @"duration": @100};
+  // Press left to right, swap the first two lifts and repeat after 100 ms.
+  NSMutableArray *order = [NSMutableArray array];
+  for (NSUInteger i = 0; i < offsets.count; i++) {
+    [order addObject:@(i)];
+  }
+  [order addObjectsFromArray:order.copy];
+  [order exchangeObjectAtIndex:offsets.count withObjectAtIndex:offsets.count + 1];
+  NSMutableArray *sources = [NSMutableArray array];
+  for (NSUInteger i = 0; i < offsets.count; i++) {
+    NSMutableDictionary *finger = [self finger:@(i).stringValue offset:offsets[i]].mutableCopy;
+    NSMutableArray *items = [NSMutableArray arrayWithObject:finger[@"actions"][0]];
+    for (NSUInteger tick = 0; tick < 2 * order.count; tick++) {
+      NSUInteger step = tick % order.count;
+      NSDictionary *edge = step < offsets.count ? down : up;
+      [items addObject:[order[step] unsignedIntegerValue] == i ? edge : zero];
+      [items addObject:wait];
     }
-    NSError *error = nil;
-    XCTAssertTrue([self.testedApplication fb_performW3CActions:sources elementCache:nil error:&error], @"%@", error);
-    [buttons[@"input_read"] tap];
-    NSDictionary *report = self.report;
-    XCTAssertEqualObjects(report[@"activePointers"], @0);
-    NSArray *events = [self contactsInReport:report];
-    NSArray *phases = @[@"ACTION_DOWN", @"ACTION_POINTER_DOWN", @"ACTION_POINTER_DOWN",
-                        @"ACTION_POINTER_UP", @"ACTION_POINTER_UP", @"ACTION_UP"];
-    XCTAssertEqualObjects([events valueForKey:@"action"], [phases arrayByAddingObjectsFromArray:phases]);
-    if (events.count != 2 * order.count) {
-      return;
-    }
-    double gap = [events[6][@"eventTime"] doubleValue] - [events[5][@"eventTime"] doubleValue];
-    XCTAssertEqualWithAccuracy(gap, 100, 40);
-    for (NSUInteger i = 0; i < events.count; i++) {
-      NSUInteger step = i % order.count;
-      NSUInteger finger = [order[step] unsignedIntegerValue];
-      NSDictionary *press = events[i - step + finger];
-      NSDictionary *initial = press[@"pointers"][[press[@"actionIndex"] unsignedIntegerValue]];
-      NSDictionary *point = events[i][@"pointers"][[events[i][@"actionIndex"] unsignedIntegerValue]];
-      XCTAssertEqualObjects(point[@"id"], initial[@"id"]);
-      double dx = [point[@"x"] doubleValue] - [events[0][@"pointers"][0][@"x"] doubleValue];
-      XCTAssertEqualWithAccuracy(dx, [offsets[finger] doubleValue] - [offsets[0] doubleValue], 1);
-    }
+    finger[@"actions"] = items;
+    [sources insertObject:finger atIndex:0];
+  }
+  NSError *error = nil;
+  XCTAssertTrue([self.testedApplication fb_performW3CActions:sources elementCache:nil error:&error], @"%@", error);
+  [buttons[@"input_read"] tap];
+  NSDictionary *report = self.report;
+  XCTAssertEqualObjects(report[@"activePointers"], @0);
+  NSArray *events = [self contactsInReport:report];
+  XCTAssertEqual(events.count, 2 * order.count);
+  if (events.count != 2 * order.count) {
+    return;
+  }
+  double gap = [events[order.count][@"eventTime"] doubleValue] - [events[order.count - 1][@"eventTime"] doubleValue];
+  XCTAssertEqualWithAccuracy(gap, 100, 40);
+  for (NSUInteger i = 0; i < events.count; i++) {
+    NSUInteger step = i % order.count;
+    NSString *phase = step < offsets.count ? (step == 0 ? @"ACTION_DOWN" : @"ACTION_POINTER_DOWN")
+      : (step + 1 == order.count ? @"ACTION_UP" : @"ACTION_POINTER_UP");
+    XCTAssertEqualObjects(events[i][@"action"], phase);
+    NSUInteger finger = [order[step] unsignedIntegerValue];
+    NSDictionary *press = events[i - step + finger];
+    NSDictionary *initial = press[@"pointers"][[press[@"actionIndex"] unsignedIntegerValue]];
+    NSDictionary *point = events[i][@"pointers"][[events[i][@"actionIndex"] unsignedIntegerValue]];
+    XCTAssertEqualObjects(point[@"id"], initial[@"id"]);
+    double dx = [point[@"x"] doubleValue] - [events[0][@"pointers"][0][@"x"] doubleValue];
+    XCTAssertEqualWithAccuracy(dx, [offsets[finger] doubleValue] - [offsets[0] doubleValue], 1);
   }
 }
 
