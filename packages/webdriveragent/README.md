@@ -81,10 +81,12 @@ separate record between taps. It requires the main display and private
 XCTest and Recap APIs at runtime.
 
 - **Repeated taps and long presses.** A stream can include up to ten
-  taps with one to five fingers per tap. All fingers in a tap must press
-  together and lift together. The finger count can change between taps.
-  Each press can last up to 2 seconds, each gap up to 1 second and the
-  sequence up to 5 seconds from the first press to the last lift.
+  groups of one to five fingers. The finger count can change between
+  groups. Within each group, all fingers must press before the first
+  lift. WDA batches synchronized groups separately from groups with
+  staggered presses or lifts. Each group can last up to 2 seconds.
+  The gap from the last lift to the next press can be up to 1 second,
+  and the entire stream can last up to 5 seconds.
   A later element lookup starts a new record so WDA can find a target
   that moved. Longer waits also start a new record.
 - **Overlapping touches.** With three to five fingers, WDA can schedule
@@ -94,10 +96,10 @@ XCTest and Recap APIs at runtime.
   a lift uses ordinary XCTest paths.
 - **Lifting an earlier finger first.** With two to five fingers, a
   finger can stay down after an earlier finger lifts if all fingers
-  press before the first lift. Each finger presses once at a distinct
-  position and the record lasts at most 5 seconds. Recap can renumber
-  the remaining fingers after a lift. WDA preserves their IDs in the
-  local recording using private IOKit functions. If these functions
+  press before the first lift. Each finger presses once per group at
+  a distinct position and the record lasts at most 5 seconds. Recap can
+  renumber the remaining fingers after a lift. WDA preserves their IDs
+  in the local recording using private IOKit functions. If these functions
   are missing or the event layout differs, WDA uses ordinary paths.
 - **One finger holding while another taps.** WDA can send one to ten
   taps strictly inside one stationary hold ending within 300 seconds

@@ -1102,8 +1102,8 @@ static NSArray<FBTouchStep *> *FBIndexedTouchSteps(NSArray<FBTouchStep *> *steps
     }
     previous = step.offset;
     if (!step.lift) {
-      // Only handle one overlapping press per finger. Adding fingers
-      // after the first lift could reuse an ID that is still active.
+      // Once a group starts lifting, adding a finger before the last
+      // lift could reuse an ID that is still active.
       if (releasing || active.count + step.points.count > FBMaxStreamFingers) {
         return nil;
       }
@@ -1113,7 +1113,6 @@ static NSArray<FBTouchStep *> *FBIndexedTouchSteps(NSArray<FBTouchStep *> *steps
       }
       continue;
     }
-    releasing = YES;
     NSMutableIndexSet *indexes = [NSMutableIndexSet indexSet];
     for (NSValue *point in step.points) {
       NSUInteger index = [active indexOfObject:point];
@@ -1124,6 +1123,7 @@ static NSArray<FBTouchStep *> *FBIndexedTouchSteps(NSArray<FBTouchStep *> *steps
     }
     step.liftIndexes = indexes;
     [active removeObjectsAtIndexes:indexes];
+    releasing = active.count > 0;
   }
   return active.count == 0 ? steps : nil;
 }
@@ -1204,6 +1204,10 @@ static BOOL FBPreserveTouchIDs(id<FBTouchStream> stream, NSArray<FBTouchStep *> 
     NSIndexSet *lifts = step.liftIndexes;
     if (lifts) {
       [active removeObjectsAtIndexes:lifts];
+      if (active.count == 0) {
+        // A new group can reuse slots only after the last finger lifts.
+        [slots removeAllObjects];
+      }
     }
   }
   return active.count == 0;
@@ -2284,22 +2288,28 @@ static void FBWaitUntil(NSTimeInterval deadline)
 
 // Bound how far ahead positions are committed to XCTest. A longer wait
 // or a fresh element lookup needs a new record and a new orientation check.
-static BOOL FBCanBatchTapGroup(NSArray<FBW3CTap *> *group, BOOL firstGroup)
+static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup, BOOL *staggered)
 {
+  // Groups are sorted by press tick. All fingers must press before
+  // any of them lifts, but the first finger need not lift last.
+  NSUInteger lastLift = 0;
+  *staggered = NO;
   for (FBW3CTap *tap in group) {
-    if (tap.down != group.firstObject.down || tap.up != group.firstObject.up) {
-      return NO;
+    if (tap.up <= group.lastObject.down) {
+      return NSNotFound;
     }
+    *staggered |= tap.down != group.firstObject.down || tap.up != group.firstObject.up;
+    lastLift = MAX(lastLift, tap.up);
     // A preceding tap may have moved the target.
     if (!firstGroup) {
       for (FBPointerMoveItem *move in tap.moves) {
         if ([move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isKindOfClass:XCUIElement.class]) {
-          return NO;
+          return NSNotFound;
         }
       }
     }
   }
-  return YES;
+  return lastLift;
 }
 
 - (NSUInteger)tapGroupCountForRecordAtIndex:(NSUInteger)index timed:(BOOL)timed
@@ -2311,18 +2321,30 @@ static BOOL FBCanBatchTapGroup(NSArray<FBW3CTap *> *group, BOOL firstGroup)
   double start = self.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
   double previous = start;
   BOOL needsStream = fingers > 2;
+  BOOL batchStaggered = NO;
   NSUInteger count = 0;
   NSUInteger limit = MIN(self.tapGroups.count - index, 10u);
   for (; count < limit; count++) {
     NSArray<FBW3CTap *> *group = self.tapGroups[index + count];
-    double down = self.tickOffsets[group.firstObject.down].doubleValue;
-    double up = self.tickOffsets[group.firstObject.up].doubleValue;
-    if (group.count > FBMaxStreamFingers || (!timed && (group.count != fingers || up > start))
-        || down - previous > FBMaxTapGapMs || up - down > FBMaxTapHoldMs
-        || up - start > FBMaxTapStreamMs || !FBCanBatchTapGroup(group, count == 0)) {
+    if (group.count > FBMaxStreamFingers) {
       break;
     }
-    needsStream |= up > start || group.count != fingers;
+    BOOL staggered;
+    NSUInteger lastLift = FBLastBatchedLift(group, count == 0, &staggered);
+    // Indexed lifts expect one event per step. Synchronized long presses
+    // can add a stationary sample, so keep their streams separate.
+    if (lastLift == NSNotFound || (!timed && staggered) || (count > 0 && staggered != batchStaggered)) {
+      break;
+    }
+    double down = self.tickOffsets[group.firstObject.down].doubleValue;
+    double up = self.tickOffsets[lastLift].doubleValue;
+    if ((!timed && (group.count != fingers || up > start))
+        || down - previous > FBMaxTapGapMs || up - down > FBMaxTapHoldMs
+        || up - start > FBMaxTapStreamMs) {
+      break;
+    }
+    batchStaggered = staggered;
+    needsStream |= staggered || up > start || group.count != fingers;
     previous = up;
   }
   return timed && !needsStream ? 1 : MAX(count, 1u);
@@ -2448,7 +2470,16 @@ static BOOL FBCanBatchTapGroup(NSArray<FBW3CTap *> *group, BOOL firstGroup)
         [path liftUpAtOffset:FBMillisToSeconds(up)];
         [paths addObject:path];
       }
-      if (!rotated) {
+      if (rotated) {
+        break;
+      }
+      if (timed) {
+        // Keep paths paired with their taps. The ordinary XCTest fallback
+        // can reorder simultaneous presses by release time.
+        for (XCPointerEventPath *path in paths) {
+          [record addPointerEventPath:path];
+        }
+      } else {
         self.holdPaths = FBAddEventPaths(record, paths, group);
         self.overlappingSteps = count == 1 && !self.holdPaths ? FBOverlappingSteps(paths, group) : nil;
       }

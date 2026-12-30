@@ -46,6 +46,10 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   return @{@"type": @"pointerMove", @"duration": @0, @"x": @(x), @"y": @(y)};
 }
 
+@interface FBW3CActionsSynthesizer (TapPlanningTests)
+- (NSUInteger)tapGroupCountForRecordAtIndex:(NSUInteger)index timed:(BOOL)timed;
+@end
+
 @interface FBForcePressDeviceDouble : NSObject
 @end
 
@@ -934,6 +938,35 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     check(6, 100, 500, NO);
     check(1, 2001, 100, NO);
     check(1, 750, 1001, NO);
+  }
+}
+
+- (void)testStaggeredStreamGapStartsAtTheLastLift
+{
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *wait = @{@"type": @"pause", @"duration": @10};
+  NSDictionary *zero = @{@"type": @"pause"};
+  // Finger A lifts 10 ms before C. The 1 s limit applies from C's lift.
+  for (NSNumber *gap in @[@1000, @1001]) {
+    NSMutableArray *sources = [NSMutableArray array];
+    NSArray *cycles = @[@[down, wait, wait, wait, up, zero],
+                        @[wait, down, wait, up, wait, zero],
+                        @[wait, wait, down, wait, wait, up]];
+    for (NSUInteger i = 0; i < cycles.count; i++) {
+      NSMutableArray *items = [NSMutableArray arrayWithObject:FBMove(10 + 30 * i, 20)];
+      [items addObjectsFromArray:cycles[i]];
+      [items addObject:@{@"type": @"pause", @"duration": gap}];
+      [items addObjectsFromArray:cycles[i]];
+      [sources addObject:FBTouchSequence(@(i).stringValue, items)];
+    }
+    NSError *error = nil;
+    FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:sources
+                                                                      forApplication:(XCUIApplication *)self.application
+                                                                        elementCache:nil error:&error];
+    XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
+    XCTAssertEqual([synth tapGroupCountForRecordAtIndex:0 timed:YES], gap.integerValue == 1000 ? 2u : 1u);
+    XCTAssertEqual([synth tapGroupCountForRecordAtIndex:0 timed:NO], 1u);
   }
 }
 
