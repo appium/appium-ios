@@ -48,11 +48,25 @@ the same tick, both wait 400 ms before their next action. A `pointerMove`
 without a duration uses the full tick. An explicit `duration: 0` requests an
 immediate move. XCTest can round event times.
 
+For repeated taps, send a move to the first position followed by a
+`pointerDown` and `pointerUp` for each tap. Between taps, another move can
+select a new element or apply an offset from the previous touch position.
+WDA validates the sequence before sending the first tap and looks up the
+position of later element moves again when dispatching the next group.
+
+WDA sends separate XCTest records only after all fingers have lifted. It
+keeps overlapping touches together. Drags, force presses, implicit touches
+and mixed keyboard and touch sequences use a single record. Dispatching a
+new record takes time, so short gaps can be longer than requested. The
+combined waits outside XCTest are limited to 300 seconds.
+
 Use non-negative safe integers in milliseconds for pause and move durations.
-Pause-only sequences and waits after the last event are limited to 300 seconds.
 Pointer down, move and up accept numeric `pressure` from 0 through 1. For
-compatibility, `null` pressure is treated as omitted. Validation does not
-enable pressure interaction on devices that lack it.
+compatibility, `null` pressure is treated as omitted. WDA checks supplied
+coordinates, button numbers, contact dimensions, tangential pressure, tilt,
+twist and angles against the [pointer action ranges](https://www.w3.org/TR/webdriver2/#processing-actions).
+Validation does not emulate pen hardware or enable pressure interaction on
+devices that lack it.
 
 ## Multiple displays
 

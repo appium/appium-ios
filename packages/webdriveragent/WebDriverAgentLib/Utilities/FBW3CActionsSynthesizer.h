@@ -37,6 +37,12 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
 /*! Total duration in seconds of the last synthesized tick sequence, including trailing pauses. */
 @property (readonly, nonatomic) NSTimeInterval duration;
 
+/*! Whether the validated sequence contains independent groups of taps. */
+@property (readonly, nonatomic) BOOL hasRepeatedTaps;
+
+/*! Dispatch the validated tap groups separately so XCTest does not merge them. */
+- (BOOL)performRepeatedTapsWithError:(NSError **)error;
+
 /*! YES if the actions are a single key source with modifiers or special keys, which plain text cannot express */
 @property (readonly, nonatomic) BOOL requiresKeyRecords;
 

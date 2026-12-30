@@ -15,6 +15,9 @@ FOUNDATION_EXPORT NSErrorDomain const FBW3CInvalidArgumentDomain;
 /*! Set the validation error for an invalid action argument. */
 void FBInvalidActionArgument(NSString *message, NSError **_Nullable error);
 
+/*! Validate supplied pointer properties before constructing any XCTest events. */
+BOOL FBValidatePointerProperties(NSDictionary<NSString *, id> *item, BOOL isMove, NSError **_Nullable error);
+
 /**
  * Extracts value property for a key action
  *
