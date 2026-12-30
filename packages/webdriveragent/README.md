@@ -87,13 +87,18 @@ XCTest and Recap APIs at runtime.
   sequence up to 5 seconds from the first press to the last lift.
   A later element lookup starts a new record so WDA can find a target
   that moved. Longer waits also start a new record.
-- **Overlapping touches with three to five fingers.** Fingers can join
-  or leave at different ticks, with up to ten contacts and 5 seconds per
-  record. Each active finger needs a distinct position. WDA registers
-  simultaneous presses in reverse release order to preserve touch IDs.
-  Fingers that join later must lift before earlier fingers. WDA uses
-  ordinary XCTest paths if this order cannot be preserved or if one
-  tick contains both a press and a lift.
+- **Overlapping touches.** With three to five fingers, WDA can schedule
+  up to ten contacts in 5 seconds if later fingers lift first. WDA
+  registers simultaneous presses in reverse release order. Each active
+  finger needs a distinct position. A tick containing both a press and
+  a lift uses ordinary XCTest paths.
+- **Lifting an earlier finger first.** With two to five fingers, a
+  finger can stay down after an earlier finger lifts if all fingers
+  press before the first lift. Each finger presses once at a distinct
+  position and the record lasts at most 5 seconds. Recap can renumber
+  the remaining fingers after a lift. WDA preserves their IDs in the
+  local recording using private IOKit functions. If these functions
+  are missing or the event layout differs, WDA uses ordinary paths.
 - **One finger holding while another taps.** WDA can send one to ten
   taps strictly inside one stationary hold ending within 300 seconds
   of the record start. Leave a positive gap between taps. The taps

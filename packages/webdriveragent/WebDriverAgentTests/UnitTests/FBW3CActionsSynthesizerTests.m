@@ -7,6 +7,7 @@
  */
 
 #import <XCTest/XCTest.h>
+#import <dlfcn.h>
 #import <objc/runtime.h>
 
 #import "FBConfiguration.h"
@@ -906,7 +907,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   }
 }
 
-- (void)testOnlyNestedStaggeredPressesUseAStream
+- (void)testStaggeredPressesUseAStreamForEitherLiftOrder
 {
   if (@available(iOS 26.0, *)) {
     FBTouchStreamProxyDouble *proxy = [FBTouchStreamProxyDouble new];
@@ -939,17 +940,42 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
       XCTAssertNotNil(record, @"%@", error);
       XCTAssertFalse(synth.hasRepeatedTaps);
       proxy.calls = ordinary = 0;
-      XCTAssertTrue([synth dispatchTouchRecord:record error:&error], @"%@", error);
-      XCTAssertEqual(proxy.calls, nested.boolValue ? 1u : 0u);
-      XCTAssertEqual(ordinary, nested.boolValue ? 0u : 1u);
+      // A failed indexed playback must never replay the ordinary paths.
+      proxy.failure = nested.boolValue ? nil : [NSError errorWithDomain:@"test" code:42 userInfo:nil];
+      XCTAssertEqual([synth dispatchTouchRecord:record error:&error], proxy.failure == nil);
+      XCTAssertEqualObjects(error, proxy.failure);
+      XCTAssertEqual(proxy.calls, 1u);
+      XCTAssertEqual(ordinary, 0u);
+      XCTAssertEqual(proxy.record.eventPaths.count, 1u);
+      XCPointerEventPath *path = proxy.record.eventPaths.firstObject;
+      XCTAssertGreaterThan(path.eventStream.length, 0u);
     }
+
+    // A third finger joining after an indexed lift could take the
+    // second finger's ID. Keep the entire group on ordinary paths.
+    NSArray *interleaved = @[
+      FBTouchSequence(@"a", @[FBMove(10, 20), down, wait, up]),
+      FBTouchSequence(@"b", @[FBMove(40, 20), wait, down, wait, wait, up]),
+      FBTouchSequence(@"c", @[FBMove(70, 20), wait, wait, wait, down, wait, up]),
+    ];
+    NSError *error = nil;
+    FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:interleaved
+                                                                      forApplication:(XCUIApplication *)self.application
+                                                                        elementCache:nil error:&error];
+    XCSynthesizedEventRecord *record = [synth synthesizeWithError:&error];
+    XCTAssertEqual(record.eventPaths.count, 3u);
+    XCTAssertFalse(synth.hasRepeatedTaps);
+    proxy.calls = ordinary = 0;
+    XCTAssertTrue([synth dispatchTouchRecord:record error:&error], @"%@", error);
+    XCTAssertEqual(proxy.calls, 0u);
+    XCTAssertEqual(ordinary, 1u);
   }
 }
 
 - (void)testFailedStreamCompositionAppliesRelativeMovesOnlyOnce
 {
   if (@available(iOS 26.0, *)) {
-    [[NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/Recap.framework"] load];
+    dlopen("/System/Library/PrivateFrameworks/Recap.framework/Recap", RTLD_LAZY);
     Class stream = NSClassFromString(@"RCPSyntheticEventStream");
     SEL factory = NSSelectorFromString(@"eventStreamWithEventActions:");
     XCTSkipUnless([stream respondsToSelector:factory], @"Requires Recap");

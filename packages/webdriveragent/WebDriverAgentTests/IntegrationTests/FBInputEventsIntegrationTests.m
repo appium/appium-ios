@@ -267,6 +267,82 @@
   [self verifySeparateLiftsAtOffsets:@[@(-60), @0, @60]];
 }
 
+- (void)testStaggeredFingersLiftInPressOrder
+{
+  if (@available(iOS 26.0, *)) {
+    [self launchApplication];
+    XCUIElementQuery *buttons = self.testedApplication.buttons;
+    [buttons[@"input-events"] tap];
+    NSDictionary *down = @{@"type": @"pointerDown"};
+    NSDictionary *up = @{@"type": @"pointerUp"};
+    NSDictionary *zero = @{@"type": @"pause", @"duration": @0};
+    NSDictionary *wait = @{@"type": @"pause", @"duration": @100};
+    for (NSArray *offsets in @[@[@(-40), @40], @[@(-50), @0, @50], @[@(-100), @(-50), @0, @50, @100]]) {
+      [buttons[@"input_reset"] tap];
+      NSUInteger count = offsets.count;
+      NSMutableArray *sources = [NSMutableArray array];
+      for (NSUInteger i = 0; i < count; i++) {
+        NSMutableDictionary *finger = [self finger:@(i).stringValue offset:offsets[i]].mutableCopy;
+        NSMutableArray *items = [NSMutableArray arrayWithObject:finger[@"actions"][0]];
+        // Press one finger per tick, then lift in the same order.
+        for (NSUInteger j = 0; j <= count + i; j++) {
+          [items addObject:j == i ? down : j == count + i ? up : zero];
+          [items addObject:wait];
+        }
+        finger[@"actions"] = items;
+        [sources insertObject:finger atIndex:0];
+      }
+      NSError *error = nil;
+      XCTAssertTrue([self.testedApplication fb_performW3CActions:sources elementCache:nil error:&error], @"%@", error);
+      [buttons[@"input_read"] tap];
+      NSDictionary *report = self.report;
+      XCTAssertEqualObjects(report[@"activePointers"], @0);
+      NSArray *events = [self contactsInReport:report];
+      XCTAssertEqual(events.count, 2 * count);
+      if (events.count != 2 * count) {
+        continue;
+      }
+      NSMutableDictionary *positions = [NSMutableDictionary dictionary];
+      NSMutableArray *ids = [NSMutableArray array];
+      double start = [events.firstObject[@"eventTime"] doubleValue];
+      for (NSUInteger i = 0; i < events.count; i++) {
+        NSDictionary *event = events[i];
+        NSString *phase = i < count ? (i == 0 ? @"ACTION_DOWN" : @"ACTION_POINTER_DOWN")
+          : (i + 1 == events.count ? @"ACTION_UP" : @"ACTION_POINTER_UP");
+        XCTAssertEqualObjects(event[@"action"], phase);
+        XCTAssertEqualWithAccuracy([event[@"eventTime"] doubleValue] - start, 100.0 * (double)i, 45);
+        NSUInteger index = [event[@"actionIndex"] unsignedIntegerValue];
+        NSArray *points = event[@"pointers"];
+        XCTAssertLessThan(index, points.count);
+        if (index >= points.count) {
+          break;
+        }
+        NSDictionary *point = points[index];
+        NSNumber *identifier = point[@"id"];
+        if (i < count) {
+          XCTAssertNil(positions[identifier]);
+          if (i > 0) {
+            double dx = [point[@"x"] doubleValue] - [positions[ids[0]][@"x"] doubleValue];
+            XCTAssertEqualWithAccuracy(dx, [offsets[i] doubleValue] - [offsets[0] doubleValue], 1);
+          }
+          positions[identifier] = point;
+          [ids addObject:identifier];
+        } else {
+          XCTAssertEqualObjects(identifier, ids[i - count]);
+        }
+      }
+      for (NSDictionary *event in report[@"events"]) {
+        for (NSDictionary *point in event[@"pointers"]) {
+          NSDictionary *initial = positions[point[@"id"]];
+          XCTAssertNotNil(initial);
+          XCTAssertEqualWithAccuracy([point[@"x"] doubleValue], [initial[@"x"] doubleValue], 1);
+          XCTAssertEqualWithAccuracy([point[@"y"] doubleValue], [initial[@"y"] doubleValue], 1);
+        }
+      }
+    }
+  }
+}
+
 - (void)testFiveFingersLiftInPlaceInSeparateTicks
 {
   if (@available(iOS 26.0, *)) {

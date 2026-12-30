@@ -8,6 +8,8 @@
 
 #import "FBW3CActionsSynthesizer.h"
 
+#import <dlfcn.h>
+
 #import "FBErrorBuilder.h"
 #import "FBElementCache.h"
 #import "FBConfiguration.h"
@@ -967,6 +969,8 @@ static NSArray<XCPointerEventPath *> *FBAddEventPaths(XCSynthesizedEventRecord *
 - (void)moveToPoints:(CGPoint *)points touchCount:(NSUInteger)count duration:(NSTimeInterval)duration;
 - (void)touchDownAtPoints:(CGPoint *)points touchCount:(NSUInteger)count;
 - (void)liftUpAtPoints:(CGPoint *)points touchCount:(NSUInteger)count;
+- (void)liftUpActivePointsByIndex:(NSArray<NSNumber *> *)indexes;
+- (NSArray *)events;
 - (NSData *)dataRepresentation;
 @end
 
@@ -976,7 +980,8 @@ static Class<FBTouchStream> FBTouchStreamClass(void)
     static Class stream;
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
-      [[NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/Recap.framework"] load];
+      // NSBundle can miss the executable on the iOS 27.0 simulator.
+      dlopen("/System/Library/PrivateFrameworks/Recap.framework/Recap", RTLD_LAZY);
       Class cls = NSClassFromString(@"RCPSyntheticEventStream");
       if ([cls respondsToSelector:@selector(eventStreamWithEventActions:)]
           && [cls instancesRespondToSelector:@selector(screenSize)]
@@ -995,7 +1000,8 @@ static Class<FBTouchStream> FBTouchStreamClass(void)
 }
 
 static XCSynthesizedEventRecord *FBTouchStreamRecord(XCUIScreen *screen,
-                                                     void (^compose)(id<FBTouchStream>, CGAffineTransform))
+                                                     void (^compose)(id<FBTouchStream>, CGAffineTransform),
+                                                     BOOL (^prepare)(id<FBTouchStream>))
 {
   Class<FBTouchStream> cls = FBTouchStreamClass();
   if (!cls) {
@@ -1020,8 +1026,11 @@ static XCSynthesizedEventRecord *FBTouchStreamRecord(XCUIScreen *screen,
     compose(composer, transform);
     composed = YES;
   }];
+  if (!composed || (prepare && !prepare(stream))) {
+    return nil;
+  }
   NSData *data = stream.dataRepresentation;
-  if (!composed || data.length == 0) {
+  if (data.length == 0) {
     return nil;
   }
   XCPointerEventPath *path = [[XCPointerEventPath alloc] initForEventStream:data
@@ -1059,7 +1068,7 @@ static XCSynthesizedEventRecord *FBRecordForHold(NSArray<XCPointerEventPath *> *
     }
     [composer advanceTime:paths.firstObject.maximumOffset - previous];
     [composer liftUp:held];
-  });
+  }, nil);
 }
 
 // Keep ticks separate even if a pause is zero. Within a tick XCTest
@@ -1073,10 +1082,132 @@ static const double FBMaxTapStreamMs = 5000;
 @property (nonatomic) BOOL lift;
 @property (nonatomic) NSTimeInterval offset;
 @property (nonatomic) NSMutableArray<NSValue *> *points;
+@property (nonatomic, nullable) NSIndexSet *liftIndexes;
 @end
 
 @implementation FBTouchStep
 @end
+
+// The indexed lift API compacts the active array. The next event reuses
+// the vacated digitizer IDs, even for fingers that have never lifted.
+// Keep a map from Recap slots to the original IDs until the last lift.
+static NSArray<FBTouchStep *> *FBIndexedTouchSteps(NSArray<FBTouchStep *> *steps)
+{
+  NSMutableArray<NSValue *> *active = [NSMutableArray array];
+  BOOL releasing = NO;
+  NSTimeInterval previous = 0;
+  for (FBTouchStep *step in steps) {
+    if (step.offset < previous || step.offset > FBMillisToSeconds(FBMaxTapStreamMs)) {
+      return nil;
+    }
+    previous = step.offset;
+    if (!step.lift) {
+      // Only handle one overlapping press per finger. Adding fingers
+      // after the first lift could reuse an ID that is still active.
+      if (releasing || active.count + step.points.count > FBMaxStreamFingers) {
+        return nil;
+      }
+      [active addObjectsFromArray:step.points];
+      if ([NSSet setWithArray:active].count != active.count) {
+        return nil;
+      }
+      continue;
+    }
+    releasing = YES;
+    NSMutableIndexSet *indexes = [NSMutableIndexSet indexSet];
+    for (NSValue *point in step.points) {
+      NSUInteger index = [active indexOfObject:point];
+      if (index == NSNotFound || [indexes containsIndex:index]) {
+        return nil;
+      }
+      [indexes addIndex:index];
+    }
+    step.liftIndexes = indexes;
+    [active removeObjectsAtIndexes:indexes];
+  }
+  return active.count == 0 ? steps : nil;
+}
+
+@protocol FBRecapEvent <NSObject>
+- (CFTypeRef)hidEvent;
+@end
+
+// Only touch the local recording before serialization. Keep the ordinary
+// XCTest paths if either framework reports an unfamiliar event layout.
+static BOOL FBPreserveTouchIDs(id<FBTouchStream> stream, NSArray<FBTouchStep *> *steps)
+{
+  enum {
+    FBDigitizer = 11,
+    FBDigitizerIndex = (FBDigitizer << 16) + 5,
+    FBDigitizerIdentity = (FBDigitizer << 16) + 6,
+    FBDigitizerTouch = (FBDigitizer << 16) + 9,
+  };
+  static CFArrayRef (*children)(CFTypeRef);
+  static uint32_t (*eventType)(CFTypeRef);
+  static CFIndex (*getValue)(CFTypeRef, uint32_t);
+  static void (*setValue)(CFTypeRef, uint32_t, CFIndex);
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    children = (CFArrayRef (*)(CFTypeRef))dlsym(RTLD_DEFAULT, "IOHIDEventGetChildren");
+    eventType = (uint32_t (*)(CFTypeRef))dlsym(RTLD_DEFAULT, "IOHIDEventGetType");
+    getValue = (CFIndex (*)(CFTypeRef, uint32_t))dlsym(RTLD_DEFAULT, "IOHIDEventGetIntegerValue");
+    setValue = (void (*)(CFTypeRef, uint32_t, CFIndex))dlsym(RTLD_DEFAULT, "IOHIDEventSetIntegerValue");
+  });
+  if (!children || !eventType || !getValue || !setValue || ![stream respondsToSelector:@selector(events)]) {
+    return NO;
+  }
+  NSArray *events = stream.events;
+  if (events.count != steps.count) {
+    return NO;
+  }
+  NSMutableArray<NSNumber *> *slots = [NSMutableArray array];
+  NSMutableArray<NSNumber *> *active = [NSMutableArray array];
+  for (NSUInteger i = 0; i < steps.count; i++) {
+    FBTouchStep *step = steps[i];
+    id<FBRecapEvent> event = events[i];
+    CFTypeRef parent = [event respondsToSelector:@selector(hidEvent)] ? event.hidEvent : NULL;
+    CFArrayRef points = parent && eventType(parent) == FBDigitizer ? children(parent) : NULL;
+    NSUInteger count = active.count + (step.lift ? 0 : step.points.count);
+    if (!points || (step.lift && step.liftIndexes.count != step.points.count)
+        || CFArrayGetCount(points) != (CFIndex)count) {
+      return NO;
+    }
+    for (NSUInteger j = 0; j < count; j++) {
+      CFTypeRef point = CFArrayGetValueAtIndex(points, (CFIndex)j);
+      if (eventType(point) != FBDigitizer
+          || getValue(point, FBDigitizerTouch) != ([step.liftIndexes containsIndex:j] ? 0 : 1)) {
+        return NO;
+      }
+      CFIndex index = getValue(point, FBDigitizerIndex);
+      if (index <= 0 || getValue(point, FBDigitizerIdentity) != index) {
+        return NO;
+      }
+      if (j == slots.count) {
+        // The fifth ID can wrap to 1. Learn each slot from its first press.
+        if (step.lift || [slots containsObject:@(index)]) {
+          return NO;
+        }
+        [slots addObject:@(index)];
+        [active addObject:@(index)];
+      } else if (slots[j].integerValue != index) {
+        return NO;
+      }
+      CFIndex stable = active[j].integerValue;
+      if (stable != index) {
+        setValue(point, FBDigitizerIndex, stable);
+        setValue(point, FBDigitizerIdentity, stable);
+        if (getValue(point, FBDigitizerIndex) != stable || getValue(point, FBDigitizerIdentity) != stable) {
+          return NO;
+        }
+      }
+    }
+    NSIndexSet *lifts = step.liftIndexes;
+    if (lifts) {
+      [active removeObjectsAtIndexes:lifts];
+    }
+  }
+  return active.count == 0;
+}
 
 static NSArray<FBTouchStep *> *FBTouchSteps(NSArray<XCPointerEventPath *> *paths, NSArray<FBW3CTap *> *taps)
 {
@@ -1110,13 +1241,16 @@ static NSArray<FBTouchStep *> *FBTouchSteps(NSArray<XCPointerEventPath *> *paths
   }
   NSArray *ticks = [steps.allKeys sortedArrayUsingSelector:@selector(compare:)];
   NSMutableArray<FBTouchStep *> *result = [NSMutableArray arrayWithCapacity:ticks.count];
+  for (NSNumber *tick in ticks) {
+    FBTouchStep *step = steps[tick];
+    [result addObject:step];
+  }
   NSMutableArray<NSValue *> *active = [NSMutableArray array];
   // Recap releases the last registered fingers, even if given other
   // coordinates. Walk backwards from the lifts to register simultaneous
-  // presses longest first. Reject crossings that would swap touch IDs.
+  // presses longest first. Crossings need explicit indexes instead.
   NSTimeInterval next = FBMillisToSeconds(FBMaxTapStreamMs);
-  for (NSNumber *tick in ticks.reverseObjectEnumerator) {
-    FBTouchStep *step = steps[tick];
+  for (FBTouchStep *step in result.reverseObjectEnumerator) {
     if (step.offset > next) {
       return nil;
     }
@@ -1136,24 +1270,27 @@ static NSArray<FBTouchStep *> *FBTouchSteps(NSArray<XCPointerEventPath *> *paths
       NSRange range = NSMakeRange(active.count - count, count);
       NSArray *points = [active subarrayWithRange:range];
       if (![[NSSet setWithArray:points] isEqualToSet:[NSSet setWithArray:step.points]]) {
-        return nil;
+        return FBIndexedTouchSteps(result);
       }
       step.points = points.mutableCopy;
       [active removeObjectsInRange:range];
     }
-    [result addObject:step];
   }
-  return active.count == 0 ? result.reverseObjectEnumerator.allObjects : nil;
+  return active.count == 0 ? result : nil;
 }
 
 static NSArray<FBTouchStep *> *FBOverlappingSteps(NSArray<XCPointerEventPath *> *paths, NSArray<FBW3CTap *> *taps)
 {
-  if (taps.count < 3 || taps.count > 10) {
+  if (taps.count < 2 || taps.count > 10) {
     return nil;
   }
   NSMutableSet *sources = [NSMutableSet set];
   for (FBW3CTap *tap in taps) {
     [sources addObject:tap.source];
+  }
+  // The original two-finger planner already handles nested lifetimes.
+  if (sources.count == 2 && taps.count == 2 && taps[0].down != taps[1].down && taps[0].up != taps[1].up) {
+    return FBTouchSteps(paths, taps);
   }
   return sources.count >= 3 && sources.count <= FBMaxStreamFingers ? FBTouchSteps(paths, taps) : nil;
 }
@@ -1164,6 +1301,15 @@ static XCSynthesizedEventRecord *FBRecordForTouchSteps(NSArray<FBTouchStep *> *s
   if (!steps.count || ![cls instancesRespondToSelector:@selector(touchDownAtPoints:touchCount:)]
       || ![cls instancesRespondToSelector:@selector(liftUpAtPoints:touchCount:)]) {
     return nil;
+  }
+  BOOL (^prepare)(id<FBTouchStream>) = nil;
+  if (steps.lastObject.liftIndexes) {
+    if (![cls instancesRespondToSelector:@selector(liftUpActivePointsByIndex:)]) {
+      return nil;
+    }
+    prepare = ^BOOL(id<FBTouchStream> stream) {
+      return FBPreserveTouchIDs(stream, steps);
+    };
   }
   return FBTouchStreamRecord(screen, ^(id<FBTouchStream> composer, CGAffineTransform transform) {
     NSTimeInterval previous = 0;
@@ -1187,7 +1333,15 @@ static XCSynthesizedEventRecord *FBRecordForTouchSteps(NSArray<FBTouchStep *> *s
       }
       [composer advanceTime:delay];
       if (step.lift) {
-        [composer liftUpAtPoints:points touchCount:count];
+        if (step.liftIndexes) {
+          NSMutableArray *indexes = [NSMutableArray arrayWithCapacity:count];
+          [step.liftIndexes enumerateIndexesUsingBlock:^(NSUInteger index, BOOL *stop) {
+            [indexes addObject:@(index)];
+          }];
+          [composer liftUpActivePointsByIndex:indexes];
+        } else {
+          [composer liftUpAtPoints:points touchCount:count];
+        }
         active -= count;
       } else {
         [composer touchDownAtPoints:points touchCount:count];
@@ -1196,7 +1350,7 @@ static XCSynthesizedEventRecord *FBRecordForTouchSteps(NSArray<FBTouchStep *> *s
       previous = step.offset;
       last = step;
     }
-  });
+  }, prepare);
 }
 
 @interface FBW3CActionsSynthesizer ()
