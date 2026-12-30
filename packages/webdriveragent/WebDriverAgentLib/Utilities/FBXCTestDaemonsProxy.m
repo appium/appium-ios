@@ -105,8 +105,15 @@ static void swizzledLaunchApp(id self, SEL _cmd, NSString *path, NSString *bundl
 
 + (BOOL)synthesizeEventWithRecord:(XCSynthesizedEventRecord *)record error:(NSError *__autoreleasing*)error
 {
+  return [self synthesizeEventWithRecord:record spinner:[FBRunLoopSpinner new] error:error];
+}
+
++ (BOOL)synthesizeEventWithRecord:(XCSynthesizedEventRecord *)record
+                          spinner:(FBRunLoopSpinner *)spinner
+                            error:(NSError *__autoreleasing*)error
+{
   __block NSError *innerError = nil;
-  [FBRunLoopSpinner spinUntilCompletion:^(void(^completion)(void)){
+  [spinner spinUntilCompletion:^(void(^completion)(void)){
     void (^errorHandler)(NSError *) = ^(NSError *invokeError) {
       if (nil != invokeError) {
         innerError = invokeError;

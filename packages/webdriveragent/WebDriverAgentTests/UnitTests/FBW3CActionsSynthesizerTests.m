@@ -10,6 +10,7 @@
 #import <objc/runtime.h>
 
 #import "FBConfiguration.h"
+#import "FBRunLoopSpinner.h"
 #import "FBW3CActionDoubles.h"
 #import "FBScreen.h"
 #import "FBW3CActionsSynthesizer.h"
@@ -432,6 +433,36 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   }
 }
 
+- (void)testThreeSimultaneousTapsPreserveReleaseTimesForEverySourceOrder
+{
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *pause = @{@"type": @"pause", @"duration": @100};
+  NSDictionary *a = FBTouchSequence(@"a", @[FBMove(10, 20), down, pause, up]);
+  NSDictionary *b = FBTouchSequence(@"b", @[FBMove(20, 20), down, pause, pause, up]);
+  NSDictionary *c = FBTouchSequence(@"c", @[FBMove(30, 20), down, pause, pause, pause, up]);
+  for (NSArray *sources in @[@[a, b, c], @[a, c, b], @[b, a, c], @[b, c, a], @[c, a, b], @[c, b, a]]) {
+    [self verifySequences:sources synthesizeTouches:@[
+      @[@[@20, @20, @0], @[@20, @20, @200]],
+      @[@[@10, @20, @0], @[@10, @20, @100]],
+      @[@[@30, @20, @0], @[@30, @20, @300]],
+    ]];
+  }
+
+  NSDictionary *other = FBTouchSequence(@"other", @[FBMove(40, 20), down, pause, up]);
+  [self verifySequences:@[c, other, a] synthesizeTouches:@[
+    @[@[@40, @20, @0], @[@40, @20, @100]],
+    @[@[@10, @20, @0], @[@10, @20, @100]],
+    @[@[@30, @20, @0], @[@30, @20, @300]],
+  ]];
+  [self verifySequences:@[a, b, FBTouchSequence(@"late", @[FBMove(50, 20), pause, down, pause, up])]
+       synthesizeTouches:@[
+    @[@[@10, @20, @0], @[@10, @20, @200]],
+    @[@[@20, @20, @0], @[@20, @20, @300]],
+    @[@[@50, @20, @100], @[@50, @20, @300]],
+  ]];
+}
+
 - (void)testPauseBeforeMoveHoldsTheStartPosition
 {
   NSDictionary *zero = @{@"type": @"pause", @"duration": @0};
@@ -603,7 +634,8 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 {
   NSDictionary *down = @{@"type": @"pointerDown"};
   NSDictionary *up = @{@"type": @"pointerUp"};
-  NSDictionary *source = FBTouchSequence(@"tap", @[FBMove(10, 20), down, up, down, up, down, up]);
+  NSDictionary *hold = @{@"type": @"pause", @"duration": @500};
+  NSDictionary *source = FBTouchSequence(@"tap", @[FBMove(10, 20), down, up, down, hold, up, down, up]);
   NSError *error = nil;
   FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[source]
                                                                     forApplication:(XCUIApplication *)self.application
@@ -612,9 +644,16 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   XCTAssertTrue(synth.hasRepeatedTaps);
   __block NSUInteger dispatched = 0;
   NSError *failure = [NSError errorWithDomain:@"test" code:1 userInfo:nil];
-  [self stubClassMethod:@selector(synthesizeEventWithRecord:error:) onClass:FBXCTestDaemonsProxy.class
-              withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, NSError **outError) {
+  [self stubClassMethod:@selector(synthesizeEventWithRecord:spinner:error:) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, FBRunLoopSpinner *spinner, NSError **outError) {
     XCTAssertEqual(record.eventPaths.count, 1u);
+    // Check the selected polling interval without timing a callback on a busy runner.
+    NSNumber *interval = [spinner valueForKey:@"interval"];
+    if (dispatched == 0) {
+      XCTAssertEqualObjects(interval, @0.005);
+    } else {
+      XCTAssertEqualObjects(interval, [[FBRunLoopSpinner new] valueForKey:@"interval"]);
+    }
     if (++dispatched == 2) {
       *outError = failure;
       return NO;

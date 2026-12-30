@@ -24,12 +24,17 @@ static const NSTimeInterval FBWaitInterval = 0.1;
 
 + (void)spinUntilCompletion:(void (^)(void(^completion)(void)))block
 {
+  [[self new] spinUntilCompletion:block];
+}
+
+- (void)spinUntilCompletion:(void (^)(void(^completion)(void)))block
+{
   __block volatile atomic_bool didFinish = false;
   block(^{
     atomic_fetch_or(&didFinish, true);
   });
   while (!atomic_fetch_and(&didFinish, false)) {
-    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:FBWaitInterval]];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:self.interval]];
   }
 }
 

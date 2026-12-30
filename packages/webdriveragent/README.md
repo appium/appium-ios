@@ -60,10 +60,14 @@ and mixed keyboard and touch sequences use a single record. Dispatching a
 new record takes time, so short gaps can be longer than requested. The
 combined waits outside XCTest are limited to 300 seconds.
 
-When two fingers start together and lift at different times, WDA registers
-the longer contact first to keep the remaining finger in place. XCTest can
-still produce an extra contact when a second finger joins a held touch, or
-move a remaining finger when three fingers lift at different times.
+For two or three stationary fingers pressed on the same tick, WDA orders
+the XCTest paths by release time to keep each held finger in place. When
+a finger joins an existing touch on a later tick, XCTest can still produce
+an extra brief contact. Held touches do not persist across requests.
+
+For repeated taps shorter than 500 ms, WDA checks for XCTest completion
+every 5 ms instead of every 100 ms. Each record must still finish before
+the next one starts, so this does not guarantee a particular tap rate.
 
 Use non-negative safe integers in milliseconds for pause and move durations.
 Pointer down, move and up accept numeric `pressure` from 0 through 1. For

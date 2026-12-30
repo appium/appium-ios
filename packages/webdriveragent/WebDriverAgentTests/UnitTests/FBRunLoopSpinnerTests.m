@@ -36,6 +36,21 @@
   XCTAssertTrue(_didExecuteBlock);
 }
 
+- (void)testConfiguredSpinnerProcessesRunLoopCallbacksBeforeReturning
+{
+  FBRunLoopSpinner *spinner = [self.spinner interval:0.005];
+  __block NSUInteger completed = 0;
+  for (NSUInteger i = 1; i <= 2; i++) {
+    [spinner spinUntilCompletion:^(void (^completion)(void)) {
+      [NSRunLoop.currentRunLoop performBlock:^{
+        completed++;
+        completion();
+      }];
+    }];
+    XCTAssertEqual(completed, i);
+  }
+}
+
 - (void)testSpinUntilTrue
 {
   __block BOOL _didExecuteBlock = NO;

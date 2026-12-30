@@ -15,6 +15,7 @@
 #import "FBMacros.h"
 #import "FBMathUtils.h"
 #import "FBProtocolHelpers.h"
+#import "FBRunLoopSpinner.h"
 #import "FBGestureCoordinateContext.h"
 #import "FBW3CActionsHelpers.h"
 #import "FBXCodeCompatibility.h"
@@ -841,14 +842,20 @@ static void FBAddEventPaths(XCSynthesizedEventRecord *record,
                             NSArray<XCPointerEventPath *> *paths,
                             NSArray<FBW3CTap *> *taps)
 {
-  // With two simultaneous taps, lifting the first path can make XCTest
-  // move the remaining contact to the lifted finger's position. Register
-  // the longer path first so the second path is the one that ends early.
-  if (paths.count == 2 && taps.count == 2 && taps[0].down == taps[1].down
-      && paths[0].maximumOffset < paths[1].maximumOffset) {
-    [record addPointerEventPath:paths[1]];
-    [record addPointerEventPath:paths[0]];
-    return;
+  // For stationary contacts starting together, XCTest can move a held
+  // finger into a released finger's slot. On iOS 26 and 27 the stable
+  // release order is path 2, then 1, then 3 (when present). Keep equal
+  // lifts in source order. Do not extrapolate to larger groups or drags.
+  if (paths.count == taps.count && (paths.count == 2 || paths.count == 3)
+      && taps[0].down == taps[1].down && taps[0].down == taps.lastObject.down) {
+    NSMutableArray<XCPointerEventPath *> *ordered = paths.mutableCopy;
+    [ordered sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(XCPointerEventPath *a, XCPointerEventPath *b) {
+      return [@(a.maximumOffset) compare:@(b.maximumOffset)];
+    }];
+    if (ordered[0].maximumOffset < ordered[1].maximumOffset) {
+      [ordered exchangeObjectAtIndex:0 withObjectAtIndex:1];
+    }
+    paths = ordered;
   }
   // XCTest may register the later of two overlapping touches twice, even with correct offsets:
   // https://github.com/appium/appium-ios/pull/360#issuecomment-8133404667
@@ -1733,6 +1740,10 @@ static void FBWaitUntil(NSTimeInterval deadline)
   // synthesizeWithError: has already validated every input, including the
   // last element origin. Re-resolve later element moves after prior taps.
   NSMutableDictionary<NSString *, NSValue *> *positions = [NSMutableDictionary dictionary];
+  // The default polling interval can add up to 100 ms after each tap.
+  // Poll more frequently for short records, leaving long holds alone.
+  FBRunLoopSpinner *tapSpinner = [[FBRunLoopSpinner new] interval:0.005];
+  FBRunLoopSpinner *defaultSpinner = [FBRunLoopSpinner new];
   NSTimeInterval base = NSProcessInfo.processInfo.systemUptime;
   for (NSArray<FBW3CTap *> *group in self.tapGroups) {
     double start = self.tickOffsets[group.firstObject.down].doubleValue;
@@ -1769,7 +1780,8 @@ static void FBWaitUntil(NSTimeInterval deadline)
     FBWaitUntil(base + FBMillisToSeconds(start));
     // A late record must not consume the pause following that record.
     base = NSProcessInfo.processInfo.systemUptime - FBMillisToSeconds(start);
-    if (![FBXCTestDaemonsProxy synthesizeEventWithRecord:record error:error]) {
+    FBRunLoopSpinner *spinner = record.maximumOffset < 0.5 ? tapSpinner : defaultSpinner;
+    if (![FBXCTestDaemonsProxy synthesizeEventWithRecord:record spinner:spinner error:error]) {
       return NO;
     }
     // Even if XCTest returns early, only sleep for the validated idle time.

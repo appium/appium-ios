@@ -128,6 +128,59 @@
   }
 }
 
+- (void)testThreeFingersLiftInPlaceInSeparateTicks
+{
+  [self launchApplication];
+  XCUIElementQuery *buttons = self.testedApplication.buttons;
+  [buttons[@"input-events"] tap];
+  NSMutableArray *sources = [NSMutableArray array];
+  for (NSNumber *offset in @[@(-60), @0, @60]) {
+    NSMutableDictionary *finger = [self finger:offset.stringValue offset:offset].mutableCopy;
+    NSMutableArray *items = [finger[@"actions"] mutableCopy];
+    for (NSUInteger i = 0; i < sources.count; i++) {
+      [items insertObject:@{@"type": @"pause", @"duration": @150} atIndex:3];
+    }
+    finger[@"actions"] = items;
+    [sources addObject:finger];
+  }
+  NSError *error = nil;
+  XCTAssertTrue([self.testedApplication fb_performW3CActions:sources elementCache:nil error:&error], @"%@", error);
+  [buttons[@"input_read"] tap];
+  NSDictionary *report = self.report;
+  NSArray *contacts = [self contactsInReport:report];
+  XCTAssertEqualObjects(report[@"activePointers"], @0);
+  XCTAssertEqualObjects([contacts valueForKey:@"action"], (@[@"ACTION_DOWN", @"ACTION_POINTER_DOWN",
+    @"ACTION_POINTER_DOWN", @"ACTION_POINTER_UP", @"ACTION_POINTER_UP", @"ACTION_UP"]));
+  if (contacts.count != 6) {
+    return;
+  }
+  // UIKit can report simultaneous presses in any order. Track each ID
+  // from its initial position through all samples, including moves.
+  NSMutableDictionary<NSNumber *, NSDictionary *> *positions = [NSMutableDictionary dictionary];
+  for (NSDictionary *event in report[@"events"]) {
+    for (NSDictionary *point in event[@"pointers"]) {
+      NSNumber *identifier = point[@"id"];
+      if (!positions[identifier]) {
+        positions[identifier] = point;
+      }
+      XCTAssertEqualWithAccuracy([point[@"x"] doubleValue], [positions[identifier][@"x"] doubleValue], 1);
+      XCTAssertEqualWithAccuracy([point[@"y"] doubleValue], [positions[identifier][@"y"] doubleValue], 1);
+    }
+  }
+  XCTAssertEqual(positions.count, 3u);
+  NSArray *expected = [[positions.allValues valueForKey:@"x"] sortedArrayUsingSelector:@selector(compare:)];
+  NSMutableArray *released = [NSMutableArray array];
+  for (NSDictionary *event in [contacts subarrayWithRange:NSMakeRange(3, 3)]) {
+    NSUInteger index = [event[@"actionIndex"] unsignedIntegerValue];
+    NSArray *pointers = event[@"pointers"];
+    XCTAssertLessThan(index, pointers.count);
+    if (index < pointers.count) {
+      [released addObject:positions[pointers[index][@"id"]][@"x"]];
+    }
+  }
+  XCTAssertEqualObjects(released, expected);
+}
+
 - (void)testOmittedMoveDurationUsesPauseOfNoneSource
 {
   [self launchApplication];
