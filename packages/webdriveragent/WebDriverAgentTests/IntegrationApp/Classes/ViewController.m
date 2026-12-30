@@ -10,6 +10,7 @@
 #import "FBCoordinateProbeViewController.h"
 
 #if !TARGET_OS_TV
+#import "FBInputEventsViewController.h"
 #import <WebKit/WebKit.h>
 #endif
 
@@ -65,6 +66,13 @@
 }
 
 #if !TARGET_OS_TV
+- (IBAction)showInputEvents:(UIButton *)sender
+{
+  BOOL timing = [sender.accessibilityIdentifier isEqualToString:@"gesture-timing"];
+  [self.navigationController pushViewController:[[FBInputEventsViewController alloc] initWithTiming:timing]
+                                      animated:NO];
+}
+
 - (BOOL)textField:(UITextField *)textField shouldChangeCharactersInRange:(NSRange)range replacementString:(NSString *)string
 {
   return NO;

@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.3.4](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.3...appium-remote-debugger@19.3.4) (2026-12-29)
+
+### Bug Fixes
+
+* **remote-debugger:** release listing listeners when the automation handshake fails ([#366](https://github.com/appium/appium-ios/issues/366)) ([b764c9c](https://github.com/appium/appium-ios/commit/b764c9cd14da8b2b59e7a4e47d46138a22cfff73))
+
+
 ## [19.3.3](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.2...appium-remote-debugger@19.3.3) (2026-12-29)
 
 **Note:** Version bump only for package appium-remote-debugger
