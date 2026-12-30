@@ -1,13 +1,14 @@
 import {fileURLToPath} from 'node:url';
 
 import type {NativeSimctl} from '../native-simctl.js';
+import type {AppLaunchOptions} from '../types.js';
 import {runCatchingAsync} from '../utils/index.js';
 
 declare module '../native-simctl.js' {
   interface NativeSimctl {
     installApp(udid: string, appPath: string, options?: Record<string, unknown>): Promise<void>;
     removeApp(udid: string, bundleId: string, options?: Record<string, unknown>): Promise<void>;
-    launchApp(udid: string, bundleId: string, options?: Record<string, unknown>): Promise<number>;
+    launchApp(udid: string, bundleId: string, options?: AppLaunchOptions): Promise<number>;
     terminateApp(udid: string, bundleId: string): Promise<void>;
     isAppInstalled(udid: string, bundleId: string): Promise<boolean>;
     appInfo(udid: string, bundleId: string): Promise<Record<string, unknown>>;
@@ -64,14 +65,14 @@ export async function removeApp(
  *
  * @param udid — UDID of the target device
  * @param bundleId — bundle identifier of the app to launch
- * @param options — passed through to `launchApplicationWithID:options:error:`
+ * @param options — how to launch the app
  * @returns the launched process's pid
  */
 export async function launchApp(
   this: NativeSimctl,
   udid: string,
   bundleId: string,
-  options: Record<string, unknown> = {},
+  options: AppLaunchOptions = {},
 ): Promise<number> {
   return runCatchingAsync(async () => (await this._findDevice(udid)).launchApp(bundleId, options));
 }

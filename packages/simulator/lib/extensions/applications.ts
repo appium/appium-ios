@@ -1,5 +1,6 @@
 import path from 'node:path';
 
+import type {AppLaunchOptions} from '@appium/coresim';
 import {fs, plist, util} from '@appium/support';
 import {waitForCondition} from 'asyncbox';
 
@@ -100,7 +101,7 @@ export async function launchApp(
   opts: LaunchAppOptions = {},
 ): Promise<void> {
   const {wait = false, timeoutMs = 10000, environment, terminateExisting, activateSuspended} = opts;
-  const nativeOptions: Record<string, unknown> = {};
+  const nativeOptions: AppLaunchOptions = {};
   if (environment) {
     nativeOptions.environment = environment;
   }

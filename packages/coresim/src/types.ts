@@ -288,6 +288,28 @@ export interface SpawnOptions {
   environment?: Record<string, string>;
 }
 
+/**
+ * Options for `NativeSimctl.launchApp`, passed through to CoreSimulator's
+ * `launchApplicationWithID:options:error:`. Only keys confirmed empirically are typed here.
+ * `binpref` is also recognized, but architecture names in it crash the device's `CoreSimulatorBridge`.
+ */
+export interface AppLaunchOptions {
+  /** Command line arguments of the app. */
+  arguments?: string[];
+  /** Environment variables of the app's process. */
+  environment?: Record<string, string>;
+  /** Terminate a running copy of the app first. */
+  terminate_running_process?: boolean;
+  /** Launch without bringing the app to the foreground. */
+  activate_suspended?: boolean;
+  /** Start the app suspended, until a debugger resumes it. */
+  wait_for_debugger?: boolean;
+  /** File for the app's standard output, as a path inside the device's data directory. */
+  stdout?: string;
+  /** Same as `stdout`, for the standard error. */
+  stderr?: string;
+}
+
 /** One running process/launchd job inside a device, as reported by `NativeSimctl.listProcesses`. */
 export interface SimProcessInfo {
   /** The process's real host OS pid (the simulator shares the host kernel). */
@@ -444,7 +466,7 @@ export interface NativeDeviceHandle {
   getenv(name: string): Promise<string>;
   installApp(path: string, options?: Record<string, unknown>): Promise<void>;
   uninstallApp(bundleId: string, options?: Record<string, unknown>): Promise<void>;
-  launchApp(bundleId: string, options?: Record<string, unknown>): Promise<number>;
+  launchApp(bundleId: string, options?: AppLaunchOptions): Promise<number>;
   terminateApp(bundleId: string): Promise<void>;
   propertiesOfApplication(bundleId: string): Promise<Record<string, unknown>>;
   installedApps(): Promise<Record<string, unknown>>;

@@ -18,6 +18,7 @@ export {
   type ApnsAlert,
   type ApnsPayload,
   type ApnsSound,
+  type AppLaunchOptions,
   type JpegFrame,
   type JpegStreamOptions,
   type PushNotificationPayload,
