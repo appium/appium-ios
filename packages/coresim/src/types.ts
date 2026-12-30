@@ -304,10 +304,12 @@ export interface AppLaunchOptions {
   activate_suspended?: boolean;
   /** Start the app suspended, until a debugger resumes it. */
   wait_for_debugger?: boolean;
-  /** File for standard output: an absolute simulator path like `/tmp/app.log`. Relative ones may write to the host. */
+  /** File for standard output, as an absolute simulator path like `/tmp/app.log`. */
   stdout?: string;
   /** Same as `stdout`, for the standard error. */
   stderr?: string;
+  /** Let `stdout`/`stderr` write to the host. Not passed to CoreSimulator. */
+  allowHostPaths?: boolean;
   /** Other keys are passed through too. */
   [key: string]: unknown;
 }

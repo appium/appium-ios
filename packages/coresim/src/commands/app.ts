@@ -1,3 +1,5 @@
+import {lstat} from 'node:fs/promises';
+import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import type {NativeSimctl} from '../native-simctl.js';
@@ -67,6 +69,7 @@ export async function removeApp(
  * @param bundleId — bundle identifier of the app to launch
  * @param options — {@link AppLaunchOptions} passed through to CoreSimulator
  * @returns the launched process's pid
+ * @throws if `stdout`/`stderr` would write to the host and `allowHostPaths` is not set
  */
 export async function launchApp(
   this: NativeSimctl,
@@ -74,7 +77,18 @@ export async function launchApp(
   bundleId: string,
   options: AppLaunchOptions = {},
 ): Promise<number> {
-  return runCatchingAsync(async () => (await this._findDevice(udid)).launchApp(bundleId, options));
+  const {allowHostPaths = false, ...launchOptions} = options;
+  return runCatchingAsync(async () => {
+    const device = await this._findDevice(udid);
+    if (!allowHostPaths) {
+      for (const key of ['stdout', 'stderr'] as const) {
+        if (launchOptions[key] !== undefined) {
+          await assertDevicePath(device.dataPath(), key, launchOptions[key]);
+        }
+      }
+    }
+    return device.launchApp(bundleId, launchOptions);
+  });
 }
 
 /**
@@ -188,4 +202,32 @@ export async function getAppContainer(
     }
     return path;
   });
+}
+
+// CoreSimulator appends the path to `dataPath`, unless it already starts with that string.
+async function assertDevicePath(dataPath: string, key: string, value: unknown): Promise<void> {
+  const fail = (reason: string) => {
+    throw new Error(`'${key}' ${reason}. Set 'allowHostPaths' to write to the host.`);
+  };
+  if (typeof value !== 'string' || !path.isAbsolute(value)) {
+    return fail('must be an absolute path');
+  }
+  const hasPrefix = value.startsWith(dataPath);
+  const relative = hasPrefix ? value.slice(dataPath.length) : value;
+  const segments = relative.split('/');
+  if (segments.includes('..') || (hasPrefix && relative && !relative.startsWith('/'))) {
+    return fail(`'${value}' leads outside the device's data directory`);
+  }
+  let current = dataPath;
+  for (const segment of segments) {
+    current = path.join(current, segment);
+    const stats = await lstat(current).catch((e: NodeJS.ErrnoException) => {
+      if (e.code !== 'ENOENT') {
+        throw e;
+      }
+    });
+    if (stats?.isSymbolicLink()) {
+      return fail(`'${value}' goes through a symlink`);
+    }
+  }
 }

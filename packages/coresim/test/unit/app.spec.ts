@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {mkdir, mkdtemp, rm, symlink} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {describe, it, mock} from 'node:test';
@@ -50,6 +51,42 @@ describe('coresim app commands', () => {
     assert.deepEqual(device.uninstallApp.mock.calls[0].arguments, ['com.example.app', {}]);
     assert.deepEqual(device.launchApp.mock.calls[0].arguments, ['com.example.app', {arguments: ['--test']}]);
     assert.deepEqual(device.terminateApp.mock.calls[0].arguments, ['com.example.app']);
+  });
+
+  it('denies launch output paths that write to the host unless allowed', async () => {
+    const dataPath = await mkdtemp(path.join(os.tmpdir(), 'coresim-data-'));
+    try {
+      await mkdir(path.join(dataPath, 'tmp'));
+      await symlink(os.tmpdir(), path.join(dataPath, 'tmp', 'link'));
+      await symlink(path.join(os.tmpdir(), 'absent'), path.join(dataPath, 'tmp', 'dangling'));
+      const device = {dataPath: () => dataPath, launchApp: mock.fn(async () => 1)};
+      const sim = {_findDevice: async () => device} as any;
+      const launch = (options: AppLaunchOptions) => launchApp.call(sim, udid, 'com.example.app', options);
+
+      const denied = [
+        'tmp/app.log',
+        '/tmp/../../app.log',
+        '/tmp/link/app.log',
+        '/tmp/dangling',
+        `${dataPath}/tmp/link/app.log`,
+        `${dataPath}-sibling`,
+      ];
+      for (const output of denied) {
+        await assert.rejects(launch({stdout: output}), /'stdout' .*allowHostPaths/, output);
+        await assert.rejects(launch({stderr: output}), /'stderr' .*allowHostPaths/, output);
+      }
+      await assert.rejects(launch({stdout: 1 as any}), /must be an absolute path/);
+      assert.equal(device.launchApp.mock.callCount(), 0);
+
+      await launch({stdout: '/tmp/app.log', stderr: `${dataPath}/tmp/err.log`});
+      await launch({stdout: 'tmp/app.log', allowHostPaths: true});
+      assert.deepEqual(
+        device.launchApp.mock.calls.map((call) => (call.arguments as unknown[])[1]),
+        [{stdout: '/tmp/app.log', stderr: `${dataPath}/tmp/err.log`}, {stdout: 'tmp/app.log'}],
+      );
+    } finally {
+      await rm(dataPath, {recursive: true, force: true});
+    }
   });
 
   it('type-checks launchApp options', () => {
