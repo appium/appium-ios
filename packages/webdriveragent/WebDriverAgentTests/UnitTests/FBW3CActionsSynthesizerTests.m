@@ -370,8 +370,130 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     FBTouchSequence(@"finger1", @[FBMove(100, 200), pause(200), down, pause(50), up]),
     FBTouchSequence(@"finger2", @[FBMove(250, 200), down, pause(250), up]),
   ] synthesizeTouches:@[
-    @[@[@100, @200, @200], @[@100, @200, @250]],
-    @[@[@250, @200, @0], @[@250, @200, @250]],
+    @[@[@100, @200, @200], @[@100, @200, @500]],
+    @[@[@250, @200, @0], @[@250, @200, @450]],
+  ]];
+}
+
+- (void)testTickDurationIsSharedWithoutStretchingExplicitMoves
+{
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *zero = @{@"type": @"pause", @"duration": @0};
+  NSDictionary *pause = @{@"type": @"pause", @"duration": @300};
+  NSDictionary *move = @{@"type": @"pointerMove", @"x": @30, @"y": @20};
+  NSDictionary *shortMove = @{@"type": @"pointerMove", @"x": @30, @"y": @20, @"duration": @80};
+  // Two shorter sources contribute durations to different ticks.
+  NSDictionary *clock = @{@"type": @"none", @"id": @"clock", @"actions": @[zero, zero, pause]};
+  NSDictionary *timer = FBTouchSequence(@"timer", @[zero, zero, zero, pause]);
+  for (NSDictionary *item in @[move, FBMove(30, 20), shortMove]) {
+    NSDictionary *finger = FBTouchSequence(@"finger", @[FBMove(10, 20), down, item, zero, up]);
+    NSNumber *end = item[@"duration"] ?: @300;
+    NSMutableArray *events = [NSMutableArray arrayWithObjects:@[@10, @20, @0], @[@30, @20, end], nil];
+    if (item[@"duration"]) {
+      [events addObject:@[@30, @20, [end isEqual:@0] ? @1 : @300]];
+    }
+    [events addObject:@[@30, @20, @600]];
+    [self verifySequences:@[finger, clock, timer] synthesizeTouches:@[events]];
+    [self verifySequences:@[timer, clock, finger] synthesizeTouches:@[events]];
+  }
+  XCTAssertNil(move[@"duration"]);
+}
+
+- (void)testShorterFingerWaitsForTheLongestActionBeforeNextTick
+{
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *move = @{@"type": @"pointerMove", @"x": @90, @"y": @20, @"duration": @350};
+  NSDictionary *a = FBTouchSequence(@"a", @[FBMove(10, 20), down, move, up]);
+  for (NSDictionary *pause in @[@{@"type": @"pause"}, @{@"type": @"pause", @"duration": @0},
+                                 @{@"type": @"pause", @"duration": @50}]) {
+    NSDictionary *b = FBTouchSequence(@"b", @[FBMove(50, 20), down, pause, up]);
+    [self verifySequences:@[a, b] synthesizeTouches:@[
+      @[@[@10, @20, @0], @[@90, @20, @350], @[@90, @20, @350]],
+      @[@[@50, @20, @0], @[@50, @20, @350]],
+    ]];
+  }
+}
+
+- (void)testPauseBeforeMoveHoldsTheStartPosition
+{
+  NSDictionary *zero = @{@"type": @"pause", @"duration": @0};
+  NSDictionary *move = @{@"type": @"pointerMove", @"x": @90, @"y": @20, @"duration": @200};
+  NSDictionary *clock = @{@"type": @"none", @"id": @"clock",
+                          @"actions": @[zero, zero, @{@"type": @"pause", @"duration": @350}]};
+  NSDictionary *finger = FBTouchSequence(@"f", @[FBMove(10, 20), @{@"type": @"pointerDown"}, zero,
+                                                 move, @{@"type": @"pointerUp"}]);
+  [self verifySequences:@[finger, clock] synthesizeTouches:@[
+    @[@[@10, @20, @0], @[@10, @20, @350], @[@90, @20, @550], @[@90, @20, @550]],
+  ]];
+}
+
+- (void)testOtherSourceCanSeparateTextGroups
+{
+  if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
+    XCTSkip(@"Key events are not supported on this platform");
+  }
+  NSDictionary *zero = @{@"type": @"pause", @"duration": @0};
+  NSDictionary *clock = @{@"type": @"none", @"id": @"clock",
+                          @"actions": @[zero, zero, @{@"type": @"pause", @"duration": @350}]};
+  NSDictionary *keys = FBKeySequence(@[
+    @{@"type": @"keyDown", @"value": @"a"}, @{@"type": @"keyUp", @"value": @"a"}, zero,
+    @{@"type": @"keyDown", @"value": @"b"}, @{@"type": @"keyUp", @"value": @"b"},
+  ]);
+  NSError *error = nil;
+  XCSynthesizedEventRecord *record = [self synthesizeActions:@[keys, clock] error:&error];
+  XCTAssertNotNil(record, @"%@", error);
+  XCTAssertEqual(record.eventPaths.count, (NSUInteger)2);
+  XCPointerEventPath *path = record.eventPaths.lastObject;
+  XCPointerEvent *event = path.pointerEvents.firstObject;
+  XCTAssertEqualObjects(event.string, @"b");
+  XCTAssertEqualWithAccuracy(event.offset, 0.35, 0.001);
+}
+
+- (void)testSharedWaitDoesNotBreakKeyPairsOrMergeEarlierText
+{
+  if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
+    XCTSkip(@"Key events are not supported on this platform");
+  }
+  NSDictionary *zero = @{@"type": @"pause", @"duration": @0};
+  NSDictionary *wait = @{@"type": @"pause", @"duration": @200};
+  NSDictionary *keys = FBKeySequence(@[
+    @{@"type": @"keyDown", @"value": @"a"}, @{@"type": @"keyUp", @"value": @"a"},
+    @{@"type": @"keyDown", @"value": @"b"}, zero, @{@"type": @"keyUp", @"value": @"b"},
+  ]);
+  // The clock can extend either the keyDown tick or the following pause.
+  for (NSArray *ticks in @[@[zero, zero, wait], @[zero, zero, zero, wait]]) {
+    NSError *error = nil;
+    XCSynthesizedEventRecord *record = [self synthesizeActions:@[keys, FBTouchSequence(@"timer", ticks)] error:&error];
+    XCTAssertNotNil(record, @"%@", error);
+    XCTAssertEqual(record.eventPaths.count, (NSUInteger)2);
+    XCPointerEventPath *first = record.eventPaths.firstObject;
+    XCPointerEventPath *last = record.eventPaths.lastObject;
+    XCPointerEvent *a = first.pointerEvents.firstObject;
+    XCPointerEvent *b = last.pointerEvents.firstObject;
+    XCTAssertEqualObjects(a.string, @"a");
+    XCTAssertEqualWithAccuracy(a.offset, 0, 0.001);
+    XCTAssertEqualObjects(b.string, @"b");
+    XCTAssertEqualWithAccuracy(b.offset, 0.2, 0.001);
+  }
+}
+
+- (void)testPauseOnlySequenceHasDurationButNoPaths
+{
+  NSDictionary *clock = @{@"type": @"none", @"id": @"clock",
+                          @"actions": @[@{@"type": @"pause", @"duration": @350}, @{@"type": @"pause"}]};
+  NSError *error = nil;
+  FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[clock]
+                                                                    forApplication:(XCUIApplication *)self.application
+                                                                      elementCache:nil error:&error];
+  XCSynthesizedEventRecord *record = [synth synthesizeWithError:&error];
+  XCTAssertNotNil(record, @"%@", error);
+  XCTAssertEqual(record.eventPaths.count, (NSUInteger)0);
+  XCTAssertEqualWithAccuracy(synth.duration, 0.35, 0.001);
+  [self verifyRejectedGestures:@[
+    @{@"gesture": @[FBTouchSequence(@"a", @[@{@"type": @"pause", @"duration": @300001}])],
+      @"error": @"Trailing pauses"},
   ]];
 }
 
@@ -384,6 +506,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     NSDictionary *move = @{@"type": @"pointerMove", @"x": @1, @"y": @1, @"duration": bad};
     [self verifyRejectedGestures:@[
       @{@"gesture": @[FBTouchSequence(@"a", @[move, down, up])], @"error": @"Duration"},
+      @{@"gesture": @[@{@"type": @"none", @"id": @"clock", @"actions": @[pause]}], @"error": @"Duration"},
       @{@"gesture": @[FBTouchSequence(@"a", @[FBMove(1, 1), down, pause, up])], @"error": @"Duration"},
     ]];
   }
@@ -396,6 +519,9 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
       ]];
     }
   }
+  [self verifyRejectedGestures:@[
+    @{@"gesture": @[@{@"type": @"none", @"id": @"clock", @"actions": @[down]}], @"error": @"only supports pauses"},
+  ]];
 }
 
 - (void)testPointerPropertiesAreValidatedBeforeDispatch
@@ -443,6 +569,9 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   [self verifySequences:@[FBTouchSequence(@"finger1", @[FBMove(100, 200), slowMove, up])]
       synthesizeTouches:@[@[@[@100, @200, @0], @[@200, @300, @300], @[@200, @300, @300]]]];
   [self verifySequences:@[FBTouchSequence(@"finger1", @[FBMove(100, 200), @{@"type": @"pointerDown", @"pressure": @1}, up])]
+      synthesizeTouches:@[@[@[@100, @200, @0], @[@100, @200, @0]]]];
+  [self verifySequences:@[FBTouchSequence(@"finger1", @[FBMove(100, 200), @{@"type": @"pause", @"duration": @0},
+                                                        @{@"type": @"pointerDown", @"pressure": @1}, up])]
       synthesizeTouches:@[@[@[@100, @200, @0], @[@100, @200, @0]]]];
   [self verifySequences:@[FBTouchSequence(@"finger1", @[FBMove(100, 200), up, @{@"type": @"pointerDown"}, up])]
       synthesizeTouches:@[

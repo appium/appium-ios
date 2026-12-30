@@ -13,6 +13,13 @@
                                         options:0 error:nil];
 }
 
+// UIKit can deliver additional move samples while a finger stays down.
+- (NSArray *)contactsInReport:(NSDictionary *)report
+{
+  return [report[@"events"] filteredArrayUsingPredicate:
+          [NSPredicate predicateWithFormat:@"action != %@", @"ACTION_MOVE"]];
+}
+
 - (NSDictionary *)finger:(NSString *)name offset:(NSNumber *)offset
 {
   return @{
@@ -47,6 +54,63 @@
   XCTAssertTrue([[events valueForKey:@"action"] containsObject:@"ACTION_POINTER_UP"]);
   [self.testedApplication.buttons[@"input_reset"] tap];
   XCTAssertEqualObjects(self.report[@"eventCount"], @0);
+}
+
+- (void)testBothFingersLiftAfterTheLongerPause
+{
+  [self launchApplication];
+  XCUIElementQuery *buttons = self.testedApplication.buttons;
+  [buttons[@"input-events"] tap];
+  NSMutableDictionary *left = [self finger:@"left" offset:@(-40)].mutableCopy;
+  NSMutableDictionary *right = [self finger:@"right" offset:@40].mutableCopy;
+  for (NSMutableDictionary *finger in @[left, right]) {
+    NSMutableArray *items = [finger[@"actions"] mutableCopy];
+    items[2] = @{@"type": @"pause", @"duration": finger == left ? @50 : @400};
+    finger[@"actions"] = items;
+  }
+  NSError *error = nil;
+  XCTAssertTrue([self.testedApplication fb_performW3CActions:(@[left, right]) elementCache:nil error:&error], @"%@", error);
+  [buttons[@"input_read"] tap];
+  NSDictionary *report = self.report;
+  NSArray *events = [self contactsInReport:report];
+  XCTAssertEqualObjects(report[@"activePointers"], @0);
+  XCTAssertEqualObjects([events valueForKey:@"action"],
+                        (@[@"ACTION_DOWN", @"ACTION_POINTER_DOWN", @"ACTION_POINTER_UP", @"ACTION_UP"]));
+  if (events.count == 4) {
+    long long start = [events[0][@"eventTime"] longLongValue];
+    long long firstLift = [events[2][@"eventTime"] longLongValue];
+    XCTAssertGreaterThanOrEqual(firstLift - start, 350);
+    XCTAssertEqualWithAccuracy([events[3][@"eventTime"] doubleValue], firstLift, 50);
+  }
+}
+
+- (void)testOmittedMoveDurationUsesPauseOfNoneSource
+{
+  [self launchApplication];
+  XCUIElementQuery *buttons = self.testedApplication.buttons;
+  [buttons[@"input-events"] tap];
+  NSMutableDictionary *finger = [self finger:@"finger" offset:@(-80)].mutableCopy;
+  NSMutableArray *items = [finger[@"actions"] mutableCopy];
+  items[2] = @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @160, @"y": @0, @"pressure": @0.5};
+  finger[@"actions"] = items;
+  NSDictionary *zero = @{@"type": @"pause", @"duration": @0};
+  NSDictionary *clock = @{@"type": @"none", @"id": @"clock",
+                          @"actions": @[zero, zero, @{@"type": @"pause", @"duration": @400}]};
+  NSError *error = nil;
+  XCTAssertTrue([self.testedApplication fb_performW3CActions:(@[finger, clock]) elementCache:nil error:&error], @"%@", error);
+  [buttons[@"input_read"] tap];
+  NSDictionary *report = self.report;
+  NSArray *events = report[@"events"];
+  XCTAssertEqualObjects(report[@"activePointers"], @0);
+  XCTAssertGreaterThanOrEqual([report[@"lastDurationMs"] integerValue], 350);
+  double startX = [events.firstObject[@"pointers"][0][@"x"] doubleValue];
+  XCTAssertGreaterThan([events.lastObject[@"pointers"][0][@"x"] doubleValue] - startX, 140);
+  BOOL crossedMiddle = NO;
+  for (NSDictionary *event in events) {
+    double dx = [event[@"pointers"][0][@"x"] doubleValue] - startX;
+    crossedMiddle |= dx > 30 && dx < 130;
+  }
+  XCTAssertTrue(crossedMiddle);
 }
 
 - (void)testInvalidFinalPressureDoesNotInjectAnyTouch

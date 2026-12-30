@@ -1,5 +1,50 @@
 # W3C actions on iOS
 
+Send actions to `POST /session/:sessionId/actions`. When `GET /status` reports
+`supportsW3CActionTicks: true`, clients should preserve every tick, including
+zero-duration pauses.
+
+## Timing a gesture
+
+Each source contributes one action per [WebDriver tick](https://www.w3.org/TR/webdriver2/#dispatching-actions).
+The longest pause or move sets the tick duration. An omitted move duration
+inherits the tick. An explicit zero moves immediately. A `none` source can
+supply pauses without adding a finger.
+
+For example, this request presses for 100 ms, waits 100 ms after the lift,
+then taps again at the same position. The clock source sets the duration
+of the second tick even though the finger's own pause is zero.
+
+```json
+{
+  "actions": [
+    {
+      "type": "pointer",
+      "id": "finger",
+      "parameters": {"pointerType": "touch"},
+      "actions": [
+        {"type": "pointerMove", "origin": "viewport", "x": 100, "y": 200, "duration": 0},
+        {"type": "pointerDown", "button": 0},
+        {"type": "pause", "duration": 0},
+        {"type": "pointerUp", "button": 0},
+        {"type": "pause", "duration": 100},
+        {"type": "pointerDown", "button": 0},
+        {"type": "pointerUp", "button": 0}
+      ]
+    },
+    {
+      "type": "none",
+      "id": "clock",
+      "actions": [
+        {"type": "pause"},
+        {"type": "pause"},
+        {"type": "pause", "duration": 100}
+      ]
+    }
+  ]
+}
+```
+
 ## Input ranges
 
 | Input | Accepted values |
@@ -15,4 +60,4 @@
 
 WDA validates pointer properties before sending touches. Validation does
 not emulate pen hardware or enable pressure interaction on unsupported
-devices.
+devices. WDA limits trailing waits and total pauses per key source to 300,000 ms each.
