@@ -55,8 +55,9 @@ export class Mouse extends Device {
     // complete a click, the click event must be dispatched even if the element becomes
     // non-interactable after the mouseup.
     const interactableBeforeMouseup = disabledByPointerDown || isInteractable(element);
-    if (!isListControl) {
-      this.fire(events.EventType.POINTERUP, null, disabledByPointerDown);
+    // pairs a dispatched pointerdown, whatever the handlers did to the element since
+    if (!isListControl && wasInteractable) {
+      this.fire(events.EventType.POINTERUP, null, true);
     }
     if (!cancelled) {
       // a pointerup handler must not take away a mouseup which was due
