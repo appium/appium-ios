@@ -12,6 +12,8 @@
 #import "FBElementCache.h"
 #import "FBConfiguration.h"
 #import "FBLogger.h"
+#import "FBRunLoopSpinner.h"
+#import "XCTMessagingRole_ForcePressureSupportQuerying-Protocol.h"
 #import "FBMacros.h"
 #import "FBMathUtils.h"
 #import "FBProtocolHelpers.h"
@@ -876,15 +878,13 @@ static NSArray<NSArray<FBW3CTap *> *> *FBGroupTaps(NSArray<FBW3CTap *> *taps)
   return groups;
 }
 
-// A stationary finger can drift towards another finger's position when
-// XCTest registers the paths in source order. Only reorder completed
-// presses strictly inside a single hold. Never add samples around an
-// instantaneous tap. XCTest can synthesize an extra touch at (0, 0).
+// Return the held path followed by the later presses in time order.
+// Both the initial plan and a repeated tap group keep each source's
+// presses in order. The held path can be first or last.
 static NSArray<XCPointerEventPath *> *FBPathsForPressesDuringHold(NSArray<XCPointerEventPath *> *paths,
-                                                                 NSArray<FBW3CTap *> *taps)
+                                                                 NSArray<FBW3CTap *> *taps,
+                                                                 BOOL *hasInstantTap)
 {
-  // Paths arrive in source order or down-tick order. With two fingers
-  // the hold comes first or last, and the other presses are chronological.
   NSUInteger heldIndex = taps.firstObject.down < taps.lastObject.down ? 0 : paths.count - 1;
   NSUInteger first = heldIndex == 0 ? 1 : 0;
   NSUInteger end = heldIndex == 0 ? paths.count : heldIndex;
@@ -895,27 +895,30 @@ static NSArray<XCPointerEventPath *> *FBPathsForPressesDuringHold(NSArray<XCPoin
     XCPointerEvent *down = paths[i].pointerEvents.firstObject;
     NSTimeInterval up = paths[i].maximumOffset;
     if (![taps[i].source isEqualToString:taps[first].source]
-        || down.offset <= previousUp || up <= down.offset || up >= held.maximumOffset) {
-      return paths;
+        || down.offset <= previousUp || up < down.offset || up >= held.maximumOffset) {
+      return nil;
+    }
+    if (up <= down.offset) {
+      *hasInstantTap = YES;
     }
     previousUp = up;
   }
-  // On iOS 26 and 27 the held touch stays in place in slot 1 for a
-  // single later press and slot 3 for multiple presses.
-  NSUInteger slot = paths.count == 2 ? 0 : 2;
-  if (heldIndex == slot) {
+  if (heldIndex == 0) {
     return paths;
   }
-  NSMutableArray<XCPointerEventPath *> *ordered = paths.mutableCopy;
-  [ordered removeObjectAtIndex:heldIndex];
-  [ordered insertObject:held atIndex:slot];
+  NSMutableArray *ordered = paths.mutableCopy;
+  [ordered removeLastObject];
+  [ordered insertObject:held atIndex:0];
   return ordered;
 }
 
-static void FBAddEventPaths(XCSynthesizedEventRecord *record,
-                            NSArray<XCPointerEventPath *> *paths,
-                            NSArray<FBW3CTap *> *taps)
+// Keep the original paths for validation, timing and older runtimes.
+// Return the chronological paths only for a supported two-finger hold.
+static NSArray<XCPointerEventPath *> *FBAddEventPaths(XCSynthesizedEventRecord *record,
+                                                       NSArray<XCPointerEventPath *> *paths,
+                                                       NSArray<FBW3CTap *> *taps)
 {
+  NSArray<XCPointerEventPath *> *hold = nil;
   // For stationary contacts starting together, XCTest can move a held
   // finger into a released finger's slot. On iOS 26 and 27 the stable
   // release order is path 2, then 1, then 3 (when present). Keep equal
@@ -931,14 +934,118 @@ static void FBAddEventPaths(XCSynthesizedEventRecord *record,
     }
     paths = ordered;
   } else if (stationary && paths.count <= 11) {
-    // Limit reordering to the path counts tested with two fingers.
-    paths = FBPathsForPressesDuringHold(paths, taps);
+    BOOL hasInstantTap = NO;
+    hold = FBPathsForPressesDuringHold(paths, taps, &hasInstantTap);
+    // With separate paths XCTest keeps the held touch in slot 1 for
+    // one later press and slot 3 for several. Do not reorder instant
+    // taps on this fallback path, which can send a touch to (0, 0).
+    if (hold && !hasInstantTap) {
+      paths = hold;
+      if (hold.count > 2) {
+        NSMutableArray *ordered = hold.mutableCopy;
+        [ordered removeObjectAtIndex:0];
+        [ordered insertObject:hold[0] atIndex:2];
+        paths = ordered;
+      }
+    }
   }
-  // Even with correct offsets, XCTest can register a later touch twice:
-  // https://github.com/appium/appium-ios/pull/360#issuecomment-8133404667
   for (XCPointerEventPath *path in paths) {
     [record addPointerEventPath:path];
   }
+  return hold;
+}
+
+// Compose a single timeline for XCTest. With separate paths, XCTest can
+// briefly press and release a later finger before its scheduled down.
+// https://github.com/appium/appium-ios/pull/360#issuecomment-8133404667
+@protocol FBTouchStream <NSObject>
++ (instancetype)eventStreamWithEventActions:(void (^)(id<FBTouchStream>))actions;
+- (CGSize)screenSize;
+- (void)advanceTime:(NSTimeInterval)duration;
+- (void)touchDown:(CGPoint)point;
+- (void)liftUp:(CGPoint)point;
+- (NSData *)dataRepresentation;
+@end
+
+static Class<FBTouchStream> FBTouchStreamClass(void)
+{
+  if (@available(iOS 26.0, *)) {
+    static Class stream;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+      [[NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/Recap.framework"] load];
+      Class cls = NSClassFromString(@"RCPSyntheticEventStream");
+      if ([cls respondsToSelector:@selector(eventStreamWithEventActions:)]
+          && [cls instancesRespondToSelector:@selector(screenSize)]
+          && [cls instancesRespondToSelector:@selector(advanceTime:)]
+          && [cls instancesRespondToSelector:@selector(touchDown:)]
+          && [cls instancesRespondToSelector:@selector(liftUp:)]
+          && [cls instancesRespondToSelector:@selector(dataRepresentation)]
+          && [XCSynthesizedEventRecord instancesRespondToSelector:@selector(initWithName:displayID:interfaceOrientation:)]
+          && [XCPointerEventPath instancesRespondToSelector:@selector(initForEventStream:frame:speed:)]) {
+        stream = cls;
+      }
+    });
+    return stream;
+  }
+  return Nil;
+}
+
+static XCSynthesizedEventRecord *FBRecordForHold(NSArray<XCPointerEventPath *> *paths, XCUIScreen *screen)
+{
+  Class<FBTouchStream> cls = FBTouchStreamClass();
+  if (!cls || paths.firstObject.maximumOffset > FBMillisToSeconds(MAX_ACTIONS_PAUSES_MS)) {
+    return nil;
+  }
+  // XCUICoordinate.screenPoint already uses portrait screen coordinates.
+  // The stream can still report the cover size on an open Duo. Normalize
+  // against the selected panel, then play in its full portrait frame.
+  CGSize pixels = screen.bounds.size;
+  CGFloat scale = screen.scale;
+  if (scale <= 0 || pixels.width <= 0 || pixels.height <= 0) {
+    return nil;
+  }
+  CGSize target = CGSizeMake(MIN(pixels.width, pixels.height) / scale, MAX(pixels.width, pixels.height) / scale);
+  __block BOOL composed = NO;
+  id<FBTouchStream> stream = [cls eventStreamWithEventActions:^(id<FBTouchStream> composer) {
+    CGSize size = composer.screenSize;
+    if (size.width <= 0 || size.height <= 0) {
+      return;
+    }
+    CGAffineTransform transform = CGAffineTransformMakeScale(size.width / target.width, size.height / target.height);
+    XCPointerEvent *start = paths.firstObject.pointerEvents.firstObject;
+    CGPoint held = CGPointApplyAffineTransform(start.coordinate, transform);
+    [composer advanceTime:start.offset];
+    [composer touchDown:held];
+    NSTimeInterval previous = start.offset;
+    for (NSUInteger i = 1; i < paths.count; i++) {
+      XCPointerEvent *down = paths[i].pointerEvents.firstObject;
+      CGPoint point = CGPointApplyAffineTransform(down.coordinate, transform);
+      [composer advanceTime:down.offset - previous];
+      [composer touchDown:point];
+      [composer advanceTime:paths[i].maximumOffset - down.offset];
+      [composer liftUp:point];
+      previous = paths[i].maximumOffset;
+    }
+    [composer advanceTime:paths.firstObject.maximumOffset - previous];
+    [composer liftUp:held];
+    composed = YES;
+  }];
+  NSData *data = stream.dataRepresentation;
+  if (!composed || data.length == 0) {
+    return nil;
+  }
+  XCPointerEventPath *path = [[XCPointerEventPath alloc] initForEventStream:data
+                                                                    frame:(CGRect){CGPointZero, target}
+                                                                    speed:1];
+  if (!path) {
+    return nil;
+  }
+  XCSynthesizedEventRecord *result = [[XCSynthesizedEventRecord alloc] initWithName:@"W3C held touch"
+                                                                         displayID:(unsigned long long)screen.displayID
+                                                              interfaceOrientation:UIInterfaceOrientationPortrait];
+  [result addPointerEventPath:path];
+  return result;
 }
 
 @interface FBW3CActionsSynthesizer ()
@@ -948,6 +1055,7 @@ static void FBAddEventPaths(XCSynthesizedEventRecord *record,
 @property (nonatomic, copy) NSArray<NSArray<FBW3CTap *> *> *tapGroups;
 @property (nonatomic) FBGestureCoordinateContext *tapContext;
 @property (nonatomic) UIInterfaceOrientation tapOrientation;
+@property (nonatomic, nullable) NSArray<XCPointerEventPath *> *holdPaths;
 @end
 
 @implementation FBW3CActionsSynthesizer
@@ -1743,6 +1851,7 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
 - (nullable XCSynthesizedEventRecord *)synthesizeWithError:(NSError **)error
 {
   self.tapGroups = @[];
+  self.holdPaths = nil;
   NSArray<NSDictionary<NSString *, id> *> *actions = [self validatedActionsWithError:error];
   if (nil == actions) {
     return nil;
@@ -1775,7 +1884,8 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
     }
     [paths addObjectsFromArray:eventPaths];
   }
-  FBAddEventPaths(eventRecord, paths, self.taps);
+  self.holdPaths = FBAddEventPaths(eventRecord, paths, self.taps);
+  self.tapContext = coordinateContext;
   // Bound waits outside XCTest just as we bound sleeps in the keyboard planner.
   if (self.duration - eventRecord.maximumOffset > FBMillisToSeconds(MAX_ACTIONS_PAUSES_MS)) {
     FBInvalidActionArgument([NSString stringWithFormat:@"Trailing pauses must not exceed %@ seconds",
@@ -1799,10 +1909,40 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
       return nil;
     }
     self.tapGroups = groups;
-    self.tapContext = coordinateContext;
     self.tapOrientation = eventRecord.interfaceOrientation;
   }
   return eventRecord;
+}
+
+- (BOOL)dispatchTouchRecord:(XCSynthesizedEventRecord *)record error:(NSError **)error
+{
+  // The stream uses the main display's point dimensions. An iPad can
+  // enumerate additional screens even with the app on its main screen.
+  XCSynthesizedEventRecord *stream = nil;
+  id proxy = nil;
+  if (self.holdPaths && self.tapContext.screen.displayID == XCUIScreen.mainScreen.displayID) {
+    stream = FBRecordForHold(self.holdPaths, self.tapContext.screen);
+    if (stream) {
+      proxy = FBXCTestDaemonsProxy.testRunnerProxy;
+    }
+  }
+  if (![proxy respondsToSelector:@selector(_XCT_synthesizeEvent:implicitConfirmationInterval:completion:)]) {
+    return [FBXCTestDaemonsProxy synthesizeEventWithRecord:record wakeOnCompletion:self.hasRepeatedTaps error:error];
+  }
+
+  // The high-level synthesizer rejects a target frame. Send the
+  // stream to XCTest directly and never replay on a dispatch error.
+  __block NSError *failure = nil;
+  [FBRunLoopSpinner spinUntilSignaled:^(void (^done)(void)) {
+    [proxy _XCT_synthesizeEvent:stream implicitConfirmationInterval:1 completion:^(NSError *err) {
+      failure = err;
+      done();
+    }];
+  }];
+  if (failure && error) {
+    *error = failure;
+  }
+  return failure == nil;
 }
 
 - (BOOL)hasRepeatedTaps
@@ -1973,7 +2113,7 @@ static void FBWaitUntil(NSTimeInterval deadline)
         [paths addObject:path];
       }
       if (!rotated) {
-        FBAddEventPaths(record, paths, group);
+        self.holdPaths = FBAddEventPaths(record, paths, group);
       }
     }
     // Retry only the unsent record, without replaying relative moves.
@@ -2018,7 +2158,7 @@ static void FBWaitUntil(NSTimeInterval deadline)
     index += count;
     // A late record must not consume the pause following that record.
     base = NSProcessInfo.processInfo.systemUptime - FBMillisToSeconds(start);
-    if (![FBXCTestDaemonsProxy synthesizeEventWithRecord:record wakeOnCompletion:YES error:error]) {
+    if (![self dispatchTouchRecord:record error:error]) {
       return NO;
     }
     // Even if XCTest returns early, only sleep for the validated idle time.

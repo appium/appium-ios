@@ -98,7 +98,7 @@ static BOOL FBIsFinitePoint(CGPoint point)
   // A pause-only sequence has no XCTest path. A trailing pause has no
   // following event whose offset would keep the command open.
   NSTimeInterval start = NSProcessInfo.processInfo.systemUptime;
-  if (eventRecord.eventPaths.count > 0 && ![self fb_synthesizeEvent:eventRecord error:error]) {
+  if (eventRecord.eventPaths.count > 0 && ![synthesizer dispatchTouchRecord:eventRecord error:error]) {
     return NO;
   }
   // Only sleep for the validated part of the timeline beyond the last event,

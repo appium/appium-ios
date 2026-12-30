@@ -142,7 +142,12 @@
   held[@"actions"] = @[held[@"actions"][0], down, wait, zero, wait, zero, wait, zero, wait, zero, wait, up];
   NSArray *once = @[other[@"actions"][0], zero, wait, down, wait, up];
   NSArray *twice = [once arrayByAddingObjectsFromArray:@[wait, down, wait, up]];
-  for (NSArray *actions in @[once, twice]) {
+  NSArray *instant = @[other[@"actions"][0], zero, wait, down, up];
+  BOOL stream = NO;
+  if (@available(iOS 26.0, *)) {
+    stream = YES;
+  }
+  for (NSArray *actions in (stream ? @[once, twice, instant] : @[once, twice])) {
     other[@"actions"] = actions;
     [buttons[@"input_reset"] tap];
     NSError *error = nil;
@@ -156,18 +161,32 @@
     XCTAssertEqualObjects(events.lastObject[@"action"], @"ACTION_UP");
     double start = [events.firstObject[@"eventTime"] doubleValue];
     XCTAssertGreaterThanOrEqual([events.lastObject[@"eventTime"] doubleValue] - start, 450);
-    // UIKit can also report a brief extra contact. Verify the requested
-    // presses by duration and track the held finger through every sample.
+    // Count every edge, including zero-duration contacts. Filtering on
+    // duration alone would hide the unwanted early press and release.
+    if (stream) {
+      NSArray *pair = @[@"ACTION_POINTER_DOWN", @"ACTION_POINTER_UP"];
+      NSArray *edges = [@[@"ACTION_DOWN"] arrayByAddingObjectsFromArray:pair];
+      if (actions == twice) {
+        edges = [edges arrayByAddingObjectsFromArray:pair];
+      }
+      XCTAssertEqualObjects([events valueForKey:@"action"], [edges arrayByAddingObject:@"ACTION_UP"]);
+    }
     double pressedAt = 0;
     NSUInteger presses = 0;
     for (NSDictionary *event in events) {
       if ([event[@"action"] isEqual:@"ACTION_POINTER_DOWN"]) {
         pressedAt = [event[@"eventTime"] doubleValue];
+        if (stream) {
+          XCTAssertGreaterThanOrEqual(pressedAt - start, 75);
+          NSArray *points = event[@"pointers"];
+          XCTAssertEqualWithAccuracy([points.lastObject[@"x"] doubleValue] - [points.firstObject[@"x"] doubleValue], 80, 1);
+          XCTAssertEqualWithAccuracy([points.lastObject[@"y"] doubleValue], [points.firstObject[@"y"] doubleValue], 1);
+        }
       } else if ([event[@"action"] isEqual:@"ACTION_POINTER_UP"] && [event[@"eventTime"] doubleValue] - pressedAt >= 75) {
         presses++;
       }
     }
-    XCTAssertEqual(presses, actions == once ? 1u : 2u);
+    XCTAssertEqual(presses, actions == instant ? 0u : actions == once ? 1u : 2u);
     NSDictionary *finger = events.firstObject[@"pointers"][0];
     for (NSDictionary *event in report[@"events"]) {
       NSDictionary *first = event[@"pointers"][0];

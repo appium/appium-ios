@@ -37,6 +37,9 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
 /*! Total duration in seconds of the last synthesized tick sequence, including trailing pauses. */
 @property (readonly, nonatomic) NSTimeInterval duration;
 
+/*! Dispatch a validated touch record, preserving its original paths for timing. */
+- (BOOL)dispatchTouchRecord:(XCSynthesizedEventRecord *)record error:(NSError **)error;
+
 /*! Whether the validated sequence contains independent groups of taps. */
 @property (readonly, nonatomic) BOOL hasRepeatedTaps;
 

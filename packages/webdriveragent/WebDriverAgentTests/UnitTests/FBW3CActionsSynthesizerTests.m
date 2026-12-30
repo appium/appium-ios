@@ -71,6 +71,23 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 
 @end
 
+@interface FBTouchStreamProxyDouble : NSObject
+@property (nonatomic) NSUInteger calls;
+@property (nonatomic) XCSynthesizedEventRecord *record;
+@property (nonatomic) NSError *failure;
+@end
+
+@implementation FBTouchStreamProxyDouble
+- (void)_XCT_synthesizeEvent:(XCSynthesizedEventRecord *)record
+ implicitConfirmationInterval:(double)interval
+                 completion:(void (^)(NSError *))completion
+{
+  self.calls++;
+  self.record = record;
+  completion(self.failure);
+}
+@end
+
 @interface FBW3CActionsSynthesizerTests : XCTestCase
 @property (nonatomic) FBW3CElementDouble *application;
 @property (nonatomic, nullable) NSNumber *previousDisplayId;
@@ -446,7 +463,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   }
 }
 
-- (void)testPressesDuringAHoldOnlyChangeRegistrationOrder
+- (void)testFallbackPathsDuringAHoldOnlyChangeRegistrationOrder
 {
   NSDictionary *down = @{@"type": @"pointerDown"};
   NSDictionary *up = @{@"type": @"pointerUp"};
@@ -482,6 +499,54 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   NSArray *hold = @[@[@10, @20, @0], @[@10, @20, @200]];
   [self verifySequences:@[instant, held] synthesizeTouches:@[@[@[@50, @20, @100], @[@50, @20, @100]], hold]];
   [self verifySequences:@[shared, held] synthesizeTouches:@[@[@[@50, @20, @100], @[@50, @20, @200]], hold]];
+}
+
+- (void)testHoldStreamFailureIsNeverReplayedAndSharedLiftsKeepOrdinaryPaths
+{
+  if (@available(iOS 26.0, *)) {
+    // The stream is emitted only at dispatch. The ordinary record
+    // retains the original duration, even when the daemon reports an error.
+    FBTouchStreamProxyDouble *proxy = [FBTouchStreamProxyDouble new];
+    proxy.failure = [NSError errorWithDomain:@"test" code:42 userInfo:nil];
+    [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
+                withBlock:^id(id cls) { return proxy; }];
+    __block NSUInteger ordinary = 0;
+    [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:) onClass:FBXCTestDaemonsProxy.class
+                withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, BOOL wake, NSError **outError) {
+      ordinary++;
+      return YES;
+    }];
+    NSDictionary *down = @{@"type": @"pointerDown"};
+    NSDictionary *up = @{@"type": @"pointerUp"};
+    NSDictionary *zero = @{@"type": @"pause"};
+    NSDictionary *wait = @{@"type": @"pause", @"duration": @100};
+    NSDictionary *held = FBTouchSequence(@"held", @[FBMove(10, 20), down, wait, zero, wait, zero, wait, up]);
+    NSDictionary *press = FBTouchSequence(@"tap", @[FBMove(50, 20), zero, wait, down, wait, up]);
+    NSDictionary *shared = FBTouchSequence(@"tap", @[FBMove(50, 20), zero, wait, down, wait, zero, wait, up]);
+    for (NSDictionary *other in @[press, shared]) {
+      NSError *error = nil;
+      FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[other, held]
+                                                                        forApplication:(XCUIApplication *)self.application
+                                                                          elementCache:nil error:&error];
+      XCSynthesizedEventRecord *record = [synth synthesizeWithError:&error];
+      XCTAssertNotNil(record, @"%@", error);
+      XCTAssertEqualWithAccuracy(record.maximumOffset, 0.3, 0.00001);
+      BOOL done = [synth dispatchTouchRecord:record error:&error];
+      if (other == press) {
+        XCTAssertFalse(done);
+        XCTAssertEqualObjects(error, proxy.failure);
+        XCTAssertEqual(ordinary, 0u);
+        XCTAssertEqual(proxy.record.eventPaths.count, 1u);
+        XCPointerEventPath *stream = proxy.record.eventPaths.firstObject;
+        XCTAssertGreaterThan(stream.eventStream.length, 0u);
+        XCTAssertFalse(CGRectIsEmpty(stream.targetFrame));
+      } else {
+        XCTAssertTrue(done, @"%@", error);
+        XCTAssertEqual(ordinary, 1u);
+      }
+      XCTAssertEqual(proxy.calls, 1u);
+    }
+  }
 }
 
 - (void)testThreeSimultaneousTapsPreserveReleaseTimesForEverySourceOrder
