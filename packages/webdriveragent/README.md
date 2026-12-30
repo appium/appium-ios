@@ -73,9 +73,13 @@ the XCTest paths by release time to keep each held finger in place. When
 a finger joins an existing touch on a later tick, XCTest can still produce
 an extra brief contact. Held touches do not persist across requests.
 
-For repeated taps shorter than 500 ms, WDA checks for XCTest completion
-every 5 ms instead of every 100 ms. Each record must still finish before
-the next one starts, so this does not guarantee a particular tap rate.
+For repeated taps, the XCTest completion callback wakes WDA directly.
+The next record still has to wait for the previous one to finish. On an
+iPhone SE (2nd generation) running iOS 27.2, XCTest reported completion
+about 200 ms after lift. A 100 ms pause between taps can therefore take
+more than 200 ms. Resolving an element again can add more time. This
+limit applies to separate records. A pause while a finger is down stays
+inside its touch path.
 
 Use non-negative safe integers in milliseconds for pause and move durations.
 Pointer down, move and up accept numeric `pressure` from 0 through 1. For

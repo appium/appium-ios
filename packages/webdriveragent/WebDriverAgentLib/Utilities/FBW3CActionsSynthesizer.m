@@ -15,7 +15,6 @@
 #import "FBMacros.h"
 #import "FBMathUtils.h"
 #import "FBProtocolHelpers.h"
-#import "FBRunLoopSpinner.h"
 #import "FBGestureCoordinateContext.h"
 #import "FBW3CActionsHelpers.h"
 #import "FBXCodeCompatibility.h"
@@ -1653,8 +1652,13 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
     }
     return nil;
   }
+  return [self mainScreenEventRecord];
+}
+
+- (XCSynthesizedEventRecord *)mainScreenEventRecord
+{
   return [[XCSynthesizedEventRecord alloc] initWithName:@"W3C Touch Action"
-                                interfaceOrientation:self.application.interfaceOrientation];
+                                 interfaceOrientation:self.application.interfaceOrientation];
 }
 
 - (nullable XCSynthesizedEventRecord *)synthesizeWithError:(NSError **)error
@@ -1769,6 +1773,29 @@ static void FBWaitUntil(NSTimeInterval deadline)
   return limit;
 }
 
+// For an explicit center offset, the normalized anchor is independent of
+// the element size. A fresh snapshot checks existence and a nonempty frame
+// without fetching exists, frame and wdFrame separately between touches.
+- (nullable XCUICoordinate *)tapCoordinateForMove:(FBPointerMoveItem *)move error:(NSError **)error
+{
+  NSDictionary *item = move.actionItem;
+  if (self.tapContext.usesWindowCoordinates || ![item[FB_ACTION_ITEM_KEY_X] isEqual:@0]
+      || ![item[FB_ACTION_ITEM_KEY_Y] isEqual:@0]) {
+    return [move positionWithError:error];
+  }
+  XCUIElement *element = item[FB_ACTION_ITEM_KEY_ORIGIN];
+  id<XCUIElementSnapshot> snapshot = [element snapshotWithError:error];
+  if (nil == snapshot) {
+    return nil;
+  }
+  if (CGRectIsEmpty(snapshot.frame)) {
+    [[[FBErrorBuilder builder] withDescriptionFormat:
+      @"The element '%@' is not visible on the screen and thus is not interactable", element.description] buildError:error];
+    return nil;
+  }
+  return [element coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)];
+}
+
 - (nullable NSValue *)positionForTap:(FBW3CTap *)tap
                            previous:(CGPoint)point
                                base:(NSTimeInterval)base
@@ -1782,7 +1809,7 @@ static void FBWaitUntil(NSTimeInterval deadline)
       point.y += [move.actionItem[FB_ACTION_ITEM_KEY_Y] doubleValue];
     } else if ([origin isKindOfClass:XCUIElement.class]) {
       FBWaitUntil(base + FBMillisToSeconds(MIN(move.offset, start)));
-      XCUICoordinate *coordinate = [move positionWithError:error];
+      XCUICoordinate *coordinate = [self tapCoordinateForMove:move error:error];
       if (nil == coordinate) {
         return nil;
       }
@@ -1799,16 +1826,17 @@ static void FBWaitUntil(NSTimeInterval deadline)
   // synthesizeWithError: has already validated every input, including the
   // last element origin. Re-resolve later element moves after prior taps.
   NSMutableDictionary<NSString *, NSValue *> *positions = [NSMutableDictionary dictionary];
-  // The default polling interval can add up to 100 ms after each tap.
-  // Poll more frequently for short records, leaving long holds alone.
-  FBRunLoopSpinner *tapSpinner = [[FBRunLoopSpinner new] interval:0.005];
-  FBRunLoopSpinner *defaultSpinner = [FBRunLoopSpinner new];
+  // The command already validated the selected display. Avoid another
+  // main-screen lookup between taps on a single display.
+  BOOL useMainScreen = !self.tapContext.usesWindowCoordinates;
   NSTimeInterval base = NSProcessInfo.processInfo.systemUptime;
   NSUInteger index = 0;
   while (index < self.tapGroups.count) {
     NSUInteger count = [self tapGroupCountForRecordAtIndex:index];
     double start = self.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
-    XCSynthesizedEventRecord *record = [self eventRecordForContext:self.tapContext error:error];
+    XCSynthesizedEventRecord *record = useMainScreen
+      ? [self mainScreenEventRecord]
+      : [self eventRecordForContext:self.tapContext error:error];
     if (nil == record) {
       return NO;
     }
@@ -1840,8 +1868,7 @@ static void FBWaitUntil(NSTimeInterval deadline)
     FBWaitUntil(base + FBMillisToSeconds(start));
     // A late record must not consume the pause following that record.
     base = NSProcessInfo.processInfo.systemUptime - FBMillisToSeconds(start);
-    FBRunLoopSpinner *spinner = record.maximumOffset < 0.5 ? tapSpinner : defaultSpinner;
-    if (![FBXCTestDaemonsProxy synthesizeEventWithRecord:record spinner:spinner error:error]) {
+    if (![FBXCTestDaemonsProxy synthesizeEventWithRecord:record wakeOnCompletion:YES error:error]) {
       return NO;
     }
     // Even if XCTest returns early, only sleep for the validated idle time.

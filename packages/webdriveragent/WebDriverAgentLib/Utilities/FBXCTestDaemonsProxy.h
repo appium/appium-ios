@@ -17,7 +17,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @protocol XCTMessagingChannel_RunnerToDaemon;
-@class FBRunLoopSpinner, FBScreenRecordingRequest, FBScreenRecordingPromise;
+@class FBScreenRecordingRequest, FBScreenRecordingPromise;
 
 @interface FBXCTestDaemonsProxy : NSObject
 
@@ -26,9 +26,9 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL)synthesizeEventWithRecord:(XCSynthesizedEventRecord *)record
                             error:(NSError *__autoreleasing*)error;
 
-/*! Wait for XCTest to finish the record using the supplied spinner's polling interval. */
+/*! Wake the waiting run loop as soon as XCTest finishes a time-sensitive record. */
 + (BOOL)synthesizeEventWithRecord:(XCSynthesizedEventRecord *)record
-                          spinner:(FBRunLoopSpinner *)spinner
+                 wakeOnCompletion:(BOOL)wakeOnCompletion
                             error:(NSError *__autoreleasing*)error;
 
 + (BOOL)openURL:(NSURL *)url usingApplication:(NSString *)bundleId error:(NSError **)error;

@@ -22,8 +22,8 @@ typedef __nullable id (^FBRunLoopSpinnerObjectBlock)(void);
  */
 + (void)spinUntilCompletion:(void (^)(void(^completion)(void)))block;
 
-/*! Wait for completion using this spinner's polling interval, without a timeout. */
-- (void)spinUntilCompletion:(void (^)(void(^completion)(void)))block;
+/*! Process run loop events and wake on completion without polling. */
++ (void)spinUntilSignaled:(void (^)(void(^completion)(void)))block;
 
 /**
  Updates the error message to print in the event of a timeout.
