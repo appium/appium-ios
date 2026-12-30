@@ -250,6 +250,16 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
       assert.strictEqual(await runInjectAtom(window, 'get_text', [el]), 'This is in #somediv');
     });
 
+    it('get_text reads slots in a shadow root, and <content>/<shadow> as plain elements', async function () {
+      const host = window.document.getElementById('somediv')!;
+      host.innerHTML = '<span slot="a">assigned</span>';
+      host.attachShadow({mode: 'open'}).innerHTML =
+        '<p><slot name="a">unused</slot></p><p><slot name="b">fallback</slot></p>' +
+        '<p><content>content</content></p><p><shadow>shadow</shadow></p>';
+      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#somediv']);
+      assert.strictEqual(await runInjectAtom(window, 'get_text', [el]), 'assigned\nfallback\ncontent\nshadow');
+    });
+
     it('is_displayed is true for a visible element and false for display:none', async function () {
       const visible = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#somediv']);
       const hidden = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#hiddendiv']);
