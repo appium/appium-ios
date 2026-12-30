@@ -162,8 +162,11 @@ describe('TunnelRegistryServer', function () {
       assert.strictEqual(response.status, 200);
     }
 
-    /** Hold the first lookup until the change completes, then compare the POST response with a fresh GET. */
-    async function refreshDuring(change?: (server: TunnelRegistryServer) => void | Promise<void>) {
+    /**
+     * Hold the first lookup until the change completes, then let it succeed or fail with `lookupError`.
+     * Returns the POST response and a fresh GET, which must match unless the refresh failed.
+     */
+    async function refreshDuring(change?: (server: TunnelRegistryServer) => void | Promise<void>, lookupError?: Error) {
       const started = Promise.withResolvers<void>();
       const release = Promise.withResolvers<void>();
       const registry = {tunnels: {[udid]: structuredClone(entry)}, metadata: testRegistry.metadata};
@@ -176,6 +179,9 @@ describe('TunnelRegistryServer', function () {
           first = false;
           started.resolve();
           await release.promise;
+          if (lookupError) {
+            throw lookupError;
+          }
           return {...current, services: firstCatalog, catalogUpdatedAt: Date.now()};
         },
       });
@@ -187,11 +193,13 @@ describe('TunnelRegistryServer', function () {
         await change?.(refreshServer);
         release.resolve();
         const response = await pending;
-        const stored = await fetch(url, {headers});
-        assert.strictEqual(stored.status, response.status);
-        const data = await response.json();
-        assert.deepStrictEqual(await stored.json(), data);
-        return {status: response.status, data};
+        const storedResponse = await fetch(url, {headers});
+        const result = {status: response.status, data: await response.json()};
+        const stored = {status: storedResponse.status, data: await storedResponse.json()};
+        if (result.status !== 500) {
+          assert.deepStrictEqual(stored, result);
+        }
+        return {...result, stored};
       } finally {
         release.resolve();
         await refreshServer.stop();
@@ -238,6 +246,29 @@ describe('TunnelRegistryServer', function () {
         assert.partialDeepStrictEqual(data, {address, rsdPort, services: secondCatalog});
       });
     }
+
+    it('returns 404 when the lookup fails after the tunnel was removed', async function () {
+      const {status} = await refreshDuring((server) => server.removeTunnelEntry(udid), new Error('Tunnel closed'));
+      assert.strictEqual(status, 404);
+    });
+
+    it('returns the replacement when the lookup fails after a reconnect', async function () {
+      const replacement = {...entry, address: 'fd00::2', services: secondCatalog};
+      const {status, data} = await refreshDuring((server) => {
+        server.removeTunnelEntry(udid);
+        server.upsertReadyEntry(udid, replacement);
+      }, new Error('Tunnel closed'));
+
+      assert.strictEqual(status, 200);
+      assert.partialDeepStrictEqual(data, {address: 'fd00::2', services: secondCatalog});
+    });
+
+    it('returns 500 and keeps the entry when the lookup fails for the current tunnel', async function () {
+      const {status, stored} = await refreshDuring(undefined, new Error('Lookup failed'));
+      assert.strictEqual(status, 500);
+      assert.strictEqual(stored.status, 200);
+      assert.partialDeepStrictEqual(stored.data, entry);
+    });
 
     it('returns the same catalog to both callers when the second refresh finishes first', async function () {
       const {status, data} = await refreshDuring(async () => {
