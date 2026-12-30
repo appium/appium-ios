@@ -44,6 +44,10 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
 /*! Total duration in seconds of the last synthesized tick sequence, including trailing pauses. */
 @property (readonly, nonatomic) NSTimeInterval duration;
 
+@end
+
+@interface FBW3CActionsSynthesizer (Keyboard)
+
 /** Whether a single active keyboard needs separate records for modifiers or special keys. */
 @property (readonly, nonatomic) BOOL requiresKeyRecords;
 
