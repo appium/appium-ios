@@ -32,7 +32,6 @@
 #import "XCUIScreen.h"
 
 
-static NSString *const FB_KEY_TYPE = @"type";
 static NSString *const FB_ACTION_TYPE_POINTER = @"pointer";
 static NSString *const FB_ACTION_TYPE_KEY = @"key";
 static NSString *const FB_ACTION_TYPE_NONE = @"none";
@@ -51,7 +50,6 @@ static NSString *const FB_ACTION_ITEM_TYPE_POINTER_MOVE = @"pointerMove";
 static NSString *const FB_ACTION_ITEM_TYPE_POINTER_DOWN = @"pointerDown";
 static NSString *const FB_ACTION_ITEM_TYPE_POINTER_UP = @"pointerUp";
 static NSString *const FB_ACTION_ITEM_TYPE_POINTER_CANCEL = @"pointerCancel";
-static NSString *const FB_ACTION_ITEM_TYPE_PAUSE = @"pause";
 static NSString *const FB_ACTION_ITEM_TYPE_KEY_UP = @"keyUp";
 static NSString *const FB_ACTION_ITEM_TYPE_KEY_DOWN = @"keyDown";
 
@@ -60,9 +58,7 @@ static NSString *const FB_ACTION_ITEM_KEY_Y = @"y";
 static NSString *const FB_ACTION_ITEM_KEY_BUTTON = @"button";
 static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
 
-static NSString *const FB_KEY_ID = @"id";
 static NSString *const FB_KEY_PARAMETERS = @"parameters";
-static NSString *const FB_KEY_ACTIONS = @"actions";
 
 
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
@@ -1364,6 +1360,10 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
   NSMutableDictionary<NSString *, NSDictionary<NSString *, id> *> *actionsMapping = [NSMutableDictionary new];
   NSMutableArray<NSDictionary<NSString *, id> *> *validatedActions = [NSMutableArray new];
   for (NSDictionary<NSString *, id> *action in self.actions) {
+    if (![action isKindOfClass:NSDictionary.class]) {
+      FBInvalidActionArgument(@"Each action source must be an object", error);
+      return nil;
+    }
     id actionId = [action objectForKey:FB_KEY_ID];
     if (![actionId isKindOfClass:NSString.class] || 0 == [actionId length]) {
       if (error) {
@@ -1388,6 +1388,25 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
         *error = [[FBErrorBuilder.builder withDescription:description] build];
       }
       return nil;
+    }
+    if (![actionItems isKindOfClass:NSArray.class]) {
+      FBInvalidActionArgument(@"The actions property must be an array", error);
+      return nil;
+    }
+    for (id item in actionItems) {
+      if (![item isKindOfClass:NSDictionary.class]) {
+        FBInvalidActionArgument(@"Each action item must be an object", error);
+        return nil;
+      }
+      NSString *type = item[FB_KEY_TYPE];
+      BOOL isMove = [type isEqual:FB_ACTION_ITEM_TYPE_POINTER_MOVE];
+      if ((isMove || [type isEqual:FB_ACTION_ITEM_TYPE_POINTER_DOWN] || [type isEqual:FB_ACTION_ITEM_TYPE_POINTER_UP])
+          && !FBValidatePointerProperties(item, isMove, error)) {
+        return nil;
+      }
+      if ((isMove || [type isEqual:FB_ACTION_ITEM_TYPE_PAUSE]) && !FBOptDuration(item, @0, error)) {
+        return nil;
+      }
     }
     if (0 == actionItems.count) {
       [FBLogger logFmt:@"Action items in the action id '%@' had an empty array. Skipping the action.", actionId];
