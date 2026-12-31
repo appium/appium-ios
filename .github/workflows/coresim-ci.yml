@@ -72,6 +72,6 @@ jobs:
       # option) still run, just permission-denied - see grant-audio-capture.sh and CLAUDE.md.
       grant-audio-capture: true
       # Real simulator boot/create/delete on a CI runner is far slower than on real hardware -
-      # this only needs to cover ONE boot cycle per Xcode version since test/integration shares a
-      # single throwaway device across all its cases.
+      # this only needs to cover ONE boot cycle per Xcode version since test/integration shares the
+      # booted device across all its cases.
       timeout-minutes: 30
