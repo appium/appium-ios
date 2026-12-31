@@ -290,8 +290,9 @@ export interface SpawnOptions {
 
 /**
  * Options for `NativeSimctl.launchApp`, passed through to CoreSimulator's
- * `launchApplicationWithID:options:error:` without validation. Only keys confirmed empirically are
- * typed here. Do not pass architecture names in `binpref`: they crash the device's `CoreSimulatorBridge`.
+ * `launchApplicationWithID:options:error:`. Only `stdout` and `stderr` are validated, as absolute
+ * simulator paths; the rest is passed through unchanged. Only keys confirmed empirically are typed here.
+ * Do not pass architecture names in `binpref`: they crash the device's `CoreSimulatorBridge`.
  */
 export interface AppLaunchOptions {
   /** Command line arguments of the app. */

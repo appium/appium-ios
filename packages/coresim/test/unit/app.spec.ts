@@ -88,6 +88,32 @@ describe('coresim app commands', () => {
     }
   });
 
+  it('forwards the launch output paths it has validated', async () => {
+    let reads = 0;
+    const options: AppLaunchOptions = {
+      get stdout() {
+        return ++reads === 1 ? '/tmp/app.log' : 'tmp/app.log';
+      },
+      stderr: '/tmp/err.log',
+    };
+    const dataPath = path.join(os.tmpdir(), 'coresim-absent-data');
+    const device = {dataPath: () => dataPath, launchApp: mock.fn(async () => 1)};
+    const sim = {
+      _findDevice: async () => {
+        options.stderr = 'tmp/err.log';
+        return device;
+      },
+    } as any;
+
+    await launchApp.call(sim, udid, 'com.example.app', options);
+
+    assert.equal(reads, 1);
+    assert.deepEqual((device.launchApp.mock.calls[0].arguments as unknown[])[1], {
+      stdout: '/tmp/app.log',
+      stderr: '/tmp/err.log',
+    });
+  });
+
   it('type-checks launchApp options', () => {
     // Never called: `tsc` is the assertion.
     const _typeCheck = async (sim: NativeSimctl, untyped: Record<string, unknown>) => {

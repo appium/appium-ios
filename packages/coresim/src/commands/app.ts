@@ -77,14 +77,16 @@ export async function launchApp(
   bundleId: string,
   options: AppLaunchOptions = {},
 ): Promise<number> {
+  // Copied before any await, so that the checked values are the forwarded ones.
+  const launchOptions = {...options};
   return runCatchingAsync(async () => {
     const device = await this._findDevice(udid);
     for (const key of ['stdout', 'stderr'] as const) {
-      if (options[key] !== undefined) {
-        await assertDevicePath(device.dataPath(), key, options[key]);
+      if (launchOptions[key] !== undefined) {
+        await assertDevicePath(device.dataPath(), key, launchOptions[key]);
       }
     }
-    return device.launchApp(bundleId, options);
+    return device.launchApp(bundleId, launchOptions);
   });
 }
 
