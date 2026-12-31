@@ -233,6 +233,23 @@ static NSArray<NSDictionary<NSString *, id> *> *KeyActions(NSArray<NSDictionary<
   XCTAssertFalse([self synthesizerWithActions:(@[touch(@NO), keyboard])].requiresKeyRecords);
 }
 
+- (void)testRepeatedKeyDownWithIdleTouchUsesKeyboardPlanner
+{
+  if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
+    XCTSkip(@"Key events are not supported on this platform");
+  }
+  NSDictionary *keyboard = KeyActions(@[Down(@"a"), Down(@"a"), Up(@"a")]).firstObject;
+  NSDictionary *idle = @{@"type": @"pointer", @"id": @"finger", @"parameters": @{@"pointerType": @"touch"},
+                         @"actions": @[Pause(@0), Pause(@0), Pause(@100)]};
+  FBW3CActionsSynthesizer *synth = [self synthesizerWithActions:@[keyboard, idle]];
+  XCTAssertTrue(synth.requiresKeyRecords);
+  NSError *error = nil;
+  NSArray<FBKeyAction *> *plan = [synth keyActionsWithError:&error];
+  XCTAssertEqual(plan.count, 2u, @"%@", error);
+  XCTAssertEqualObjects(plan.firstObject.value, @"aa");
+  XCTAssertEqualWithAccuracy(plan.lastObject.delay, 0.1, 0.001);
+}
+
 - (void)testIdleTicksKeepModifiersHeldAndIncludeTrailingWait
 {
   NSString *shift = K(0xE008);

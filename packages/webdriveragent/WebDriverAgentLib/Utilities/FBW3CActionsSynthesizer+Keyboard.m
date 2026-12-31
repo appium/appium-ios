@@ -148,6 +148,8 @@ static NSString *const FB_ACTION_ITEM_TYPE_KEY_DOWN = @"keyDown";
 
 @interface FBW3CKeyItemsChain : FBBaseActionItemsChain
 
+@property (nonatomic) BOOL hasRepeatedKeyDown;
+
 @end
 
 @implementation FBW3CKeyItemsChain
@@ -164,6 +166,13 @@ static NSString *const FB_ACTION_ITEM_TYPE_KEY_DOWN = @"keyDown";
 // group only key releases with the same shared offset.
 - (NSArray<XCPointerEventPath *> *)asEventPathsWithError:(NSError **)error
 {
+  // One release cannot represent several downs. XCTest may also silently
+  // drop touch or text when both are sent in the same record.
+  if (self.hasRepeatedKeyDown) {
+    FBInvalidActionArgument(@"Cannot combine repeated keyDown actions with another active input source", error);
+    return nil;
+  }
+
   NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray array];
   NSMutableString *text = [NSMutableString string];
   double offset = 0;
@@ -360,6 +369,8 @@ static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
       if (nil == pressedByValue[downItem.value]) {
         pressedByValue[downItem.value] = downItem;
         [pressedItems addObject:downItem];
+      } else {
+        chain.hasRepeatedKeyDown = YES;
       }
       NSNumber *downModifier = FBToMetaModifier(downItem.value);
       if (nil != downModifier && 0 == downModifier.unsignedIntegerValue) {
