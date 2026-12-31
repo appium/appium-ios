@@ -65,7 +65,14 @@ describe('atoms/src/core/dom-core.ts', function () {
       assert.strictEqual(getAttribute(el, 'data-missing'), null);
     });
 
-    it('is case-insensitive on the attribute name', async function () {
+    it('keeps the case of an SVG attribute name', async function () {
+      const {getAttribute} = await importAtomsModule(['core', 'dom-core.ts']);
+      const {window} = new JSDOM('<svg viewBox="0 0 1 1"></svg>');
+      const el = window.document.querySelector('svg')!;
+      assert.strictEqual(getAttribute(el, 'viewBox'), '0 0 1 1');
+    });
+
+    it('is case-insensitive on the attribute name of an HTML element', async function () {
       const {getAttribute} = await importAtomsModule(['core', 'dom-core.ts']);
       const {window} = new JSDOM('<div data-foo="bar"></div>');
       const el = window.document.querySelector('div')!;
