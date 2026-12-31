@@ -3,6 +3,21 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.3.7](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.6...appium-remote-debugger@19.3.7) (2026-12-31)
+
+### Bug Fixes
+
+* **remote-debugger:** fix class name, SVG attribute, date, click and async script atoms ([#385](https://github.com/appium/appium-ios/issues/385)) ([2ec46a9](https://github.com/appium/appium-ios/commit/2ec46a9b1d486731a5d19f031b13118b8c229848))
+
+
+## [19.3.6](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.5...appium-remote-debugger@19.3.6) (2026-12-31)
+
+**Note:** Version bump only for package appium-remote-debugger
+
+
+
+
+
 ## [19.3.5](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.4...appium-remote-debugger@19.3.5) (2026-12-30)
 
 **Note:** Version bump only for package appium-remote-debugger
