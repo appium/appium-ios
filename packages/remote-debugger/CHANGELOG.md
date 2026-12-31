@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.3.9](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.8...appium-remote-debugger@19.3.9) (2026-12-31)
+
+### Code Refactoring
+
+* **remote-debugger:** move page scripts into type-checked TypeScript functions ([#407](https://github.com/appium/appium-ios/issues/407)) ([1a8061a](https://github.com/appium/appium-ios/commit/1a8061a502afaed0e8f06d3f10c6b17baed3b65d))
+
+
 ## [19.3.8](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.7...appium-remote-debugger@19.3.8) (2026-12-31)
 
 ### Code Refactoring
