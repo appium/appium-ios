@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.8.3](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.8.2...appium-webdriveragent@17.8.3) (2026-12-31)
+
+### Bug Fixes
+
+* **wda:** validate W3C action durations and pointer properties before dispatch ([#390](https://github.com/appium/appium-ios/issues/390)) ([c03812c](https://github.com/appium/appium-ios/commit/c03812cbf2aef5354fa2ab591c6de4c2c4d26377))
+
+
 ## [17.8.2](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.8.1...appium-webdriveragent@17.8.2) (2026-12-31)
 
 ### Bug Fixes
