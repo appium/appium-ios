@@ -32,6 +32,9 @@ enum { FBMaxStreamFingers = 5 };
  */
 - (nullable XCSynthesizedEventRecord *)recordForHold:(NSArray<XCPointerEventPath *> *)paths;
 
+/** Compose balanced batches with absolute offsets on one playback clock. */
+- (nullable XCSynthesizedEventRecord *)recordForStepBatches:(NSArray<NSArray<FBTouchStep *> *> *)batches;
+
 /**
  Compose ordered press and lift ticks without sending events. Equal offsets
  preserve tick order. Return nil if composition or contact ID validation fails.

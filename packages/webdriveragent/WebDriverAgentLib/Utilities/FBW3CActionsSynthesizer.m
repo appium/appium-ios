@@ -1097,8 +1097,90 @@ static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup,
   return nil;
 }
 
+// Keep the ordinary ten-group planner. XCTest serializes Recap playback
+// with a tail after every submission, even when completion is asynchronous.
+// Build each independent batch in local time and place its steps on the
+// command clock before submitting. Only fixed viewport taps can look ahead.
+- (BOOL)canJoinViewportBatches
+{
+  if (self.tapGroups.count < 2
+      || [self tapGroupCountForRecordAtIndex:0 usingStream:YES] == self.tapGroups.count) {
+    return NO;
+  }
+  double previousEnd = 0;
+  for (NSArray<FBW3CTap *> *group in self.tapGroups) {
+    double down = self.tickOffsets[group.firstObject.down].doubleValue;
+    double up = self.tickOffsets[group.firstObject.up].doubleValue;
+    // Longer rests must still allow a fresh screen lookup. Long holds may
+    // require stationary samples and follow the existing playback path.
+    if (group.count > FBMaxStreamFingers || down < previousEnd || down - previousEnd > 250
+        || up <= down || up - down > 250) {
+      return NO;
+    }
+    for (FBW3CTap *tap in group) {
+      if (tap.down != group.firstObject.down || tap.up != group.firstObject.up
+          || tap.moves.count != 1
+          || ![tap.moves.firstObject.actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isEqual:FB_ORIGIN_TYPE_VIEWPORT]) {
+        return NO;
+      }
+    }
+    previousEnd = up;
+  }
+  return YES;
+}
+
+- (nullable XCSynthesizedEventRecord *)continuousRecordForPlayer:(FBW3CTouchStream *)player
+{
+  UIInterfaceOrientation orientation = self.application.interfaceOrientation;
+  [self updateTapOrientation:orientation];
+  NSMutableDictionary<NSValue *, FBW3CTapPosition *> *points = [NSMutableDictionary dictionary];
+  NSMutableArray<NSArray<FBTouchStep *> *> *batches = [NSMutableArray array];
+  for (NSUInteger index = 0; index < self.tapGroups.count;) {
+    @autoreleasepool {
+      NSUInteger count = [self tapGroupCountForRecordAtIndex:index usingStream:YES];
+      double start = self.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
+      for (NSUInteger j = index; j < index + count; j++) {
+        for (FBW3CTap *tap in self.tapGroups[j]) {
+          FBW3CTapPosition *pos = [self positionForTap:tap previous:nil base:0 groupStart:0 error:NULL];
+          if (!pos) {
+            return nil;
+          }
+          NSValue *key = [NSValue valueWithCGPoint:pos.point];
+          tap.position = points[key] ?: pos;
+          points[key] = tap.position;
+        }
+      }
+      XCSynthesizedEventRecord *record = [self tapRecordAtIndex:index count:count start:start
+                                                   usingStream:YES error:NULL];
+      NSArray<FBTouchStep *> *steps = self.touchSteps;
+      if (!record || self.tapOrientation != orientation || !steps || !steps.count) {
+        return nil;
+      }
+      for (FBTouchStep *step in steps) {
+        step.offset += FBMillisToSeconds(start);
+      }
+      [batches addObject:steps];
+      index += count;
+    }
+  }
+  return [player recordForStepBatches:batches];
+}
+
 - (BOOL)performRepeatedTapsWithError:(NSError **)error
 {
+  if ([self canJoinViewportBatches]) {
+    FBW3CTouchStream *player = self.touchStream;
+    XCSynthesizedEventRecord *stream = player ? [self continuousRecordForPlayer:player] : nil;
+    if (stream && self.application.interfaceOrientation == self.tapOrientation) {
+      // Dispatch exactly once. A failed dispatch may have delivered events.
+      NSTimeInterval epoch = NSProcessInfo.processInfo.systemUptime;
+      if (![player dispatchRecord:stream error:error]) {
+        return NO;
+      }
+      FBWaitUntil(epoch + self.duration);
+      return YES;
+    }
+  }
   // synthesizeWithError: has already validated every input, including the
   // last element origin. Re-resolve later element moves after prior taps.
   NSMutableDictionary<NSString *, FBW3CTapPosition *> *positions = [NSMutableDictionary dictionary];

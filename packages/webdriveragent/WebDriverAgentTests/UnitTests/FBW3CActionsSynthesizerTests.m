@@ -13,6 +13,7 @@
 #import "FBConfiguration.h"
 #import "FBW3CActionDoubles.h"
 #import "FBScreen.h"
+#import "FBW3CTouchStream.h"
 #import "FBW3CActionsSynthesizer.h"
 #import "FBW3CActionsHelpers.h"
 #import "FBXCTestDaemonsProxy.h"
@@ -46,7 +47,21 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   return @{@"type": @"pointerMove", @"duration": @0, @"x": @(x), @"y": @(y)};
 }
 
+@interface FBPlanningStream : FBW3CTouchStream
+@property (nonatomic, copy) NSArray<NSArray<FBTouchStep *> *> *batches;
+@end
+
+@implementation FBPlanningStream
+- (nullable XCSynthesizedEventRecord *)recordForStepBatches:(NSArray<NSArray<FBTouchStep *> *> *)batches
+{
+  self.batches = batches;
+  return nil;
+}
+@end
+
 @interface FBW3CActionsSynthesizer (TapPlanningTests)
+- (BOOL)canJoinViewportBatches;
+- (nullable XCSynthesizedEventRecord *)continuousRecordForPlayer:(FBW3CTouchStream *)player;
 - (NSUInteger)tapGroupCountForRecordAtIndex:(NSUInteger)index usingStream:(BOOL)usingStream;
 @end
 
@@ -1041,6 +1056,79 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     check(1, 5000, 100, 1, YES);
     check(1, 5001, 100, 1, NO);
     check(1, 750, 1001, 1, YES);
+  }
+}
+
+- (void)testViewportBatchesShareOneClock
+{
+  for (NSNumber *gap in @[@55, @250, @251]) {
+    NSMutableArray *sources = [NSMutableArray array];
+    for (NSUInteger finger = 0; finger < 3; finger++) {
+      NSMutableArray *items = [NSMutableArray array];
+      for (NSUInteger i = 0; i < 21; i++) {
+        if (i > 0) {
+          [items addObject:@{@"type": @"pause", @"duration": gap}];
+        }
+        [items addObjectsFromArray:@[
+          @{@"type": @"pointerMove", @"origin": @"viewport", @"x": @(10 + 30 * finger), @"y": @20},
+          @{@"type": @"pointerDown"}, @{@"type": @"pause", @"duration": @70}, @{@"type": @"pointerUp"},
+        ]];
+      }
+      [sources addObject:FBTouchSequence(@(finger).stringValue, items)];
+    }
+    NSError *error = nil;
+    FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:sources
+                                                                      forApplication:(XCUIApplication *)self.application
+                                                                        elementCache:nil error:&error];
+    XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
+    XCTAssertEqual([synth canJoinViewportBatches], gap.integerValue <= 250);
+    if (gap.integerValue > 250) {
+      continue;
+    }
+    FBPlanningStream *player = [FBPlanningStream new];
+    [synth continuousRecordForPlayer:player];
+    XCTAssertEqual(player.batches.count, 3u);
+    NSUInteger chord = 0;
+    for (NSArray<FBTouchStep *> *batch in player.batches) {
+      XCTAssertEqual(batch.count, chord == 20 ? 2u : 20u);
+      for (FBTouchStep *step in batch) {
+        double expected = (chord * (70 + gap.doubleValue) + (step.lift ? 70 : 0)) / 1000;
+        XCTAssertEqualWithAccuracy(step.offset, expected, 0.000001);
+        XCTAssertEqual(step.points.count, 3u);
+        chord += step.lift ? 1 : 0;
+      }
+    }
+    XCTAssertEqual(chord, 21u);
+  }
+}
+
+- (void)testJoinedViewportStreamDoesNotRetryAfterDispatchFailure
+{
+  if (@available(iOS 17.0, *)) {
+    FBTouchStreamProxyDouble *proxy = [self stubTouchStreamProxy];
+    proxy.failure = [NSError errorWithDomain:@"test" code:42 userInfo:nil];
+    [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:) onClass:FBXCTestDaemonsProxy.class
+                withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, BOOL wake, NSError **outError) {
+      XCTFail(@"A failed stream may have delivered touches already");
+      return NO;
+    }];
+    NSMutableArray *items = [NSMutableArray array];
+    for (NSUInteger i = 0; i < 11; i++) {
+      [items addObjectsFromArray:@[
+        @{@"type": @"pointerMove", @"origin": @"viewport", @"x": @10, @"y": @20},
+        @{@"type": @"pointerDown"}, @{@"type": @"pause", @"duration": @70}, @{@"type": @"pointerUp"},
+        @{@"type": @"pause", @"duration": @55},
+      ]];
+    }
+    NSError *error = nil;
+    NSArray *sources = @[FBTouchSequence(@"finger", items)];
+    FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:sources
+                                                                      forApplication:(XCUIApplication *)self.application
+                                                                        elementCache:nil error:&error];
+    XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
+    XCTAssertFalse([synth performRepeatedTapsWithError:&error]);
+    XCTAssertEqualObjects(error, proxy.failure);
+    XCTAssertEqual(proxy.calls, 1u);
   }
 }
 
