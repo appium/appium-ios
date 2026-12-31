@@ -22,9 +22,6 @@ NS_ASSUME_NONNULL_BEGIN
 /** Tick starts and the end of the last tick in ms. Absent for standalone keyboard planning. */
 @property (nonatomic, copy, nullable) NSArray<NSNumber *> *tickOffsets;
 
-/** Preserve tick indices while handling cancellations and resolving element references. */
-- (NSArray<NSDictionary<NSString *, id> *> *)preprocessedActionItemsWith:(NSArray<NSDictionary<NSString *, id> *> *)actionItems;
-
 /** Return the only active keyboard source with shared delays folded in, or nil for mixed input. */
 - (nullable NSDictionary<NSString *, id> *)singleKeyAction;
 
