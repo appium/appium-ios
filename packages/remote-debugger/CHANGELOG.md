@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.3.8](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.7...appium-remote-debugger@19.3.8) (2026-12-31)
+
+### Code Refactoring
+
+* **remote-debugger:** remove dead code from the atoms and target ES2022 ([#386](https://github.com/appium/appium-ios/issues/386)) ([a9205fc](https://github.com/appium/appium-ios/commit/a9205fc9b40cd23eb644eed4bf6db0a255cb73a2))
+
+
 ## [19.3.7](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.6...appium-remote-debugger@19.3.7) (2026-12-31)
 
 ### Bug Fixes
