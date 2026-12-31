@@ -60,9 +60,6 @@ typedef NS_ENUM(NSInteger, FBGestureEnqueueResult) {
 /** Cumulative counters plus the bounded recent `gestureId` results. */
 + (NSDictionary *)stats;
 
-/** Test-only: override the stuck threshold and result lifetime. */
-+ (void)setMaxSynthesisAgeForTesting:(NSTimeInterval)age;
-+ (void)setResultLifetimeForTesting:(NSTimeInterval)lifetime;
 
 @end
 

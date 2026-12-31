@@ -27,13 +27,17 @@
 
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
 
-static long long FBDisplayIDForCoordinate(XCUICoordinate *coordinate)
+@implementation XCUICoordinate (FBTouchAction)
+
+- (long long)fb_displayID
 {
-  XCUIElement *referencedElement = coordinate.referencedElement;
+  XCUIElement *referencedElement = self.referencedElement;
   return [referencedElement respondsToSelector:@selector(displayID)]
     ? referencedElement.displayID
     : 0;
 }
+
+@end
 
 @implementation XCUIApplication (FBTouchAction)
 
@@ -185,7 +189,7 @@ static XCSynthesizedEventRecord *FBMakeEventRecord(NSString *name, long long dis
 
   // Like XCTest, target the display of the element the start coordinate belongs to. displayID
   // only reads the element's last snapshot, which resolving screenPoint above has just refreshed.
-  long long displayID = FBDisplayIDForCoordinate(startCoordinate);
+  long long displayID = [startCoordinate fb_displayID];
   return [self.class fb_pressDragEventFromPoint:startPoint
                                     forDuration:pressDuration
                                         toPoint:endPoint

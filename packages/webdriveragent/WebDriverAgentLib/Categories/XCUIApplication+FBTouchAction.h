@@ -14,6 +14,13 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+#if !TARGET_OS_TV && !TARGET_OS_WATCH
+/** Resolves the display a coordinate belongs to, from the element it references. */
+@interface XCUICoordinate (FBTouchAction)
+- (long long)fb_displayID;
+@end
+#endif
+
 @interface XCUIApplication (FBTouchAction)
 
 /**

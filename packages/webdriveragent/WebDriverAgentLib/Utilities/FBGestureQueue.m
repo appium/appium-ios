@@ -37,85 +37,25 @@ static NSTimeInterval fbMaxGestureSynthesisAge = FBDefaultMaxGestureSynthesisAge
 static NSTimeInterval fbGestureActiveTimeout = FBDefaultMaxGestureSynthesisAge;
 static BOOL fbGestureStranded = NO;
 
+@interface FBGestureQueue ()
++ (dispatch_queue_t)makeQueue;
++ (dispatch_queue_t)getQueue;
++ (NSUInteger)getGeneration;
++ (BOOL)recoverIfStuck;
++ (void)recordGesture:(NSString *)gestureId
+                 name:(NSString *)name
+                state:(NSString *)state
+                error:(NSError *)error
+           generation:(NSUInteger)generation;
++ (void)setMaxSynthesisAgeForTesting:(NSTimeInterval)age;
++ (void)setResultLifetimeForTesting:(NSTimeInterval)lifetime;
+@end
+
 @implementation FBGestureQueue
-
-+ (dispatch_queue_t)makeQueue
-{
-  dispatch_queue_t queue = dispatch_queue_create("com.facebook.WebDriverAgent.fast-gesture",
-                                                DISPATCH_QUEUE_SERIAL);
-  dispatch_set_target_queue(queue,
-                            dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0));
-  return queue;
-}
-
-+ (dispatch_queue_t)getQueue
-{
-  @synchronized([FBGestureQueue class]) {
-    if (nil == fbGestureQueue) {
-      fbGestureQueue = [self makeQueue];
-    }
-    return fbGestureQueue;
-  }
-}
 
 + (NSTimeInterval)defaultWaitTimeout
 {
   return 5.0;
-}
-
-+ (void)setMaxSynthesisAgeForTesting:(NSTimeInterval)age
-{
-  @synchronized([FBGestureQueue class]) {
-    fbMaxGestureSynthesisAge = age;
-  }
-}
-
-+ (void)setResultLifetimeForTesting:(NSTimeInterval)lifetime
-{
-  @synchronized([FBGestureQueue class]) {
-    fbGestureResultLifetime = lifetime;
-  }
-}
-
-+ (NSUInteger)getGeneration
-{
-  @synchronized([FBGestureQueue class]) {
-    return fbGestureGeneration;
-  }
-}
-
-+ (BOOL)recoverIfStuck
-{
-  @synchronized([FBGestureQueue class]) {
-    if (nil == fbGestureActiveStart
-        || [[NSDate date] timeIntervalSinceDate:fbGestureActiveStart] < fbGestureActiveTimeout) {
-      return NO;
-    }
-    [FBLogger logFmt:@"Fast gesture has been in flight for more than %.2f seconds; measuring it as stuck",
-     fbGestureActiveTimeout];
-    NSError *stuckError = [[[FBErrorBuilder builder]
-      withDescriptionFormat:@"Fast gesture synthesis timed out after %.2f seconds", fbGestureActiveTimeout]
-      build];
-    NSInteger dropped = atomic_exchange(&fbGesturesPending, 0);
-    for (NSString *gestureId in [fbGestureResults copy]) {
-      NSMutableDictionary *result = fbGestureResults[gestureId];
-      if ([result[@"state"] isEqualToString:@"pending"]) {
-        [self recordGesture:gestureId
-                       name:result[@"name"]
-                      state:@"failed"
-                      error:stuckError
-                 generation:fbGestureGeneration];
-      }
-    }
-    fbGestureGeneration += 1;
-    fbGestureStranded = YES;
-    fbGestureActiveStart = nil;
-    fbGestureActiveId = nil;
-    fbGestureActiveName = nil;
-    atomic_fetch_add_explicit(&fbGesturesFailed, (int32_t)dropped, memory_order_relaxed);
-    fbGestureQueue = [self makeQueue];
-    return YES;
-  }
 }
 
 + (FBGestureEnqueueResult)enqueueEvent:(XCSynthesizedEventRecord *)event
@@ -199,43 +139,6 @@ static BOOL fbGestureStranded = NO;
   return FBGestureEnqueueResultQueued;
 }
 
-+ (void)recordGesture:(NSString *)gestureId
-                 name:(NSString *)name
-                state:(NSString *)state
-                error:(NSError *)error
-           generation:(NSUInteger)generation
-{
-  if (gestureId.length == 0) {
-    return;
-  }
-  @synchronized([FBGestureQueue class]) {
-    if (generation != fbGestureGeneration) {
-      return;
-    }
-    if (nil == fbGestureResults) {
-      fbGestureResults = [NSMutableDictionary dictionary];
-      fbGestureResultOrder = [NSMutableArray array];
-    }
-    NSMutableDictionary *result = [NSMutableDictionary dictionaryWithDictionary:@{
-      @"name": name,
-      @"state": state,
-      @"updatedAt": @([[NSDate date] timeIntervalSince1970]),
-    }];
-    if (nil != error) {
-      result[@"error"] = error.localizedDescription ?: @"unknown error";
-    }
-    if (![fbGestureResultOrder containsObject:gestureId]) {
-      [fbGestureResultOrder addObject:gestureId];
-    }
-    fbGestureResults[gestureId] = result;
-    while (fbGestureResultOrder.count > FBMaxGestureResults) {
-      NSString *oldest = fbGestureResultOrder.firstObject;
-      [fbGestureResultOrder removeObjectAtIndex:0];
-      [fbGestureResults removeObjectForKey:oldest];
-    }
-  }
-}
-
 + (BOOL)waitUntilIdleWithTimeout:(NSTimeInterval)timeout
 {
   [self recoverIfStuck];
@@ -305,6 +208,117 @@ static BOOL fbGestureStranded = NO;
       : @0;
     stats[@"stranded"] = @(fbGestureStranded);
     return [stats copy];
+  }
+}
+
++ (dispatch_queue_t)makeQueue
+{
+  dispatch_queue_t queue = dispatch_queue_create("com.facebook.WebDriverAgent.fast-gesture",
+                                                DISPATCH_QUEUE_SERIAL);
+  dispatch_set_target_queue(queue,
+                            dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0));
+  return queue;
+}
+
++ (dispatch_queue_t)getQueue
+{
+  @synchronized([FBGestureQueue class]) {
+    if (nil == fbGestureQueue) {
+      fbGestureQueue = [self makeQueue];
+    }
+    return fbGestureQueue;
+  }
+}
+
++ (NSUInteger)getGeneration
+{
+  @synchronized([FBGestureQueue class]) {
+    return fbGestureGeneration;
+  }
+}
+
++ (BOOL)recoverIfStuck
+{
+  @synchronized([FBGestureQueue class]) {
+    if (nil == fbGestureActiveStart
+        || [[NSDate date] timeIntervalSinceDate:fbGestureActiveStart] < fbGestureActiveTimeout) {
+      return NO;
+    }
+    [FBLogger logFmt:@"Fast gesture has been in flight for more than %.2f seconds; measuring it as stuck",
+     fbGestureActiveTimeout];
+    NSError *stuckError = [[[FBErrorBuilder builder]
+      withDescriptionFormat:@"Fast gesture synthesis timed out after %.2f seconds", fbGestureActiveTimeout]
+      build];
+    NSInteger dropped = atomic_exchange(&fbGesturesPending, 0);
+    for (NSString *gestureId in [fbGestureResults copy]) {
+      NSMutableDictionary *result = fbGestureResults[gestureId];
+      if ([result[@"state"] isEqualToString:@"pending"]) {
+        [self recordGesture:gestureId
+                       name:result[@"name"]
+                      state:@"failed"
+                      error:stuckError
+                 generation:fbGestureGeneration];
+      }
+    }
+    fbGestureGeneration += 1;
+    fbGestureStranded = YES;
+    fbGestureActiveStart = nil;
+    fbGestureActiveId = nil;
+    fbGestureActiveName = nil;
+    atomic_fetch_add_explicit(&fbGesturesFailed, (int32_t)dropped, memory_order_relaxed);
+    fbGestureQueue = [self makeQueue];
+    return YES;
+  }
+}
+
++ (void)recordGesture:(NSString *)gestureId
+                 name:(NSString *)name
+                state:(NSString *)state
+                error:(NSError *)error
+           generation:(NSUInteger)generation
+{
+  if (gestureId.length == 0) {
+    return;
+  }
+  @synchronized([FBGestureQueue class]) {
+    if (generation != fbGestureGeneration) {
+      return;
+    }
+    if (nil == fbGestureResults) {
+      fbGestureResults = [NSMutableDictionary dictionary];
+      fbGestureResultOrder = [NSMutableArray array];
+    }
+    NSMutableDictionary *result = [NSMutableDictionary dictionaryWithDictionary:@{
+      @"name": name,
+      @"state": state,
+      @"updatedAt": @([[NSDate date] timeIntervalSince1970]),
+    }];
+    if (nil != error) {
+      result[@"error"] = error.localizedDescription ?: @"unknown error";
+    }
+    if (![fbGestureResultOrder containsObject:gestureId]) {
+      [fbGestureResultOrder addObject:gestureId];
+    }
+    fbGestureResults[gestureId] = result;
+    while (fbGestureResultOrder.count > FBMaxGestureResults) {
+      NSString *oldest = fbGestureResultOrder.firstObject;
+      [fbGestureResultOrder removeObjectAtIndex:0];
+      [fbGestureResults removeObjectForKey:oldest];
+    }
+  }
+}
+
++ (void)setMaxSynthesisAgeForTesting:(NSTimeInterval)age
+{
+  @synchronized([FBGestureQueue class]) {
+    fbMaxGestureSynthesisAge = age;
+  }
+}
+
++ (void)setResultLifetimeForTesting:(NSTimeInterval)lifetime
+{
+  @synchronized([FBGestureQueue class]) {
+    fbGestureResultLifetime = lifetime;
   }
 }
 

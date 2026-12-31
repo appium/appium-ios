@@ -60,14 +60,6 @@ static XCUIApplication *FBApplicationForElement(XCUIElement *element)
     : element.application;
 }
 
-static long long FBDisplayIDForCoordinate(XCUICoordinate *coordinate)
-{
-  XCUIElement *referencedElement = coordinate.referencedElement;
-  return [referencedElement respondsToSelector:@selector(displayID)]
-    ? referencedElement.displayID
-    : 0;
-}
-
 @implementation FBElementCommands
 
 #pragma mark - <FBCommandHandler>
@@ -472,6 +464,11 @@ static long long FBDisplayIDForCoordinate(XCUICoordinate *coordinate)
     return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:fastError.localizedDescription
                                                                        traceback:nil]);
   }
+  NSTimeInterval duration = [request.arguments[@"duration"] doubleValue];
+  if (fast && (!isfinite(duration) || duration < 0 || duration > 10.0)) {
+    return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:@"fast drag duration must be between 0 and 10 seconds"
+                                                                       traceback:nil]);
+  }
   XCUIElement *target = [self targetFromRequest:request];
   NSError *error;
   CGVector startOffset = CGVectorMake([request.arguments[@"fromX"] doubleValue],
@@ -485,14 +482,7 @@ static long long FBDisplayIDForCoordinate(XCUICoordinate *coordinate)
   }
   XCUICoordinate *startCoordinate = coordinates[0];
   XCUICoordinate *endCoordinate = coordinates[1];
-  NSTimeInterval duration = [request.arguments[@"duration"] doubleValue];
-#if TARGET_OS_WATCH
-  XCUIApplication *application = [target isKindOfClass:XCUIApplication.class]
-    ? (XCUIApplication *)target
-    : target.application;
-#else
   XCUIApplication *application = FBApplicationForElement(target);
-#endif
   if (nil == application) {
     return FBResponseWithStatus([FBCommandStatus invalidElementStateErrorWithMessage:@"Cannot determine the application of the drag target"
                                                                            traceback:nil]);
@@ -582,6 +572,12 @@ static long long FBDisplayIDForCoordinate(XCUICoordinate *coordinate)
     return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:error.localizedDescription
                                                                        traceback:nil]);
   }
+#if !TARGET_OS_TV && !TARGET_OS_WATCH
+  if (fast && nil != FBConfiguration.sharedInstance.currentDisplayId) {
+    return FBResponseWithStatus([FBCommandStatus unsupportedOperationErrorWithMessage:@"fast taps are not supported while a display is selected; omit fast to use the Duo hosted-display path"
+                                                                           traceback:nil]);
+  }
+#endif
 #if !TARGET_OS_WATCH
   if (!fast) {
     switch ([FBDuoElementTap tapHostedElement:element offset:offset error:&error]) {
@@ -650,7 +646,7 @@ static long long FBDisplayIDForCoordinate(XCUICoordinate *coordinate)
     [[[FBErrorBuilder builder] withDescription:@"Cannot determine the application of the tap target"] buildError:error];
     return nil;
   }
-  long long displayID = FBDisplayIDForCoordinate(coordinate);
+  long long displayID = [coordinate fb_displayID];
   return [XCUIApplication fb_tapEventFromPoint:point
                                      displayID:displayID
                           interfaceOrientation:application.interfaceOrientation];

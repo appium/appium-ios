@@ -9,6 +9,7 @@
 #import <XCTest/XCTest.h>
 #import <objc/runtime.h>
 
+#import "FBConfiguration.h"
 #import "FBElementCommands.h"
 #import "FBGestureQueue.h"
 #import "FBRouteRequest-Private.h"
@@ -27,6 +28,12 @@
 + (id<FBResponsePayload>)tapElement:(XCUIElement *)element
                             offset:(nullable NSValue *)offset
                            request:(nullable FBRouteRequest *)request;
++ (id<FBResponsePayload>)handleDrag:(FBRouteRequest *)request;
+@end
+
+@interface FBGestureQueue (FastTapTestable)
++ (void)setMaxSynthesisAgeForTesting:(NSTimeInterval)age;
++ (void)setResultLifetimeForTesting:(NSTimeInterval)lifetime;
 @end
 
 @interface FBGestureQueueTests : XCTestCase
@@ -202,6 +209,37 @@
   NSError *error = nil;
   XCTAssertFalse([FBElementCommands getGestureIdByRequest:request gestureId:&gestureId error:&error]);
   XCTAssertEqualObjects(error.localizedDescription, @"gestureId must be at most 128 characters");
+}
+
+- (void)testRejectsFastDragDurationAboveTheCap
+{
+  FBRouteRequest *request = [FBRouteRequest routeRequestWithURL:[NSURL URLWithString:@"http://localhost:8100/wda/dragfromtoforduration"]
+                                                       parameters:@{}
+                                                        arguments:@{@"fast": @YES, @"duration": @11}];
+  id<FBResponsePayload> payload = [FBElementCommands handleDrag:request];
+  RouteResponse *response = [RouteResponse new];
+  [payload dispatchWithResponse:response];
+  XCTAssertEqual(response.statusCode, 400);
+}
+
+- (void)testRejectsFastTapWhenADisplayIsSelected
+{
+  FBConfiguration.sharedInstance.currentDisplayId = @2;
+  @try {
+    XCUIElementDouble *element = [XCUIElementDouble new];
+    element.elementType = XCUIElementTypeButton;
+    FBRouteRequest *request = [FBRouteRequest routeRequestWithURL:[NSURL URLWithString:@"http://localhost:8100/wda/tap"]
+                                                         parameters:@{}
+                                                          arguments:@{@"fast": @YES}];
+    id<FBResponsePayload> payload = [FBElementCommands tapElement:(XCUIElement *)element
+                                                           offset:nil
+                                                          request:request];
+    RouteResponse *response = [RouteResponse new];
+    [payload dispatchWithResponse:response];
+    XCTAssertEqual(response.statusCode, 500);
+  } @finally {
+    FBConfiguration.sharedInstance.currentDisplayId = nil;
+  }
 }
 
 - (void)testRejectsFastElementTaps
