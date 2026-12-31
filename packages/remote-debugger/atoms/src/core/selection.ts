@@ -130,12 +130,7 @@ function hasSelectionSupport(el: Element): boolean {
 }
 
 function hasNativeSelectionSupport(el: Element): boolean {
-  try {
-    return typeof (el as TextField).selectionStart === 'number';
-  } catch {
-    // Firefox throws when accessing selectionStart on a `display: none` element.
-    return false;
-  }
+  return typeof (el as TextField).selectionStart === 'number';
 }
 
 /**

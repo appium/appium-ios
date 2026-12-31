@@ -32,7 +32,19 @@ Full details are documented in **[docs/update-atoms.md](./docs/update-atoms.md)*
 
 ## Test
 
+The unit tests run the atoms in [Playwright](https://playwright.dev/)'s headless WebKit, which needs to be
+installed once (add `-- --with-deps` on Linux to install its system libraries). It is not iOS WebKit, so
+behaviour specific to iOS is only covered by the e2e tests.
+
 ```
+npm run install:webkit
 npm test
 npm run test:e2e
+```
+
+CI runs the unit tests in Linux, whose WebKit can differ from the macOS one. To run them that way locally, with
+Docker (or [Colima](https://github.com/abiosoft/colima)) running:
+
+```
+docker/run-tests.sh
 ```

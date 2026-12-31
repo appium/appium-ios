@@ -1,47 +1,19 @@
 import * as action from '../core/action.js';
 import {ArrayMap} from '../core/array-map.js';
-import {
-  getClientRegion,
-  getDocumentScroll,
-  getVisibleText,
-  isSelectable,
-  isSelected as domIsSelected,
-  isShown,
-} from '../core/dom.js';
-import {Keys as BotKeys, type Key as BotKey, type Keyboard} from '../core/keyboard.js';
-import {Coordinate, Rect} from '../core/types.js';
+import {getClientRect} from '../core/dom.js';
+import {Keys as BotKeys, type Key as BotKey} from '../core/keyboard.js';
+import {Coordinate} from '../core/types.js';
 import {Key} from './key.js';
-
-/** Whether the element is checked or selected. */
-export function isSelected(element: Element): boolean {
-  if (!isSelectable(element)) {
-    return false;
-  }
-  return domIsSelected(element);
-}
-
-/** Gets the location of the element in page space, if it's displayed. */
-export function getLocation(element: Element): Rect | null {
-  if (!isShown(element)) {
-    return null;
-  }
-  return getBounds(element);
-}
 
 /**
  * Scrolls the element into the client's view and returns its position relative to the client
- * viewport. If the element or region is too large to fit in the view, it is aligned to the
- * top-left of the container. The element must be attached to the current document.
+ * viewport. If the element is too large to fit in the view, it is aligned to the top-left of the
+ * container. The element must be attached to the current document.
  */
-export function getLocationInView(elem: Element, elemRegion?: Rect): Coordinate {
-  action.scrollIntoView(elem, elemRegion);
-  const region = getClientRegion(elem, elemRegion);
-  return new Coordinate(region.left, region.top);
-}
-
-/** Gets the visible text of an element, or an empty string. */
-export function getText(element: Element): string {
-  return getVisibleText(element);
+export function getLocationInView(elem: Element): Coordinate {
+  action.scrollIntoView(elem);
+  const rect = getClientRect(elem);
+  return new Coordinate(rect.left, rect.top);
 }
 
 /** Maps JSON wire protocol key values to their `Key` counterpart. `null` means release/terminate. */
@@ -101,30 +73,15 @@ const JSON_TO_KEY_MAP = new ArrayMap<string, BotKey | null>([
   [Key.META, BotKeys.META],
 ]);
 
-interface SequenceRecord {
-  persist: boolean;
-  keys: Array<string | BotKey>;
-}
-
 /**
  * Types keys on the given `element` with a virtual keyboard. Converts special characters from the
  * WebDriver JSON wire protocol to the appropriate `Key` value.
  * @see https://github.com/SeleniumHQ/selenium/wiki/JsonWireProtocol
  */
-export function type(
-  element: Element,
-  keys: string[] | string | number,
-  keyboard?: Keyboard,
-  persistModifiers?: boolean,
-): void {
-  const persistModifierKeys = !!persistModifiers;
-  function createSequenceRecord(): SequenceRecord {
-    return {persist: persistModifierKeys, keys: []};
-  }
-
-  const convertedSequences: SequenceRecord[] = [];
-  let current = createSequenceRecord();
-  convertedSequences.push(current);
+export function type(element: Element, keys: string[] | string | number): void {
+  // Modifier keys are released at the end of each sequence; a "null" key starts a new one.
+  let current: Array<string | BotKey> = [];
+  const sequences = [current];
 
   // `keys` is normally a string or string[] built from the WebDriver wire protocol, but callers
   // (e.g. xcuitest-driver's setValue/sendKeys, which accept a raw number) can also pass a bare
@@ -138,19 +95,11 @@ export function type(
       if (isWebDriverKey(key)) {
         const webdriverKey = JSON_TO_KEY_MAP.get(key);
         if (webdriverKey === null) {
-          // bot.action.type doesn't support a "null" key, so terminate the entire sequence to
-          // release modifier keys. If modifier state is currently allowed to persist across key
-          // sequences, inject a dummy sequence that doesn't persist state, so every modifier key
-          // gets released.
-          current = createSequenceRecord();
-          convertedSequences.push(current);
-          if (persistModifierKeys) {
-            current.persist = false;
-            current = createSequenceRecord();
-            convertedSequences.push(current);
-          }
+          // bot.action.type doesn't support a "null" key
+          current = [];
+          sequences.push(current);
         } else if (webdriverKey !== undefined) {
-          current.keys.push(webdriverKey);
+          current.push(webdriverKey);
         } else {
           throw new Error(`Unsupported WebDriver key: \\u${key.charCodeAt(0).toString(16)}`);
         }
@@ -158,41 +107,25 @@ export function type(
         // Handle common aliases.
         switch (key) {
           case '\n':
-            current.keys.push(BotKeys.ENTER);
+            current.push(BotKeys.ENTER);
             break;
           case '\t':
-            current.keys.push(BotKeys.TAB);
+            current.push(BotKeys.TAB);
             break;
           case '\b':
-            current.keys.push(BotKeys.BACKSPACE);
+            current.push(BotKeys.BACKSPACE);
             break;
           default:
-            current.keys.push(key);
+            current.push(key);
             break;
         }
       }
     }
   }
 
-  for (const sequence of convertedSequences) {
-    action.type(element, sequence.keys, keyboard, sequence.persist);
+  for (const sequence of sequences) {
+    action.type(element, sequence);
   }
-}
-
-function getPageOffset(el: Element): Coordinate {
-  const doc = el.ownerDocument;
-  if (el === doc.documentElement) {
-    return new Coordinate(0, 0);
-  }
-  const box = el.getBoundingClientRect();
-  const scrollCoord = getDocumentScroll(doc);
-  return new Coordinate(box.left + scrollCoord.x, box.top + scrollCoord.y);
-}
-
-function getBounds(element: Element): Rect {
-  const o = getPageOffset(element);
-  const s = action.getSize(element);
-  return new Rect(o.x, o.y, s.width, s.height);
 }
 
 function isWebDriverKey(c: string): boolean {

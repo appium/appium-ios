@@ -29,6 +29,11 @@ const BPLIST_TRAILER_LENGTH = 32;
 const OFFSET_TABLE_BOUNDARY_LENGTHS = Array.from({length: 101}, (_, index) => 200 + index);
 
 /**
+ * Object counts around the point where the object count stops fitting into a single byte.
+ */
+const OBJECT_COUNT_BOUNDARIES = [255, 256, 257];
+
+/**
  * Reads the trailer fields CoreFoundation validates before parsing a binary plist.
  */
 function readBinaryPlistTrailer(binaryPlist: Buffer): {
@@ -164,6 +169,18 @@ describe('Plist Module', function () {
         assert.deepStrictEqual(parseBinaryPlist(binaryPlist), obj, `round-trip failed (string length ${length})`);
       }
     });
+
+    for (const objectCount of OBJECT_COUNT_BOUNDARIES) {
+      it(`should size object references to fit a count of ${objectCount} objects`, function () {
+        const obj = Array.from({length: objectCount - 1}, (_, index) => `item${index}`);
+        const binaryPlist = createBinaryPlist(obj);
+        const {objectRefSize, numObjects} = readBinaryPlistTrailer(binaryPlist);
+
+        assert.strictEqual(numObjects, objectCount);
+        assert.strictEqual(objectRefSize, objectCount < 256 ? 1 : 2);
+        assert.deepStrictEqual(parseBinaryPlist(binaryPlist), obj);
+      });
+    }
   });
 
   describe('Binary Plist Integer Signedness', function () {

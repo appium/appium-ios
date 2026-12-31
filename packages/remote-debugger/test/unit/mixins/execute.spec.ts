@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import {afterEach, beforeEach, describe, it} from 'node:test';
 
 import {errors} from '@appium/base-driver';
-import {JSDOM} from 'jsdom';
 import sinon from 'sinon';
 
 import {getScriptForAtom} from '../../../lib/atoms.js';
@@ -11,6 +10,7 @@ import {executeAtom, executeAtomAsync, callFunction, execute} from '../../../lib
 import {garbageCollect} from '../../../lib/mixins/misc.js';
 import {RemoteDebugger} from '../../../lib/remote-debugger.js';
 import {RemoteMessages} from '../../../lib/rpc/remote-messages.js';
+import {openPage} from '../helpers/webkit.js';
 
 describe('execute', function () {
   describe('executeAtom', function () {
@@ -245,28 +245,40 @@ describe('execute', function () {
     });
   });
   describe('.executeAtomAsync', function () {
-    /** A debugger that evaluates the commands in a real window. */
-    function makePageContext() {
-      const {window} = new JSDOM('<iframe></iframe>', {runScripts: 'outside-only'});
-      const objects = new Map<string, any>();
+    /** A debugger that evaluates the commands in a real page. */
+    async function makePageContext() {
+      const page = await openPage('<iframe></iframe>');
+      // the "remote objects", kept out of the page's globals
+      const store = await page.evaluateHandle(() => new Map<string, any>());
+      const objects = new Set<string>();
+      let objectCount = 0;
       const sent: any[] = [];
-      const send = async (method: string, opts: any) => {
+      const send = async (method: string, opts: any): Promise<any> => {
         sent.push({method, ...opts});
         if (method === 'Runtime.evaluate') {
-          const value = window.eval(opts.expression);
           if (opts.returnByValue) {
             // like the rpc client, never `undefined`
-            return value ?? {};
+            return (await page.evaluate(opts.expression)) ?? {};
           }
-          const objectId = `object-${objects.size}`;
-          objects.set(objectId, value);
+          const objectId = `object-${objectCount++}`;
+          await store.evaluate(
+            (map, [id, expression]) => {
+              map.set(id, window.eval(expression));
+            },
+            [objectId, opts.expression] as const,
+          );
+          objects.add(objectId);
           return {result: {objectId}};
         }
         if (method === 'Runtime.awaitPromise') {
-          return await objects.get(opts.promiseObjectId);
+          return await store.evaluate((map, id) => map.get(id), opts.promiseObjectId);
         }
+        await store.evaluate((map, id) => {
+          map.delete(id);
+        }, opts.objectId);
         objects.delete(opts.objectId);
       };
+      const getGlobals = async () => await page.evaluate(() => Object.keys(window));
       const rpcClient = {send, waitForPage: async () => {}};
       const ctx: any = {
         _appIdKey: 'appId',
@@ -274,29 +286,29 @@ describe('execute', function () {
         log: {debug: () => {}},
         requireRpcClient: () => rpcClient,
       };
-      return {ctx, window, objects, sent, rpcClient};
+      return {ctx, page, getGlobals, objects, sent, rpcClient};
     }
     const asyncScript = ['arguments[arguments.length - 1](7);', [], 1000];
 
     for (const inFrame of [false, true]) {
       it(`leaves nothing on the page or in the inspector${inFrame ? ' with a frame' : ''}`, async function () {
-        const {ctx, window, objects, sent} = makePageContext();
+        const {ctx, page, getGlobals, objects, sent} = await makePageContext();
         const frames: string[] = [];
         if (inFrame) {
           const script = 'return document.querySelector("iframe").contentWindow;';
-          const res: any = window.eval(await getScriptForAtom('execute_script', [script, []]));
+          const res = await page.evaluate<any>(await getScriptForAtom('execute_script', [script, []]));
           frames.push(res.value.WINDOW);
         }
-        const globals = Object.keys(window);
+        const globals = await getGlobals();
         assert.strictEqual(await executeAtomAsync.call(ctx, 'execute_async_script', asyncScript, frames), 7);
-        assert.deepStrictEqual(Object.keys(window), globals);
+        assert.deepStrictEqual(await getGlobals(), globals);
         assert.strictEqual(objects.size, 0);
         assert.ok(sent.every(({saveResult}) => !saveResult));
       });
     }
 
     it('bounds the wait for the cleanup commands only', async function () {
-      const {ctx, rpcClient} = makePageContext();
+      const {ctx, rpcClient} = await makePageContext();
       const sendSpy = sinon.spy(rpcClient, 'send');
       await executeAtomAsync.call(ctx, 'execute_async_script', asyncScript);
       const bounded = sendSpy.getCalls().filter(({args}) => (args as any[])[3] instanceof AbortSignal);
@@ -308,9 +320,9 @@ describe('execute', function () {
     });
 
     it('sends every command to the page selected at the start', async function () {
-      const {ctx, window, rpcClient, sent} = makePageContext();
+      const {ctx, getGlobals, rpcClient, sent} = await makePageContext();
       Object.assign(ctx, {_garbageCollectOnExecute: true, garbageCollect});
-      const globals = Object.keys(window);
+      const globals = await getGlobals();
       const {send} = rpcClient;
       rpcClient.send = async (method, opts) => {
         const res = await send(method, opts);
@@ -324,12 +336,12 @@ describe('execute', function () {
       );
       assert.strictEqual(sent.length, 6);
       assert.ok(sent.some(({method}) => method === 'Heap.gc'));
-      assert.deepStrictEqual(Object.keys(window), globals);
+      assert.deepStrictEqual(await getGlobals(), globals);
     });
 
     it('cleans up if the atom cannot be executed', async function () {
-      const {ctx, window, objects, rpcClient} = makePageContext();
-      const globals = Object.keys(window);
+      const {ctx, getGlobals, objects, rpcClient} = await makePageContext();
+      const globals = await getGlobals();
       const {send} = rpcClient;
       // the atom is the second command
       let count = 0;
@@ -340,7 +352,7 @@ describe('execute', function () {
         return await send(method, opts);
       };
       await assert.rejects(executeAtomAsync.call(ctx, 'execute_async_script', asyncScript), /boom/);
-      assert.deepStrictEqual(Object.keys(window), globals);
+      assert.deepStrictEqual(await getGlobals(), globals);
       assert.strictEqual(objects.size, 0);
     });
 
