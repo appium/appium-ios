@@ -155,7 +155,47 @@
   [self checkOrphanedSessionWithTimeout:YES];
 }
 
+- (void)testSessionSurvivingFirstCheckIsInvalidatedOnALaterCheck
+{
+  NSXPCListener *listener = [NSXPCListener anonymousListener];
+  listener.delegate = self;
+  [listener resume];
+
+  id session = [self automationSessionWithListener:listener pid:getpid()];
+  NSXPCConnection *connection = [session valueForKey:@"connection"];
+  [self resetPidOfProcess:[self applicationProcessWithPid:getpid()] withState:XCUIApplicationStateRunningForeground];
+
+  // The sweep holds a strong snapshot of all sessions. Wait for the marker to be
+  // released so the sweep has finished regardless of the order it visited them in.
+  __weak id marker = nil;
+  @autoreleasepool {
+    marker = [self automationSessionWithListener:listener pid:INT_MAX];
+    XCTAssertNotNil(marker);
+  }
+  NSPredicate *released = [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
+    return nil == marker;
+  }];
+  [self waitForExpectations:@[[[XCTNSPredicateExpectation alloc] initWithPredicate:released object:nil]] timeout:12];
+  XCTAssertEqual(connection.exportedObject, session);
+
+  // Simulate exit by changing only the pid returned by the session. No new registration
+  // or process reset can schedule the next sweep.
+  [session setValue:@(INT_MAX) forKey:@"connectionPid"];
+  [self waitForConnectionToClear:connection];
+  [connection invalidate];
+  [listener invalidate];
+}
+
 #pragma mark - Helpers
+
+- (void)waitForConnectionToClear:(NSXPCConnection *)connection
+{
+  XCTAssertNotNil(connection);
+  NSPredicate *cleared = [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
+    return nil == connection.exportedObject;
+  }];
+  [self waitForExpectations:@[[[XCTNSPredicateExpectation alloc] initWithPredicate:cleared object:nil]] timeout:12];
+}
 
 - (void)checkOrphanedSessionWithTimeout:(BOOL)timedOut
 {
@@ -167,17 +207,13 @@
   // instead of installing an invalidation handler after the fact.
   id orphan = [self automationSessionWithListener:listener pid:INT_MAX];
   NSXPCConnection *connection = [orphan valueForKey:@"connection"];
-  XCTAssertNotNil(connection);
-  NSPredicate *cleared = [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
-    return nil == connection.exportedObject;
-  }];
   if (timedOut) {
     [self resetPidOfProcess:[self applicationProcessWithPid:INT_MAX] withState:XCUIApplicationStateRunningForeground];
   }
   id live = [self automationSessionWithListener:listener pid:getpid()];
   NSXPCConnection *liveConnection = [live valueForKey:@"connection"];
   [self resetPidOfProcess:[self applicationProcessWithPid:getpid()] withState:XCUIApplicationStateRunningForeground];
-  [self waitForExpectations:@[[[XCTNSPredicateExpectation alloc] initWithPredicate:cleared object:nil]] timeout:12];
+  [self waitForConnectionToClear:connection];
   XCTAssertNotNil(live);
   XCTAssertEqual(liveConnection.exportedObject, live);
   [connection invalidate];
