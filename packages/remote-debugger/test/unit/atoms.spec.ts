@@ -580,6 +580,17 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
         assert.strictEqual(String(window.getSelection()), 'ab');
       });
 
+      for (const [label, key] of [
+        ['Backspace', backspace],
+        ['Delete', del],
+      ]) {
+        it(`keeps the direction of a selection when ${label} is cancelled`, async function () {
+          const shiftLeft = `${shift}${left}${shift}`;
+          await typeAndRecord(`${shiftLeft}${key}${shiftLeft}`, (e) => e.preventDefault());
+          assert.strictEqual(String(window.getSelection()), 'ab');
+        });
+      }
+
       for (const [label, keys, expected] of [
         ['Backspace', `${backspace}x`, 'abx'],
         ['Delete', `${home}${del}x`, 'xab'],

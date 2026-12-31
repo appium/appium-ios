@@ -502,9 +502,12 @@ export class Keyboard extends Device {
     const inputType = key === Keys.BACKSPACE ? 'deleteContentBackward' : 'deleteContentForward';
     const applied = selection.setText(this.getElement(), '', inputType);
 
-    // drop the widened range of a cancelled deletion, unless the page moved the selection itself
-    if (!applied && start === end && String(selection.getEndPoints(this.getElement())) === String(endpoints)) {
-      selection.setCursorPosition(this.getElement(), start);
+    // a cancelled deletion where the page didn't move the selection itself
+    if (!applied && String(selection.getEndPoints(this.getElement())) === String(endpoints)) {
+      if (start !== end) {
+        return; // keeps `currentPos`, and so the direction of the selection
+      }
+      selection.setCursorPosition(this.getElement(), start); // drops the widened range
     }
 
     if (textChanged && applied) {
