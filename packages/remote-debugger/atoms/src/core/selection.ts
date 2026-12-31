@@ -141,7 +141,7 @@ function hasNativeSelectionSupport(el: Element): boolean {
 /**
  * Replaces the current selection inside a content-editable element with `text`. Mutates the DOM
  * manually rather than via `execCommand('insertText', ...)`, whose own native `input` event would
- * double up with `Keyboard.updateOnCharacter()`'s unconditional `fireHtmlEvent(EventType.INPUT)`.
+ * double up with the `input` event which `Keyboard.updateOnCharacter()` fires.
  */
 function setContentEditableText(element: Element, text: string, deleteType: string): boolean {
   const doc = element.ownerDocument;

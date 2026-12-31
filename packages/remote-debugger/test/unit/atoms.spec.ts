@@ -496,6 +496,19 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
       ]);
     });
 
+    it('type sets the location of left modifiers and numpad keys', async function () {
+      const locations: unknown[] = [];
+      window.document.addEventListener('keydown', (e: any) => locations.push([e.code, e.location]));
+      const el = await runInjectAtom(window, 'find_element_fragment', ['id', 'textinput']);
+      const keys = [0xe008, 0xe01a, 0xe012].map((c) => String.fromCharCode(c)).join('');
+      await runInjectAtom(window, 'type', [el, keys]);
+      assert.deepStrictEqual(locations, [
+        ['ShiftLeft', 1],
+        ['Numpad0', 3],
+        ['ArrowLeft', 0],
+      ]);
+    });
+
     it('type fires a plain input event on a date input, which leaves a shadow root', async function () {
       const host = window.document.getElementById('somediv')!;
       host.attachShadow({mode: 'open'}).innerHTML = '<input id="date" type="date">';
@@ -547,6 +560,39 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
         ]);
         assert.strictEqual(window.document.getElementById('somediv')!.textContent, 'ab');
       });
+
+      const [backspace, shift, left] = [0xe003, 0xe008, 0xe012].map((c) => String.fromCharCode(c));
+
+      it('keeps the caret position when the page applies a cancelled edit itself', async function () {
+        const div = window.document.getElementById('somediv')!;
+        await typeAndRecord(`c${shift}${left}`, (e: any) => {
+          e.preventDefault();
+          div.textContent += e.data;
+          window.getSelection()!.collapse(div.firstChild, div.textContent!.length);
+        });
+        assert.strictEqual(String(window.getSelection()), 'c');
+      });
+
+      it('keeps the direction of a selection when an insertion is cancelled', async function () {
+        const right = String.fromCharCode(0xe014);
+        // releasing all modifiers is the second SHIFT
+        await typeAndRecord(`${home}${shift}${right}x${right}${shift}`, (e) => e.preventDefault());
+        assert.strictEqual(String(window.getSelection()), 'ab');
+      });
+
+      for (const [label, keys, expected] of [
+        ['Backspace', `${backspace}x`, 'abx'],
+        ['Delete', `${home}${del}x`, 'xab'],
+      ]) {
+        it(`leaves no range selected after a cancelled ${label}`, async function () {
+          await typeAndRecord(keys, (e: any) => {
+            if (e.inputType?.startsWith('delete')) {
+              e.preventDefault();
+            }
+          });
+          assert.strictEqual(window.document.getElementById('somediv')!.textContent, expected);
+        });
+      }
 
       it('works on a page which replaces InputEvent', async function () {
         const script = window.document.createElement('script');

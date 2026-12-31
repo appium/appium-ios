@@ -104,6 +104,23 @@ describe('Safari remote debugger atoms', function () {
     },
   );
 
+  it(
+    'should not replace text after a page cancels a deletion',
+    {timeout: SELECT_TEST_PAGE_TIMEOUT_MS},
+    async function () {
+      await fixture.selectTestPage();
+      const rd = fixture.rd();
+      const run = async (script: string) => await rd.executeAtom('execute_script', [script, []]);
+      await run(`document.body.insertAdjacentHTML('beforeend', '<div id="editor" contenteditable>ab</div>');
+      document.getElementById('editor').addEventListener('beforeinput', (e) => {
+        if (e.inputType.startsWith('delete')) e.preventDefault();
+      });`);
+      const editor = await rd.executeAtom('find_element_fragment', ['id', 'editor']);
+      await rd.executeAtom('type', [editor, [`${String.fromCharCode(0xe003)}x`]]);
+      assert.strictEqual(await run('return document.getElementById("editor").textContent;'), 'abx');
+    },
+  );
+
   it('should keep element ids through garbage collection', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
     await fixture.selectTestPage();
     const rd = fixture.rd();
