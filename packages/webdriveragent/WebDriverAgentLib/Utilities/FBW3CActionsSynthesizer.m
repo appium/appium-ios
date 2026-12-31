@@ -1172,7 +1172,8 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
       if (totalPausesMs > MAX_ACTIONS_PAUSES_MS) {
         NSString *description = [NSString stringWithFormat:@"The total duration of pauses in '%@' must not exceed %@ seconds",
                                  actionId, @(MAX_ACTIONS_PAUSES_MS / 1000)];
-        return [[FBErrorBuilder.builder withDescription:description] buildError:error];
+        FBInvalidActionArgument(description, error);
+        return NO;
       }
     } else if ([item isKindOfClass:FBKeyDownItem.class]) {
       FBKeyDownItem *downItem = (FBKeyDownItem *)item;
