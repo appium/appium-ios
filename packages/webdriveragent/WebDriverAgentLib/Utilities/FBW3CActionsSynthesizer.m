@@ -90,10 +90,34 @@ static NSString *const FB_ACTION_ITEM_TYPE_POINTER_CANCEL = @"pointerCancel";
 @implementation FBW3CTap
 @end
 
+// XCTest can snapshot the window on every screenPoint read. Resolve each
+// absolute point once per source during validation. Playback resolves it
+// independently, including after an orientation change.
+static void FBResolveValidationPoints(NSArray<FBW3CGestureItem *> *items,
+                                      NSArray<FBW3CTap *> *taps, NSUInteger first)
+{
+  NSMutableDictionary<NSValue *, NSValue *> *points = [NSMutableDictionary dictionary];
+  for (NSUInteger i = first; i < taps.count; i++) {
+    FBW3CTap *press = taps[i];
+    NSDictionary *move = press.moves.lastObject.actionItem;
+    if (![move[FB_ACTION_ITEM_KEY_ORIGIN] isEqual:FB_ORIGIN_TYPE_VIEWPORT]) {
+      continue;
+    }
+    CGPoint point = CGPointMake([move[FB_ACTION_ITEM_KEY_X] doubleValue], [move[FB_ACTION_ITEM_KEY_Y] doubleValue]);
+    NSValue *key = [NSValue valueWithCGPoint:point];
+    FBPointerDownItem *down = (FBPointerDownItem *)items[press.down];
+    if (!points[key]) {
+      points[key] = [NSValue valueWithCGPoint:down.screenPoint];
+    }
+    down.validationPoint = points[key];
+  }
+}
+
 // Only split ordinary taps. Keep drags, force presses, implicit touches and
 // incomplete sequences on the original XCTest path.
 static BOOL FBCollectTaps(NSArray<FBW3CGestureItem *> *items, NSString *source, NSMutableArray<FBW3CTap *> *taps)
 {
+  NSUInteger first = taps.count;
   FBW3CTap *tap = nil;
   NSMutableArray *moves = [NSMutableArray array];
   for (NSUInteger i = 0; i < items.count; i++) {
@@ -121,7 +145,13 @@ static BOOL FBCollectTaps(NSArray<FBW3CGestureItem *> *items, NSString *source, 
       tap = nil;
     }
   }
-  return nil == tap && moves.count == 0;
+  if (tap || moves.count) {
+    return NO;
+  }
+  if (taps.count - first > 1) {
+    FBResolveValidationPoints(items, taps, first);
+  }
+  return YES;
 }
 
 static NSArray<NSArray<FBW3CTap *> *> *FBGroupTaps(NSArray<FBW3CTap *> *taps)

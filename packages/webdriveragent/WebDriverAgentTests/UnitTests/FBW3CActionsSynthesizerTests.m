@@ -1059,6 +1059,37 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   }
 }
 
+- (void)testViewportValidationResolvesEachPointOncePerCommand
+{
+  Method method = class_getInstanceMethod(FBW3CPointCoordinate.class, @selector(screenPoint));
+  IMP original = method_getImplementation(method);
+  __block NSUInteger reads = 0;
+  IMP replacement = imp_implementationWithBlock(^CGPoint(FBW3CPointCoordinate *coordinate) {
+    reads++;
+    return ((CGPoint (*)(id, SEL))original)(coordinate, @selector(screenPoint));
+  });
+  method_setImplementation(method, replacement);
+  [self addTeardownBlock:^{
+    method_setImplementation(method, original);
+    imp_removeBlock(replacement);
+  }];
+
+  NSMutableArray *items = [NSMutableArray array];
+  for (NSNumber *x in @[@10, @40, @10]) {
+    [items addObjectsFromArray:@[
+      @{@"type": @"pointerMove", @"origin": @"viewport", @"x": x, @"y": @20},
+      @{@"type": @"pointerDown"}, @{@"type": @"pause", @"duration": @70}, @{@"type": @"pointerUp"},
+      @{@"type": @"pause", @"duration": @55},
+    ]];
+  }
+  for (NSUInteger run = 1; run <= 2; run++) {
+    NSError *error = nil;
+    XCSynthesizedEventRecord *record = [self synthesizeActions:@[FBTouchSequence(@"finger", items)] error:&error];
+    XCTAssertEqual(record.eventPaths.count, 3u, @"%@", error);
+    XCTAssertEqual(reads, 2 * run);
+  }
+}
+
 - (void)testViewportBatchesShareOneClock
 {
   for (NSNumber *gap in @[@0, @55, @250, @251]) {
