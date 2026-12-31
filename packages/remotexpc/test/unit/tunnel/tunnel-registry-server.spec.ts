@@ -105,8 +105,8 @@ describe('TunnelRegistryServer', function () {
     const replacement = {...testRegistry.tunnels[udid], address: 'fd00::2'};
     const headers = {Connection: 'close'};
 
-    /** Start the reconnect only after the request has joined the real wait queue. */
-    async function pollDuringReconnect(t: TestContext, reconnect: () => void | Promise<void>) {
+    /** Send a long poll for the removed tunnel and return once it has joined the real wait queue. */
+    async function startPoll(t: TestContext, waitMs: number, init?: RequestInit) {
       server.removeTunnelEntry(udid);
       const waiting = Promise.withResolvers<void>();
       const waitForReady = readiness.waitForReady.bind(readiness);
@@ -116,8 +116,13 @@ describe('TunnelRegistryServer', function () {
         return result;
       });
 
-      const pending = fetch(`${url}?waitMs=2000`, {headers});
+      const pending = fetch(`${url}?waitMs=${waitMs}`, init);
       assert.strictEqual(await Promise.race([waiting.promise, pending]), undefined, 'GET returned before waiting');
+      return {pending};
+    }
+
+    async function pollDuringReconnect(t: TestContext, reconnect: () => void | Promise<void>) {
+      const {pending} = await startPoll(t, 2000, {headers});
       await reconnect();
       const response = await pending;
       assert.strictEqual(response.status, 200);
@@ -153,6 +158,15 @@ describe('TunnelRegistryServer', function () {
       const response = await fetch(`${url}?waitMs=10`, {headers});
       assert.strictEqual(response.status, 408);
       assert.deepStrictEqual(await response.json(), {status: 'NOT_READY'});
+    });
+
+    it('ends a waiting long poll with 408 when the server stops', {timeout: 3000}, async function (t) {
+      const {pending} = await startPoll(t, 10_000);
+      await server.stop();
+      const response = await pending;
+      assert.strictEqual(response.status, 408);
+      assert.deepStrictEqual(await response.json(), {status: 'NOT_READY'});
+      server = await startTunnelRegistryServer(structuredClone(testRegistry), testPort, {readiness});
     });
 
     it('does not report unexpected readiness errors as timeouts', async function (t) {

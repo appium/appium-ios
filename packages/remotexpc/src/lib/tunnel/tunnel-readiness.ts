@@ -2,10 +2,11 @@ import type {TunnelRegistryEntry} from '../types.js';
 
 interface Waiter {
   resolve: (entry: TunnelRegistryEntry) => void;
+  reject: (error: Error) => void;
   timer: NodeJS.Timeout;
 }
 
-/** A long poll reached its deadline before the device had a ready tunnel. */
+/** A long poll reached its deadline, or was cancelled, before the device had a ready tunnel. */
 export class TunnelReadinessTimeoutError extends Error {
   constructor() {
     super('NOT_READY');
@@ -29,7 +30,7 @@ export class TunnelReadinessCoordinator {
 
   /**
    * Wait for {@link resolveReady} to publish the entry for `udid`.
-   * Rejects with {@link TunnelReadinessTimeoutError} if `waitMs` elapses first.
+   * Rejects with {@link TunnelReadinessTimeoutError} if `waitMs` elapses or {@link cancelAll} is called first.
    */
   waitForReady(udid: string, waitMs: number): Promise<TunnelRegistryEntry> {
     return new Promise<TunnelRegistryEntry>((resolve, reject) => {
@@ -42,7 +43,7 @@ export class TunnelReadinessCoordinator {
         reject(new TunnelReadinessTimeoutError());
       }, waitMs);
 
-      const waiter: Waiter = {resolve, timer};
+      const waiter: Waiter = {resolve, reject, timer};
       waiters.add(waiter);
       this.waitersByUdid.set(udid, waiters);
     });
@@ -59,5 +60,16 @@ export class TunnelReadinessCoordinator {
       clearTimeout(waiter.timer);
       waiter.resolve(entry);
     }
+  }
+
+  /** End every wait now, for all devices, as if its deadline had passed. */
+  cancelAll(): void {
+    for (const waiters of this.waitersByUdid.values()) {
+      for (const waiter of waiters) {
+        clearTimeout(waiter.timer);
+        waiter.reject(new TunnelReadinessTimeoutError());
+      }
+    }
+    this.waitersByUdid.clear();
   }
 }

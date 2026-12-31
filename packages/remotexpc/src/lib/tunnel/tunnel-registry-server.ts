@@ -156,7 +156,7 @@ export class TunnelRegistryServer {
   }
 
   /**
-   * Stop the server
+   * Stop the server. Active long polls get 408 right away, so they do not delay the shutdown.
    */
   async stop(): Promise<void> {
     if (!this.server) {
@@ -173,6 +173,7 @@ export class TunnelRegistryServer {
             resolve();
           }
         });
+        this.readiness.cancelAll();
       });
       log.info('Tunnel Registry Server stopped');
     } catch (error) {
@@ -234,7 +235,8 @@ export class TunnelRegistryServer {
   }
 
   /**
-   * Handler for getting a tunnel by UDID (optional ?waitMs= long-poll).
+   * Handler for getting a tunnel by UDID (optional ?waitMs= long-poll). A 408 also closes the
+   * connection, because an idle one would keep {@link stop} waiting.
    */
   private async getTunnelByUdid(req: http.IncomingMessage, res: http.ServerResponse, udid: string): Promise<void> {
     try {
@@ -262,6 +264,7 @@ export class TunnelRegistryServer {
       sendJSON(res, 200, ready);
     } catch (error) {
       if (error instanceof TunnelReadinessTimeoutError) {
+        res.setHeader('Connection', 'close');
         sendJSON(res, 408, {status: 'NOT_READY'});
         return;
       }

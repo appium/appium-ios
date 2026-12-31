@@ -87,4 +87,19 @@ describe('TunnelReadinessCoordinator', function () {
     await assert.rejects(long, TunnelReadinessTimeoutError);
     assert.deepStrictEqual(coordinator, new TunnelReadinessCoordinator());
   });
+
+  it('cancels the waits of all devices and accepts new ones', async function () {
+    const coordinator = new TunnelReadinessCoordinator();
+    const entry = makeEntry('dev-1');
+    const cancelled = [entry.udid, entry.udid, 'dev-2'].map((udid) => coordinator.waitForReady(udid, 2000));
+
+    coordinator.cancelAll();
+    const next = coordinator.waitForReady(entry.udid, 2000);
+    coordinator.resolveReady(entry.udid, entry);
+
+    for (const wait of cancelled) {
+      await assert.rejects(wait, TunnelReadinessTimeoutError);
+    }
+    assert.strictEqual(await next, entry);
+  });
 });
