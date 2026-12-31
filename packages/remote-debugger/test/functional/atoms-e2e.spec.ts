@@ -52,7 +52,9 @@ describe('Safari remote debugger atoms', function () {
         const found = await rd.executeAtom('find_elements', [strategy, value, root]);
         assert.strictEqual(found.length, count, strategy);
       }
-      assert.strictEqual((await rd.executeAtom('find_elements', ['id', 'nul\0'])).length, 0);
+      for (const value of ['nul\0', 'nul\uD800']) {
+        assert.strictEqual((await rd.executeAtom('find_elements', ['id', value])).length, 0);
+      }
     },
   );
 

@@ -247,13 +247,17 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
       }
     });
 
-    it('id and name tell U+0000 from U+FFFD', async function () {
+    it('id and name tell U+0000 and lone surrogates from U+FFFD', async function () {
       const div = window.document.getElementById('somediv')!;
       const count = async (strategy: string, value: string) =>
         (await runInjectAtom(window, 'find_elements', [strategy, value])).length;
       for (const [actual, other] of [
         ['a\0', 'a\uFFFD'],
         ['a\uFFFD', 'a\0'],
+        ['a\uD800', 'a\uFFFD'],
+        ['a\uFFFD', 'a\uD800'],
+        ['a\uFFFD', 'a\uDFFF'],
+        ['a\u{1F600}', 'a\uD83D'],
       ]) {
         div.id = actual;
         div.setAttribute('name', actual);

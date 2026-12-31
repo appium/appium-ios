@@ -22,8 +22,8 @@ export function querySelectorAll(root: Document | Element, selector: string): No
 
 /** Elements whose attribute is exactly `value` (unlike `#id`, also in quirks mode). */
 export function findByAttribute(root: Document | Element, name: string, value: string): Element[] {
-  // CSS reads U+0000 as U+FFFD, so a selector cannot tell them apart
-  if (value.includes('\0')) {
+  // CSS reads U+0000 and lone surrogates as U+FFFD, so a selector cannot tell them apart
+  if (/\0|\p{Surrogate}/u.test(value)) {
     return [...querySelectorAll(root, '*')].filter((element) => getAttribute(element, name) === value);
   }
   return [...querySelectorAll(root, `[${name}="${escapeCss(value)}"]`)];
