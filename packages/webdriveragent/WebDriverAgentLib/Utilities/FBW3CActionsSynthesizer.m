@@ -879,6 +879,7 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
 
 - (nullable FBW3CKeyItemsChain *)keyItemsChainWithKeyAction:(NSDictionary<NSString *, id> *)actionDescription
                                                 forActionId:(NSString *)actionId
+                                                tickOffsets:(nullable NSArray<NSNumber *> *)tickOffsets
                                                       error:(NSError **)error
 {
   static NSDictionary<NSString *, Class> *keyItemsMapping;
@@ -907,29 +908,23 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
   }
 
   FBW3CKeyItemsChain *chain = [[FBW3CKeyItemsChain alloc] init];
-  NSArray<NSDictionary<NSString *, id> *> *processedItems = [self preprocessedActionItemsWith:actionItems];
-  for (NSDictionary<NSString *, id> *actionItem in processedItems) {
+  for (NSDictionary<NSString *, id> *actionItem in actionItems) {
     id actionItemType = [actionItem objectForKey:FB_KEY_TYPE];
     if (![actionItemType isKindOfClass:NSString.class]) {
       NSString *description = [NSString stringWithFormat:@"The %@ property is mandatory to set for '%@' action item", FB_KEY_TYPE, actionItem];
-      if (error) {
-        *error = [[FBErrorBuilder.builder withDescription:description] build];
-      }
+      FBInvalidActionArgument(description, error);
       return nil;
     }
 
     Class keyItemClass = [keyItemsMapping objectForKey:actionItemType];
     if (nil == keyItemClass) {
       NSString *description = [NSString stringWithFormat:@"'%@' action item type '%@' is not supported. Only the following action item types are supported: %@", actionId, actionItemType, supportedActionItemTypes];
-      if (error) {
-        *error = [[FBErrorBuilder.builder withDescription:description] build];
-      }
+      FBInvalidActionArgument(description, error);
       return nil;
     }
 
-    // The modifier planner runs independently for a single keyboard.
     NSUInteger index = chain.items.count;
-    double offset = self.tickOffsets ? self.tickOffsets[index].doubleValue : chain.durationOffset;
+    double offset = tickOffsets ? tickOffsets[index].doubleValue : chain.durationOffset;
     FBW3CKeyItem *keyItem = [[keyItemClass alloc] initWithActionItem:actionItem
                                                          application:self.application
                                                         previousItem:[chain.items lastObject]
@@ -949,7 +944,10 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
                                                        forActionId:(NSString *)actionId
                                                              error:(NSError **)error
 {
-  FBW3CKeyItemsChain *chain = [self keyItemsChainWithKeyAction:actionDescription forActionId:actionId error:error];
+  FBW3CKeyItemsChain *chain = [self keyItemsChainWithKeyAction:actionDescription
+                                                  forActionId:actionId
+                                                  tickOffsets:self.tickOffsets
+                                                        error:error];
   return nil == chain ? nil : [chain asEventPathsWithError:error];
 }
 
@@ -1284,7 +1282,11 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
     [[FBErrorBuilder.builder withDescription:description] buildError:error];
     return nil;
   }
-  FBW3CKeyItemsChain *chain = [self keyItemsChainWithKeyAction:action forActionId:actionId error:error];
+  // Shared waits are already separate items here, so the original tick indices no longer apply.
+  FBW3CKeyItemsChain *chain = [self keyItemsChainWithKeyAction:action
+                                                  forActionId:actionId
+                                                  tickOffsets:nil
+                                                        error:error];
   if (nil == chain) {
     return nil;
   }
@@ -1599,8 +1601,9 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
   for (XCPointerEventPath *path in paths) {
     [eventRecord addPointerEventPath:path];
   }
-  // Bound waits outside XCTest just as we bound sleeps in the keyboard planner.
-  if (self.duration - eventRecord.maximumOffset > FBMillisToSeconds(MAX_ACTIONS_PAUSES_MS)) {
+  // Compare whole milliseconds so rounding XCTest offsets cannot reject a wait at the limit.
+  double trailingMs = offsets.lastObject.doubleValue - round(eventRecord.maximumOffset * 1000.0);
+  if (trailingMs > MAX_ACTIONS_PAUSES_MS) {
     FBInvalidActionArgument([NSString stringWithFormat:@"Trailing pauses must not exceed %@ seconds",
                              @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
     return nil;
