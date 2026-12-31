@@ -36,6 +36,35 @@
   XCTAssertTrue(_didExecuteBlock);
 }
 
+- (void)testSignaledWaitProcessesRunLoopCallbacksBeforeReturning
+{
+  __block NSUInteger completed = 0;
+  for (NSUInteger i = 1; i <= 2; i++) {
+    [FBRunLoopSpinner spinUntilSignaled:^(void (^completion)(void)) {
+      [NSRunLoop.currentRunLoop performBlock:^{
+        completed++;
+        completion();
+      }];
+    }];
+    XCTAssertEqual(completed, i);
+  }
+}
+
+- (void)testSignaledWaitHandlesSynchronousAndBackgroundCompletion
+{
+  [FBRunLoopSpinner spinUntilSignaled:^(void (^completion)(void)) {
+    completion();
+  }];
+  __block BOOL completed = NO;
+  [FBRunLoopSpinner spinUntilSignaled:^(void (^completion)(void)) {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+      completed = YES;
+      completion();
+    });
+  }];
+  XCTAssertTrue(completed);
+}
+
 - (void)testSpinUntilTrue
 {
   __block BOOL _didExecuteBlock = NO;

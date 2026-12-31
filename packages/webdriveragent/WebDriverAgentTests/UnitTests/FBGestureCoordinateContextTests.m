@@ -15,6 +15,10 @@
 #import "FBW3CActionDoubles.h"
 #import "FBScreen.h"
 #import "FBW3CActionsSynthesizer.h"
+#import "FBXCTestDaemonsProxy.h"
+#import "XCPointerEvent.h"
+#import "XCPointerEventPath.h"
+#import "XCSynthesizedEventRecord.h"
 #import "XCUIElement.h"
 #import "XCUIScreen.h"
 
@@ -33,6 +37,7 @@
 /** Stands in for the private window anchor: resolves offsets straight to screen points. */
 @interface FBGestureContextAnchorDouble : NSObject
 @property (nonatomic) CGRect frame;
+@property (nonatomic, copy, nullable) void (^onResolve)(void);
 - (XCUICoordinate *)coordinateWithOffset:(CGVector)offset;
 @end
 
@@ -40,9 +45,27 @@
 
 - (XCUICoordinate *)coordinateWithOffset:(CGVector)offset
 {
+  if (self.onResolve) {
+    self.onResolve();
+  }
+  // Like XCTest on iPad, report screen points in portrait axes.
+  if (self.frame.size.width > self.frame.size.height) {
+    return [FBW3CPointCoordinate coordinateWithPoint:CGPointMake(self.frame.size.height - offset.dy, offset.dx)];
+  }
   return [FBW3CPointCoordinate coordinateWithPoint:CGPointMake(offset.dx, offset.dy)];
 }
 
+@end
+
+@interface FBRotatingApplicationDouble : FBW3CElementDouble
+@end
+
+@implementation FBRotatingApplicationDouble
+- (UIInterfaceOrientation)interfaceOrientation
+{
+  return self.frame.size.width > self.frame.size.height
+    ? UIInterfaceOrientationLandscapeRight : UIInterfaceOrientationPortrait;
+}
 @end
 
 @interface FBGestureCoordinateContextTests : XCTestCase
@@ -84,7 +107,7 @@
   return @{@"type": @"pointerMove", @"origin": origin, @"x": @(x), @"y": @(y), @"duration": @(duration)};
 }
 
-- (FBW3CActionsSynthesizer *)synthesizerWithSequences:(NSArray<NSDictionary<NSString *, id> *> *)moveSequences
+- (FBW3CActionsSynthesizer *)synthesizerWithSequences:(NSArray<NSArray<NSDictionary<NSString *, id> *> *> *)moveSequences
 {
   NSMutableArray<NSDictionary<NSString *, id> *> *actions = [NSMutableArray array];
   for (NSUInteger index = 0; index < moveSequences.count; index++) {
@@ -170,6 +193,160 @@
 - (void)testDisplayResolutionRunsOncePerCommandOnSingleDisplay
 {
   [self verifyResolutionCountsWithMultipleDisplays:NO];
+}
+
+- (void)testRepeatedTapsKeepViewportPositionsAcrossRotation
+{
+  // Exercise separate records on runtimes without stream playback.
+  [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^id(id cls) { return nil; }];
+  CGRect portrait = CGRectMake(0, 0, 400, 800);
+  CGRect landscape = CGRectMake(0, 0, 800, 400);
+  FBW3CElementDouble *app = [FBRotatingApplicationDouble doubleWithType:XCUIElementTypeApplication frame:portrait];
+  self.application = app;
+  [self stubClassMethod:@selector(hasMultipleScreensWithError:) onClass:FBScreen.class
+              withBlock:^NSNumber *(id receiver, NSError **error) { return @YES; }];
+  __block NSUInteger anchors = 0;
+  [self stubClassMethod:@selector(windowAnchorWithApplication:screen:error:)
+                onClass:FBGestureCoordinateContext.class
+              withBlock:^id(id receiver, XCUIElement *application, XCUIScreen *screen, NSError **error) {
+    anchors++;
+    FBGestureContextAnchorDouble *anchor = [FBGestureContextAnchorDouble new];
+    anchor.frame = app.frame;
+    return anchor;
+  }];
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *pause = @{@"type": @"pause", @"duration": @1};
+  FBW3CActionsSynthesizer *synth = [self synthesizerWithSequences:@[@[
+    [self moveFrom:@"viewport" x:100 y:150 duration:0], down, up, pause,
+    [self moveFrom:@"pointer" x:20 y:30 duration:0], down, up, pause,
+    down, up, pause,
+    [self moveFrom:@"viewport" x:140 y:180 duration:0], down, up,
+  ]]];
+  NSError *error = nil;
+  XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
+  XCTAssertEqual(anchors, 1u);
+  NSMutableArray *points = [NSMutableArray array];
+  [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:)
+                onClass:FBXCTestDaemonsProxy.class
+              withBlock:^BOOL(id receiver, XCSynthesizedEventRecord *record, BOOL wake, NSError **outError) {
+    XCPointerEventPath *path = record.eventPaths.firstObject;
+    XCPointerEvent *press = path.pointerEvents.firstObject;
+    CGPoint point = press.coordinate;
+    [points addObject:@[@(point.x), @(point.y)]];
+    app.stubFrame = points.count == 2 ? portrait : landscape;
+    return YES;
+  }];
+  XCTAssertTrue([synth performRepeatedTapsWithError:&error], @"%@", error);
+  XCTAssertEqualObjects(points, (@[@[@100, @150], @[@220, @120], @[@120, @180], @[@220, @140]]));
+  XCTAssertEqual(anchors, 4u);
+}
+
+- (void)verifyRotationDuringLookupWithChanges:(NSUInteger)changes
+{
+  // Inspect the ordinary path coordinates after the orientation retry.
+  [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^id(id cls) { return nil; }];
+  CGRect portrait = CGRectMake(0, 0, 400, 800);
+  CGRect landscape = CGRectMake(0, 0, 800, 400);
+  FBW3CElementDouble *app = [FBRotatingApplicationDouble doubleWithType:XCUIElementTypeApplication frame:portrait];
+  self.application = app;
+  [self stubClassMethod:@selector(hasMultipleScreensWithError:) onClass:FBScreen.class
+              withBlock:^NSNumber *(id receiver, NSError **error) { return @YES; }];
+  __block NSUInteger remaining = 0;
+  [self stubClassMethod:@selector(windowAnchorWithApplication:screen:error:)
+                onClass:FBGestureCoordinateContext.class
+              withBlock:^id(id receiver, XCUIElement *application, XCUIScreen *screen, NSError **error) {
+    FBGestureContextAnchorDouble *anchor = [FBGestureContextAnchorDouble new];
+    anchor.frame = app.frame;
+    anchor.onResolve = ^{
+      if (remaining > 0) {
+        remaining--;
+        app.stubFrame = CGRectEqualToRect(app.frame, portrait) ? landscape : portrait;
+      }
+    };
+    return anchor;
+  }];
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  FBW3CActionsSynthesizer *synth = [self synthesizerWithSequences:@[@[
+    [self moveFrom:@"viewport" x:100 y:150 duration:0], down, up,
+    [self moveFrom:@"pointer" x:20 y:30 duration:0], down, up,
+  ]]];
+  NSError *error = nil;
+  XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
+  remaining = changes;
+  NSMutableArray *points = [NSMutableArray array];
+  [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:)
+                onClass:FBXCTestDaemonsProxy.class
+              withBlock:^BOOL(id receiver, XCSynthesizedEventRecord *record, BOOL wake, NSError **outError) {
+    for (XCPointerEventPath *path in record.eventPaths) {
+      XCPointerEvent *press = path.pointerEvents.firstObject;
+      [points addObject:@[@(press.coordinate.x), @(press.coordinate.y)]];
+    }
+    return YES;
+  }];
+  if (changes == 1) {
+    XCTAssertTrue([synth performRepeatedTapsWithError:&error], @"%@", error);
+    XCTAssertEqualObjects(points, (@[@[@250, @100], @[@220, @120]]));
+  } else {
+    XCTAssertFalse([synth performRepeatedTapsWithError:&error]);
+    XCTAssertNotNil(error);
+    XCTAssertEqual(points.count, 0u);
+  }
+}
+
+- (void)testRotationDuringLookupRebuildsOnlyTheUnsentRecord
+{
+  [self verifyRotationDuringLookupWithChanges:1];
+}
+
+- (void)testRepeatedRotationDuringLookupDoesNotSendAnUnstableRecord
+{
+  [self verifyRotationDuringLookupWithChanges:NSUIntegerMax];
+}
+
+- (void)testRotationStopsRepeatedTapsIfTheWindowIsGone
+{
+  // Exercise separate records on runtimes without stream playback.
+  [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^id(id cls) { return nil; }];
+  FBW3CElementDouble *app = [FBRotatingApplicationDouble doubleWithType:XCUIElementTypeApplication
+                                                                  frame:CGRectMake(0, 0, 400, 800)];
+  self.application = app;
+  NSError *expected = [NSError errorWithDomain:@"WindowAnchorLookup" code:1 userInfo:nil];
+  [self stubClassMethod:@selector(hasMultipleScreensWithError:) onClass:FBScreen.class
+              withBlock:^NSNumber *(id receiver, NSError **error) { return @YES; }];
+  [self stubClassMethod:@selector(windowAnchorWithApplication:screen:error:)
+                onClass:FBGestureCoordinateContext.class
+              withBlock:^id(id receiver, XCUIElement *application, XCUIScreen *screen, NSError **error) {
+    if (UIInterfaceOrientationIsLandscape([(FBRotatingApplicationDouble *)app interfaceOrientation])) {
+      if (NULL != error) {
+        *error = expected;
+      }
+      return nil;
+    }
+    return [FBGestureContextAnchorDouble new];
+  }];
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  FBW3CActionsSynthesizer *synth = [self synthesizerWithSequences:@[@[
+    [self moveFrom:@"viewport" x:100 y:150 duration:0], down, up, @{@"type": @"pause", @"duration": @1}, down, up,
+  ]]];
+  NSError *error = nil;
+  XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
+  __block NSUInteger dispatches = 0;
+  [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:)
+                onClass:FBXCTestDaemonsProxy.class
+              withBlock:^BOOL(id receiver, XCSynthesizedEventRecord *record, BOOL wake, NSError **outError) {
+    dispatches++;
+    app.stubFrame = CGRectMake(0, 0, 800, 400);
+    return YES;
+  }];
+  XCTAssertFalse([synth performRepeatedTapsWithError:&error]);
+  XCTAssertEqualObjects(error, expected);
+  XCTAssertEqual(dispatches, 1u);
 }
 
 - (void)testWindowAnchorCacheDoesNotHideAnotherApplicationsFailure

@@ -209,6 +209,46 @@ static NSArray<NSDictionary<NSString *, id> *> *KeyActions(NSArray<NSDictionary<
   XCTAssertFalse([self synthesizerWithActions:mixed].requiresKeyRecords);
 }
 
+- (void)testIdleSourcesDoNotDisableKeyRecords
+{
+  if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
+    XCTSkip(@"Key events are not supported on this platform");
+  }
+  NSDictionary *keyboard = KeyActions(Flat(@[Press(K(0xE012))])).firstObject;
+  NSDictionary *(^touch)(id) = ^(id duration) {
+    return @{@"type": @"pointer", @"id": @"mouse", @"parameters": @{@"pointerType": @"touch"},
+             @"actions": @[Pause(@0), Pause(duration)]};
+  };
+  XCTAssertTrue([self synthesizerWithActions:(@[touch(@0), keyboard])].requiresKeyRecords);
+  FBW3CActionsSynthesizer *synth = [self synthesizerWithActions:@[touch(@50), keyboard]];
+  XCTAssertTrue(synth.requiresKeyRecords);
+  NSError *error = nil;
+  NSArray<FBKeyAction *> *plan = [synth keyActionsWithError:&error];
+  XCTAssertEqual(plan.count, 2u, @"%@", error);
+  XCTAssertEqual(plan.firstObject.kind, FBKeyActionKindKey);
+  XCTAssertEqual(plan.lastObject.kind, FBKeyActionKindDelay);
+  XCTAssertEqualWithAccuracy(plan.lastObject.delay, 0.05, 0.001);
+  XCTAssertFalse([self synthesizerWithActions:(@[touch(@NO), keyboard])].requiresKeyRecords);
+}
+
+- (void)testIdleTicksKeepModifiersHeldAndIncludeTrailingWait
+{
+  NSString *shift = K(0xE008);
+  NSDictionary *keyboard = KeyActions(@[Down(shift), Pause(@50), Down(@"a"), Up(@"a"), Up(shift)]).firstObject;
+  NSDictionary *clock = @{@"type": @"none", @"id": @"timer",
+                          @"actions": @[Pause(@0), Pause(@100), Pause(@0), Pause(@0), Pause(@0), Pause(@80)]};
+  NSError *error = nil;
+  NSArray<FBKeyAction *> *plan = [[self synthesizerWithActions:@[keyboard, clock]] keyActionsWithError:&error];
+  XCTAssertEqual(plan.count, 5u, @"%@", error);
+  if (plan.count == 5) {
+    XCTAssertEqual(plan[0].kind, FBKeyActionKindModifiers);
+    XCTAssertEqualWithAccuracy(plan[1].delay, 0.1, 0.001);
+    XCTAssertEqualObjects(plan[2].value, @"A");
+    XCTAssertEqual(plan[3].kind, FBKeyActionKindModifiers);
+    XCTAssertEqualWithAccuracy(plan[4].delay, 0.08, 0.001);
+  }
+}
+
 - (void)testEmptySourcesDoNotAffectRouting
 {
   if (![XCPointerEvent.class fb_areKeyEventsSupported]) {

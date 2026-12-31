@@ -33,6 +33,33 @@ static const NSTimeInterval FBWaitInterval = 0.1;
   }
 }
 
+static void FBMarkComplete(void *info)
+{
+  *(BOOL *)info = YES;
+}
+
++ (void)spinUntilSignaled:(void (^)(void(^completion)(void)))block
+{
+  // Only the waiting thread touches done. XCTest can call completion
+  // synchronously or from another thread, even before the loop starts.
+  BOOL done = NO;
+  id loop = (__bridge id)CFRunLoopGetCurrent();
+  CFRunLoopSourceContext context = {.info = &done, .perform = FBMarkComplete};
+  id signal = CFBridgingRelease(CFRunLoopSourceCreate(NULL, 0, &context));
+  CFRunLoopAddSource((__bridge CFRunLoopRef)loop, (__bridge CFRunLoopSourceRef)signal, kCFRunLoopDefaultMode);
+  @try {
+    block(^{
+      CFRunLoopSourceSignal((__bridge CFRunLoopSourceRef)signal);
+      CFRunLoopWakeUp((__bridge CFRunLoopRef)loop);
+    });
+    while (!done) {
+      CFRunLoopRunInMode(kCFRunLoopDefaultMode, 60, true);
+    }
+  } @finally {
+    CFRunLoopSourceInvalidate((__bridge CFRunLoopSourceRef)signal);
+  }
+}
+
 - (instancetype)init
 {
   self = [super init];

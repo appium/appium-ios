@@ -12,6 +12,15 @@
 #import "XCUIElement.h"
 #import "FBLogger.h"
 
+NSErrorDomain const FBW3CInvalidArgumentDomain = @"com.appium.WebDriverAgent.invalidActionArgument";
+
+void FBInvalidActionArgument(NSString *message, NSError **error)
+{
+  if (error) {
+    *error = [NSError errorWithDomain:FBW3CInvalidArgumentDomain code:1 userInfo:@{NSLocalizedDescriptionKey: message}];
+  }
+}
+
 static NSString *const FB_ACTION_ITEM_KEY_VALUE = @"value";
 static NSString *const FB_ACTION_ITEM_KEY_DURATION = @"duration";
 
@@ -29,6 +38,70 @@ NSString *FBRequireValue(NSDictionary<NSString *, id> *actionItem, NSError **err
   return [(NSString *)value substringWithRange:r];
 }
 
+// JSON booleans bridge to NSNumber as well. WebDriver integers are safe integers.
+static const double FBMaxSafeInteger = 9007199254740991.0;
+
+typedef NS_ENUM(NSUInteger, FBActionNumberType) {
+  FBActionNumber,
+  FBActionInteger,
+};
+
+static BOOL FBNumberInRange(id value, double minimum, double maximum, FBActionNumberType type)
+{
+  if (![value isKindOfClass:NSNumber.class]
+      || CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID()) {
+    return NO;
+  }
+  double number = [value doubleValue];
+  return isfinite(number) && number >= minimum && number <= maximum
+    && (type == FBActionNumber || number == trunc(number));
+}
+
+BOOL FBValidatePointerProperties(NSDictionary<NSString *, id> *item, BOOL isMove, NSError **error)
+{
+  // Keep WDA's element-centre and implicit primary-button shortcuts.
+  if (isMove && ((item[@"x"] && !FBNumberInRange(item[@"x"], -DBL_MAX, DBL_MAX, FBActionNumber))
+                 || (item[@"y"] && !FBNumberInRange(item[@"y"], -DBL_MAX, DBL_MAX, FBActionNumber)))) {
+    FBInvalidActionArgument(@"Pointer coordinates must be finite numbers", error);
+    return NO;
+  }
+  if (!isMove && item[@"button"] && !FBNumberInRange(item[@"button"], 0, FBMaxSafeInteger, FBActionInteger)) {
+    FBInvalidActionArgument(@"The button must be a non-negative integer", error);
+    return NO;
+  }
+  // Existing force-press clients send null for an omitted pressure.
+  id pressure = item[@"pressure"];
+  if (nil != pressure && NSNull.null != pressure && !FBNumberInRange(pressure, 0, 1, FBActionNumber)) {
+    FBInvalidActionArgument(@"Pressure must be a number between 0 and 1 inclusive", error);
+    return NO;
+  }
+  // XCTest cannot inject all of these attributes, but malformed values must
+  // still invalidate the entire sequence before its first tap.
+  static const struct {
+    NSString *name;
+    double minimum;
+    double maximum;
+    FBActionNumberType type;
+  } properties[] = {
+    {@"width", 0, DBL_MAX, FBActionNumber},
+    {@"height", 0, DBL_MAX, FBActionNumber},
+    {@"tangentialPressure", -1, 1, FBActionNumber},
+    {@"tiltX", -90, 90, FBActionInteger},
+    {@"tiltY", -90, 90, FBActionInteger},
+    {@"twist", 0, 359, FBActionInteger},
+    {@"altitudeAngle", 0, M_PI_2, FBActionNumber},
+    {@"azimuthAngle", 0, 2 * M_PI, FBActionNumber},
+  };
+  for (NSUInteger i = 0; i < sizeof(properties) / sizeof(properties[0]); i++) {
+    id value = item[properties[i].name];
+    if (value && !FBNumberInRange(value, properties[i].minimum, properties[i].maximum, properties[i].type)) {
+      FBInvalidActionArgument([NSString stringWithFormat:@"Invalid pointer property '%@'", properties[i].name], error);
+      return NO;
+    }
+  }
+  return YES;
+}
+
 NSNumber *_Nullable FBOptDuration(NSDictionary<NSString *, id> *actionItem, NSNumber *defaultValue, NSError **error)
 {
   NSNumber *durationObj = [actionItem objectForKey:FB_ACTION_ITEM_KEY_DURATION];
@@ -42,11 +115,8 @@ NSNumber *_Nullable FBOptDuration(NSDictionary<NSString *, id> *actionItem, NSNu
     }
     return defaultValue;
   }
-  if ([durationObj doubleValue] < 0.0) {
-    NSString *description = [NSString stringWithFormat:@"Duration must be a valid positive number for '%@' action item", actionItem];
-    if (error) {
-      *error = [[FBErrorBuilder.builder withDescription:description] build];
-    }
+  if (!FBNumberInRange(durationObj, 0, FBMaxSafeInteger, FBActionInteger)) {
+    FBInvalidActionArgument(@"Duration must be a non-negative safe integer in milliseconds", error);
     return nil;
   }
   return durationObj;
