@@ -5,6 +5,7 @@ import type {RsdServiceCatalogClient as RsdServiceCatalogClientType} from './lib
 import {
   TunnelManager,
   TunnelReadinessCoordinator,
+  TunnelReadinessTimeoutError,
   discoverServices,
   servicesToCatalog,
   watchTunnelRegistryOnDead,
@@ -312,6 +313,7 @@ export {
   discoverServices,
   servicesToCatalog,
   TunnelReadinessCoordinator,
+  TunnelReadinessTimeoutError,
   createLockdownServiceForTunnel,
   createLockdownServiceByUDID,
   startCoreDeviceProxyTcp,

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import type {Server} from 'node:http';
 import * as net from 'node:net';
 import * as os from 'node:os';
+import {text} from 'node:stream/consumers';
 import {type TestContext, afterEach, beforeEach, describe, it} from 'node:test';
 
 import {TunnelReadinessCoordinator} from '../../../src/lib/tunnel/tunnel-readiness.js';
@@ -342,6 +345,39 @@ describe('TunnelRegistryServer', function () {
 
       assert.strictEqual(status, 200);
       assert.deepStrictEqual((data as TunnelRegistryEntry).services, secondCatalog);
+    });
+
+    it('returns 408 to a long poll that arrives on a busy connection during stop', {timeout: 3000}, async function () {
+      const started = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const registry = {tunnels: {[udid]: structuredClone(entry)}, metadata: testRegistry.metadata};
+      const busyServer = await startTunnelRegistryServer(registry, refreshPort, {
+        refreshServices: async (_udid, current) => {
+          started.resolve();
+          await release.promise;
+          return current;
+        },
+      });
+      const {server: httpServer} = busyServer as unknown as {server: Server};
+      const socket = net.connect({host: '127.0.0.1', port: refreshPort});
+      const replies = text(socket);
+      const send = (request: string) => socket.write(`${request} HTTP/1.1\r\nHost: localhost\r\n\r\n`);
+
+      try {
+        send(`POST /remotexpc/tunnels/${udid}/refresh-services`);
+        await started.promise;
+        const stopped = busyServer.stop();
+        const arrived = once(httpServer, 'request');
+        send('GET /remotexpc/tunnels/unplugged?waitMs=10000');
+        await arrived;
+        release.resolve();
+        await stopped;
+        const statuses = [...(await replies).matchAll(/HTTP\/1\.1 (\d+)/g)].map(([, status]) => status);
+        assert.deepStrictEqual(statuses, ['200', '408']);
+      } finally {
+        release.resolve();
+        socket.destroy();
+      }
     });
   });
 

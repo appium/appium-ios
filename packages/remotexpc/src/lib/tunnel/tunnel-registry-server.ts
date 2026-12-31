@@ -235,8 +235,9 @@ export class TunnelRegistryServer {
   }
 
   /**
-   * Handler for getting a tunnel by UDID (optional ?waitMs= long-poll). A 408 also closes the
-   * connection, because an idle one would keep {@link stop} waiting.
+   * Handler for getting a tunnel by UDID (optional ?waitMs= long-poll). A long poll that arrives
+   * while the server is stopping gets 408 right away. A 408 also closes the connection, because an
+   * idle one would keep {@link stop} waiting.
    */
   private async getTunnelByUdid(req: http.IncomingMessage, res: http.ServerResponse, udid: string): Promise<void> {
     try {
@@ -258,6 +259,10 @@ export class TunnelRegistryServer {
           error: `Tunnel not found for UDID: ${udid}`,
         });
         return;
+      }
+
+      if (!this.server?.listening) {
+        throw new TunnelReadinessTimeoutError();
       }
 
       const ready = await this.readiness.waitForReady(udid, waitMs);
