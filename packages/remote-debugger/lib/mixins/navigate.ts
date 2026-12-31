@@ -85,7 +85,9 @@ export async function waitForDom(this: RemoteDebugger, startPageLoadTimer?: timi
 
   let isPageLoading = true;
   setPageLoading(this, true);
-  setPageLoadDelay(this, sleep({ms: readinessTimeoutMs, cancelError: new DelayCancellation()}));
+  const pageLoadDelay = sleep({ms: readinessTimeoutMs, cancelError: new DelayCancellation()});
+  setPageLoadDelay(this, pageLoadDelay);
+  let retryDelay: ReturnType<typeof sleep> | undefined;
   const pageReadinessPromise = (async () => {
     let retry = 0;
     while (isPageLoading) {
@@ -96,7 +98,15 @@ export async function waitForDom(this: RemoteDebugger, startPageLoadTimer?: timi
         PAGE_READINESS_CHECK_INTERVAL_MS * Math.pow(2, retry),
         readinessTimeoutMs - elapsedMs,
       );
-      await sleep(intervalMs);
+      retryDelay = sleep({ms: Math.max(0, intervalMs), cancelError: new DelayCancellation()});
+      try {
+        await retryDelay;
+      } catch (err) {
+        if (err instanceof DelayCancellation) {
+          return;
+        }
+        throw err;
+      }
       // we can get this called in the middle of trying to find a new app
       if (!getAppIdKey(this)) {
         this.log.debug('Not connected to an application. Ignoring page readiess check');
@@ -124,7 +134,7 @@ export async function waitForDom(this: RemoteDebugger, startPageLoadTimer?: timi
   })();
   const cancellationPromise = (async () => {
     try {
-      await getPageLoadDelay(this);
+      await pageLoadDelay;
     } catch {}
   })();
 
@@ -133,7 +143,11 @@ export async function waitForDom(this: RemoteDebugger, startPageLoadTimer?: timi
   } finally {
     isPageLoading = false;
     setPageLoading(this, false);
-    setPageLoadDelay(this, undefined);
+    pageLoadDelay.cancel();
+    retryDelay?.cancel();
+    if (getPageLoadDelay(this) === pageLoadDelay) {
+      setPageLoadDelay(this, undefined);
+    }
   }
 }
 
@@ -207,12 +221,12 @@ export async function navToUrl(this: RemoteDebugger, url: string): Promise<void>
   const readinessTimeoutMs = this.pageLoadMs;
   let onPageLoaded: (() => void) | undefined;
   let onPageLoadedTimeout: NodeJS.Timeout | undefined | null;
-  setPageLoadDelay(this, sleep({ms: readinessTimeoutMs, cancelError: new DelayCancellation()}));
+  const pageLoadDelay = sleep({ms: readinessTimeoutMs, cancelError: new DelayCancellation()});
+  setPageLoadDelay(this, pageLoadDelay);
   setPageLoading(this, true);
   let isPageLoading = true;
   const start = new timing.Timer().start();
 
-  let pageReadinessResolved = false;
   const pageReadinessPromise = new Promise<void>((resolve) => {
     onPageLoadedTimeout = setTimeout(() => {
       if (isPageLoading) {
@@ -222,7 +236,6 @@ export async function navToUrl(this: RemoteDebugger, url: string): Promise<void>
             `for the ${url} page readiness. Continuing anyway`,
         );
       }
-      pageReadinessResolved = true;
       return resolve();
     }, readinessTimeoutMs);
 
@@ -235,7 +248,6 @@ export async function navToUrl(this: RemoteDebugger, url: string): Promise<void>
         clearTimeout(onPageLoadedTimeout);
         onPageLoadedTimeout = null;
       }
-      pageReadinessResolved = true;
       return resolve();
     };
 
@@ -261,7 +273,7 @@ export async function navToUrl(this: RemoteDebugger, url: string): Promise<void>
   });
   const cancellationPromise = (async () => {
     try {
-      await getPageLoadDelay(this);
+      await pageLoadDelay;
     } catch {}
   })();
 
@@ -271,8 +283,11 @@ export async function navToUrl(this: RemoteDebugger, url: string): Promise<void>
     setPageLoading(this, false);
     isPageLoading = false;
     setNavigatingToPage(this, false);
-    setPageLoadDelay(this, undefined);
-    if (onPageLoadedTimeout && pageReadinessResolved) {
+    pageLoadDelay.cancel();
+    if (getPageLoadDelay(this) === pageLoadDelay) {
+      setPageLoadDelay(this, undefined);
+    }
+    if (onPageLoadedTimeout) {
       clearTimeout(onPageLoadedTimeout);
       onPageLoadedTimeout = null;
     }

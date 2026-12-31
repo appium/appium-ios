@@ -115,5 +115,75 @@ describe('navigate', function () {
         {appIdKey: '42', pageArray: [{id: 1, title: 'Appium', url: PAGE_URL, isKey: false}]},
       ]);
     });
+
+    it('should clear all timers when Page.loadEventFired resolves navToUrl', async function () {
+      const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+      try {
+        const rpcClient = Object.assign(new EventEmitter(), {
+          waitForPage: sinon.stub().resolves(),
+          send: sinon.stub().resolves(),
+        });
+        const {remoteDebugger} = makeRemoteDebugger(rpcClient);
+        const navPromise = remoteDebugger.navToUrl(PAGE_URL);
+        await Promise.resolve();
+        await Promise.resolve();
+        rpcClient.emit('Page.loadEventFired');
+        await navPromise;
+        assert.strictEqual(clock.countTimers(), 0);
+      } finally {
+        clock.restore();
+      }
+    });
+
+    it('should clear all timers when cancelPageLoad cancels navToUrl', async function () {
+      const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+      try {
+        const rpcClient = Object.assign(new EventEmitter(), {
+          waitForPage: sinon.stub().resolves(),
+          send: sinon.stub().resolves(),
+        });
+        const {remoteDebugger} = makeRemoteDebugger(rpcClient);
+        const navPromise = remoteDebugger.navToUrl(PAGE_URL);
+        await Promise.resolve();
+        await Promise.resolve();
+        remoteDebugger.cancelPageLoad();
+        await navPromise;
+        assert.strictEqual(clock.countTimers(), 0);
+      } finally {
+        clock.restore();
+      }
+    });
+  });
+
+  describe('waitForDom', function () {
+    it('should clear all timers when the page becomes ready', async function () {
+      const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+      try {
+        const remoteDebugger = new RemoteDebugger({bundleId: 'com.apple.mobilesafari'});
+        (remoteDebugger as any)._appIdKey = 'PID:42';
+        sinon.stub(remoteDebugger, 'checkPageIsReady').resolves(true);
+        const waitPromise = remoteDebugger.waitForDom();
+        await clock.tickAsync(50);
+        await waitPromise;
+        assert.strictEqual(clock.countTimers(), 0);
+      } finally {
+        clock.restore();
+      }
+    });
+
+    it('should clear all timers when cancelPageLoad cancels waitForDom', async function () {
+      const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+      try {
+        const remoteDebugger = new RemoteDebugger({bundleId: 'com.apple.mobilesafari'});
+        (remoteDebugger as any)._appIdKey = 'PID:42';
+        sinon.stub(remoteDebugger, 'checkPageIsReady').resolves(false);
+        const waitPromise = remoteDebugger.waitForDom();
+        remoteDebugger.cancelPageLoad();
+        await waitPromise;
+        assert.strictEqual(clock.countTimers(), 0);
+      } finally {
+        clock.restore();
+      }
+    });
   });
 });
