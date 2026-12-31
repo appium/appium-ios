@@ -443,7 +443,10 @@ export class Keyboard extends Device {
     const element = this.getElement();
     const newPos = selection.getStart(element) + 1;
     if (selection.supportsSelection(element)) {
-      selection.setText(element, character);
+      // a cancelled edit is followed by no `textInput` or `input`
+      if (!selection.setText(element, character)) {
+        return;
+      }
       selection.setStart(element, newPos);
     } else if (replaceUnselectableValue) {
       setElementValue(element, character);
@@ -451,7 +454,7 @@ export class Keyboard extends Device {
       setElementValue(element, (element as HTMLInputElement).value + character);
     }
     this.fireHtmlEvent(events.EventType.TEXTINPUT);
-    this.fireHtmlEvent(events.EventType.INPUT);
+    this.fireHtmlEvent(events.EventType.INPUT, {inputType: 'insertText', data: character});
     this.updateCurrentPos(newPos);
   }
 
@@ -467,7 +470,7 @@ export class Keyboard extends Device {
       } else {
         setElementValue(this.getElement(), (this.getElement() as HTMLTextAreaElement).value + NEW_LINE);
       }
-      this.fireHtmlEvent(events.EventType.INPUT);
+      this.fireHtmlEvent(events.EventType.INPUT, {inputType: 'insertLineBreak', data: null});
       this.updateCurrentPos(newPos);
     }
   }
@@ -490,10 +493,11 @@ export class Keyboard extends Device {
     // change.
     endpoints = selection.getEndPoints(this.getElement());
     const textChanged = !(endpoints[0] === selection.getLength(this.getElement()) || endpoints[1] === 0);
-    selection.setText(this.getElement(), '');
+    const inputType = key === Keys.BACKSPACE ? 'deleteContentBackward' : 'deleteContentForward';
+    const applied = selection.setText(this.getElement(), '', inputType);
 
-    if (textChanged) {
-      this.fireHtmlEvent(events.EventType.INPUT);
+    if (textChanged && applied) {
+      this.fireHtmlEvent(events.EventType.INPUT, {inputType, data: null});
     }
 
     endpoints = selection.getEndPoints(this.getElement());

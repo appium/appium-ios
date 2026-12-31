@@ -203,13 +203,14 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
       quirks.close();
     });
 
-    it('works on a page which replaces CSS, Event, MouseEvent and Array.from', async function () {
+    it('works on a page which replaces CSS, Array.from and the event constructors', async function () {
       const div = window.document.getElementById('somediv')!;
       div.className = 'q"u';
       div.setAttribute('name', 'q"u');
       const script = window.document.createElement('script');
       // like Prototype.js, whose `Array.from` ignores the map function
       script.textContent = `var CSS = {}; function Event() {} function MouseEvent() {}
+        function KeyboardEvent() {} function InputEvent() {}
         Array.from = (items) => Array.prototype.slice.call(items);`;
       window.document.body.appendChild(script);
       for (const [strategy, value] of [
@@ -451,6 +452,109 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
         ['7', 'Digit7'],
         ['Backspace', 'Backspace'],
       ]);
+    });
+
+    it('type fires KeyboardEvent and InputEvent instances which leave a shadow root', async function () {
+      const host = window.document.getElementById('somediv')!;
+      host.attachShadow({mode: 'open'}).innerHTML = '<textarea id="inner"></textarea>';
+      const keys: unknown[] = [];
+      const inputs: unknown[] = [];
+      for (const type of ['keydown', 'keypress', 'keyup']) {
+        window.document.addEventListener(type, (e: any) =>
+          keys.push([e.type, e instanceof window.KeyboardEvent, e.key, e.keyCode, e.charCode]),
+        );
+      }
+      window.document.addEventListener('input', (e: any) =>
+        inputs.push([e instanceof window.InputEvent, e.inputType, e.data]),
+      );
+      const root = await runInjectAtom(window, 'execute_script', [
+        'return document.getElementById("somediv").shadowRoot;',
+        [],
+        true,
+      ]);
+      const el = await runInjectAtom(window, 'find_element_fragment', ['id', 'inner', root]);
+      const [backspace, enter, home, del] = [0xe003, 0xe007, 0xe011, 0xe017].map((c) => String.fromCharCode(c));
+
+      await runInjectAtom(window, 'type', [el, 'a']);
+      assert.deepStrictEqual(keys, [
+        ['keydown', true, 'a', 65, 0],
+        ['keypress', true, 'a', 97, 97],
+        ['keyup', true, 'a', 65, 0],
+      ]);
+
+      await runInjectAtom(window, 'type', [el, `${backspace}b${home}${del}${enter}`]);
+      await runInjectAtom(window, 'type', [el, 'c']);
+      await runInjectAtom(window, 'clear', [el]);
+      assert.deepStrictEqual(inputs, [
+        [true, 'insertText', 'a'],
+        [true, 'deleteContentBackward', null],
+        [true, 'insertText', 'b'],
+        [true, 'deleteContentForward', null],
+        [true, 'insertLineBreak', null],
+        [true, 'insertText', 'c'],
+        [true, 'deleteContentBackward', null],
+      ]);
+    });
+
+    it('type fires a plain input event on a date input, which leaves a shadow root', async function () {
+      const host = window.document.getElementById('somediv')!;
+      host.attachShadow({mode: 'open'}).innerHTML = '<input id="date" type="date">';
+      const inputs: boolean[] = [];
+      window.document.addEventListener('input', (e) => inputs.push(e instanceof window.InputEvent));
+      const root = await runInjectAtom(window, 'execute_script', [
+        'return document.getElementById("somediv").shadowRoot;',
+        [],
+        true,
+      ]);
+      const el = await runInjectAtom(window, 'find_element_fragment', ['id', 'date', root]);
+      await runInjectAtom(window, 'type', [el, '2020-01-02']);
+      assert.deepStrictEqual(inputs, [false]);
+    });
+
+    describe('type into a contenteditable', function () {
+      async function typeAndRecord(keys: string, onBeforeInput?: (e: Event) => void): Promise<unknown[]> {
+        const div = window.document.getElementById('somediv')!;
+        div.textContent = 'ab';
+        // jsdom does not implement `isContentEditable`, and cannot focus a plain div
+        div.tabIndex = 0;
+        Object.defineProperty(div, 'isContentEditable', {value: true});
+        const events: unknown[] = [];
+        for (const type of ['beforeinput', 'textInput', 'input']) {
+          div.addEventListener(type, (e: any) => {
+            events.push([e.type, e.inputType]);
+            onBeforeInput?.(e);
+          });
+        }
+        const el = await runInjectAtom(window, 'find_element_fragment', ['id', 'somediv']);
+        await runInjectAtom(window, 'type', [el, keys]);
+        return events;
+      }
+
+      const [home, del] = [0xe011, 0xe017].map((c) => String.fromCharCode(c));
+
+      it('names a forward deletion the same before and after it', async function () {
+        assert.deepStrictEqual(await typeAndRecord(`${home}${del}`), [
+          ['beforeinput', 'deleteContentForward'],
+          ['input', 'deleteContentForward'],
+        ]);
+      });
+
+      it('fires nothing more if beforeinput is cancelled', async function () {
+        const events = await typeAndRecord(`z${home}${del}`, (e) => e.preventDefault());
+        assert.deepStrictEqual(events, [
+          ['beforeinput', 'insertText'],
+          ['beforeinput', 'deleteContentForward'],
+        ]);
+        assert.strictEqual(window.document.getElementById('somediv')!.textContent, 'ab');
+      });
+
+      it('works on a page which replaces InputEvent', async function () {
+        const script = window.document.createElement('script');
+        script.textContent = 'function InputEvent() {}';
+        window.document.body.appendChild(script);
+        await typeAndRecord('z');
+        assert.strictEqual(window.document.getElementById('somediv')!.textContent, 'abz');
+      });
     });
 
     it('type resolves a WebDriver special key (Backspace) via the PUA Key map', async function () {

@@ -74,6 +74,36 @@ describe('Safari remote debugger atoms', function () {
     assert.deepStrictEqual(await run('return window.seen;'), ['mousedown', 'mouseup', 'click']);
   });
 
+  it(
+    'should not let WebKit act on typed keys a second time',
+    {timeout: SELECT_TEST_PAGE_TIMEOUT_MS},
+    async function () {
+      await fixture.selectTestPage();
+      const rd = fixture.rd();
+      const run = async (script: string) => await rd.executeAtom('execute_script', [script, []]);
+      await run(`document.body.insertAdjacentHTML('beforeend',
+      '<form id="keys"><input id="field"><button id="go">go</button></form><select id="pick"><option>a</option><option>b</option></select>' +
+      '<dialog id="modal"><input id="inside"></dialog>');
+      window.seen = [];
+      document.getElementById('keys').addEventListener('submit', (e) => { e.preventDefault(); window.seen.push('submit'); });
+      document.getElementById('go').addEventListener('click', () => window.seen.push('click'));
+      document.addEventListener('keypress', (e) => window.seen.push([e instanceof KeyboardEvent, e.charCode, e.which]));`);
+      const type = async (id: string, keys: string) =>
+        await rd.executeAtom('type', [await rd.executeAtom('find_element_fragment', ['id', id]), [keys]]);
+      const enter = String.fromCharCode(0xe007);
+
+      await type('field', enter);
+      assert.deepStrictEqual(await run('return window.seen.splice(0);'), [[true, 13, 13], 'submit']);
+      await type('go', enter);
+      assert.deepStrictEqual(await run('return window.seen.splice(0);'), [[true, 13, 13]]);
+      await type('pick', 'b');
+      assert.strictEqual(await run('return document.getElementById("pick").value;'), 'a');
+      await run('document.getElementById("modal").showModal();');
+      await type('inside', String.fromCharCode(0xe00c));
+      assert.strictEqual(await run('return document.getElementById("modal").open;'), true);
+    },
+  );
+
   it('should keep element ids through garbage collection', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
     await fixture.selectTestPage();
     const rd = fixture.rd();

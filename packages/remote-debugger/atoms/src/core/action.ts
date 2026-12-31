@@ -37,7 +37,7 @@ export function clear(element: Element): void {
     // of them — React is unusual in also treating 'change' as an input-changed signal) never see
     // the clear without it. Deliberately no 'textInput': per the UI Events spec it's fired only for
     // insertion, not deletion — same reasoning updateOnBackspaceOrDelete() in keyboard.ts follows.
-    fire(element, EventType.INPUT);
+    fire(element, EventType.INPUT, {inputType: 'deleteContentBackward', data: null});
     fire(element, EventType.CHANGE);
     const body = document.body;
     if (body) {
@@ -143,7 +143,7 @@ export function type(element: Element, values: string | Key | Array<string | Key
     if (typeof val === 'string' && val.length > 0 && /^[-+.\deE]*$/.test(val) && /[-+.eE]/.test(val)) {
       setElementValue(element, (element as HTMLInputElement).value + val);
       fire(element, EventType.TEXTINPUT);
-      fire(element, EventType.INPUT);
+      fire(element, EventType.INPUT, {inputType: 'insertText', data: val});
       return;
     }
   }

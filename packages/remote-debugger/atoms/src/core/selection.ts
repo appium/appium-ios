@@ -7,6 +7,7 @@
  */
 
 import {isContentEditable, setElementValue} from './dom.js';
+import {fire, EventType} from './events.js';
 
 type TextField = HTMLInputElement | HTMLTextAreaElement;
 
@@ -81,11 +82,14 @@ export function setCursorPosition(textfield: Element, pos: number): void {
   }
 }
 
-/** Sets the selected text inside a textarea, text input, or content-editable element. */
-export function setText(textfield: Element, text: string): void {
+/**
+ * Sets the selected text inside a textarea, text input, or content-editable element.
+ * @param deleteType The `inputType` of a content-editable deletion.
+ * @return Whether the text was set: a `beforeinput` listener may cancel it.
+ */
+export function setText(textfield: Element, text: string, deleteType: string = 'deleteContentBackward'): boolean {
   if (isContentEditable(textfield)) {
-    setContentEditableText(textfield, text);
-    return;
+    return setContentEditableText(textfield, text, deleteType);
   }
   if (!hasNativeSelectionSupport(textfield)) {
     throw new Error('Cannot set the selection end');
@@ -98,6 +102,7 @@ export function setText(textfield: Element, text: string): void {
   setElementValue(el, before + text + after);
   el.selectionStart = oldSelectionStart;
   el.selectionEnd = oldSelectionStart + text.length;
+  return true;
 }
 
 /**
@@ -138,20 +143,15 @@ function hasNativeSelectionSupport(el: Element): boolean {
  * manually rather than via `execCommand('insertText', ...)`, whose own native `input` event would
  * double up with `Keyboard.updateOnCharacter()`'s unconditional `fireHtmlEvent(EventType.INPUT)`.
  */
-function setContentEditableText(element: Element, text: string): void {
+function setContentEditableText(element: Element, text: string, deleteType: string): boolean {
   const doc = element.ownerDocument;
   const [start, end] = getContentEditableOffsets(element);
   setContentEditableOffsets(element, start, end);
 
   // Fire (and check) `beforeinput` before mutating, so a listener's preventDefault() can cancel it.
-  const beforeInput = new InputEvent('beforeinput', {
-    bubbles: true,
-    cancelable: true,
-    inputType: text.length > 0 ? 'insertText' : 'deleteContentBackward',
-    data: text.length > 0 ? text : null,
-  });
-  if (!element.dispatchEvent(beforeInput)) {
-    return;
+  const args = text.length > 0 ? {inputType: 'insertText', data: text} : {inputType: deleteType, data: null};
+  if (!fire(element, EventType.BEFOREINPUT, args)) {
+    return false;
   }
 
   const range = doc.createRange();
@@ -166,6 +166,7 @@ function setContentEditableText(element: Element, text: string): void {
 
   const newOffset = start + text.length;
   setContentEditableOffsets(element, newOffset, newOffset);
+  return true;
 }
 
 /** Reads the current selection's start/end offsets as plain-text character offsets from the start of `element`. */
