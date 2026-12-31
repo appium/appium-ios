@@ -81,8 +81,11 @@ origin. For example, this sequence drags 80 points to the right.
 - Use one active mouse source and one button at a time. Buttons 0, 1 and 2
   select primary, middle and secondary respectively. An omitted button means
   primary. Release the button in the same request.
-- XCTest requires mouse moves longer than 1 ms. WDA uses 2 ms for a move
-  of 0 or 1 ms and delays overlapping actions on that mouse until it arrives.
+- WDA starts a drag at least 1 ms after pressing a button or finishing a
+  previous drag. Sharing a timestamp can make XCTest wait the entire drag
+  duration before it starts. This gap applies only to drags. WDA keeps
+  the scheduled end time when possible. XCTest requires a minimum move
+  duration of 2 ms, so very short moves can delay later mouse events.
   Other sources keep their original tick times.
 - iPadOS can suppress a short hover immediately after a finger tap. When
   switching from touch to mouse, allow time for the pointer to become active.
