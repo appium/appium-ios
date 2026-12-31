@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
-import {TunnelReadinessCoordinator} from '../../../src/lib/tunnel/tunnel-readiness.js';
+import {TunnelReadinessCoordinator, TunnelReadinessTimeoutError} from '../../../src/lib/tunnel/tunnel-readiness.js';
 import type {TunnelRegistryEntry} from '../../../src/lib/types.js';
 
 function makeEntry(udid: string): TunnelRegistryEntry {
@@ -20,43 +20,71 @@ function makeEntry(udid: string): TunnelRegistryEntry {
 }
 
 describe('TunnelReadinessCoordinator', function () {
-  it('resolves waiters when resolveReady is called', async function () {
+  it('resolves only waiters for the published device', async function () {
     const coordinator = new TunnelReadinessCoordinator();
-    const entry = makeEntry('dev-1');
+    const first = makeEntry('dev-1');
+    const second = makeEntry('dev-2');
 
-    const ready = coordinator.waitForReady('dev-1', 500);
-    coordinator.resolveReady('dev-1', entry);
+    const firstWait = coordinator.waitForReady(first.udid, 500);
+    const secondWait = coordinator.waitForReady(second.udid, 500);
+    coordinator.resolveReady(second.udid, second);
+    coordinator.resolveReady(first.udid, first);
 
-    const result = await ready;
-    assert.strictEqual(result.udid, 'dev-1');
+    assert.deepStrictEqual(await Promise.all([firstWait, secondWait]), [first, second]);
   });
 
-  it('rejects waiters after markPending', async function () {
+  it('preserves waits when older callers still use markPending', async function () {
     const coordinator = new TunnelReadinessCoordinator();
+    const entry = makeEntry('dev-2');
 
-    const ready = coordinator.waitForReady('dev-2', 500);
-    coordinator.markPending('dev-2');
+    const early = coordinator.waitForReady(entry.udid, 2000);
+    coordinator.markPending(entry.udid);
+    const late = coordinator.waitForReady(entry.udid, 2000);
+    coordinator.markPending(entry.udid);
 
-    let caught: Error | undefined;
-    try {
-      await ready;
-    } catch (err) {
-      caught = err as Error;
-    }
+    coordinator.resolveReady(entry.udid, entry);
 
-    assert.ok(caught?.message.includes('not ready'));
+    assert.deepStrictEqual(await Promise.all([early, late]), [entry, entry]);
   });
 
-  it('times out when resolveReady is never called', async function () {
+  it('preserves each deadline when a tunnel goes pending again', async function (t) {
+    t.mock.timers.enable({apis: ['setTimeout']});
     const coordinator = new TunnelReadinessCoordinator();
+    const entry = makeEntry('dev-3');
+    const short = coordinator.waitForReady(entry.udid, 100);
+    const long = coordinator.waitForReady(entry.udid, 2000);
 
-    let caught: Error | undefined;
-    try {
-      await coordinator.waitForReady('dev-3', 50);
-    } catch (err) {
-      caught = err as Error;
-    }
+    t.mock.timers.tick(50);
+    coordinator.markPending(entry.udid);
+    t.mock.timers.tick(49);
+    assert.strictEqual(
+      await Promise.race([short, long, Promise.resolve(null)]),
+      null,
+      'both waits should still be pending',
+    );
 
-    assert.strictEqual(caught?.message, 'NOT_READY');
+    t.mock.timers.tick(1);
+    coordinator.resolveReady(entry.udid, entry);
+    await assert.rejects(short, (error) => {
+      assert.ok(error instanceof TunnelReadinessTimeoutError);
+      assert.strictEqual(error.name, 'TunnelReadinessTimeoutError');
+      return true;
+    });
+    assert.strictEqual(await long, entry);
+  });
+
+  it('removes expired waiters and drops the device queue after the last timeout', async function (t) {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const coordinator = new TunnelReadinessCoordinator();
+    const udid = 'unplugged';
+    const short = coordinator.waitForReady(udid, 100);
+    const long = coordinator.waitForReady(udid, 2000);
+
+    t.mock.timers.tick(100);
+    await assert.rejects(short, TunnelReadinessTimeoutError);
+
+    t.mock.timers.tick(1900);
+    await assert.rejects(long, TunnelReadinessTimeoutError);
+    assert.deepStrictEqual(coordinator, new TunnelReadinessCoordinator());
   });
 });

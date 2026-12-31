@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import * as net from 'node:net';
 import * as os from 'node:os';
-import {afterEach, beforeEach, describe, it} from 'node:test';
+import {type TestContext, afterEach, beforeEach, describe, it} from 'node:test';
 
+import {TunnelReadinessCoordinator} from '../../../src/lib/tunnel/tunnel-readiness.js';
 import type * as TunnelRegistryServerModule from '../../../src/lib/tunnel/tunnel-registry-server.js';
 import type {TunnelRegistry, TunnelRegistryEntry} from '../../../src/lib/types.js';
 import {mockImport} from '../../helpers/mock-module.js';
@@ -21,6 +22,7 @@ const STRONGBOX_MOCK = {
 
 describe('TunnelRegistryServer', function () {
   let server: TunnelRegistryServer;
+  let readiness: TunnelReadinessCoordinator;
   let startTunnelRegistryServer: typeof TunnelRegistryServerModule.startTunnelRegistryServer;
   const testPort = 4724;
 
@@ -59,7 +61,8 @@ describe('TunnelRegistryServer', function () {
       import.meta.url,
       STRONGBOX_MOCK,
     ));
-    server = await startTunnelRegistryServer(testRegistry, testPort);
+    readiness = new TunnelReadinessCoordinator();
+    server = await startTunnelRegistryServer(structuredClone(testRegistry), testPort, {readiness});
   });
 
   afterEach(async function () {
@@ -97,12 +100,78 @@ describe('TunnelRegistryServer', function () {
   });
 
   describe('GET /remotexpc/tunnels/:udid', function () {
+    const udid = 'test-udid-123';
+    const url = `http://127.0.0.1:${testPort}/remotexpc/tunnels/${udid}`;
+    const replacement = {...testRegistry.tunnels[udid], address: 'fd00::2'};
+    const headers = {Connection: 'close'};
+
+    /** Start the reconnect only after the request has joined the real wait queue. */
+    async function pollDuringReconnect(t: TestContext, reconnect: () => void | Promise<void>) {
+      server.removeTunnelEntry(udid);
+      const waiting = Promise.withResolvers<void>();
+      const waitForReady = readiness.waitForReady.bind(readiness);
+      t.mock.method(readiness, 'waitForReady', (id: string, waitMs: number) => {
+        const result = waitForReady(id, waitMs);
+        waiting.resolve();
+        return result;
+      });
+
+      const pending = fetch(`${url}?waitMs=2000`, {headers});
+      assert.strictEqual(await Promise.race([waiting.promise, pending]), undefined, 'GET returned before waiting');
+      await reconnect();
+      const response = await pending;
+      assert.strictEqual(response.status, 200);
+      assert.partialDeepStrictEqual(await response.json(), {
+        udid,
+        address: replacement.address,
+        services: replacement.services,
+      });
+    }
+
+    it('keeps waiting through tunnel removal and an empty service catalog', async function (t) {
+      await pollDuringReconnect(t, () => {
+        server.markTunnelPending(udid);
+        server.upsertReadyEntry(udid, {...replacement, services: {}});
+        server.removeTunnelEntry(udid);
+        server.markTunnelPending(udid);
+        server.upsertReadyEntry(udid, replacement);
+      });
+    });
+
+    it('waits for a non-empty service catalog when a tunnel is published by PUT', async function (t) {
+      await pollDuringReconnect(t, async () => {
+        for (const services of [{}, replacement.services]) {
+          const response = await fetch(url, {method: 'PUT', headers, body: JSON.stringify({...replacement, services})});
+          assert.strictEqual(response.status, 200);
+          assert.partialDeepStrictEqual(await response.json(), {success: true});
+        }
+      });
+    });
+
+    it('returns 408 when the wait expires without a ready tunnel', async function () {
+      server.removeTunnelEntry(udid);
+      const response = await fetch(`${url}?waitMs=10`, {headers});
+      assert.strictEqual(response.status, 408);
+      assert.deepStrictEqual(await response.json(), {status: 'NOT_READY'});
+    });
+
+    it('does not report unexpected readiness errors as timeouts', async function (t) {
+      server.removeTunnelEntry(udid);
+      t.mock.method(readiness, 'waitForReady', async () => {
+        throw new Error('Unexpected readiness failure');
+      });
+      const response = await fetch(`${url}?waitMs=2000`, {headers});
+      assert.strictEqual(response.status, 500);
+      const data = (await response.json()) as {error: string};
+      assert.ok(data.error);
+    });
+
     it('should return tunnel by UDID', async function () {
-      const response = await fetch(`http://127.0.0.1:${testPort}/remotexpc/tunnels/test-udid-123`);
+      const response = await fetch(url, {headers});
       const data = (await response.json()) as TunnelRegistryEntry;
 
       assert.strictEqual(response.status, 200);
-      assert.strictEqual(data.udid, 'test-udid-123');
+      assert.strictEqual(data.udid, udid);
       assert.strictEqual(data.deviceId, 1);
     });
 
@@ -115,34 +184,14 @@ describe('TunnelRegistryServer', function () {
       assert.ok(data.error.includes('Tunnel not found'));
     });
 
-    it('should return 404 for a pending tunnel when waitMs=0', async function () {
-      const pendingPort = testPort + 1;
-      const pendingRegistry = {
-        tunnels: {
-          'pending-udid': {
-            udid: 'pending-udid',
-            deviceId: 2,
-            address: '127.0.0.2',
-            rsdPort: 1,
-            services: {},
-            connectionType: 'USB',
-            productId: 0,
-            createdAt: Date.now(),
-            lastUpdated: Date.now(),
-          },
-        },
-        metadata: testRegistry.metadata,
-      };
-      const pendingServer = await startTunnelRegistryServer(pendingRegistry, pendingPort);
-
-      try {
-        const response = await fetch(`http://127.0.0.1:${pendingPort}/remotexpc/tunnels/pending-udid?waitMs=0`);
+    it('returns 404 for an empty or malformed catalog when waitMs=0', async function () {
+      for (const services of [{}, null, [{}]]) {
+        server.upsertReadyEntry(udid, {...replacement, services} as TunnelRegistryEntry);
+        const response = await fetch(`${url}?waitMs=0`, {headers});
         const data = (await response.json()) as {error: string};
 
         assert.strictEqual(response.status, 404);
         assert.ok(data.error.includes('Tunnel not found'));
-      } finally {
-        await pendingServer.stop();
       }
     });
   });
