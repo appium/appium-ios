@@ -4,6 +4,14 @@ Send actions to `POST /session/:sessionId/actions`. When `GET /status` reports
 `supportsW3CActionTicks: true`, clients should preserve every tick, including
 zero-duration pauses.
 
+If you use a preinstalled or remote WDA, upgrade the XCUITest driver to
+a version that preserves these pauses before updating WDA. Older drivers
+can shift a later tap onto the same tick as another finger's press.
+
+WDA waits for trailing pauses after dispatch. A pause-only request waits
+without sending events. WDA rejects trailing waits over 300 seconds before
+dispatching any input.
+
 ## Timing a gesture
 
 Each source contributes one action per [WebDriver tick](https://www.w3.org/TR/webdriver2/#dispatching-actions).
