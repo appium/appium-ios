@@ -61,6 +61,7 @@
 		11B77103CCE2F4A4FA79A77B /* XCTMessagingRole_ScreenRecording-Protocol.h in Headers */ = {isa = PBXBuildFile; fileRef = F0D85EFE3ACAC48EEE0F8348 /* XCTMessagingRole_ScreenRecording-Protocol.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		11BF078FAB71B172572A4A10 /* XCTMessagingRole_ForcePressureSupportQuerying-Protocol.h in Headers */ = {isa = PBXBuildFile; fileRef = AA2351C66A4616534FB81AE4 /* XCTMessagingRole_ForcePressureSupportQuerying-Protocol.h */; };
 		1224FFB1A0EAF2EBABE5A872 /* FBCapabilities.m in Sources */ = {isa = PBXBuildFile; fileRef = 714EAA0C2673FDFE005C5B47 /* FBCapabilities.m */; };
+		7F4456539871DE839FA3F930 /* FBTerminatedApplicationCleanup.m in Sources */ = {isa = PBXBuildFile; fileRef = 49780414A712638AA51C85DA /* FBTerminatedApplicationCleanup.m */; };
 		1293AD05FC8083D9D3050328 /* XCTestCaseUIAutomationDelegate-Protocol.h in Headers */ = {isa = PBXBuildFile; fileRef = 49D8AC825D239A4A1D834F62 /* XCTestCaseUIAutomationDelegate-Protocol.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		1357E296233D05240054BDB8 /* XCUIHitPointResult.h in Headers */ = {isa = PBXBuildFile; fileRef = 1357E295233D05240054BDB8 /* XCUIHitPointResult.h */; };
 		1357E297233D05240054BDB8 /* XCUIHitPointResult.h in Headers */ = {isa = PBXBuildFile; fileRef = 1357E295233D05240054BDB8 /* XCUIHitPointResult.h */; };
@@ -560,6 +561,7 @@
 		712A0C851DA3E459007D02E5 /* FBXPathTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 712A0C841DA3E459007D02E5 /* FBXPathTests.m */; };
 		712A0C871DA3E55D007D02E5 /* FBXPath-Private.h in Headers */ = {isa = PBXBuildFile; fileRef = 712A0C861DA3E55D007D02E5 /* FBXPath-Private.h */; };
 		713352FD26CEF31D00523CBC /* FBLRUCacheTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 713352FC26CEF31D00523CBC /* FBLRUCacheTests.m */; };
+		7B9739B4C7D28453D8133B31 /* FBTerminatedApplicationCleanupTests.m in Sources */ = {isa = PBXBuildFile; fileRef = FE8342387BF494DB778697F0 /* FBTerminatedApplicationCleanupTests.m */; };
 		7136A4791E8918E60024FC3D /* XCUIElement+FBPickerWheel.h in Headers */ = {isa = PBXBuildFile; fileRef = 7136A4771E8918E60024FC3D /* XCUIElement+FBPickerWheel.h */; };
 		7136A47A1E8918E60024FC3D /* XCUIElement+FBPickerWheel.m in Sources */ = {isa = PBXBuildFile; fileRef = 7136A4781E8918E60024FC3D /* XCUIElement+FBPickerWheel.m */; };
 		7136C0F9243A182400921C76 /* FBW3CTypeActionsTests.m in Sources */ = {isa = PBXBuildFile; fileRef = 7136C0F8243A182400921C76 /* FBW3CTypeActionsTests.m */; };
@@ -597,7 +599,9 @@
 		714EAA0D2673FDFE005C5B47 /* FBCapabilities.h in Headers */ = {isa = PBXBuildFile; fileRef = 714EAA0B2673FDFE005C5B47 /* FBCapabilities.h */; };
 		714EAA0E2673FDFE005C5B47 /* FBCapabilities.h in Headers */ = {isa = PBXBuildFile; fileRef = 714EAA0B2673FDFE005C5B47 /* FBCapabilities.h */; };
 		714EAA0F2673FDFE005C5B47 /* FBCapabilities.m in Sources */ = {isa = PBXBuildFile; fileRef = 714EAA0C2673FDFE005C5B47 /* FBCapabilities.m */; };
+		D7419C5507FE1FDCF694FFB6 /* FBTerminatedApplicationCleanup.m in Sources */ = {isa = PBXBuildFile; fileRef = 49780414A712638AA51C85DA /* FBTerminatedApplicationCleanup.m */; };
 		714EAA102673FDFE005C5B47 /* FBCapabilities.m in Sources */ = {isa = PBXBuildFile; fileRef = 714EAA0C2673FDFE005C5B47 /* FBCapabilities.m */; };
+		68F533F1E13E52CCA38671CE /* FBTerminatedApplicationCleanup.m in Sources */ = {isa = PBXBuildFile; fileRef = 49780414A712638AA51C85DA /* FBTerminatedApplicationCleanup.m */; };
 		7150348721A6DAD600A0F4BA /* FBImageUtils.h in Headers */ = {isa = PBXBuildFile; fileRef = 7150348521A6DAD600A0F4BA /* FBImageUtils.h */; };
 		7150348821A6DAD600A0F4BA /* FBImageUtils.m in Sources */ = {isa = PBXBuildFile; fileRef = 7150348621A6DAD600A0F4BA /* FBImageUtils.m */; };
 		7150FFF722476B3A00B2EE28 /* FBForceTouchTests.m in Sources */ = {isa = PBXBuildFile; fileRef = EE8DDD7A20C57320004D4925 /* FBForceTouchTests.m */; };
@@ -1676,6 +1680,7 @@
 		712A0C841DA3E459007D02E5 /* FBXPathTests.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = FBXPathTests.m; sourceTree = "<group>"; };
 		712A0C861DA3E55D007D02E5 /* FBXPath-Private.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = "FBXPath-Private.h"; sourceTree = "<group>"; };
 		713352FC26CEF31D00523CBC /* FBLRUCacheTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FBLRUCacheTests.m; sourceTree = "<group>"; };
+		FE8342387BF494DB778697F0 /* FBTerminatedApplicationCleanupTests.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = FBTerminatedApplicationCleanupTests.m; sourceTree = "<group>"; };
 		7136A4771E8918E60024FC3D /* XCUIElement+FBPickerWheel.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = "XCUIElement+FBPickerWheel.h"; sourceTree = "<group>"; };
 		7136A4781E8918E60024FC3D /* XCUIElement+FBPickerWheel.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = "XCUIElement+FBPickerWheel.m"; sourceTree = "<group>"; };
 		7136C0F8243A182400921C76 /* FBW3CTypeActionsTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FBW3CTypeActionsTests.m; sourceTree = "<group>"; };
@@ -1705,6 +1710,7 @@
 		714E14B729805CAE00375DD7 /* XCAXClient_iOS+FBSnapshotReqParams.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "XCAXClient_iOS+FBSnapshotReqParams.m"; sourceTree = "<group>"; };
 		714EAA0B2673FDFE005C5B47 /* FBCapabilities.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FBCapabilities.h; sourceTree = "<group>"; };
 		714EAA0C2673FDFE005C5B47 /* FBCapabilities.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FBCapabilities.m; sourceTree = "<group>"; };
+		49780414A712638AA51C85DA /* FBTerminatedApplicationCleanup.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = FBTerminatedApplicationCleanup.m; sourceTree = "<group>"; };
 		7150348521A6DAD600A0F4BA /* FBImageUtils.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FBImageUtils.h; sourceTree = "<group>"; };
 		7150348621A6DAD600A0F4BA /* FBImageUtils.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FBImageUtils.m; sourceTree = "<group>"; };
 		7152EB2F1F41F9960047EEFF /* FBSessionIntegrationTests.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FBSessionIntegrationTests.m; sourceTree = "<group>"; };
@@ -2731,6 +2737,7 @@
 				7140974D1FAE20EE008FB2C5 /* FBBaseActionsSynthesizer.m */,
 				714EAA0B2673FDFE005C5B47 /* FBCapabilities.h */,
 				714EAA0C2673FDFE005C5B47 /* FBCapabilities.m */,
+				49780414A712638AA51C85DA /* FBTerminatedApplicationCleanup.m */,
 				71A7EAF71E224648001DA4F2 /* FBClassChainQueryParser.h */,
 				71A7EAF81E224648001DA4F2 /* FBClassChainQueryParser.m */,
 				EE9B76A11CF7A43900275851 /* FBConfiguration.h */,
@@ -2921,6 +2928,7 @@
 				200BB78D25E03C6A77D63056 /* FBResponsePayloadTests.m */,
 				83A71BE7EBB0A24C75E36985 /* FBSnapshotWrapperHelpersTests.m */,
 				713352FC26CEF31D00523CBC /* FBLRUCacheTests.m */,
+				FE8342387BF494DB778697F0 /* FBTerminatedApplicationCleanupTests.m */,
 				EE18883C1DA663EB00307AA8 /* FBMathUtilsTests.m */,
 				7C1D0A3B2F4E5A6B7C8D9E01 /* FBW3CKeyActionsTests.m */,
 				718F49C7230844330045FE8B /* FBProtocolHelpersTests.m */,
@@ -4736,6 +4744,7 @@
 				641EE6002240C5CA00173FCB /* FBTouchActionCommands.m in Sources */,
 				719DCF182601EAFB000E765F /* FBNotificationsHelper.m in Sources */,
 				714EAA102673FDFE005C5B47 /* FBCapabilities.m in Sources */,
+				68F533F1E13E52CCA38671CE /* FBTerminatedApplicationCleanup.m in Sources */,
 				641EE6012240C5CA00173FCB /* FBImageProcessor.m in Sources */,
 				641EE6022240C5CA00173FCB /* FBTouchIDCommands.m in Sources */,
 				641EE6032240C5CA00173FCB /* FBDebugCommands.m in Sources */,
@@ -4901,6 +4910,7 @@
 				EAC0099EAC9722C516860CB3 /* FBTouchActionCommands.m in Sources */,
 				D87509BF0784FDFFD57A2EF5 /* FBNotificationsHelper.m in Sources */,
 				1224FFB1A0EAF2EBABE5A872 /* FBCapabilities.m in Sources */,
+				7F4456539871DE839FA3F930 /* FBTerminatedApplicationCleanup.m in Sources */,
 				EF91D95D6C7F476683BB2C70 /* FBImageProcessor.m in Sources */,
 				5EAD5B877C99E1086732F175 /* FBTouchIDCommands.m in Sources */,
 				8FC4331C2C06A3E8B8F490E2 /* FBDebugCommands.m in Sources */,
@@ -5018,6 +5028,7 @@
 				EE158AE21CBD456F00A3E3F0 /* FBRouteRequest.m in Sources */,
 				EE158ADB1CBD456F00A3E3F0 /* FBResponseJSONPayload.m in Sources */,
 				714EAA0F2673FDFE005C5B47 /* FBCapabilities.m in Sources */,
+				D7419C5507FE1FDCF694FFB6 /* FBTerminatedApplicationCleanup.m in Sources */,
 				7155D704211DCEF400166C20 /* FBMjpegServer.m in Sources */,
 				EEDFE1221D9C06F800E6FFE5 /* XCUIDevice+FBHealthCheck.m in Sources */,
 				714D88CE2733FB970074A925 /* FBXMLGenerationOptions.m in Sources */,
@@ -5148,6 +5159,7 @@
 				81E462B8A75F497CBFC6FD8B /* TouchableView.m in Sources */,
 				6C07E44E139D41D6BA092F39 /* FBTouchableViewTests.m in Sources */,
 				713352FD26CEF31D00523CBC /* FBLRUCacheTests.m in Sources */,
+				7B9739B4C7D28453D8133B31 /* FBTerminatedApplicationCleanupTests.m in Sources */,
 				EE3F8CFE1D08AA17006F02CE /* FBRunLoopSpinnerTests.m in Sources */,
 				AA11BB22CC33DD44EE55FF11 /* FBMjpegServerTests.m in Sources */,
 				A09D847635CA4C155583B967 /* FBXCAXClientProxyTests.m in Sources */,

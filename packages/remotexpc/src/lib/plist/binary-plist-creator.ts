@@ -71,14 +71,13 @@ class BinaryPlistCreator {
   }
 
   /**
-   * Collects all unique objects in the object hierarchy
+   * Collects all unique objects in the object hierarchy and sizes the object references.
+   * CoreFoundation requires the object count itself, not just the highest reference, to fit
+   * into the object reference size.
    */
   private _collectObjects(): void {
     this._collectObjectsRecursive(this._rootObject);
-
-    // Calculate the object reference size based on the number of objects
-    const numObjects = this._objectTable.length;
-    this._objectRefSize = this._calculateMinByteSize(numObjects - 1);
+    this._objectRefSize = this._calculateMinByteSize(this._objectTable.length);
   }
 
   /**

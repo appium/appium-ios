@@ -92,18 +92,13 @@ static BOOL FBIsFinitePoint(CGPoint point)
   if (nil == eventRecord) {
     return [self.class handleEventSynthesWithError:*error];
   }
-  // A pause-only sequence has no XCTest path. A trailing pause has no
-  // following event whose offset would keep the command open.
-  NSTimeInterval start = NSProcessInfo.processInfo.systemUptime;
   if (eventRecord.eventPaths.count > 0 && ![self fb_synthesizeEvent:eventRecord error:error]) {
     return NO;
   }
-  // Only sleep for the validated part of the timeline beyond the last event,
-  // even if XCTest finishes early.
-  NSTimeInterval elapsed = NSProcessInfo.processInfo.systemUptime - start;
-  NSTimeInterval remaining = synthesizer.duration - MAX(elapsed, eventRecord.maximumOffset);
-  if (remaining > 0) {
-    [NSThread sleepForTimeInterval:remaining];
+  // Dispatch latency can precede the first touch. It must not consume
+  // any of the validated pause following the last event.
+  if (synthesizer.trailingPause > 0) {
+    [NSThread sleepForTimeInterval:synthesizer.trailingPause];
   }
   return YES;
 }

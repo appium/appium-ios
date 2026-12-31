@@ -41,8 +41,8 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
  */
 - (nullable XCSynthesizedEventRecord *)synthesizeWithError:(NSError **)error;
 
-/*! Total duration in seconds of the last synthesized tick sequence, including trailing pauses. */
-@property (readonly, nonatomic) NSTimeInterval duration;
+/** Seconds to wait after successful dispatch, or the full wait for a pause-only sequence. */
+@property (readonly, nonatomic) NSTimeInterval trailingPause;
 
 @end
 

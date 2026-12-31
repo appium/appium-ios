@@ -11,11 +11,6 @@ export function activeElement(): string {
   return executeScript(frame.activeElement, []);
 }
 
-/** Finds the parent frame of the given frame. */
-export function parentFrame(root?: Window): string {
-  return executeScript(frame.parentFrame, [root]);
-}
-
 /** Finds a frame by index. */
 export function findFrameByIndex(index: number, root?: Window): string {
   return executeScript(frame.findFrameByIndex, [index, root]);
