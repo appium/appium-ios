@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.3.10](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.9...appium-remote-debugger@19.3.10) (2026-12-31)
+
+### Bug Fixes
+
+* **remote-debugger:** use native DOM APIs in the atoms and fix id, name and tag name lookups in shadow roots ([#404](https://github.com/appium/appium-ios/issues/404)) ([8b2e918](https://github.com/appium/appium-ios/commit/8b2e91834865aa0ec1cd3324c22a1fd84117e390))
+
+
 ## [19.3.9](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.8...appium-remote-debugger@19.3.9) (2026-12-31)
 
 ### Code Refactoring
