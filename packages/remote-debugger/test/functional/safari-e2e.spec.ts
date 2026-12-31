@@ -384,6 +384,15 @@ describe('Safari remote debugger', function () {
         const sEl2 = await fixture.rd().executeAtom('execute_script', [shadowScript('#shadowSubContent'), [sEl1]]);
         const text = await fixture.rd().executeAtom('get_text', [sEl2]);
         assert.strictEqual(text, 'It is murky in here');
+
+        const root = await fixture.rd().executeAtom('execute_script', ['return arguments[0].shadowRoot;', [el1]]);
+        for (const [strategy, value] of [
+          ['id', 'shadowSubContent'],
+          ['tag name', 'h6'],
+        ]) {
+          const found = await fixture.rd().executeAtom('find_element_fragment', [strategy, value, root]);
+          assert.strictEqual(await fixture.rd().executeAtom('get_text', [found]), 'It is murky in here', strategy);
+        }
       }),
     );
   });
