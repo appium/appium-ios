@@ -5,6 +5,7 @@
 | Input | Accepted values |
 | --- | --- |
 | Pause or move duration | Whole milliseconds from 0 to 9,007,199,254,740,991. The smallest positive value is 1 ms. |
+| Total pause duration per key source | At most 300,000 ms (5 minutes). |
 | Move coordinates | Finite numbers. A pointer-relative offset may be negative. |
 | Button | Non-negative safe integer. Use 0 for a primary touch. |
 | Pressure | 0 through 1. WDA treats `null` as omitted. |

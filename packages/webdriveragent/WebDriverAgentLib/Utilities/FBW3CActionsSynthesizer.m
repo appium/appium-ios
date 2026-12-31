@@ -225,20 +225,8 @@ static NSString *const FB_KEY_PARAMETERS = @"parameters";
 {
   self = [super initWithActionItem:actionItem application:application previousItem:previousItem coordinateContext:coordinateContext offset:offset error:error];
   if (self) {
-    id pressure = [actionItem objectForKey:FB_ACTION_ITEM_KEY_PRESSURE];
-    if (NSNull.null == pressure) {
-      pressure = nil;
-    }
-    if (nil != pressure
-        && (![pressure isKindOfClass:NSNumber.class]
-            || CFGetTypeID((__bridge CFTypeRef)pressure) == CFBooleanGetTypeID())) {
-      NSString *description = [NSString stringWithFormat:@"Pressure must be a number for '%@' action item", actionItem];
-      if (error) {
-        *error = [[FBErrorBuilder.builder withDescription:description] build];
-      }
-      return nil;
-    }
-    _pressure = pressure;
+    id pressure = actionItem[FB_ACTION_ITEM_KEY_PRESSURE];
+    _pressure = NSNull.null == pressure ? nil : pressure;
   }
   return self;
 }
@@ -338,11 +326,11 @@ static NSString *const FB_KEY_PARAMETERS = @"parameters";
     if (nil == x && nil == y) {
       return [self hitpointWithElement:element positionOffset:nil error:error];
     }
-    return [self hitpointWithElement:element positionOffset:[NSValue valueWithCGPoint:CGPointMake(x.floatValue, y.floatValue)] error:error];
+    return [self hitpointWithElement:element positionOffset:[NSValue valueWithCGPoint:CGPointMake(x.doubleValue, y.doubleValue)] error:error];
   }
   
   if ([origin isKindOfClass:NSString.class] && [origin isEqualToString:FB_ORIGIN_TYPE_VIEWPORT]) {
-    return [self hitpointWithElement:nil positionOffset:[NSValue valueWithCGPoint:CGPointMake(x.floatValue, y.floatValue)] error:error];
+    return [self hitpointWithElement:nil positionOffset:[NSValue valueWithCGPoint:CGPointMake(x.doubleValue, y.doubleValue)] error:error];
   }
   
   // origin == FB_ORIGIN_TYPE_POINTER
@@ -354,7 +342,7 @@ static NSString *const FB_KEY_PARAMETERS = @"parameters";
     return nil;
   }
   XCUICoordinate *recentPosition = self.previousItem.atPosition;
-  CGVector offsetRelativeToRecentPosition = (nil == x && nil == y) ? CGVectorMake(0, 0) : CGVectorMake(x.floatValue, y.floatValue);
+  CGVector offsetRelativeToRecentPosition = (nil == x && nil == y) ? CGVectorMake(0, 0) : CGVectorMake(x.doubleValue, y.doubleValue);
   // Pointer-relative moves keep the coordinate space of their preceding position.
   return [recentPosition coordinateWithOffset:offsetRelativeToRecentPosition];
 }
