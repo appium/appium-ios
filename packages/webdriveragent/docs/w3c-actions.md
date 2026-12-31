@@ -69,11 +69,14 @@ groups and total pauses per key source to 300,000 ms each.
 
 On iOS and iPadOS 17.0 or later WDA prefers a Recap stream for explicit
 stationary touches on the main display. This includes single taps, long
-presses and simultaneous touches.
+presses, simultaneous touches and staggered touches.
 
 | Gesture | Conditions for one stream |
 | --- | --- |
 | Single group | 1–5 fingers at distinct active positions. The last lift must occur within 5,000 ms of the record start. |
+| Overlapping contacts | With 3–5 fingers, up to 10 contacts in a single group if later fingers lift first. A tick containing both a press and a lift uses ordinary paths. |
+| Earlier finger lifts first | 2–5 fingers, each pressing once per group, all before the first lift. WDA preserves each active contact ID until lift. It resets the mapping after the last lift. |
+| One finger held while a second taps | 1–10 taps strictly inside one hold ending within 300,000 ms of record start. Leave at least 1 ms after the first press, between taps and before the final lift. A tap itself may last 0 ms. |
 
 Drags, force presses, implicit
 touches and mixed keyboard and pointer sequences use ordinary XCTest paths.
@@ -124,10 +127,15 @@ loads Apple's private `Recap.framework` dynamically and checks the following
 APIs. Their presence can vary across OS and XCTest builds.
 
 - `RCPSyntheticEventStream` provides `eventStreamWithEventActions:`,
-  `screenSize`, `advanceTime:` and `dataRepresentation`.
+  `screenSize`, `advanceTime:`, `touchDown:`, `liftUp:` and `dataRepresentation`.
 - Grouped touches use `touchDownAtPoints:touchCount:` and
   `liftUpAtPoints:touchCount:`. The stationary sample uses
   `moveToPoints:touchCount:duration:` when present.
+- Indexed lifts require `liftUpActivePointsByIndex:`, `events` and `hidEvent`.
+  Recap can renumber remaining contacts. WDA checks the digitizer layout and
+  corrects IDs in the local recording before serialization using IOKit's
+  `IOHIDEventGetChildren`, `IOHIDEventGetType`, `IOHIDEventGetIntegerValue`
+  and `IOHIDEventSetIntegerValue`.
 - XCTest wraps the recording with `initForEventStream:frame:speed:` and
   `initWithName:displayID:interfaceOrientation:`. The test runner plays it
   through `_XCT_synthesizeEvent:implicitConfirmationInterval:completion:`.

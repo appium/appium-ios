@@ -16,6 +16,8 @@ enum { FBMaxStreamFingers = 5 };
 /** Seconds from the start of the record. */
 @property (nonatomic) NSTimeInterval offset;
 @property (nonatomic) NSMutableArray<NSValue *> *points;
+/** Active contact slots to lift, or nil when the most recent contacts lift first. */
+@property (nonatomic, nullable) NSIndexSet *liftIndexes;
 @end
 
 /** Compose stationary touches with Recap and play them through XCTest. */
@@ -25,8 +27,14 @@ enum { FBMaxStreamFingers = 5 };
 + (nullable instancetype)streamForContext:(FBGestureCoordinateContext *)context;
 
 /**
+ The first path is the held finger. Remaining paths are taps inside that hold,
+ in chronological order. Return nil if no record can be prepared. Sends no events.
+ */
+- (nullable XCSynthesizedEventRecord *)recordForHold:(NSArray<XCPointerEventPath *> *)paths;
+
+/**
  Compose ordered press and lift ticks without sending events. Equal offsets
- preserve tick order. Return nil if composition fails.
+ preserve tick order. Return nil if composition or contact ID validation fails.
  */
 - (nullable XCSynthesizedEventRecord *)recordForSteps:(NSArray<FBTouchStep *> *)steps;
 
