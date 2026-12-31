@@ -48,6 +48,11 @@ export default defineConfig({
       },
     },
     {
+      // Page scripts are sent to the web page as source text.
+      files: ['packages/remote-debugger/lib/page-scripts/**'],
+      env: {browser: true, node: false},
+    },
+    {
       // CI helper CLI: stdout/stderr is its interface.
       files: ['packages/webdriveragent/Scripts/ci/**'],
       rules: {'no-console': 'off'},

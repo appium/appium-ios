@@ -7,6 +7,10 @@ model {
       description 'RemoteDebugger command groups (connect, navigate, cookies, ...) mixed into the class.'
       metadata { paths 'lib/mixins/**' }
     }
+    page-scripts = component 'page-scripts' {
+      description 'Self-contained functions that run in the web page, and their serializers; imports nothing.'
+      metadata { paths 'lib/page-scripts/**' }
+    }
     protocol = component 'protocol' {
       description 'Web Inspector protocol definitions.'
       metadata { paths 'lib/protocol/**' }
@@ -60,6 +64,7 @@ model {
   appium-remote-debugger.index -> appium-remote-debugger.utils
   appium-remote-debugger.mixins -> appium-remote-debugger.atoms
   appium-remote-debugger.mixins -> appium-remote-debugger.page-overrides
+  appium-remote-debugger.mixins -> appium-remote-debugger.page-scripts
   appium-remote-debugger.mixins -> appium-remote-debugger.remote-debugger
   appium-remote-debugger.mixins -> appium-remote-debugger.rpc
   appium-remote-debugger.mixins -> appium-remote-debugger.types

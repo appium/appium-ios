@@ -11,6 +11,7 @@
   },
   "include": ["lib", "test"],
   "exclude": [
+    "lib/page-scripts",
     "test/unit/atoms-src",
     "test/unit/helpers/atoms-module.ts",
     "test/unit/helpers/react-fixture.ts",
@@ -18,5 +19,5 @@
     "test/unit/frameworks",
     "test/fixtures"
   ],
-  "references": [{"path": "../coresim"}, {"path": "../remotexpc"}]
+  "references": [{"path": "../coresim"}, {"path": "../remotexpc"}, {"path": "lib/page-scripts"}]
 }
