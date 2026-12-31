@@ -1039,9 +1039,16 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
       });
 
       it('returns a value that is not a thenable synchronously', async function () {
-        const raw = await runAtom(page, 'execute_script', ['return {then: 1};', [], true]);
-        assert.strictEqual(typeof raw, 'string');
-        assert.deepStrictEqual(convertJavascriptEvaluationResult(raw), {then: 1});
+        // the type is checked in the page, as `evaluate` resolves a promise before returning it
+        const {type, value} = await page.evaluate(
+          (atom) => {
+            const raw = window.eval(atom);
+            return {type: typeof raw, value: raw};
+          },
+          await getScriptForAtom('execute_script', ['return {then: 1};', [], true]),
+        );
+        assert.strictEqual(type, 'string');
+        assert.deepStrictEqual(convertJavascriptEvaluationResult(value), {then: 1});
       });
     });
 
