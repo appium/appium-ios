@@ -94,6 +94,9 @@ static void FBRetainApplicationProcessUntilCrashHandling(id self, SEL _cmd, int 
   // The original adds the process on the same serial queue
   dispatch_async([self queue], ^{
     NSMutableDictionary<NSNumber *, id> *processes = [self applicationProcessesForCrashDetection];
+    if (nil == processes[@(pid)]) {
+      return; // XCTest does not know the pid and stored nothing
+    }
     NSMutableOrderedSet<NSNumber *> *pids = objc_getAssociatedObject(self, _cmd);
     if (nil == pids) {
       pids = [NSMutableOrderedSet orderedSet];
@@ -128,6 +131,23 @@ static Method FBFindMethod(Class cls, NSString *name)
   return method;
 }
 
+// The replacements only fit methods that return nothing and take one argument of the given type
+static Method FBFindMethodToReplace(Class cls, NSString *name, const char *argumentType)
+{
+  Method method = FBFindMethod(cls, name);
+  if (nil == method) {
+    return nil;
+  }
+  NSMethodSignature *signature = [NSMethodSignature signatureWithObjCTypes:(const char *)method_getTypeEncoding(method)];
+  if (3 != signature.numberOfArguments
+      || 0 != strcmp(signature.methodReturnType, @encode(void))
+      || 0 != strcmp([signature getArgumentTypeAtIndex:2], argumentType)) {
+    [FBLogger logFmt:@"Terminated applications are not cleaned up: -[%@ %@] has an unexpected signature", cls, name];
+    return nil;
+  }
+  return method;
+}
+
 @interface FBTerminatedApplicationCleanup : NSObject
 @end
 
@@ -142,9 +162,9 @@ static Method FBFindMethod(Class cls, NSString *name)
   Class sessionClass = NSClassFromString(@"XCTRunnerAutomationSession");
   Class processClass = NSClassFromString(@"XCUIApplicationProcess");
   Class monitorClass = NSClassFromString(@"XCUIApplicationMonitor");
-  Method connect = FBFindMethod(sessionClass, @"connectToAutomationSessionWithConnection:");
-  Method setProcessID = FBFindMethod(processClass, @"setProcessID:");
-  Method retainProcess = FBFindMethod(monitorClass, @"retainApplicationProcessUntilCrashHandlingWithPID:");
+  Method connect = FBFindMethodToReplace(sessionClass, @"connectToAutomationSessionWithConnection:", @encode(id));
+  Method setProcessID = FBFindMethodToReplace(processClass, @"setProcessID:", @encode(int));
+  Method retainProcess = FBFindMethodToReplace(monitorClass, @"retainApplicationProcessUntilCrashHandlingWithPID:", @encode(int));
   if (nil == connect
       || nil == setProcessID
       || nil == retainProcess

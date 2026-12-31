@@ -14,6 +14,7 @@
 @interface NSObject (FBTerminatedApplicationCleanupTests)
 - (id)initWithDevice:(id)device platformServicesProvider:(id)provider;
 - (id)applicationProcessForCrashDetectionWithPID:(int)pid;
+- (void)retainApplicationProcessUntilCrashHandlingWithPID:(int)pid;
 - (id)initWithConnection:(NSXPCConnection *)connection pid:(int)pid remoteInterfaceCapabilities:(id)capabilities;
 @end
 
@@ -84,6 +85,15 @@
   XCUIApplicationProcess *process = [self applicationProcessWithPid:4242];
   [self resetPidOfProcess:process withState:XCUIApplicationStateNotRunning];
   [self terminateApplicationProcesses:19];
+  XCTAssertEqual([(id)self.device.applicationMonitor applicationProcessForCrashDetectionWithPID:4242], process);
+}
+
+- (void)testUnknownPidDoesNotEvictRetainedApplicationProcess
+{
+  XCUIApplicationProcess *process = [self applicationProcessWithPid:4242];
+  [self resetPidOfProcess:process withState:XCUIApplicationStateNotRunning];
+  [self terminateApplicationProcesses:19];
+  [(id)self.device.applicationMonitor retainApplicationProcessUntilCrashHandlingWithPID:4343];
   XCTAssertEqual([(id)self.device.applicationMonitor applicationProcessForCrashDetectionWithPID:4242], process);
 }
 
