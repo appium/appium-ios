@@ -87,10 +87,22 @@ origin. For example, this sequence drags 80 points to the right.
   the scheduled end time when possible. XCTest requires a minimum move
   duration of 2 ms, so very short moves can delay later mouse events.
   Other sources keep their original tick times.
-- iPadOS can suppress a short hover immediately after a finger tap. When
-  switching from touch to mouse, allow time for the pointer to become active.
-  On the tested iPad mini the regression test uses a 1500 ms pause and a
-  1500 ms move. Shorter timings can also work.
+- For a one-way hover after touch, first position the pointer with a
+  zero-duration move, then send a timed move in the same request. For
+  example, omit both button actions in the drag example above. WDA adds
+  intermediate points along the line at up to 30 samples per second,
+  capped at 60 per move. Each sample ends at its planned time and uses
+  a 15 ms XCTest move. The initial position, stationary moves and moves
+  shorter than 67 ms use a single move. iPadOS may suppress the first
+  events after touch, especially on short paths.
+- For a standalone hover, XCTest can skip a leading pause. When XCTest
+  allows event offsets to be adjusted, WDA waits for the requested start
+  tick and sends a path starting at zero. Leading and trailing waits
+  outside XCTest are limited to 300 seconds combined. If the interface
+  rotated during the wait, WDA resolves the coordinates again before
+  dispatch. A second rotation during that lookup stops the command.
+  Rotation **during playback** can rescale the remaining path. To target
+  the new layout, start another request after rotation finishes.
 - For hover alone, WDA limits XCTest's implicit confirmation interval to
   100 ms when the runtime supports it. Older runtimes may wait several
   seconds after the move. WDA never retries a failed dispatch.

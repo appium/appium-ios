@@ -230,6 +230,117 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   XCTAssertEqualWithAccuracy(path.maximumOffset, 0.45, 0.0001);
 }
 
+- (void)testOneWayHoverSamplesTheSharedTickWithoutAddingTimeOrClicks
+{
+  [self enableMouse];
+  NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[
+    FBMove(100, 80), @{@"type": @"pause", @"duration": @50},
+    @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @90, @"y": @(-30)},
+  ]};
+  NSDictionary *clock = @{@"type": @"none", @"id": @"clock", @"actions": @[
+    @{@"type": @"pause"}, @{@"type": @"pause"}, @{@"type": @"pause", @"duration": @300},
+  ]};
+  NSError *error = nil;
+  XCSynthesizedEventRecord *record = [self synthesizeActions:@[mouse, clock] error:&error];
+  XCTAssertEqual(record.eventPaths.count, 1U, @"%@", error);
+  XCPointerEventPath *path = record.eventPaths.firstObject;
+  NSArray<XCPointerEvent *> *moves = [path.pointerEvents filteredArrayUsingPredicate:
+                                       [NSPredicate predicateWithFormat:@"duration > 0"]];
+  XCTAssertGreaterThan(moves.count, 2U);
+  NSTimeInterval previousEnd = 0.05;
+  for (XCPointerEvent *move in moves) {
+    if (move == moves.firstObject) {
+      continue;
+    }
+    XCTAssertGreaterThanOrEqual(move.offset, previousEnd);
+    previousEnd = move.offset + move.duration;
+    double progress = (previousEnd - 0.05) / 0.30;
+    XCTAssertEqualWithAccuracy(move.destination.x, 100 + 90 * progress, 0.01);
+    XCTAssertEqualWithAccuracy(move.destination.y, 80 - 30 * progress, 0.01);
+  }
+  XCTAssertEqualWithAccuracy(path.maximumOffset, 0.35, 0.0001);
+  for (XCPointerEvent *event in path.pointerEvents) {
+    XCTAssertEqual(event.clickCount, 0U);
+  }
+}
+
+- (void)testOnlyStandaloneHoverMovesTheLeadingWaitOutsideXCTest
+{
+  [self enableMouse];
+  NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[
+    @{@"type": @"pause"}, FBMove(10, 20), @{@"type": @"pause", @"duration": @100}, FBMove(30, 40),
+  ]};
+  NSDictionary *clock = @{@"type": @"none", @"id": @"clock",
+                          @"actions": @[@{@"type": @"pause", @"duration": @500}]};
+  NSError *error = nil;
+  FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[mouse, clock]
+                                                                   forApplication:(XCUIApplication *)self.application
+                                                                     elementCache:nil error:&error];
+  XCSynthesizedEventRecord *record = [synth synthesizeWithError:&error];
+  XCTAssertNotNil(record, @"%@", error);
+  XCPointerEventPath *path = record.eventPaths.firstObject;
+  XCPointerEvent *first = path.pointerEvents.firstObject;
+  XCTAssertEqualWithAccuracy(first.offset, 0, 0.0001);
+  XCTAssertEqualWithAccuracy(path.maximumOffset, 0.102, 0.0001);
+  XCTAssertEqualWithAccuracy(synth.duration, 0.6, 0.0001);
+
+  NSDictionary *touch = FBTouchSequence(@"finger", @[FBMove(20, 20), @{@"type": @"pointerDown"}, @{@"type": @"pointerUp"}]);
+  record = [self synthesizeActions:@[mouse, clock, touch] error:&error];
+  XCTAssertEqual(record.eventPaths.count, 2U, @"%@", error);
+  path = record.eventPaths.firstObject;
+  first = path.pointerEvents.firstObject;
+  XCTAssertEqualWithAccuracy(first.offset, 0.5, 0.0001);
+
+  NSDictionary *tooLong = @{@"type": @"none", @"id": @"timer",
+                            @"actions": @[@{@"type": @"pause", @"duration": @300001}]};
+  [self verifyRejectedGestures:@[@{@"gesture": @[mouse, tooLong], @"error": @"pauses"}]];
+}
+
+- (void)testRotationBeforeTheFirstHoverResolvesTheElementAgainAndDispatchesOnce
+{
+  [self enableMouse];
+  FBTouchStreamProxyDouble *proxy = [self stubTouchStreamProxy];
+  FBW3CElementDouble *pad = [FBW3CElementDouble doubleWithType:XCUIElementTypeButton
+                                                       frame:CGRectMake(10, 20, 80, 40)];
+  NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[
+    @{@"type": @"pause", @"duration": @1},
+    @{@"type": @"pointerMove", @"origin": pad, @"x": @0, @"y": @0},
+    @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @60, @"y": @0, @"duration": @300},
+  ]};
+  NSError *error = nil;
+  FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[mouse]
+                                                                   forApplication:(XCUIApplication *)self.application
+                                                                     elementCache:nil error:&error];
+  XCSynthesizedEventRecord *record = [synth synthesizeWithError:&error];
+  XCTAssertNotNil(record, @"%@", error);
+  self.application.stubOrientation = UIInterfaceOrientationLandscapeRight;
+  pad.stubFrame = CGRectMake(200, 140, 80, 40);
+  XCTAssertTrue([synth dispatchTouchRecord:record error:&error], @"%@", error);
+  XCTAssertEqual(proxy.calls, 1U);
+  XCTAssertEqual(proxy.record.interfaceOrientation, UIInterfaceOrientationLandscapeRight);
+  XCPointerEventPath *path = proxy.record.eventPaths.firstObject;
+  XCPointerEvent *last = path.pointerEvents.lastObject;
+  XCTAssertEqualWithAccuracy(last.coordinate.x, 300, 0.01);
+  XCTAssertEqualWithAccuracy(last.coordinate.y, 160, 0.01);
+}
+
+- (void)testLongHoverBoundsTheSampleCountAndKeepsTheDestination
+{
+  [self enableMouse];
+  NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[
+    FBMove(10, 20), @{@"type": @"pointerMove", @"x": @250, @"y": @120, @"duration": @60000},
+  ]};
+  NSError *error = nil;
+  XCSynthesizedEventRecord *record = [self synthesizeActions:@[mouse] error:&error];
+  XCPointerEventPath *path = record.eventPaths.firstObject;
+  NSArray<XCPointerEvent *> *moves = [path.pointerEvents filteredArrayUsingPredicate:
+                                       [NSPredicate predicateWithFormat:@"duration > 0"]];
+  XCTAssertEqual(moves.count, 61U, @"%@", error);
+  XCTAssertEqualWithAccuracy(moves.lastObject.destination.x, 250, 0.01);
+  XCTAssertEqualWithAccuracy(moves.lastObject.destination.y, 120, 0.01);
+  XCTAssertEqualWithAccuracy(path.maximumOffset, 60.002, 0.0001);
+}
+
 - (void)testAdjacentMouseDragsStartAfterThePreviousEventAndKeepTheirDeadlines
 {
   [self enableMouse];

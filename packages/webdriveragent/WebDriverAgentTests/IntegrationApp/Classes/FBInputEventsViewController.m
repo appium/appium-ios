@@ -156,6 +156,7 @@
   NSUInteger _delay;
   NSUInteger _revision;
   NSUInteger _mouseHovers;
+  NSMutableArray<NSDictionary *> *_mouseHoverPoints;
   NSUInteger _clicks;
   NSUInteger _longClicks;
   NSUInteger _doubleTaps;
@@ -218,6 +219,7 @@
   UIButton *hold = [self button:@"input_hold" title:@"Press and hold" action:@selector(clicked:)];
   [hold addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(held:)]];
   _pad = [self button:@"input_pad" title:@"Multi-touch area" action:@selector(clicked:)];
+  _mouseHoverPoints = [NSMutableArray array];
   UIHoverGestureRecognizer *hover = [[UIHoverGestureRecognizer alloc] initWithTarget:self action:@selector(mouseHovered:)];
   hover.allowedTouchTypes = @[@(UITouchTypeIndirectPointer)];
   [_pad addGestureRecognizer:hover];
@@ -386,12 +388,19 @@
 {
   if (recognizer.state == UIGestureRecognizerStateBegan || recognizer.state == UIGestureRecognizerStateChanged) {
     _mouseHovers++;
+    CGPoint point = [recognizer locationInView:nil];
+    // Keep a bounded history separate from the touch and button events.
+    if (_mouseHoverPoints.count == 64) {
+      [_mouseHoverPoints removeObjectAtIndex:0];
+    }
+    [_mouseHoverPoints addObject:@{@"x": @(point.x), @"y": @(point.y)}];
   }
 }
 
 - (void)reset
 {
   _mouseHovers = 0;
+  [_mouseHoverPoints removeAllObjects];
   [_recorder clear];
   _doubleTap.enabled = NO;
   _doubleTap.enabled = YES;
@@ -421,7 +430,8 @@
     @"revision": @(++_revision), @"eventCount": @(_recorder.count), @"events": events,
     @"activePointers": @(_recorder.active.count), @"lastDurationMs": @(_recorder.duration),
     @"doubleTaps": @(_doubleTaps), @"clicks": @(_clicks), @"longClicks": @(_longClicks),
-    @"mouseHovers": @(_mouseHovers), @"lastClicked": _lastClicked ?: @"",
+    @"mouseHoverPoints": _mouseHoverPoints, @"mouseHovers": @(_mouseHovers),
+    @"lastClicked": _lastClicked ?: @"",
   };
   _summary.text = [NSString stringWithFormat:@"Events %@ · Clicks %@ · Long %@\nDouble %@ · Last %@ ms",
                    report[@"eventCount"], report[@"clicks"], report[@"longClicks"],
