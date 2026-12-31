@@ -9,13 +9,9 @@ import {
   setElementValue,
 } from './dom-core.js';
 import * as cssLocator from './locators/css.js';
-import {Coordinate, Rect, clamp} from './types.js';
-import type {Box} from './types.js';
+import {Coordinate, Rect} from './types.js';
 
 export {getAttribute, getProperty, isElement, isSelectable, isSelected, setElementValue};
-
-/** Whether Shadow DOM operations are supported by the browser. */
-export const IS_SHADOW_DOM_ENABLED = typeof ShadowRoot === 'function';
 
 /**
  * Retrieves the active element for a node's owner document, piercing into any open shadow roots:
@@ -26,7 +22,7 @@ export function getActiveElement(nodeOrWindow: Node | Window): Element | null {
   const doc = 'document' in nodeOrWindow ? nodeOrWindow.document : getOwnerDocument(nodeOrWindow as Node);
   try {
     let active = doc?.activeElement;
-    while (active && IS_SHADOW_DOM_ENABLED && active.shadowRoot?.activeElement) {
+    while (active?.shadowRoot?.activeElement) {
       active = active.shadowRoot.activeElement;
     }
     return active && active.nodeName ? active : null;
@@ -134,24 +130,10 @@ export function isInputType(element: Element, inputType: string): boolean {
   return isElement(element, 'INPUT') && (element as HTMLInputElement).type.toLowerCase() === inputType;
 }
 
-/** Whether the element is content-editable, per its `contentEditable` state. */
+/** Whether the element is content-editable. */
 export function isContentEditable(element: Element): boolean {
-  const el = element as HTMLElement;
-  if (el.contentEditable === undefined) {
-    return false;
-  }
-  if (el.isContentEditable !== undefined) {
-    return el.isContentEditable;
-  }
-
-  function legacyIsContentEditable(e: HTMLElement): boolean {
-    if (e.contentEditable === 'inherit') {
-      const parent = getParentElement(e);
-      return parent ? legacyIsContentEditable(parent as HTMLElement) : false;
-    }
-    return e.contentEditable === 'true';
-  }
-  return legacyIsContentEditable(el);
+  // undefined for a non-HTML element
+  return !!(element as HTMLElement).isContentEditable;
 }
 
 /**
@@ -196,7 +178,7 @@ export function getParentElement(node: Node): Element | null {
  */
 export function getEffectiveStyle(elem: Element, propertyName: string): string | null {
   let styleName = toCamelCase(propertyName);
-  if (styleName === 'float' || styleName === 'cssFloat' || styleName === 'styleFloat') {
+  if (styleName === 'float' || styleName === 'styleFloat') {
     styleName = 'cssFloat';
   }
   const style = getComputedStyleValue(elem, styleName) || getCascadedStyle(elem, styleName);
@@ -211,9 +193,8 @@ export function getEffectiveStyle(elem: Element, propertyName: string): string |
  * height and width greater than 0px, visibility not "hidden", and display not "none". Options and
  * optgroups are shown iff their enclosing select is shown.
  *
- * Elements in Shadow DOMs with younger shadow roots are not visible, and elements distributed
- * into shadow DOMs check the visibility of their ancestors in the composed DOM, rather than their
- * ancestors in the logical DOM.
+ * Elements distributed into shadow DOMs check the visibility of their ancestors in the composed
+ * DOM, rather than their ancestors in the logical DOM.
  */
 export function isShown(elem: Element, ignoreOpacity: boolean = false): boolean {
   function displayed(e: Node): boolean {
@@ -226,12 +207,7 @@ export function isShown(elem: Element, ignoreOpacity: boolean = false): boolean 
 
     let parent: Node | null = getParentNodeInComposedDom(e);
 
-    if (IS_SHADOW_DOM_ENABLED && parent instanceof ShadowRoot) {
-      if (parent.host.shadowRoot && parent.host.shadowRoot !== parent) {
-        // A younger shadow root takes precedence over the shadow this element is in, so this
-        // element won't be displayed.
-        return false;
-      }
+    if (parent instanceof ShadowRoot) {
       parent = parent.host;
     }
 
@@ -262,19 +238,16 @@ export enum OverflowState {
 }
 
 /** Returns the scroll offset of the given document's viewport. */
-export function getDocumentScroll(doc: Document): Coordinate {
-  const el = doc.scrollingElement || doc.documentElement;
+function getDocumentScroll(doc: Document): Coordinate {
   const win = doc.defaultView as Window;
-  return new Coordinate(win.pageXOffset || el.scrollLeft, win.pageYOffset || el.scrollTop);
+  return new Coordinate(win.scrollX, win.scrollY);
 }
 
 /**
- * Returns the overflow state of the given element. If an optional coordinate or rectangle region
- * is provided, returns the overflow state of that region relative to the element. A coordinate is
- * treated as a 1x1 rectangle whose top-left corner is the coordinate.
+ * Returns the overflow state of the given element.
  */
-export function getOverflowState(elem: Element, region?: Coordinate | Rect): OverflowState {
-  const clientRegion = getClientRegion(elem, region);
+export function getOverflowState(elem: Element): OverflowState {
+  const clientRegion = getClientRect(elem).toBox();
   const ownerDoc = getOwnerDocument(elem);
   const htmlElem = ownerDoc.documentElement;
   const bodyElem = ownerDoc.body;
@@ -444,33 +417,10 @@ export function getClientRect(elem: Element): Rect {
   );
 }
 
-/**
- * Gets the element's client rectangle as a box, optionally clipped to the given coordinate or
- * rectangle relative to the client's position. A coordinate is treated as a 1x1 rectangle whose
- * top-left corner is the coordinate.
- */
-export function getClientRegion(elem: Element, region?: Coordinate | Rect): Box {
-  const clientRegion = getClientRect(elem).toBox();
-
-  if (region) {
-    const rect = region instanceof Rect ? region : new Rect(region.x, region.y, 1, 1);
-    clientRegion.left = clamp(clientRegion.left + rect.left, clientRegion.left, clientRegion.right);
-    clientRegion.top = clamp(clientRegion.top + rect.top, clientRegion.top, clientRegion.bottom);
-    clientRegion.right = clamp(clientRegion.left + rect.width, clientRegion.left, clientRegion.right);
-    clientRegion.bottom = clamp(clientRegion.top + rect.height, clientRegion.top, clientRegion.bottom);
-  }
-
-  return clientRegion;
-}
-
 /** Returns the visible text within (and under) the given element, as a user would perceive it. */
 export function getVisibleText(elem: Element): string {
   const lines: string[] = [];
-  if (IS_SHADOW_DOM_ENABLED) {
-    appendVisibleTextLinesFromElementInComposedDom(elem, lines);
-  } else {
-    appendVisibleTextLinesFromElement(elem, lines);
-  }
+  appendVisibleTextLinesFromElementInComposedDom(elem, lines);
   return concatenateCleanedLines(lines);
 }
 
@@ -494,46 +444,18 @@ export function getOpacity(elem: Element): number {
 
 /**
  * Returns the display parent of the given node, or null. Differs from `getParentElement` in the
- * presence of Shadow DOM and `<shadow>`/`<content>` tags/slots.
+ * presence of Shadow DOM and slots.
  */
 export function getParentNodeInComposedDom(node: Node): Node | null {
   const parent: Node | null = node.parentNode;
 
-  // Shadow DOM v1
   if (parent && (parent as Element).shadowRoot && (node as HTMLSlotElement).assignedSlot !== undefined) {
     // Can be null on purpose, meaning it has no parent as it hasn't yet been slotted.
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion -- guarded by the ternary check just before
     return (node as HTMLSlotElement).assignedSlot ? (node as HTMLSlotElement).assignedSlot!.parentNode : null;
   }
 
-  // Shadow DOM v0 (deprecated)
-  const legacyNode = node as unknown as {getDestinationInsertionPoints?: () => Node[]};
-  if (legacyNode.getDestinationInsertionPoints) {
-    const destinations = legacyNode.getDestinationInsertionPoints();
-    if (destinations.length > 0) {
-      return destinations[destinations.length - 1];
-    }
-  }
-
   return parent;
-}
-
-/**
- * Whether a given node has been distributed into a Shadow DOM element somewhere.
- */
-export function isNodeDistributedIntoShadowDom(node: Node): boolean {
-  const isElementOrText = node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.TEXT_NODE;
-  if (!isElementOrText) {
-    return false;
-  }
-  const elemOrText = node as (Element | Text) & {
-    assignedSlot?: HTMLSlotElement | null;
-    getDestinationInsertionPoints?: () => Node[];
-  };
-  return !!(
-    elemOrText.assignedSlot != null ||
-    (elemOrText.getDestinationInsertionPoints && elemOrText.getDestinationInsertionPoints().length > 0)
-  );
 }
 
 function toCamelCase(str: string): string {
@@ -779,87 +701,6 @@ const INLINE_DISPLAY_BOXES = [
   'table-column-group',
 ];
 
-type ChildNodeFn = (
-  node: Node,
-  lines: string[],
-  shown: boolean,
-  whitespace: string | null,
-  textTransform: string | null,
-) => void;
-
-function appendVisibleTextLinesFromElementCommon(
-  elem: Element,
-  lines: string[],
-  isShownFn: (e: Element) => boolean,
-  childNodeFn: ChildNodeFn,
-): void {
-  function currLine(): string {
-    return lines[lines.length - 1] || '';
-  }
-
-  if (isElement(elem, 'BR')) {
-    lines.push('');
-  } else {
-    const isTD = isElement(elem, 'TD');
-    const display = getEffectiveStyle(elem, 'display');
-    // On some browsers, table cells incorrectly show up with block styles.
-    const isBlock = !isTD && !INLINE_DISPLAY_BOXES.includes(display as string);
-
-    // Add a newline before block elems when there is text on the current line, except when the
-    // previous sibling has a display: run-in. Also, do not run-in the previous sibling if this
-    // element is floated.
-    const previousElementSibling = elem.previousElementSibling;
-    const prevDisplay = previousElementSibling ? getEffectiveStyle(previousElementSibling, 'display') : '';
-    const thisFloat =
-      getEffectiveStyle(elem, 'float') || getEffectiveStyle(elem, 'cssFloat') || getEffectiveStyle(elem, 'styleFloat');
-    const runIntoThis = prevDisplay === 'run-in' && thisFloat === 'none';
-    if (isBlock && !runIntoThis && !/^[\s\xa0]*$/.test(currLine())) {
-      lines.push('');
-    }
-
-    // This element may be considered unshown, but have a child that is explicitly shown (e.g. it
-    // has "visibility:hidden"). Nevertheless, text nodes that are direct descendants of this
-    // element will not contribute to the visible text.
-    const shown = isShownFn(elem);
-
-    // All child text nodes need to know the effective "white-space" and "text-transform" styles
-    // to properly compute their contribution to visible text. Compute these values once.
-    let whitespace: string | null = null;
-    let textTransform: string | null = null;
-    if (shown) {
-      whitespace = getEffectiveStyle(elem, 'white-space');
-      textTransform = getEffectiveStyle(elem, 'text-transform');
-    }
-
-    for (const node of elem.childNodes) {
-      childNodeFn(node, lines, shown, whitespace, textTransform);
-    }
-
-    const line = currLine();
-
-    // Table cells are usually separated by a tab, but we normalize tabs into single spaces.
-    if ((isTD || display === 'table-cell') && line && !line.endsWith(' ')) {
-      lines[lines.length - 1] += ' ';
-    }
-
-    // Add a newline after block elems when there is text on the current line, and the current
-    // element isn't marked as run-in.
-    if (isBlock && display !== 'run-in' && !/^[\s\xa0]*$/.test(line)) {
-      lines.push('');
-    }
-  }
-}
-
-function appendVisibleTextLinesFromElement(elem: Element, lines: string[]): void {
-  appendVisibleTextLinesFromElementCommon(elem, lines, isShown, (node, lines, shown, whitespace, textTransform) => {
-    if (node.nodeType === Node.TEXT_NODE && shown) {
-      appendVisibleTextLinesFromTextNode(node as Text, lines, whitespace, textTransform);
-    } else if (isElement(node)) {
-      appendVisibleTextLinesFromElement(node as Element, lines);
-    }
-  });
-}
-
 function appendVisibleTextLinesFromTextNode(
   textNode: Text,
   lines: string[],
@@ -923,53 +764,14 @@ function appendVisibleTextLinesFromNodeInComposedDom(
   if (node.nodeType === Node.TEXT_NODE && shown) {
     appendVisibleTextLinesFromTextNode(node as Text, lines, whitespace, textTransform);
   } else if (isElement(node)) {
-    const castElem = node as Element;
-
-    if (isElement(node, 'CONTENT') || isElement(node, 'SLOT')) {
-      let parentNode: Node = node;
-      while (parentNode.parentNode) {
-        parentNode = parentNode.parentNode;
-      }
-      if (parentNode instanceof ShadowRoot) {
-        // Inside a shadow DOM, <content> only appends the contents of the nodes distributed into it.
-        const contentElem = node as unknown as {
-          getDistributedNodes?: () => Node[];
-          assignedNodes?: () => Node[];
-          childNodes: NodeListOf<ChildNode>;
-        };
-        // A CONTENT element always has getDistributedNodes; a SLOT element always has assignedNodes.
-        /* eslint-disable @typescript-eslint/no-non-null-assertion */
-        const shadowChildren = isElement(node, 'CONTENT')
-          ? contentElem.getDistributedNodes!()
-          : contentElem.assignedNodes!();
-        /* eslint-enable @typescript-eslint/no-non-null-assertion */
-        const childrenToTraverse = shadowChildren.length > 0 ? shadowChildren : [...contentElem.childNodes];
-        for (const child of childrenToTraverse) {
-          appendVisibleTextLinesFromNodeInComposedDom(child, lines, shown, whitespace, textTransform);
-        }
-      } else {
-        // Outside a shadow DOM, treat <content> as an unknown element and use anything inside it.
-        appendVisibleTextLinesFromElementInComposedDom(castElem, lines);
-      }
-    } else if (isElement(node, 'SHADOW')) {
-      // If the element is <shadow>, find the owning shadowRoot.
-      let parentNode: Node = node;
-      while (parentNode.parentNode) {
-        parentNode = parentNode.parentNode;
-      }
-      if (parentNode instanceof ShadowRoot) {
-        // Go through the owning shadowRoot's older siblings and append their contents.
-        let olderShadowRoot = (parentNode as unknown as {olderShadowRoot?: ShadowRoot | null}).olderShadowRoot;
-        while (olderShadowRoot) {
-          for (const childNode of olderShadowRoot.childNodes) {
-            appendVisibleTextLinesFromNodeInComposedDom(childNode, lines, shown, whitespace, textTransform);
-          }
-          olderShadowRoot = (olderShadowRoot as unknown as {olderShadowRoot?: ShadowRoot | null}).olderShadowRoot;
-        }
+    if (isElement(node, 'SLOT') && node.getRootNode() instanceof ShadowRoot) {
+      // Inside a shadow DOM, a slot shows the nodes assigned to it, or else its own content.
+      const assigned = (node as HTMLSlotElement).assignedNodes();
+      for (const child of assigned.length > 0 ? assigned : [...node.childNodes]) {
+        appendVisibleTextLinesFromNodeInComposedDom(child, lines, shown, whitespace, textTransform);
       }
     } else {
-      // Otherwise, append the contents of an element as per normal.
-      appendVisibleTextLinesFromElementInComposedDom(castElem, lines);
+      appendVisibleTextLinesFromElementInComposedDom(node as Element, lines);
     }
   }
 }
@@ -985,11 +787,55 @@ function appendVisibleTextLinesFromElementInComposedDom(elem: Element, lines: st
     }
   }
 
-  appendVisibleTextLinesFromElementCommon(elem, lines, isShown, (node, lines, shown, whitespace, textTransform) => {
-    // If the node has been distributed into a shadow DOM element to be displayed elsewhere, don't
-    // append its contents here.
-    if (!isNodeDistributedIntoShadowDom(node)) {
+  function currLine(): string {
+    return lines[lines.length - 1] || '';
+  }
+
+  if (isElement(elem, 'BR')) {
+    lines.push('');
+    return;
+  }
+
+  const isTD = isElement(elem, 'TD');
+  const display = getEffectiveStyle(elem, 'display');
+  // On some browsers, table cells incorrectly show up with block styles.
+  const isBlock = !isTD && !INLINE_DISPLAY_BOXES.includes(display as string);
+
+  // Add a newline before block elems when there is text on the current line.
+  if (isBlock && !/^[\s\xa0]*$/.test(currLine())) {
+    lines.push('');
+  }
+
+  // This element may be considered unshown, but have a child that is explicitly shown (e.g. it
+  // has "visibility:hidden"). Nevertheless, text nodes that are direct descendants of this
+  // element will not contribute to the visible text.
+  const shown = isShown(elem);
+
+  // All child text nodes need to know the effective "white-space" and "text-transform" styles
+  // to properly compute their contribution to visible text. Compute these values once.
+  let whitespace: string | null = null;
+  let textTransform: string | null = null;
+  if (shown) {
+    whitespace = getEffectiveStyle(elem, 'white-space');
+    textTransform = getEffectiveStyle(elem, 'text-transform');
+  }
+
+  for (const node of elem.childNodes) {
+    // A node assigned to a slot is appended where the slot is.
+    if (!(node as Element).assignedSlot) {
       appendVisibleTextLinesFromNodeInComposedDom(node, lines, shown, whitespace, textTransform);
     }
-  });
+  }
+
+  const line = currLine();
+
+  // Table cells are usually separated by a tab, but we normalize tabs into single spaces.
+  if ((isTD || display === 'table-cell') && line && !line.endsWith(' ')) {
+    lines[lines.length - 1] += ' ';
+  }
+
+  // Add a newline after block elems when there is text on the current line.
+  if (isBlock && !/^[\s\xa0]*$/.test(line)) {
+    lines.push('');
+  }
 }

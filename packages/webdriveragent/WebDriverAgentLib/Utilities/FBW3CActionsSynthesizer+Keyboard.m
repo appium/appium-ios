@@ -24,8 +24,6 @@ static NSString *const FB_ACTION_ITEM_TYPE_KEY_DOWN = @"keyDown";
 
 @interface FBW3CKeyItem : FBBaseActionItem
 
-@property (nullable, readonly, nonatomic) FBW3CKeyItem *previousItem;
-
 @end
 
 @interface FBKeyUpItem : FBW3CKeyItem
@@ -50,7 +48,6 @@ static NSString *const FB_ACTION_ITEM_TYPE_KEY_DOWN = @"keyDown";
 
 - (nullable instancetype)initWithActionItem:(NSDictionary<NSString *, id> *)actionItem
                                 application:(XCUIApplication *)application
-                               previousItem:(nullable FBW3CKeyItem *)previousItem
                                      offset:(double)offset
                                       error:(NSError **)error
 {
@@ -59,7 +56,6 @@ static NSString *const FB_ACTION_ITEM_TYPE_KEY_DOWN = @"keyDown";
     self.actionItem = actionItem;
     self.application = application;
     self.offset = offset;
-    _previousItem = previousItem;
   }
   return self;
 }
@@ -70,13 +66,11 @@ static NSString *const FB_ACTION_ITEM_TYPE_KEY_DOWN = @"keyDown";
 
 - (nullable instancetype)initWithActionItem:(NSDictionary<NSString *, id> *)actionItem
                                 application:(XCUIApplication *)application
-                               previousItem:(nullable FBW3CKeyItem *)previousItem
                                      offset:(double)offset
                                       error:(NSError **)error
 {
   self = [super initWithActionItem:actionItem
                        application:application
-                      previousItem:previousItem
                             offset:offset
                              error:error];
   if (self) {
@@ -94,94 +88,17 @@ static NSString *const FB_ACTION_ITEM_TYPE_KEY_DOWN = @"keyDown";
   return FB_ACTION_ITEM_TYPE_KEY_UP;
 }
 
-- (BOOL)hasDownPairInItems:(NSArray *)allItems
-          currentItemIndex:(NSUInteger)currentItemIndex
-{
-  NSInteger balance = 1;
-  for (NSInteger index = currentItemIndex - 1; index >= 0; index--) {
-    FBW3CKeyItem *item = [allItems objectAtIndex:index];
-    BOOL isKeyDown = [item isKindOfClass:FBKeyDownItem.class];
-    BOOL isKeyUp = !isKeyDown && [item isKindOfClass:FBKeyUpItem.class];
-    if (!isKeyUp && !isKeyDown) {
-      // The key can stay pressed across ticks, including a shared pause.
-      continue;
-    }
-
-    NSString *value = [item performSelector:@selector(value)];
-    if (isKeyDown && [value isEqualToString:self.value]) {
-      balance--;
-    }
-    if (isKeyUp && [value isEqualToString:self.value]) {
-      balance++;
-    }
-  }
-  return 0 == balance;
-}
-
-- (NSString *)collectTextWithItems:(NSArray *)allItems
-                  currentItemIndex:(NSUInteger)currentItemIndex
-{
-  NSMutableArray *result = [NSMutableArray array];
-  for (NSInteger index = currentItemIndex; index >= 0; index--) {
-    FBW3CKeyItem *item = [allItems objectAtIndex:index];
-    if (item.offset < self.offset) {
-      break;
-    }
-    if ([item isKindOfClass:FBKeyUpItem.class]) {
-      [result addObject:FBMapIfSpecialCharacter(((FBKeyUpItem *)item).value)];
-    }
-  }
-  return [result.reverseObjectEnumerator.allObjects componentsJoinedByString:@""];
-}
-
-- (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
-                                         allItems:(NSArray *)allItems
-                                 currentItemIndex:(NSUInteger)currentItemIndex
-                                            error:(NSError **)error
-{
-  if (![self hasDownPairInItems:allItems currentItemIndex:currentItemIndex]) {
-    NSString *description = [NSString stringWithFormat:@"Key Up action '%@' is not balanced with a preceding Key Down one in '%@'", self.value, self.actionItem];
-    if (error) {
-      *error = [[FBErrorBuilder.builder withDescription:description] build];
-    }
-    return nil;
-  }
-
-  // XCTest types a group at its last keyUp. Only combine releases at the
-  // same offset, since another source can advance time on any keyboard tick.
-  for (NSUInteger index = currentItemIndex + 1; index < allItems.count; index++) {
-    FBW3CKeyItem *next = allItems[index];
-    if (next.offset > self.offset) {
-      break;
-    }
-    if ([next isKindOfClass:FBKeyUpItem.class]) {
-      return @[];
-    }
-  }
-
-  NSString *text = [self collectTextWithItems:allItems currentItemIndex:currentItemIndex];
-  NSTimeInterval offset = FBMillisToSeconds(self.offset);
-  XCPointerEventPath *resultPath = [[XCPointerEventPath alloc] initForTextInput];
-  [resultPath typeText:text
-              atOffset:offset
-           typingSpeed:FBConfiguration.sharedInstance.maxTypingFrequency
-          shouldRedact:YES];
-  return @[resultPath];
-}
-
 @end
 
 @implementation FBKeyDownItem : FBW3CKeyItem
 
 - (nullable instancetype)initWithActionItem:(NSDictionary<NSString *, id> *)actionItem
                                 application:(XCUIApplication *)application
-                               previousItem:(nullable FBW3CKeyItem *)previousItem
                                      offset:(double)offset
                                       error:(NSError **)error
 {
   self = [super initWithActionItem:actionItem
                        application:application
-                      previousItem:previousItem
                             offset:offset
                              error:error];
   if (self) {
@@ -199,59 +116,17 @@ static NSString *const FB_ACTION_ITEM_TYPE_KEY_DOWN = @"keyDown";
   return FB_ACTION_ITEM_TYPE_KEY_DOWN;
 }
 
-- (BOOL)hasUpPairInItems:(NSArray *)allItems
-        currentItemIndex:(NSUInteger)currentItemIndex
-{
-  NSInteger balance = 1;
-  for (NSUInteger index = currentItemIndex + 1; index < allItems.count; index++) {
-    FBW3CKeyItem *item = [allItems objectAtIndex:index];
-    BOOL isKeyDown = [item isKindOfClass:FBKeyDownItem.class];
-    BOOL isKeyUp = !isKeyDown && [item isKindOfClass:FBKeyUpItem.class];
-    if (!isKeyUp && !isKeyDown) {
-      // The key can stay pressed across ticks, including a shared pause.
-      continue;
-    }
-
-    NSString *value = [item performSelector:@selector(value)];
-    if (isKeyUp && [value isEqualToString:self.value]) {
-      balance--;
-    }
-    if (isKeyDown && [value isEqualToString:self.value]) {
-      balance++;
-    }
-  }
-  return 0 == balance;
-}
-
-- (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
-                                         allItems:(NSArray *)allItems
-                                 currentItemIndex:(NSUInteger)currentItemIndex
-                                            error:(NSError **)error
-{
-  if (![self hasUpPairInItems:allItems currentItemIndex:currentItemIndex]) {
-    NSString *description = [NSString stringWithFormat:@"Key Down action '%@' must have a closing Key Up successor in '%@'", self.value, self.actionItem];
-    if (error) {
-      *error = [[FBErrorBuilder.builder withDescription:description] build];
-    }
-    return nil;
-  }
-
-  return @[];
-}
-
 @end
 
 @implementation FBKeyPauseItem
 
 - (nullable instancetype)initWithActionItem:(NSDictionary<NSString *, id> *)actionItem
                                 application:(XCUIApplication *)application
-                               previousItem:(nullable FBW3CKeyItem *)previousItem
                                      offset:(double)offset
                                       error:(NSError **)error
 {
   self = [super initWithActionItem:actionItem
                        application:application
-                      previousItem:previousItem
                             offset:offset
                              error:error];
   if (self) {
@@ -269,14 +144,6 @@ static NSString *const FB_ACTION_ITEM_TYPE_KEY_DOWN = @"keyDown";
   return FB_ACTION_ITEM_TYPE_PAUSE;
 }
 
-- (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
-                                         allItems:(NSArray *)allItems
-                                 currentItemIndex:(NSUInteger)currentItemIndex
-                                            error:(NSError **)error
-{
-  return @[];
-}
-
 @end
 
 @interface FBW3CKeyItemsChain : FBBaseActionItemsChain
@@ -291,6 +158,40 @@ static NSString *const FB_ACTION_ITEM_TYPE_KEY_DOWN = @"keyDown";
     self.durationOffset += ((FBKeyPauseItem *)item).duration;
   }
   [self.items addObject:item];
+}
+
+// The chain is already validated. XCTest types text at release time, so
+// group only key releases with the same shared offset.
+- (NSArray<XCPointerEventPath *> *)asEventPathsWithError:(NSError **)error
+{
+  NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray array];
+  NSMutableString *text = [NSMutableString string];
+  double offset = 0;
+  for (FBW3CKeyItem *item in self.items) {
+    if (![item isKindOfClass:FBKeyUpItem.class]) {
+      continue;
+    }
+    if (text.length && item.offset > offset) {
+      [paths addObject:[self textPath:text atOffset:offset]];
+      text = [NSMutableString string];
+    }
+    offset = item.offset;
+    [text appendString:FBMapIfSpecialCharacter(((FBKeyUpItem *)item).value)];
+  }
+  if (text.length) {
+    [paths addObject:[self textPath:text atOffset:offset]];
+  }
+  return paths;
+}
+
+- (XCPointerEventPath *)textPath:(NSString *)text atOffset:(double)offset
+{
+  XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTextInput];
+  [path typeText:text
+        atOffset:FBMillisToSeconds(offset)
+     typingSpeed:FBConfiguration.sharedInstance.maxTypingFrequency
+    shouldRedact:YES];
+  return path;
 }
 
 @end
@@ -379,7 +280,6 @@ static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
     double offset = tickOffsets ? tickOffsets[index].doubleValue : chain.durationOffset;
     FBW3CKeyItem *keyItem = [[keyItemClass alloc] initWithActionItem:actionItem
                                                          application:self.application
-                                                        previousItem:[chain.items lastObject]
                                                               offset:offset
                                                                error:error];
     if (nil == keyItem) {

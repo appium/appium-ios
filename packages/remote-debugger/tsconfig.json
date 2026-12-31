@@ -11,12 +11,16 @@
   },
   "include": ["lib", "test"],
   "exclude": [
+    "lib/page-scripts",
+    "test/unit/atoms.spec.ts",
+    "test/unit/mixins/execute.spec.ts",
     "test/unit/atoms-src",
+    "test/unit/helpers/webkit.ts",
     "test/unit/helpers/atoms-module.ts",
     "test/unit/helpers/react-fixture.ts",
     "test/unit/helpers/angular-fixture.ts",
     "test/unit/frameworks",
     "test/fixtures"
   ],
-  "references": [{"path": "../coresim"}, {"path": "../remotexpc"}]
+  "references": [{"path": "../coresim"}, {"path": "../remotexpc"}, {"path": "lib/page-scripts"}]
 }

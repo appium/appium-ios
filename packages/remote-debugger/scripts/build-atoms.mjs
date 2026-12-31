@@ -103,8 +103,8 @@ try {
 }
 }`;
 
-// The oldest mobile Safari syntax target this package's atoms need to run on.
-const ESBUILD_TARGET = 'safari15';
+// Atoms only run on mobile Safari of iOS 18 and later; matches tsconfig.atoms.json.
+const ESBUILD_TARGET = 'es2022';
 
 const WORKING_ROOT_DIR = path.resolve(fileURLToPath(import.meta.url), '..', '..');
 const ATOMS_DIRECTORY = path.resolve(WORKING_ROOT_DIR, 'atoms');
