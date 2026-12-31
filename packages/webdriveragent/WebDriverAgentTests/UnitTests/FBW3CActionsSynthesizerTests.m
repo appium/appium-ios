@@ -230,6 +230,30 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   XCTAssertEqualWithAccuracy(path.maximumOffset, 0.45, 0.0001);
 }
 
+- (void)testAdjacentMouseDragsStartAfterThePreviousEventAndKeepTheirDeadlines
+{
+  [self enableMouse];
+  NSDictionary *drag = @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @30, @"y": @0, @"duration": @150};
+  NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[
+    FBMove(10, 20), @{@"type": @"pointerDown"}, drag, drag, @{@"type": @"pointerUp"},
+  ]};
+  NSError *error = nil;
+  XCSynthesizedEventRecord *record = [self synthesizeActions:@[mouse] error:&error];
+  XCPointerEventPath *path = record.eventPaths.firstObject;
+  NSArray<XCPointerEvent *> *moves = [path.pointerEvents filteredArrayUsingPredicate:
+                                       [NSPredicate predicateWithFormat:@"duration > 0"]];
+  XCTAssertEqual(moves.count, 3U, @"%@", error);
+  if (moves.count != 3) {
+    return;
+  }
+  XCTAssertEqualWithAccuracy(moves[0].offset, 0, 0.0001);
+  XCTAssertEqualWithAccuracy(moves[1].offset, 0.003, 0.0001);
+  XCTAssertEqualWithAccuracy(moves[1].offset + moves[1].duration, 0.150, 0.0001);
+  XCTAssertEqualWithAccuracy(moves[2].offset, 0.151, 0.0001);
+  XCTAssertEqualWithAccuracy(moves[2].offset + moves[2].duration, 0.300, 0.0001);
+  XCTAssertEqualWithAccuracy(path.maximumOffset, 0.300, 0.0001);
+}
+
 - (void)testDefaultMouseHoverAndInstantClick
 {
   [self enableMouse];

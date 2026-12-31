@@ -385,63 +385,92 @@ static BOOL FBSupportsMouseInput(void)
     && [XCPointerEventPath instancesRespondToSelector:@selector(releaseButton:atOffset:clickCount:)];
 }
 
+// WebDriver numbers buttons in primary, middle, secondary order.
+// XCTest starts at one and puts secondary before middle. Zero means no button.
+static NSUInteger FBMouseButton(NSDictionary *action, NSError **error)
+{
+  switch ([action[@"button"] unsignedIntegerValue]) {
+    case 0: return 1;
+    case 1: return 3;
+    case 2: return 2;
+    default:
+      FBUnsupportedAction(@"Mouse buttons must be primary (0), middle (1) or secondary (2)", error);
+      return 0;
+  }
+}
+
+// XCTest can wait a full drag duration before moving if a press or the
+// previous drag ends at the same timestamp. Separate only drags by 1 ms.
+// Hover moves must stay contiguous for iPadOS to deliver the hover.
+static NSTimeInterval FBAppendMouseMove(XCPointerEventPath *path,
+                                        FBW3CGestureItem *item,
+                                        NSUInteger pressedButton,
+                                        NSTimeInterval previousEnd)
+{
+  const NSTimeInterval minimumDuration = 0.002;
+  NSTimeInterval start = MAX(previousEnd, FBMillisToSeconds(item.offset));
+  NSTimeInterval duration = MAX(minimumDuration, FBMillisToSeconds(item.duration));
+  if (pressedButton) {
+    // Keep the scheduled end time unless the minimum move duration prevents it.
+    NSTimeInterval end = FBMillisToSeconds(item.offset + item.duration);
+    start = MAX(start, previousEnd + 0.001);
+    duration = MAX(minimumDuration, end - start);
+    [path dragWithButton:pressedButton toPoint:item.screenPoint atOffset:start duration:duration];
+  } else {
+    [path moveMouseToPoint:item.screenPoint atOffset:start duration:duration];
+  }
+  return start + duration;
+}
+
 @implementation FBW3CGestureItemsChain
 
 - (nullable NSArray<XCPointerEventPath *> *)asMouseEventPathsWithError:(NSError **)error
 {
-  // W3C numbers buttons in left, middle, right order. XCTest starts at
-  // one and puts the secondary button before the middle button.
-  static const NSUInteger buttons[] = {1, 3, 2};
   XCPointerEventPath *path = nil;
-  NSUInteger pressed = 0;
-  NSTimeInterval available = 0;
+  NSUInteger pressedButton = 0;
+  NSTimeInterval previousEnd = 0;
   for (FBW3CGestureItem *item in self.items) {
     if ([item isKindOfClass:FBPointerPauseItem.class]) {
       continue;
     }
     if (!path) {
-      if (!FBSupportsMouseInput()) {
+      if (FBSupportsMouseInput()) {
+        path = [[XCPointerEventPath alloc] initForMouseEventsAtLocation:CGPointZero];
+      }
+      if (!path) {
         FBUnsupportedAction(@"This device or XCTest version does not support native mouse input", error);
         return nil;
       }
-      path = [[XCPointerEventPath alloc] initForMouseEventsAtLocation:CGPointZero];
     }
-    NSTimeInterval offset = MAX(available, FBMillisToSeconds(item.offset));
     if ([item isKindOfClass:FBPointerMoveItem.class]) {
-      // XCTest requires duration > 1 ms. Keep the next button event after
-      // the move without shifting later ticks that already have enough time.
-      NSTimeInterval duration = MAX(0.002, FBMillisToSeconds(item.duration));
-      if (pressed) {
-        [path dragWithButton:pressed toPoint:item.screenPoint atOffset:offset duration:duration];
-      } else {
-        [path moveMouseToPoint:item.screenPoint atOffset:offset duration:duration];
-      }
-      available = offset + duration;
+      previousEnd = FBAppendMouseMove(path, item, pressedButton, previousEnd);
       continue;
     }
 
-    NSUInteger index = [item.actionItem[@"button"] unsignedIntegerValue];
-    if (index >= sizeof(buttons) / sizeof(buttons[0])) {
-      FBUnsupportedAction(@"Mouse buttons must be primary (0), middle (1) or secondary (2)", error);
+    NSUInteger button = FBMouseButton(item.actionItem, error);
+    if (!button) {
       return nil;
     }
-    NSUInteger button = buttons[index];
+    NSTimeInterval offset = MAX(previousEnd, FBMillisToSeconds(item.offset));
     if ([item isKindOfClass:FBPointerDownItem.class]) {
-      if (pressed == button) {
+      if (pressedButton == button) {
         continue;
       }
-      if (pressed) {
+      if (pressedButton) {
         FBUnsupportedAction(@"Simultaneous mouse buttons are not supported", error);
         return nil;
       }
       [path pressButton:button atOffset:offset clickCount:1];
-      pressed = button;
-    } else if (pressed == button) {
+      pressedButton = button;
+    } else if (pressedButton == button) {
       [path releaseButton:button atOffset:offset clickCount:1];
-      pressed = 0;
+      pressedButton = 0;
+    } else {
+      continue;
     }
+    previousEnd = offset;
   }
-  if (pressed) {
+  if (pressedButton) {
     FBUnsupportedAction(@"Release the mouse button within the same actions request", error);
     return nil;
   }

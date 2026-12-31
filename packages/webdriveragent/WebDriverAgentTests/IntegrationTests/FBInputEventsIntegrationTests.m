@@ -55,7 +55,8 @@
       @{@"type": @"pointerUp", @"button": @2},
       @{@"type": @"pause", @"duration": @100},
       @{@"type": @"pointerDown", @"button": @0},
-      @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @80, @"y": @0, @"duration": @300},
+      @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @40, @"y": @0, @"duration": @150},
+      @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @40, @"y": @0, @"duration": @150},
       @{@"type": @"pointerUp", @"button": @0},
     ],
   };
@@ -75,7 +76,9 @@
                                                           @"ACTION_DOWN", @"ACTION_UP", @"ACTION_DOWN", @"ACTION_UP"]));
   XCTAssertEqualObjects([contacts valueForKey:@"buttonState"], (@[@1, @1, @4, @4, @2, @2, @1, @1]));
   XCTAssertTrue([[report[@"events"] valueForKey:@"action"] containsObject:@"ACTION_MOVE"]);
-  XCTAssertGreaterThanOrEqual([report[@"lastDurationMs"] integerValue], 250);
+  // Sharing a timestamp with either the press or the first drag used to
+  // make XCTest wait an extra movement duration before starting the drag.
+  XCTAssertEqualWithAccuracy([report[@"lastDurationMs"] doubleValue], 300, 65);
   for (NSDictionary *event in report[@"events"]) {
     XCTAssertEqualObjects(event[@"pointers"][0][@"toolType"], @(UITouchTypeIndirectPointer));
   }
@@ -98,7 +101,9 @@
     @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @100, @"y": @0, @"duration": @1500},
   ]};
   NSError *error = nil;
+  NSTimeInterval started = NSProcessInfo.processInfo.systemUptime;
   XCTAssertTrue([self.testedApplication fb_performW3CActions:@[mouse] elementCache:nil error:&error], @"%@", error);
+  XCTAssertGreaterThanOrEqual(NSProcessInfo.processInfo.systemUptime - started, 2.95);
   [buttons[@"input_read"] tap];
   NSDictionary *report = self.report;
   XCTAssertGreaterThan([report[@"mouseHovers"] integerValue], 0);
