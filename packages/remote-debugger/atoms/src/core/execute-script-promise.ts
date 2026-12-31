@@ -1,6 +1,7 @@
 import {BotError, ErrorCode} from './error.js';
 import {
   getErrorMessage,
+  PAGE_LEAVE_EVENTS,
   SCRIPT_ERROR_FALLBACK,
   type ResponseObject,
   toBotError,
@@ -13,9 +14,6 @@ import {
 const MAX_TIMEOUT_MS = 60 * 60 * 1000;
 
 const REJECTION_FALLBACK = 'The promise returned by the script was rejected';
-
-/** iOS Safari can fire pagehide without unload, e.g. for the back/forward cache. */
-const PAGE_LEAVE_EVENTS = ['unload', 'pagehide'];
 
 /**
  * `executeScript` from inject.ts for a script string, plus a returned thenable is awaited

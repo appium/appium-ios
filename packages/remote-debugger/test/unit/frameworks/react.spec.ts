@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
-import {afterEach, beforeEach, describe, it} from 'node:test';
+import {beforeEach, describe, it} from 'node:test';
 
-import {importAtomsModule} from '../helpers/atoms-module.js';
-import {patchLayout} from '../helpers/layout.js';
+import type {Page} from 'playwright-core';
+
+import {loadAtomsModule} from '../helpers/atoms-module.js';
 import {mountReactFixture} from '../helpers/react-fixture.js';
+import {openPage} from '../helpers/webkit.js';
 
 // Unlike atoms.spec.ts/atoms-src/*.spec.ts's raw HTML fixtures, these exercise atoms against DOM
 // rendered by a real React component (type/clear/click/submit/locators/isEnabled/etc.). Storage
@@ -13,205 +15,215 @@ import {mountReactFixture} from '../helpers/react-fixture.js';
 // plain `element.value = x` looks like a no-op and `onChange` never fires. `setElementValue`
 // (atoms/src/core/dom-core.ts) fixes this by writing through the prototype's setter instead.
 describe('React DOM compatibility', function () {
-  let container: HTMLElement;
-  let unmount: () => void;
+  let page: Page;
 
   beforeEach(async function () {
-    ({container, unmount} = await mountReactFixture(['react', 'AtomFixture.tsx']));
-    patchLayout();
+    page = await openPage();
+    await mountReactFixture(page, ['react', 'AtomFixture.tsx']);
   });
 
-  afterEach(function () {
-    unmount();
-  });
+  const load = async (...modulePath: string[]) => await loadAtomsModule(page, modulePath);
 
   it('typing into a controlled text input updates React state, not just the DOM value', async function () {
-    const {type} = await importAtomsModule(['webdriver', 'element.ts']);
-    const input = container.querySelector('#react-text-input') as HTMLInputElement;
-    const echo = container.querySelector('#react-text-echo') as HTMLSpanElement;
-
-    type(input, 'hello');
-
-    assert.strictEqual(input.value, 'hello');
-    // Regression guard: without setElementValue, the DOM updates but onChange never fires.
-    assert.strictEqual(echo.textContent, 'hello');
+    const element = await load('webdriver', 'element.ts');
+    const values = await element.evaluate(({type}) => {
+      const input = document.querySelector<HTMLInputElement>('#react-text-input')!;
+      type(input, 'hello');
+      return [input.value, document.querySelector('#react-text-echo')!.textContent];
+    });
+    // Regression guard: without setElementValue, the DOM updates but the framework never notices.
+    assert.deepStrictEqual(values, ['hello', 'hello']);
   });
 
   it('clearing a controlled text input updates React state, not just the DOM value', async function () {
-    const {clear} = await importAtomsModule(['core', 'action.ts']);
-    // Pre-filled from the first render (not via type(), which would confound this with Case 1).
-    const input = container.querySelector('#react-prefilled-input') as HTMLInputElement;
-    const echo = container.querySelector('#react-prefilled-echo') as HTMLSpanElement;
-    assert.strictEqual(echo.textContent, 'prefilled');
-
-    clear(input);
-
-    assert.strictEqual(input.value, '');
-    assert.strictEqual(echo.textContent, '');
+    const action = await load('core', 'action.ts');
+    // Pre-filled from the first render (not via type(), which would confound this with the case above).
+    const values = await action.evaluate(({clear}) => {
+      const input = document.querySelector<HTMLInputElement>('#react-prefilled-input')!;
+      const echo = document.querySelector('#react-prefilled-echo')!;
+      const before = echo.textContent;
+      clear(input);
+      return [before, input.value, echo.textContent];
+    });
+    assert.deepStrictEqual(values, ['prefilled', '', '']);
   });
 
   it('clicking a controlled checkbox updates React state, not just the DOM checked property', async function () {
-    const {click} = await importAtomsModule(['core', 'action.ts']);
-    const {isSelected, getText} = await importAtomsModule(['webdriver', 'element.ts']);
-    const checkbox = container.querySelector('#react-checkbox') as HTMLInputElement;
-    const echo = container.querySelector('#react-checkbox-echo') as HTMLSpanElement;
-
-    click(checkbox);
-
-    assert.strictEqual(checkbox.checked, true);
-    assert.strictEqual(getText(echo), 'yes');
-    assert.strictEqual(isSelected(checkbox), true);
+    const action = await load('core', 'action.ts');
+    const dom = await load('core', 'dom.ts');
+    const state = await page.evaluate(
+      ([{click}, {isSelected, getVisibleText}]) => {
+        const checkbox = document.querySelector<HTMLInputElement>('#react-checkbox')!;
+        click(checkbox);
+        return [
+          checkbox.checked,
+          getVisibleText(document.querySelector('#react-checkbox-echo')!),
+          isSelected(checkbox),
+        ];
+      },
+      [action, dom] as const,
+    );
+    assert.deepStrictEqual(state, [true, 'yes', true]);
   });
 
-  it("a React re-render toggles a button's disabled state, and isEnabled/get(disabled) see it", async function () {
-    const {click} = await importAtomsModule(['core', 'action.ts']);
-    const {isEnabled} = await importAtomsModule(['core', 'dom.ts']);
-    const {get} = await importAtomsModule(['webdriver', 'attribute.ts']);
-    const checkbox = container.querySelector('#react-checkbox') as HTMLInputElement;
-    const button = container.querySelector('#react-toggle-btn') as HTMLButtonElement;
-
-    assert.strictEqual(isEnabled(button), false);
-    assert.strictEqual(get(button, 'disabled'), 'true');
-
-    click(checkbox);
-
-    assert.strictEqual(isEnabled(button), true);
-    assert.strictEqual(get(button, 'disabled'), null);
+  it("a re-render toggles a button's disabled state, and isEnabled/get(disabled) see it", async function () {
+    const action = await load('core', 'action.ts');
+    const dom = await load('core', 'dom.ts');
+    const attribute = await load('webdriver', 'attribute.ts');
+    const states = await page.evaluate(
+      ([{click}, {isEnabled}, {get}]) => {
+        const button = document.querySelector('#react-toggle-btn')!;
+        const state = () => [isEnabled(button), get(button, 'disabled')];
+        const before = state();
+        click(document.querySelector('#react-checkbox')!);
+        return [before, state()];
+      },
+      [action, dom, attribute] as const,
+    );
+    assert.deepStrictEqual(states, [
+      [false, 'true'],
+      [true, null],
+    ]);
   });
 
   it("clicking an <option> updates a controlled <select>'s React state", async function () {
-    const {click} = await importAtomsModule(['core', 'action.ts']);
-    const {getText} = await importAtomsModule(['webdriver', 'element.ts']);
-    const select = container.querySelector('#react-select') as HTMLSelectElement;
-    const bananaOption = container.querySelector('#react-select option[value="banana"]') as HTMLOptionElement;
-    const echo = container.querySelector('#react-select-echo') as HTMLSpanElement;
-
-    click(bananaOption);
-
-    assert.strictEqual(select.value, 'banana');
-    assert.strictEqual(getText(echo), 'banana');
+    const action = await load('core', 'action.ts');
+    const dom = await load('core', 'dom.ts');
+    const values = await page.evaluate(
+      ([{click}, {getVisibleText}]) => {
+        click(document.querySelector('#react-select option[value="banana"]')!);
+        return [
+          document.querySelector<HTMLSelectElement>('#react-select')!.value,
+          getVisibleText(document.querySelector('#react-select-echo')!),
+        ];
+      },
+      [action, dom] as const,
+    );
+    assert.deepStrictEqual(values, ['banana', 'banana']);
   });
 
   it('clicking a radio button updates its controlled React group state', async function () {
-    const {click} = await importAtomsModule(['core', 'action.ts']);
-    const {isSelected} = await importAtomsModule(['webdriver', 'element.ts']);
-    const red = container.querySelector('#react-radio-red') as HTMLInputElement;
-    const blue = container.querySelector('#react-radio-blue') as HTMLInputElement;
-    const echo = container.querySelector('#react-radio-echo') as HTMLSpanElement;
-
-    assert.strictEqual(isSelected(red), true);
-    assert.strictEqual(isSelected(blue), false);
-
-    click(blue);
-
-    assert.strictEqual(isSelected(red), false);
-    assert.strictEqual(isSelected(blue), true);
-    assert.strictEqual(echo.textContent, 'blue');
+    const action = await load('core', 'action.ts');
+    const dom = await load('core', 'dom.ts');
+    const states = await page.evaluate(
+      ([{click}, {isSelected}]) => {
+        const red = document.querySelector('#react-radio-red')!;
+        const blue = document.querySelector('#react-radio-blue')!;
+        const state = () => [isSelected(red), isSelected(blue)];
+        const before = state();
+        click(blue);
+        return [before, state(), document.querySelector('#react-radio-echo')!.textContent];
+      },
+      [action, dom] as const,
+    );
+    assert.deepStrictEqual(states, [[true, false], [false, true], 'blue']);
   });
 
-  it('follows focus into a field a React re-render moves it to mid-typing (appium/appium#16697)', async function () {
-    const {type} = await importAtomsModule(['webdriver', 'element.ts']);
-    const otp0 = container.querySelector('#react-otp-0') as HTMLInputElement;
-    const otp1 = container.querySelector('#react-otp-1') as HTMLInputElement;
-    otp0.focus();
-
-    type(otp0, '12');
-
-    assert.strictEqual(otp0.value, '1');
-    assert.strictEqual(otp1.value, '2');
+  it('follows focus into a field React moves it to mid-typing (appium/appium#16697)', async function () {
+    const element = await load('webdriver', 'element.ts');
+    const values = await element.evaluate(({type}) => {
+      const otp0 = document.querySelector<HTMLInputElement>('#react-otp-0')!;
+      otp0.focus();
+      // the component moves the focus while handling the event, so no re-render is needed
+      type(otp0, '12');
+      return [otp0.value, document.querySelector<HTMLInputElement>('#react-otp-1')!.value];
+    });
+    assert.deepStrictEqual(values, ['1', '2']);
   });
 
   it('finds and matches elements by CSS locator against React-rendered DOM', async function () {
-    const {findElement, findElements} = await importAtomsModule(['core', 'locators', 'index.ts']);
-    const checkbox = container.querySelector('#react-checkbox');
-    const radios = container.querySelectorAll("input[name='react-color']");
-
-    assert.strictEqual(findElement({'css selector': '#react-checkbox'}, container), checkbox);
-    const found = findElements({'css selector': "input[name='react-color']"}, container);
-    assert.strictEqual(found.length, radios.length);
-    assert.strictEqual(found[0], radios[0]);
-    assert.strictEqual(found[1], radios[1]);
+    const locators = await load('core', 'locators', 'index.ts');
+    const matches = await locators.evaluate(({findElement, findElements}) => {
+      const container = document.body;
+      const radios = container.querySelectorAll("input[name='react-color']");
+      const found = findElements({'css selector': "input[name='react-color']"}, container);
+      return [
+        findElement({'css selector': '#react-checkbox'}, container) === container.querySelector('#react-checkbox'),
+        found.length === radios.length && radios.length > 0,
+        found[0] === radios[0] && found[1] === radios[1],
+      ];
+    });
+    assert.deepStrictEqual(matches, [true, true, true]);
   });
 
   it('reports the focused React-rendered element as the active element', async function () {
-    const {activeElement} = await importAtomsModule(['core', 'frame.ts']);
-    const otp0 = container.querySelector('#react-otp-0') as HTMLInputElement;
-    otp0.focus();
-
-    assert.strictEqual(activeElement(), otp0);
+    const frame = await load('core', 'frame.ts');
+    assert.ok(
+      await frame.evaluate(({activeElement}) => {
+        const otp0 = document.querySelector<HTMLInputElement>('#react-otp-0')!;
+        otp0.focus();
+        return activeElement() === otp0;
+      }),
+    );
   });
 
   it('sees an element React conditionally shows via a re-render, not a JS-level style write', async function () {
-    const {click} = await importAtomsModule(['core', 'action.ts']);
-    const {isShown} = await importAtomsModule(['core', 'dom.ts']);
-    const bananaOption = container.querySelector('#react-select option[value="banana"]') as HTMLOptionElement;
-    const conditional = container.querySelector('#react-conditional') as HTMLSpanElement;
-
-    assert.strictEqual(isShown(conditional), false);
-
-    click(bananaOption);
-
-    assert.strictEqual(isShown(conditional), true);
+    const action = await load('core', 'action.ts');
+    const dom = await load('core', 'dom.ts');
+    const shown = await page.evaluate(
+      ([{click}, {isShown}]) => {
+        const conditional = document.querySelector('#react-conditional')!;
+        const before = isShown(conditional);
+        click(document.querySelector('#react-select option[value="banana"]')!);
+        return [before, isShown(conditional)];
+      },
+      [action, dom] as const,
+    );
+    assert.deepStrictEqual(shown, [false, true]);
   });
 
   it('distinguishes editable/focusable/interactable React elements from a disabled one', async function () {
-    const {isEditable, isFocusable, isInteractable} = await importAtomsModule(['core', 'dom.ts']);
-    const input = container.querySelector('#react-text-input') as HTMLInputElement;
-    const disabledButton = container.querySelector('#react-toggle-btn') as HTMLButtonElement;
-
-    assert.strictEqual(isEditable(input), true);
-    assert.strictEqual(isFocusable(input), true);
-    assert.strictEqual(isInteractable(input), true);
-
-    assert.strictEqual(isEditable(disabledButton), false);
+    const dom = await load('core', 'dom.ts');
+    const states = await dom.evaluate(({isEditable, isFocusable, isInteractable}) =>
+      ['#react-text-input', '#react-toggle-btn'].map((selector) => {
+        const el = document.querySelector(selector)!;
+        return [isEditable(el), isFocusable(el), isInteractable(el)];
+      }),
+    );
     // isFocusable is tag-based, not enabled-state-based — that's isInteractable's job.
-    assert.strictEqual(isFocusable(disabledButton), true);
-    assert.strictEqual(isInteractable(disabledButton), false);
+    assert.deepStrictEqual(states, [
+      [true, true, true],
+      [false, true, false],
+    ]);
   });
 
   it("reads a React element's inline style via getEffectiveStyle", async function () {
-    const {getEffectiveStyle} = await importAtomsModule(['core', 'dom.ts']);
-    const styled = container.querySelector('#react-styled') as HTMLSpanElement;
-
-    // jsdom's getComputedStyle serializes a fully-opaque color in rgba() form.
-    assert.strictEqual(getEffectiveStyle(styled, 'color'), 'rgba(255, 0, 0, 1)');
+    const dom = await load('core', 'dom.ts');
+    const color = await dom.evaluate(({getEffectiveStyle}) =>
+      getEffectiveStyle(document.querySelector('#react-styled')!, 'color'),
+    );
+    assert.strictEqual(color, 'rgba(255, 0, 0, 1)');
   });
 
   it("reads a React element's size and location", async function () {
-    const {getSize} = await importAtomsModule(['core', 'action.ts']);
-    const {getLocationInView, getLocation} = await importAtomsModule(['webdriver', 'element.ts']);
-    const input = container.querySelector('#react-text-input') as HTMLInputElement;
-
-    // Values come from patchLayout()'s fixed box. Compared field-by-field, not with deepStrictEqual:
-    // these return Size/Coordinate/Rect instances, which deepStrictEqual treats a plain object as
-    // unequal to (it checks the prototype too).
-    const size = getSize(input);
-    assert.strictEqual(size.width, 100);
-    assert.strictEqual(size.height, 20);
-
-    const locationInView = getLocationInView(input);
-    assert.strictEqual(locationInView.x, 0);
-    assert.strictEqual(locationInView.y, 0);
-
-    // getLocation returns a Rect (left/top), unlike getLocationInView's Coordinate (x/y) above.
-    const location = getLocation(input);
-    assert.strictEqual(location?.left, 0);
-    assert.strictEqual(location?.top, 0);
-    assert.strictEqual(location?.width, 100);
-    assert.strictEqual(location?.height, 20);
+    const dom = await load('core', 'dom.ts');
+    const element = await load('webdriver', 'element.ts');
+    const {size, location, rect} = await page.evaluate(
+      ([{getClientRect}, {getLocationInView}]) => {
+        const input = document.querySelector('#react-text-input')!;
+        const location = getLocationInView(input);
+        const size = getClientRect(input);
+        const {x, y, width, height} = input.getBoundingClientRect();
+        return {size: [size.width, size.height], location: [location.x, location.y], rect: {x, y, width, height}};
+      },
+      [dom, element] as const,
+    );
+    assert.ok(rect.width > 0 && rect.height > 0);
+    assert.deepStrictEqual(size, [rect.width, rect.height]);
+    assert.deepStrictEqual(location, [rect.x, rect.y]);
   });
 
   it("submitting a React-rendered form fires the component's onSubmit handler", async function () {
-    const {submit} = await importAtomsModule(['core', 'action.ts']);
-    const formInput = container.querySelector('#react-form-input') as HTMLInputElement;
-    const echo = container.querySelector('#react-form-echo') as HTMLSpanElement;
-    assert.strictEqual(echo.textContent, 'not-submitted');
-
-    // Unlike click/change, React doesn't flush the resulting state update synchronously here, so
-    // wait a tick — same as a real WebDriver caller, which always has a round-trip between commands.
-    submit(formInput);
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    assert.strictEqual(echo.textContent, 'submitted');
+    const action = await load('core', 'action.ts');
+    const texts = await action.evaluate(async ({submit}) => {
+      const echo = document.querySelector('#react-form-echo')!;
+      const before = echo.textContent;
+      submit(document.querySelector('#react-form-input')!);
+      // Unlike click/change, React doesn't flush the resulting state update synchronously here, so
+      // wait a tick — same as a real WebDriver caller, which always has a round-trip between commands.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return [before, echo.textContent];
+    });
+    assert.deepStrictEqual(texts, ['not-submitted', 'submitted']);
   });
 });

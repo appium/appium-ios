@@ -21,14 +21,3 @@ export function getWindow(win?: JsonWindow): Window {
 export function executeScript(fn: string | inject.AnyFunction, args: unknown[], win?: JsonWindow): string {
   return inject.executeScript(fn, args, true, getWindow(win)) as string;
 }
-
-/** Wrapper allowing a serialized window object to be passed to `executeAsyncScript`. */
-export function executeAsyncScript(
-  fn: string | inject.AnyFunction,
-  args: unknown[],
-  timeout: number,
-  onDone: (result: string | inject.ResponseObject) => void,
-  win?: JsonWindow,
-): void {
-  inject.executeAsyncScript(fn, args, timeout, onDone, true, getWindow(win));
-}
