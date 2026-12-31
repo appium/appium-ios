@@ -225,6 +225,45 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
       assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [input, 'value']), 'ab');
     });
 
+    it('searches a form whose controls shadow its query methods', async function () {
+      const form = window.document.getElementById('theform')!;
+      const input = window.document.getElementById('submitbtn')!;
+      input.setAttribute('name', 'go');
+      input.className = 'go';
+      // jsdom, unlike WebKit, does not put named controls over the form's own properties
+      for (const name of ['querySelector', 'querySelectorAll', 'getElementsByTagName']) {
+        Object.defineProperty(form, name, {value: input, configurable: true});
+      }
+      const root = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#theform']);
+      for (const [strategy, value] of [
+        ['id', 'submitbtn'],
+        ['name', 'go'],
+        ['class name', 'go'],
+        ['css selector', 'input'],
+        ['tag name', 'input'],
+      ]) {
+        assert.ok(await runInjectAtom(window, 'find_element_fragment', [strategy, value, root]), strategy);
+        assert.strictEqual((await runInjectAtom(window, 'find_elements', [strategy, value, root])).length, 1, strategy);
+      }
+    });
+
+    it('id and name tell U+0000 from U+FFFD', async function () {
+      const div = window.document.getElementById('somediv')!;
+      const count = async (strategy: string, value: string) =>
+        (await runInjectAtom(window, 'find_elements', [strategy, value])).length;
+      for (const [actual, other] of [
+        ['a\0', 'a\uFFFD'],
+        ['a\uFFFD', 'a\0'],
+      ]) {
+        div.id = actual;
+        div.setAttribute('name', actual);
+        for (const strategy of ['id', 'name']) {
+          assert.strictEqual(await count(strategy, actual), 1, strategy);
+          assert.strictEqual(await count(strategy, other), 0, strategy);
+        }
+      }
+    });
+
     it('class name rejects a blank or compound name, whatever whitespace separates it', async function () {
       for (const name of ['  ', 'testclass other', 'testclass\tother']) {
         await assert.rejects(

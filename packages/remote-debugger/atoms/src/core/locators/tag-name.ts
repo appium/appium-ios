@@ -1,5 +1,5 @@
 import {BotError, ErrorCode} from '../error.js';
-import {escapeCss} from './css.js';
+import {escapeCss, querySelectorAll} from './css.js';
 
 /**
  * Finds an element by its tag name.
@@ -15,9 +15,10 @@ export function many(target: string, root: Document | Element): ArrayLike<Elemen
   if (target === '') {
     throw new BotError(ErrorCode.INVALID_SELECTOR_ERROR, 'Unable to locate an element with the tagName ""');
   }
-  if ('getElementsByTagName' in root) {
-    return root.getElementsByTagName(target);
+  // from the prototype, as a form control can shadow it; a ShadowRoot has none
+  const {getElementsByTagName} = Object.getPrototypeOf(root);
+  if (getElementsByTagName) {
+    return getElementsByTagName.call(root, target);
   }
-  // a ShadowRoot has no `getElementsByTagName`
-  return (root as ParentNode).querySelectorAll(target === '*' ? target : escapeCss(target));
+  return querySelectorAll(root, target === '*' ? target : escapeCss(target));
 }

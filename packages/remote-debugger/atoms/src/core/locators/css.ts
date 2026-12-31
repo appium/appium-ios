@@ -1,3 +1,4 @@
+import {getAttribute} from '../dom-core.js';
 import {BotError, ErrorCode} from '../error.js';
 
 /** Escapes every character, for an identifier or a string. */
@@ -10,9 +11,22 @@ export function escapeCss(value: string): string {
   return escaped;
 }
 
-/** A selector matching an attribute value exactly (unlike `#id`, also in quirks mode). */
-export function attributeSelector(name: string, value: string): string {
-  return `[${name}="${escapeCss(value)}"]`;
+// named form controls shadow the form's own methods, so these call the prototype's
+export function querySelector(root: Document | Element, selector: string): Element | null {
+  return Object.getPrototypeOf(root).querySelector.call(root, selector);
+}
+
+export function querySelectorAll(root: Document | Element, selector: string): NodeListOf<Element> {
+  return Object.getPrototypeOf(root).querySelectorAll.call(root, selector);
+}
+
+/** Elements whose attribute is exactly `value` (unlike `#id`, also in quirks mode). */
+export function findByAttribute(root: Document | Element, name: string, value: string): Element[] {
+  // CSS reads U+0000 as U+FFFD, so a selector cannot tell them apart
+  if (value.includes('\0')) {
+    return [...querySelectorAll(root, '*')].filter((element) => getAttribute(element, name) === value);
+  }
+  return [...querySelectorAll(root, `[${name}="${escapeCss(value)}"]`)];
 }
 
 /**
@@ -27,7 +41,7 @@ export function single(target: string, root: Document | Element): Element | null
 
   let element: Element | null;
   try {
-    element = root.querySelector(target);
+    element = querySelector(root, target);
   } catch {
     throw new BotError(ErrorCode.INVALID_SELECTOR_ERROR, 'An invalid or illegal selector was specified');
   }
@@ -46,7 +60,7 @@ export function many(target: string, root: Document | Element): NodeListOf<Eleme
   target = target.trim();
 
   try {
-    return root.querySelectorAll(target);
+    return querySelectorAll(root, target);
   } catch {
     throw new BotError(ErrorCode.INVALID_SELECTOR_ERROR, 'An invalid or illegal selector was specified');
   }

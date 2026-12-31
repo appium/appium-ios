@@ -1,18 +1,18 @@
 import {BotError, ErrorCode} from '../error.js';
-import {escapeCss} from './css.js';
+import {escapeCss, querySelector, querySelectorAll} from './css.js';
 
 /**
  * Finds an element by (a single, non-compound) class name.
  */
 export function single(target: string, root: Document | Element): Element | null {
-  return root.querySelector(toSelector(target));
+  return querySelector(root, toSelector(target));
 }
 
 /**
  * Finds all elements with (a single, non-compound) class name.
  */
 export function many(target: string, root: Document | Element): NodeListOf<Element> {
-  return root.querySelectorAll(toSelector(target));
+  return querySelectorAll(root, toSelector(target));
 }
 
 function toSelector(target: string): string {

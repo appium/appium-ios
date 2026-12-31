@@ -30,6 +30,32 @@ describe('Safari remote debugger atoms', function () {
     assert.strictEqual(text, 'This is in #somediv');
   });
 
+  it(
+    'should find elements where CSS or form controls get in the way',
+    {timeout: SELECT_TEST_PAGE_TIMEOUT_MS},
+    async function () {
+      await fixture.selectTestPage();
+      const rd = fixture.rd();
+      await rd.executeAtom('execute_script', [
+        `document.body.insertAdjacentHTML('beforeend', '<form id="clobbered"><input name="querySelector">' +
+        '<input name="querySelectorAll"><input name="getElementsByTagName"><input id="key" name="key"></form>' +
+        '<p id="nul\\uFFFD"></p>');`,
+        [],
+      ]);
+      const root = await rd.executeAtom('find_element_fragment', ['css selector', '#clobbered']);
+      for (const [strategy, value, count] of [
+        ['id', 'key', 1],
+        ['name', 'key', 1],
+        ['css selector', '#key', 1],
+        ['tag name', 'input', 4],
+      ] as const) {
+        const found = await rd.executeAtom('find_elements', [strategy, value, root]);
+        assert.strictEqual(found.length, count, strategy);
+      }
+      assert.strictEqual((await rd.executeAtom('find_elements', ['id', 'nul\0'])).length, 0);
+    },
+  );
+
   it('should keep element ids through garbage collection', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
     await fixture.selectTestPage();
     const rd = fixture.rd();
