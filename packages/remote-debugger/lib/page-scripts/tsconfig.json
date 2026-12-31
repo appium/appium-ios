@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "@appium/tsconfig/tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "../..",
+    "outDir": "../../build",
+    // Keep it out of the published build/lib
+    "tsBuildInfoFile": "../../build/page-scripts.tsbuildinfo",
+    "strict": true,
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    // Runs in Mobile Safari: keep Node APIs out, same language level as the atoms
+    "target": "es2022",
+    "lib": ["es2022", "dom"],
+    "types": []
+  },
+  "include": ["**/*.ts"]
+}

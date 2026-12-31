@@ -5,6 +5,8 @@ import {retryInterval, withTimeout} from 'asyncbox';
 
 import {getScriptForAtom} from '../atoms.js';
 import type {AtomName} from '../atoms.js';
+import {createAsyncCallback, createPagePromise} from '../page-scripts/async-execute.js';
+import {toCallExpression} from '../page-scripts/serialize.js';
 import type {RemoteDebugger} from '../remote-debugger.js';
 import type {AppIdKey, PageIdKey, ScriptExecutionOptions, ExecuteAtomOptions} from '../types.js';
 import {
@@ -347,10 +349,7 @@ class AsyncAtomExecutor {
     const promiseObjectId = await this.createPagePromise();
     try {
       // the promise is on the top window, whatever `frames` is
-      const asyncCallBack = `function (res) {
-      window.${this.promiseName}.resolve(res);
-      window.${this.promiseName}Value = res;
-    }`;
+      const asyncCallBack = toCallExpression(createAsyncCallback, this.promiseName);
       const atomScript = await getScriptForAtom(atom, args, frames, asyncCallBack);
       convertJavascriptEvaluationResult(
         await evaluateOnPage(this.rd, this.keys, atomScript, {emulateUserGesture: false, returnByValue: true}),
@@ -369,19 +368,9 @@ class AsyncAtomExecutor {
 
   /** Creates the promise, with its resolvers, on the page. Gives its object id. */
   private async createPagePromise(): Promise<string> {
-    // the IIFE keeps the resolvers, which reference the promise, out of the page globals
-    const script = `(function () {
-    var res, rej;
-    var promise = new Promise(function (resolve, reject) {
-      res = resolve;
-      rej = reject;
+    const obj = await this.send('Runtime.evaluate', {
+      expression: toCallExpression(createPagePromise, this.promiseName),
     });
-    promise.resolve = res;
-    promise.reject = rej;
-    window.${this.promiseName} = promise;
-    return promise;
-  })();`;
-    const obj = await this.send('Runtime.evaluate', {expression: script});
     return obj.result.objectId;
   }
 
