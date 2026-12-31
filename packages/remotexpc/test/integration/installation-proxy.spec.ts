@@ -167,6 +167,7 @@ describe('InstallationProxyService', {timeout: 180000}, function () {
 
       const userApps = await installationProxyService.getApps('User', true);
       assert.ok(userBundleId in userApps);
+      assert.ok(Object.values(userApps).every((app) => app.ApplicationType === 'User'));
 
       // Not every app reports its sizes, so take one that does
       const sized = Object.entries(userApps).find(
