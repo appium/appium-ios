@@ -81,6 +81,36 @@ static NSDictionary<NSString *, id> *FBKeyUp(NSString *value) { return @{@"type"
   XCTAssertNil(error);
 }
 
+- (void)testRejectedKeyRepeatDoesNotTapOrType
+{
+  if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
+    XCTSkip(@"Key events are not supported on this platform");
+  }
+  XCUIElement *field = self.testedApplication.textFields[@"aIdentifier"];
+  [field tap];
+  XCUIElement *toggle = self.testedApplication.switches.element;
+  CGRect frame = toggle.frame;
+  NSString *initialValue = toggle.wdValue;
+  NSDictionary *finger = @{
+    @"type": @"pointer", @"id": @"finger", @"parameters": @{@"pointerType": @"touch"},
+    @"actions": @[
+      @{@"type": @"pointerMove", @"x": @(CGRectGetMidX(frame)), @"y": @(CGRectGetMidY(frame))},
+      @{@"type": @"pointerDown"}, @{@"type": @"pointerUp"},
+    ],
+  };
+  NSArray *repeat = @[FBKeyDown(@"a"), FBKeyDown(@"a"), FBKeyUp(@"a")];
+  NSDictionary *keys = @{@"type": @"key", @"id": @"keyboard", @"actions": repeat};
+  for (NSArray *actions in @[@[finger, keys], @[keys, finger]]) {
+    NSError *error = nil;
+    XCTAssertFalse([self.testedApplication fb_performW3CActions:actions elementCache:nil error:&error]);
+    XCTAssertTrue([error.localizedDescription containsString:@"repeated keyDown"]);
+    XCTAssertEqualObjects(toggle.wdValue, initialValue);
+    XCTAssertNil(field.wdValue);
+  }
+  [self performKeyActions:repeat];
+  XCTAssertEqualObjects(field.wdValue, @"aa");
+}
+
 - (void)testHeldShiftModifier
 {
   if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
