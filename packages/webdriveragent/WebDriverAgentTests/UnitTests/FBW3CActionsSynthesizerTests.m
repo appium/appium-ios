@@ -447,6 +447,45 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   XCTAssertNil(move[@"duration"]);
 }
 
+- (void)testInitialPressureWaitsForTheSharedDownTick
+{
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *press = @{@"type": @"pointerDown", @"pressure": @0.5};
+  NSDictionary *slowMove = @{@"type": @"pointerMove", @"duration": @500, @"x": @90, @"y": @20};
+  NSDictionary *a = FBTouchSequence(@"a", @[FBMove(10, 20), press, up]);
+  NSDictionary *b = FBTouchSequence(@"b", @[slowMove, @{@"type": @"pointerDown"}, up]);
+  [self verifySequences:@[a, b] synthesizeTouches:@[
+    @[@[@10, @20, @500], @[@10, @20, @500]],
+    @[@[@90, @20, @500], @[@90, @20, @500]],
+  ]];
+}
+
+- (void)testManyPausedKeysKeepTheirReleaseOffsets
+{
+  if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
+    XCTSkip(@"Key events are not supported on this platform");
+  }
+  NSArray *keystroke = @[
+    @{@"type": @"keyDown", @"value": @"a"}, @{@"type": @"keyUp", @"value": @"a"},
+    @{@"type": @"pause", @"duration": @100},
+  ];
+  NSMutableArray *items = [NSMutableArray array];
+  for (NSUInteger i = 0; i < 3000; i++) {
+    [items addObjectsFromArray:keystroke];
+  }
+  NSError *error = nil;
+  FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[FBKeySequence(items)]
+                                                                    forApplication:(XCUIApplication *)self.application
+                                                                      elementCache:nil error:&error];
+  XCSynthesizedEventRecord *record = [synth synthesizeWithError:&error];
+  XCTAssertEqualWithAccuracy(synth.trailingPause, 0.1, 0.001);
+  XCTAssertNotNil(record, @"%@", error);
+  XCTAssertEqual(record.eventPaths.count, 3000u);
+  XCPointerEventPath *last = record.eventPaths.lastObject;
+  XCPointerEvent *release = last.pointerEvents.firstObject;
+  XCTAssertEqualWithAccuracy(release.offset, 299.9, 0.001);
+}
+
 - (void)testShorterFingerWaitsForTheLongestActionBeforeNextTick
 {
   NSDictionary *down = @{@"type": @"pointerDown"};
@@ -711,6 +750,25 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   }
 }
 
+- (void)testTrailingWaitExcludesTheContactAndUsesTheLongestPause
+{
+  NSDictionary *zero = @{@"type": @"pause"};
+  NSDictionary *finger = FBTouchSequence(@"finger", @[
+    FBMove(10, 20), @{@"type": @"pointerDown"}, @{@"type": @"pause", @"duration": @150},
+    @{@"type": @"pointerUp"}, @{@"type": @"pause", @"duration": @50},
+  ]);
+  NSDictionary *clock = @{@"type": @"none", @"id": @"clock",
+                          @"actions": @[zero, zero, zero, zero, @{@"type": @"pause", @"duration": @300}]};
+  NSError *error = nil;
+  FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[finger, clock]
+                                                                    forApplication:(XCUIApplication *)self.application
+                                                                      elementCache:nil error:&error];
+  XCSynthesizedEventRecord *record = [synth synthesizeWithError:&error];
+  XCTAssertNotNil(record, @"%@", error);
+  XCTAssertEqualWithAccuracy(record.maximumOffset, 0.15, 0.001);
+  XCTAssertEqualWithAccuracy(synth.trailingPause, 0.3, 0.001);
+}
+
 - (void)testTrailingPauseLimitAfterFractionalSeconds
 {
   // 512.003 - 212.003 rounds to slightly more than 300 seconds.
@@ -779,7 +837,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   XCSynthesizedEventRecord *record = [synth synthesizeWithError:&error];
   XCTAssertNotNil(record, @"%@", error);
   XCTAssertEqual(record.eventPaths.count, (NSUInteger)0);
-  XCTAssertEqualWithAccuracy(synth.duration, 0.35, 0.001);
+  XCTAssertEqualWithAccuracy(synth.trailingPause, 0.35, 0.001);
   [self verifyRejectedGestures:@[
     @{@"gesture": @[FBTouchSequence(@"a", @[@{@"type": @"pause", @"duration": @300001}])],
       @"error": @"Trailing pauses"},
@@ -896,8 +954,9 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[source, clock]
                                                                     forApplication:(XCUIApplication *)self.application
                                                                       elementCache:nil error:&error];
-  XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
-  XCTAssertEqualWithAccuracy(synth.duration, 0.001, 0.00001);
+  XCSynthesizedEventRecord *validated = [synth synthesizeWithError:&error];
+  XCTAssertNotNil(validated, @"%@", error);
+  XCTAssertEqualWithAccuracy(validated.maximumOffset, 0.001, 0.00001);
   NSMutableArray *records = [NSMutableArray array];
   [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:) onClass:FBXCTestDaemonsProxy.class
               withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, BOOL wakeOnCompletion, NSError **outError) {
@@ -930,8 +989,9 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[source]
                                                                     forApplication:(XCUIApplication *)self.application
                                                                       elementCache:nil error:&error];
-  XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
-  XCTAssertEqualWithAccuracy(synth.duration, 0.1, 0.00001);
+  XCSynthesizedEventRecord *validated = [synth synthesizeWithError:&error];
+  XCTAssertNotNil(validated, @"%@", error);
+  XCTAssertEqualWithAccuracy(validated.maximumOffset, 0.1, 0.00001);
   XCUIScreen *screen = XCUIScreen.mainScreen;
   __block NSUInteger lookups = 0;
   [self stubClassMethod:@selector(mainScreen) onClass:XCUIScreen.class withBlock:^id(id cls) {

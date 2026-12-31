@@ -65,7 +65,7 @@ to (and doesn't) support other browsers.
 
 ## Tests
 
-- `test/unit/atoms.spec.ts` — jsdom-backed green-path tests that exercise every compiled atom
+- `test/unit/atoms.spec.ts` — WebKit-backed green-path tests that exercise every compiled atom
   directly (locators, element state, interaction, frames, storage, script execution, HTML5
   storage/geolocation, and the element cache). Runs as part of `npm test` on every push/PR, no
   simulator needed.

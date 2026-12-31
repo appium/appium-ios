@@ -30,6 +30,50 @@ describe('Safari remote debugger atoms', function () {
     assert.strictEqual(text, 'This is in #somediv');
   });
 
+  it(
+    'should find elements where CSS or form controls get in the way',
+    {timeout: SELECT_TEST_PAGE_TIMEOUT_MS},
+    async function () {
+      await fixture.selectTestPage();
+      const rd = fixture.rd();
+      await rd.executeAtom('execute_script', [
+        `document.body.insertAdjacentHTML('beforeend', '<form id="clobbered"><input name="querySelector">' +
+        '<input name="querySelectorAll"><input name="getElementsByTagName"><input id="key" name="key"></form>' +
+        '<p id="nul\\uFFFD"></p>');`,
+        [],
+      ]);
+      const root = await rd.executeAtom('find_element_fragment', ['css selector', '#clobbered']);
+      for (const [strategy, value, count] of [
+        ['id', 'key', 1],
+        ['name', 'key', 1],
+        ['css selector', '#key', 1],
+        ['tag name', 'input', 4],
+      ] as const) {
+        const found = await rd.executeAtom('find_elements', [strategy, value, root]);
+        assert.strictEqual(found.length, count, strategy);
+      }
+      for (const value of ['nul\0', 'nul\uD800']) {
+        assert.strictEqual((await rd.executeAtom('find_elements', ['id', value])).length, 0);
+      }
+    },
+  );
+
+  it('should fire mouse events which leave a shadow root', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
+    await fixture.selectTestPage();
+    const rd = fixture.rd();
+    const run = async (script: string) => await rd.executeAtom('execute_script', [script, []]);
+    await run(`const host = document.body.appendChild(document.createElement('div'));
+      host.id = 'clickhost';
+      host.attachShadow({mode: 'open'}).innerHTML = '<button id="inner">inner</button>';
+      window.seen = [];
+      for (const type of ['mousedown', 'mouseup', 'click']) {
+        document.addEventListener(type, () => window.seen.push(type));
+      }`);
+    const root = await run('return document.getElementById("clickhost").shadowRoot;');
+    await rd.executeAtom('click', [await rd.executeAtom('find_element_fragment', ['id', 'inner', root])]);
+    assert.deepStrictEqual(await run('return window.seen;'), ['mousedown', 'mouseup', 'click']);
+  });
+
   it('should keep element ids through garbage collection', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
     await fixture.selectTestPage();
     const rd = fixture.rd();

@@ -412,11 +412,6 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
   return durations;
 }
 
-- (NSTimeInterval)duration
-{
-  return FBMillisToSeconds(self.tickOffsets.lastObject.doubleValue);
-}
-
 - (NSArray<NSDictionary<NSString *, id> *> *)preprocessedActionItemsWith:(NSArray<NSDictionary<NSString *, id> *> *)actionItems
 {
   NSMutableArray<NSDictionary<NSString *, id> *> *result = [NSMutableArray array];
@@ -471,10 +466,24 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
   return [[result reverseObjectEnumerator] allObjects];
 }
 
-- (nullable NSArray<XCPointerEventPath *> *)eventPathsWithGestureAction:(NSDictionary<NSString *, id> *)actionDescription
-                                                         forActionId:(NSString *)actionId
-                                                   coordinateContext:(FBGestureCoordinateContext *)coordinateContext
-                                                               error:(NSError **)error
+static BOOL FBValidateTouchSource(NSDictionary *actionDescription, NSString *actionId, NSError **error)
+{
+  id parameters = [actionDescription objectForKey:FB_KEY_PARAMETERS];
+  id pointerType = FB_POINTER_TYPE_MOUSE;
+  if ([parameters isKindOfClass:NSDictionary.class]) {
+    pointerType = [parameters objectForKey:FB_PARAMETERS_KEY_POINTER_TYPE] ?: FB_POINTER_TYPE_MOUSE;
+  }
+  if (![pointerType isKindOfClass:NSString.class] || ![pointerType isEqualToString:FB_POINTER_TYPE_TOUCH]) {
+    NSString *description = [NSString stringWithFormat:@"Only pointer type '%@' is supported. '%@' is given instead for action with id '%@'", FB_POINTER_TYPE_TOUCH, pointerType, actionId];
+    if (error) {
+      *error = [[FBErrorBuilder.builder withDescription:description] build];
+    }
+    return NO;
+  }
+  return YES;
+}
+
+static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NSError **error)
 {
   static NSDictionary<NSString *, Class> *gestureItemsMapping;
   static NSArray<NSString *> *supportedActionItemTypes;
@@ -493,70 +502,81 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
                                  FB_ACTION_ITEM_TYPE_POINTER_DOWN,
                                  FB_ACTION_ITEM_TYPE_POINTER_MOVE];
   });
-
-  id parameters = [actionDescription objectForKey:FB_KEY_PARAMETERS];
-  id pointerType = FB_POINTER_TYPE_MOUSE;
-  if ([parameters isKindOfClass:NSDictionary.class]) {
-    pointerType = [parameters objectForKey:FB_PARAMETERS_KEY_POINTER_TYPE] ?: FB_POINTER_TYPE_MOUSE;
-  }
-  if (![pointerType isKindOfClass:NSString.class] || ![pointerType isEqualToString:FB_POINTER_TYPE_TOUCH]) {
-    NSString *description = [NSString stringWithFormat:@"Only pointer type '%@' is supported. '%@' is given instead for action with id '%@'", FB_POINTER_TYPE_TOUCH, pointerType, actionId];
+  id actionItemType = [actionItem objectForKey:FB_KEY_TYPE];
+  if (![actionItemType isKindOfClass:NSString.class]) {
+    NSString *description = [NSString stringWithFormat:@"The %@ property is mandatory to set for '%@' action item", FB_KEY_TYPE, actionItem];
     if (error) {
       *error = [[FBErrorBuilder.builder withDescription:description] build];
     }
     return nil;
   }
 
-  NSArray<NSDictionary<NSString *, id> *> *actionItems = [actionDescription objectForKey:FB_KEY_ACTIONS];
-  if (nil == actionItems || 0 == actionItems.count) {
-    NSString *description = [NSString stringWithFormat:@"It is mandatory to have at least one gesture item defined for each action. Action with id '%@' contains none", actionId];
+  Class gestureItemClass = [gestureItemsMapping objectForKey:actionItemType];
+  if (nil == gestureItemClass) {
+    NSString *description = [NSString stringWithFormat:@"'%@' action item type '%@' is not supported. Only the following action item types are supported: %@", actionId, actionItemType, supportedActionItemTypes];
     if (error) {
       *error = [[FBErrorBuilder.builder withDescription:description] build];
     }
     return nil;
   }
 
+  return gestureItemClass;
+}
+
+- (nullable FBW3CGestureItem *)gestureItemForAction:(NSDictionary *)actionItem
+                                       forActionId:(NSString *)actionId
+                                          previous:(nullable FBW3CGestureItem *)previous
+                                            atTick:(NSUInteger)index
+                                 coordinateContext:(FBGestureCoordinateContext *)coordinateContext
+                                             error:(NSError **)error
+{
+  Class gestureItemClass = FBPointerItemClass(actionItem, actionId, error);
+  if (!gestureItemClass) {
+    return nil;
+  }
+  double start = self.tickOffsets[index].doubleValue;
+  FBW3CGestureItem *gestureItem = [[gestureItemClass alloc] initWithActionItem:actionItem
+                                                                 application:self.application
+                                                                previousItem:previous
+                                                           coordinateContext:coordinateContext
+                                                                      offset:start
+                                                                       error:error];
+  if (nil == gestureItem) {
+    return nil;
+  }
+
+  if ([gestureItem isKindOfClass:FBPointerMoveItem.class]) {
+    FBPointerMoveItem *move = (FBPointerMoveItem *)gestureItem;
+    move.tickDuration = self.tickOffsets[index + 1].doubleValue - start;
+    // Only an omitted duration inherits the tick. An explicit zero stays instantaneous.
+    NSNumber *duration = actionItem[@"duration"];
+    move.duration = duration ? duration.doubleValue : move.tickDuration;
+  }
+  return gestureItem;
+}
+
+- (nullable NSArray<XCPointerEventPath *> *)eventPathsWithGestureAction:(NSDictionary<NSString *, id> *)actionDescription
+                                                         forActionId:(NSString *)actionId
+                                                   coordinateContext:(FBGestureCoordinateContext *)coordinateContext
+                                                               error:(NSError **)error
+{
+  if (!FBValidateTouchSource(actionDescription, actionId, error)) {
+    return nil;
+  }
+  // validatedActionsWithError: has already excluded empty sources.
+  NSArray *items = [self preprocessedActionItemsWith:actionDescription[FB_KEY_ACTIONS]];
   FBW3CGestureItemsChain *chain = [[FBW3CGestureItemsChain alloc] init];
-  NSArray<NSDictionary<NSString *, id> *> *processedItems = [self preprocessedActionItemsWith:actionItems];
-  for (NSDictionary<NSString *, id> *actionItem in processedItems) {
-    id actionItemType = [actionItem objectForKey:FB_KEY_TYPE];
-    if (![actionItemType isKindOfClass:NSString.class]) {
-      NSString *description = [NSString stringWithFormat:@"The %@ property is mandatory to set for '%@' action item", FB_KEY_TYPE, actionItem];
-      if (error) {
-        *error = [[FBErrorBuilder.builder withDescription:description] build];
-      }
+  for (NSDictionary *action in items) {
+    FBW3CGestureItem *item = [self gestureItemForAction:action
+                                           forActionId:actionId
+                                              previous:chain.items.lastObject
+                                                atTick:chain.items.count
+                                     coordinateContext:coordinateContext
+                                                 error:error];
+    if (!item) {
       return nil;
     }
-
-    Class gestureItemClass = [gestureItemsMapping objectForKey:actionItemType];
-    if (nil == gestureItemClass) {
-      NSString *description = [NSString stringWithFormat:@"'%@' action item type '%@' is not supported. Only the following action item types are supported: %@", actionId, actionItemType, supportedActionItemTypes];
-      if (error) {
-        *error = [[FBErrorBuilder.builder withDescription:description] build];
-      }
-      return nil;
-    }
-
-    NSUInteger index = chain.items.count;
-    double start = self.tickOffsets[index].doubleValue;
-    FBW3CGestureItem *gestureItem = [[gestureItemClass alloc] initWithActionItem:actionItem
-                                                                   application:self.application
-                                                                  previousItem:chain.items.lastObject
-                                                             coordinateContext:coordinateContext
-                                                                        offset:start
-                                                                         error:error];
-    if (nil == gestureItem) {
-      return nil;
-    }
-
-    if ([actionItemType isEqual:FB_ACTION_ITEM_TYPE_POINTER_MOVE]) {
-      // Only omission inherits the tick duration. An explicit zero stays instantaneous.
-      NSNumber *duration = actionItem[@"duration"];
-      FBPointerMoveItem *move = (FBPointerMoveItem *)gestureItem;
-      move.tickDuration = self.tickOffsets[index + 1].doubleValue - start;
-      move.duration = duration ? duration.doubleValue : move.tickDuration;
-    }
-    [chain addItem:gestureItem];
+    [chain addItem:item];
   }
 
   if (self.taps && !FBCollectTaps(chain.items, actionId, self.taps)) {
@@ -771,6 +791,7 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
     return nil;
   }
   self.tickOffsets = offsets;
+  _trailingPause = 0;
   self.taps = [NSMutableArray array];
   // A fresh context owns routing and anchors for every pointer source in this command.
   FBGestureCoordinateContext *coordinateContext = [FBGestureCoordinateContext
@@ -782,6 +803,7 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
   if (nil == eventRecord) {
     return nil;
   }
+  NSTimeInterval lastEvent = 0;
   NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray array];
   for (NSDictionary<NSString *, id> *actionDescription in actions) {
     if ([actionDescription[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_NONE]) {
@@ -791,6 +813,16 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
     NSArray<XCPointerEventPath *> *eventPaths = [self eventPathsWithActionDescription:actionDescription forActionId:actionId coordinateContext:coordinateContext error:error];
     if (nil == eventPaths) {
       return nil;
+    }
+    // Text paths include XCTest's typing time in maximumOffset. The final
+    // key release, like a finger lift, starts the trailing pause.
+    if ([actionDescription[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_KEY]) {
+      XCPointerEvent *release = eventPaths.lastObject.pointerEvents.firstObject;
+      lastEvent = MAX(lastEvent, release.offset);
+    } else {
+      for (XCPointerEventPath *path in eventPaths) {
+        lastEvent = MAX(lastEvent, path.maximumOffset);
+      }
     }
     [paths addObjectsFromArray:eventPaths];
   }
@@ -806,12 +838,13 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
   self.taps = nil;
   self.tapContext = coordinateContext;
   // Compare whole milliseconds so rounding XCTest offsets cannot reject a wait at the limit.
-  double trailingMs = offsets.lastObject.doubleValue - round(eventRecord.maximumOffset * 1000.0);
+  double trailingMs = offsets.lastObject.doubleValue - round(lastEvent * 1000.0);
   if (trailingMs > MAX_ACTIONS_PAUSES_MS) {
     FBInvalidActionArgument([NSString stringWithFormat:@"Trailing pauses must not exceed %@ seconds",
                              @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
     return nil;
   }
+  _trailingPause = FBMillisToSeconds(MAX(0, trailingMs));
   if (groups.count > 1) {
     double idleMs = offsets.lastObject.doubleValue;
     for (NSArray<FBW3CTap *> *group in groups) {
@@ -1098,7 +1131,9 @@ static void FBWaitUntil(NSTimeInterval deadline)
     NSTimeInterval end = FBMillisToSeconds(start) + (count > 1 ? 0 : record.maximumOffset);
     base = MIN(base, NSProcessInfo.processInfo.systemUptime - end);
   }
-  FBWaitUntil(base + self.duration);
+  if (self.trailingPause > 0) {
+    [NSThread sleepForTimeInterval:self.trailingPause];
+  }
   return YES;
 }
 
