@@ -863,8 +863,9 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
   }
   self.taps = nil;
   self.tapContext = coordinateContext;
-  // Bound waits outside XCTest just as we bound sleeps in the keyboard planner.
-  if (MAX(self.hoverDelay, self.duration - eventRecord.maximumOffset) > FBMillisToSeconds(MAX_ACTIONS_PAUSES_MS)) {
+  // Compare whole milliseconds so rounding XCTest offsets cannot reject a wait at the limit.
+  double trailingMs = offsets.lastObject.doubleValue - round(eventRecord.maximumOffset * 1000.0);
+  if (trailingMs > MAX_ACTIONS_PAUSES_MS || self.hoverDelay > FBMillisToSeconds(MAX_ACTIONS_PAUSES_MS)) {
     FBInvalidActionArgument([NSString stringWithFormat:@"Trailing pauses and any leading hover delay must not exceed %@ seconds",
                              @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
     return nil;

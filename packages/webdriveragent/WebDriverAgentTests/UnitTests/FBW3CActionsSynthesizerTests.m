@@ -988,6 +988,63 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   }
 }
 
+- (void)testTrailingPauseLimitAfterFractionalSeconds
+{
+  // 512.003 - 212.003 rounds to slightly more than 300 seconds.
+  for (NSNumber *duration in @[@300000, @300001]) {
+    NSDictionary *touch = FBTouchSequence(@"finger", @[
+      FBMove(10, 20), @{@"type": @"pointerDown"}, @{@"type": @"pause", @"duration": @212003},
+      @{@"type": @"pointerUp"}, @{@"type": @"pause", @"duration": duration},
+    ]);
+    NSError *error = nil;
+    XCSynthesizedEventRecord *record = [self synthesizeActions:@[touch] error:&error];
+    if (duration.integerValue == 300000) {
+      XCTAssertNotNil(record, @"%@", error);
+    } else {
+      XCTAssertNil(record);
+      XCTAssertEqualObjects(error.domain, FBW3CInvalidArgumentDomain);
+    }
+  }
+}
+
+- (void)testSharedKeyDelaysAfterRecordSynthesis
+{
+  if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
+    XCTSkip(@"Key events are not supported on this platform");
+  }
+  NSDictionary *keys = FBKeySequence(@[
+    @{@"type": @"keyDown", @"value": @"a"}, @{@"type": @"keyUp", @"value": @"a"},
+  ]);
+  NSDictionary *clock = @{@"type": @"none", @"id": @"timer", @"actions": @[
+    @{@"type": @"pause", @"duration": @40}, @{@"type": @"pause", @"duration": @80},
+  ]};
+  NSError *error = nil;
+  FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[keys, clock]
+                                                                    forApplication:(XCUIApplication *)self.application
+                                                                      elementCache:nil error:&error];
+  XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
+  NSArray<FBKeyAction *> *plan = [synth keyActionsWithError:&error];
+  XCTAssertEqual(plan.count, 3u, @"%@", error);
+  if (plan.count == 3) {
+    XCTAssertEqualObjects(plan.firstObject.value, @"a");
+    XCTAssertEqualWithAccuracy(plan[1].delay, 0.04, 0.001);
+    XCTAssertEqualWithAccuracy(plan[2].delay, 0.08, 0.001);
+  }
+}
+
+- (void)testPointerCancelCannotDiscardKeyboardActions
+{
+  if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
+    XCTSkip(@"Key events are not supported on this platform");
+  }
+  NSDictionary *keys = FBKeySequence(@[
+    @{@"type": @"keyDown", @"value": @"a"}, @{@"type": @"pointerCancel"},
+  ]);
+  NSError *error = nil;
+  XCTAssertNil([self synthesizeActions:@[keys] error:&error]);
+  XCTAssertEqualObjects(error.domain, FBW3CInvalidArgumentDomain);
+}
+
 - (void)testPauseOnlySequenceHasDurationButNoPaths
 {
   NSDictionary *clock = @{@"type": @"none", @"id": @"clock",
