@@ -11,9 +11,9 @@ The longest pause or move sets the tick duration. An omitted move duration
 inherits the tick. An explicit zero moves immediately. A `none` source can
 supply pauses without adding a finger.
 
-For example, this request presses for 100 ms, waits 100 ms after the lift,
-then taps again at the same position. The clock source sets the duration
-of the second tick even though the finger's own pause is zero.
+This request schedules a 100 ms press, a 100 ms gap after the lift and
+another tap at the same position. In the third tick, the finger pauses
+for zero milliseconds, but the clock source delays the lift by 100 ms.
 
 ```json
 {
