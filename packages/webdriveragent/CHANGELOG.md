@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.8.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.8.0...appium-webdriveragent@17.8.1) (2026-12-31)
+
+### Bug Fixes
+
+* **webdriveragent:** release XCTest objects and connections of terminated applications ([#401](https://github.com/appium/appium-ios/issues/401)) ([c4b301e](https://github.com/appium/appium-ios/commit/c4b301eafa9b189ff557096f11cb785dfc4cd592)), closes [#400](https://github.com/appium/appium-ios/issues/400)
+
+
 ## [17.8.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.7.4...appium-webdriveragent@17.8.0) (2026-12-29)
 
 ### Features
