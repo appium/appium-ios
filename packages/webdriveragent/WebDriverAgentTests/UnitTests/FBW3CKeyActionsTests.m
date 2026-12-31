@@ -421,6 +421,16 @@ static NSArray<NSDictionary<NSString *, id> *> *KeyActions(NSArray<NSDictionary<
   [self assertPlan:@[Pause(@300000)] equals:@[@"delay:300"]];
 }
 
+- (void)testCumulativeKeyPauseLimit
+{
+  [self assertPlan:@[Pause(@200000), Pause(@100000)] equals:@[@"delay:200", @"delay:100"]];
+
+  NSArray *overLimit = @[Pause(@200000), Pause(@100001)];
+  NSError *error = nil;
+  XCTAssertNil([self plan:overLimit error:&error]);
+  XCTAssertEqualObjects(error.domain, FBW3CInvalidArgumentDomain);
+}
+
 - (void)testKeyActionRequiresId
 {
   NSArray *actions = @[@{@"type": @"key", @"actions": Press(@"a")}];

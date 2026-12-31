@@ -49,6 +49,23 @@
   XCTAssertEqualObjects(self.report[@"eventCount"], @0);
 }
 
+- (void)testInvalidFinalPressureDoesNotInjectAnyTouch
+{
+  [self launchApplication];
+  XCUIElementQuery *buttons = self.testedApplication.buttons;
+  [buttons[@"input-events"] tap];
+  NSMutableDictionary *finger = [self finger:@"finger" offset:@0].mutableCopy;
+  NSMutableArray *items = [finger[@"actions"] mutableCopy];
+  // A malformed release in the second tap must also prevent the first.
+  [items addObjectsFromArray:@[items[1], @{@"type": @"pointerUp", @"pressure": @1.1}]];
+  finger[@"actions"] = items;
+  NSError *error = nil;
+  XCTAssertFalse([self.testedApplication fb_performW3CActions:@[finger] elementCache:nil error:&error]);
+  XCTAssertTrue([error.localizedDescription containsString:@"Pressure"]);
+  [buttons[@"input_read"] tap];
+  XCTAssertEqualObjects(self.report[@"eventCount"], @0);
+}
+
 - (void)testRightwardDragStaysOnRecorder
 {
   [self launchApplication];

@@ -27,6 +27,7 @@
     "Scripts/embed-runner-icon.sh",
     "Scripts/*.mjs",
     "Configurations",
+    "docs/*.md",
     "PrivateHeaders",
     "WebDriverAgent.xcodeproj",
     "WebDriverAgentLib",
