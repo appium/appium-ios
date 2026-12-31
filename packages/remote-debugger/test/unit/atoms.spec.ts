@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
-import {describe, it, beforeEach, afterEach} from 'node:test';
+import {describe, it, beforeEach} from 'node:test';
 
 import {errors} from '@appium/base-driver';
 import {util} from '@appium/support';
-import {JSDOM} from 'jsdom';
+import type {Page} from 'playwright';
 
 import {getAtom, getScriptForAtom} from '../../lib/atoms.js';
 import {executeAtom} from '../../lib/mixins/execute.js';
 import {getAutomationAtomScript} from '../../lib/rpc/automation/atoms.js';
 import {convertJavascriptEvaluationResult} from '../../lib/utils/javascript.js';
-import {patchLayout} from './helpers/layout.js';
+import {openPage} from './helpers/webkit.js';
 
 const W3C_ELEMENT_KEY = util.W3C_WEB_ELEMENT_IDENTIFIER;
 
@@ -28,44 +28,21 @@ const FIXTURE_HTML = `<!doctype html><html><body>
   <form id="theform" action="#"><input id="submitbtn" type="submit" value="Go" /></form>
   <iframe id="frame1" name="frame-one"></iframe>
   <a id="thelink" href="#">Click Here</a>
-  <div id="rel-top" class="rel-fixture">Top</div>
+  <!-- a gap, as the "below" locator misses adjacent boxes whose edges differ by float rounding -->
+  <div id="rel-top" class="rel-fixture" style="margin-bottom:20px">Top</div>
   <div id="rel-bottom" class="rel-fixture">Bottom</div>
 </body></html>`;
 
-function createDom(): JSDOM {
-  const dom = new JSDOM(FIXTURE_HTML, {
-    runScripts: 'dangerously',
-    url: 'http://localhost/index.html',
-    pretendToBeVisual: true,
-  });
-  patchLayout(dom.window);
-  return dom;
-}
-
-async function runAtom(window: JSDOM['window'], atom: string, args: any[] = [], frames: string[] = []): Promise<any> {
-  const script = await getScriptForAtom(atom, args, frames);
-  return window.eval(script);
-}
-
-// `bot.inject.executeScript`/`executeAsyncScript` only JSON-stringify their `{status, value}`
-// envelope when explicitly asked to (`opt_stringify`); the real Runtime.evaluate wire always
-// crosses a JSON round-trip regardless, landing back in this process's own realm. A raw
-// `window.eval()` result stays in jsdom's realm, so round-trip it here to match production.
-function crossRealmToLocal(value: unknown): any {
-  return JSON.parse(JSON.stringify(value));
+async function runAtom(page: Page, atom: string, args: any[] = [], frames: string[] = []): Promise<any> {
+  return await page.evaluate(await getScriptForAtom(atom, args, frames));
 }
 
 // Atoms under the `webdriver.atoms.inject.*` namespace return a JSON string encoding
 // `{status, value}` (Selenium's wire-protocol response shape, now with a W3C error string
 // alongside the legacy status code on failure); this mirrors how
 // `executeAtom`/`convertJavascriptEvaluationResult` unwrap a real Runtime.evaluate result.
-async function runInjectAtom(
-  window: JSDOM['window'],
-  atom: string,
-  args: any[] = [],
-  frames: string[] = [],
-): Promise<any> {
-  return convertJavascriptEvaluationResult(await runAtom(window, atom, args, frames));
+async function runInjectAtom(page: Page, atom: string, args: any[] = [], frames: string[] = []): Promise<any> {
+  return convertJavascriptEvaluationResult(await runAtom(page, atom, args, frames));
 }
 
 // A handful of atoms (bot.locators.findElement, webdriver.atoms.element.attribute.get,
@@ -73,55 +50,78 @@ async function runInjectAtom(
 // bot.inject.cache.getElement) take a raw `!Element`/locator argument directly rather than the
 // JSON-serializable `{ELEMENT: key}` handle the inject atoms use, so they can't go through
 // `getScriptForAtom`'s arg-stringification. Build the invocation with the element looked up live
-// inside the jsdom realm instead.
-async function runFragmentAtom(window: JSDOM['window'], atom: string, rawArgs: string[]): Promise<any> {
+// inside the page instead.
+async function fragmentScript(atom: string, rawArgs: string[]): Promise<string> {
   const atomSrc = (await getAtom(atom)).toString('utf8');
-  return window.eval(`(${atomSrc})(${rawArgs.join(',')})`);
+  return `(${atomSrc})(${rawArgs.join(',')})`;
 }
 
-describe('atoms (green path, jsdom, mobile Safari)', function () {
-  let dom: JSDOM;
-  let window: JSDOM['window'];
+async function runFragmentAtom(page: Page, atom: string, rawArgs: string[]): Promise<any> {
+  return await page.evaluate(await fragmentScript(atom, rawArgs));
+}
 
-  beforeEach(function () {
-    dom = createDom();
-    window = dom.window;
+describe('atoms (green path, WebKit, mobile Safari)', function () {
+  let page: Page;
+
+  beforeEach(async function () {
+    page = await openPage(FIXTURE_HTML);
   });
 
-  afterEach(function () {
-    window.close();
-  });
+  async function addScript(source: string): Promise<void> {
+    // a script element, as a class declared by `eval` stays local to it
+    await page.evaluate((textContent) => {
+      document.body.appendChild(Object.assign(document.createElement('script'), {textContent}));
+    }, source);
+  }
+
+  /** Records the events of the given types which reach `selector`, see `recordedEvents`. */
+  async function recordEvents(selector: string, types: string[]): Promise<void> {
+    await page.$eval(
+      selector,
+      (el, eventTypes) => {
+        const events: string[] = ((window as any).__events = []);
+        for (const type of eventTypes) {
+          el.addEventListener(type, () => events.push(type));
+        }
+      },
+      types,
+    );
+  }
+
+  async function recordedEvents(): Promise<string[]> {
+    return await page.evaluate<string[]>('window.__events');
+  }
 
   describe('locators', function () {
     it('find_element_fragment finds an element by css selector', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#somediv']);
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#somediv']);
       assert.strictEqual(typeof el.ELEMENT, 'string');
       // The W3C web element identifier must be present alongside the legacy key, with the same value.
       assert.strictEqual(el[W3C_ELEMENT_KEY], el.ELEMENT);
     });
 
     it('find_element_fragment returns null when nothing matches', async function () {
-      assert.strictEqual(await runInjectAtom(window, 'find_element_fragment', ['css selector', '#nope']), null);
+      assert.strictEqual(await runInjectAtom(page, 'find_element_fragment', ['css selector', '#nope']), null);
     });
 
     it('find_elements finds all matching elements', async function () {
-      const els = await runInjectAtom(window, 'find_elements', ['css selector', 'div']);
+      const els = await runInjectAtom(page, 'find_elements', ['css selector', 'div']);
       assert.strictEqual(els.length, 4);
     });
 
     it('find_element (fragment) locates the same node as a native DOM lookup', async function () {
-      const found = await runFragmentAtom(window, 'find_element', [`{id: 'somediv'}`]);
-      assert.strictEqual(found, window.document.getElementById('somediv'));
+      const script = await fragmentScript('find_element', [`{id: 'somediv'}`]);
+      assert.ok(await page.evaluate(`${script} === document.getElementById('somediv')`));
     });
 
     it('find_element_fragment accepts a root element referenced by either ELEMENT or the W3C key', async function () {
-      const root = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#theform']);
-      const viaLegacyKey = await runInjectAtom(window, 'find_element_fragment', [
+      const root = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#theform']);
+      const viaLegacyKey = await runInjectAtom(page, 'find_element_fragment', [
         'css selector',
         '#submitbtn',
         {ELEMENT: root.ELEMENT},
       ]);
-      const viaW3cKey = await runInjectAtom(window, 'find_element_fragment', [
+      const viaW3cKey = await runInjectAtom(page, 'find_element_fragment', [
         'css selector',
         '#submitbtn',
         {[W3C_ELEMENT_KEY]: root[W3C_ELEMENT_KEY]},
@@ -133,39 +133,40 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
 
   describe('locator strategies', function () {
     it('class name finds a class which is not a valid CSS selector', async function () {
-      window.document.getElementById('somediv')!.classList.add('sm:flex', 'w-1/2', '2xl');
+      await page.$eval('#somediv', (div) => div.classList.add('sm:flex', 'w-1/2', '2xl'));
       for (const name of ['sm:flex', 'w-1/2', '2xl']) {
-        const el = await runInjectAtom(window, 'find_element_fragment', ['class name', name]);
-        assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'id']), 'somediv', name);
-        assert.strictEqual((await runInjectAtom(window, 'find_elements', ['class name', name])).length, 1, name);
+        const el = await runInjectAtom(page, 'find_element_fragment', ['class name', name]);
+        assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [el, 'id']), 'somediv', name);
+        assert.strictEqual((await runInjectAtom(page, 'find_elements', ['class name', name])).length, 1, name);
       }
     });
 
     it('class name accepts a name with a no-break space, which does not separate classes', async function () {
-      const div = window.document.getElementById('somediv')!;
       for (const name of ['a\u00a0b', '\u00a0foo', 'foo\u00a0', '\u00a0']) {
-        div.className = name;
-        const found = await runInjectAtom(window, 'find_elements', ['class name', ` ${name}\t`]);
+        await page.evaluate((value) => (document.getElementById('somediv')!.className = value), name);
+        const found = await runInjectAtom(page, 'find_elements', ['class name', ` ${name}\t`]);
         assert.strictEqual(found.length, 1, JSON.stringify(name));
       }
     });
 
     it('class name searches within a shadow root', async function () {
-      const host = window.document.getElementById('somediv')!;
-      host.attachShadow({mode: 'open'}).innerHTML = '<span id="inner" class="sm:flex"></span>';
-      const root = await runInjectAtom(window, 'execute_script', [
+      await page.$eval('#somediv', (host) => {
+        host.attachShadow({mode: 'open'}).innerHTML = '<span id="inner" class="sm:flex"></span>';
+      });
+      const root = await runInjectAtom(page, 'execute_script', [
         'return document.getElementById("somediv").shadowRoot;',
         [],
         true,
       ]);
-      const el = await runInjectAtom(window, 'find_element_fragment', ['class name', 'sm:flex', root]);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'id']), 'inner');
+      const el = await runInjectAtom(page, 'find_element_fragment', ['class name', 'sm:flex', root]);
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [el, 'id']), 'inner');
     });
 
     it('id, name and tag name search within a shadow root', async function () {
-      const host = window.document.getElementById('somediv')!;
-      host.attachShadow({mode: 'open'}).innerHTML = '<span id="1st" name="n" class="x"></span>';
-      const root = await runInjectAtom(window, 'execute_script', [
+      await page.$eval('#somediv', (host) => {
+        host.attachShadow({mode: 'open'}).innerHTML = '<span id="1st" name="n" class="x"></span>';
+      });
+      const root = await runInjectAtom(page, 'execute_script', [
         'return document.getElementById("somediv").shadowRoot;',
         [],
         true,
@@ -177,64 +178,72 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
         ['tag name', 'SPAN'],
         ['tag name', '*'],
       ]) {
-        const el = await runInjectAtom(window, 'find_element_fragment', [strategy, value, root]);
-        assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'class']), 'x', strategy);
-        assert.strictEqual((await runInjectAtom(window, 'find_elements', [strategy, value, root])).length, 1, strategy);
+        const el = await runInjectAtom(page, 'find_element_fragment', [strategy, value, root]);
+        assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [el, 'class']), 'x', strategy);
+        assert.strictEqual((await runInjectAtom(page, 'find_elements', [strategy, value, root])).length, 1, strategy);
       }
     });
 
     it('id and name match any value exactly', async function () {
-      const div = window.document.getElementById('somediv')!;
+      const div = (await page.$('#somediv'))!;
       for (const value of ['a b', `q'u"o\\te`, '1.2:3', 'line\nbreak', '"] div']) {
-        div.id = value;
-        div.setAttribute('name', value);
+        await div.evaluate((el, v) => {
+          el.id = v;
+          el.setAttribute('name', v);
+        }, value);
         for (const strategy of ['id', 'name']) {
-          assert.strictEqual((await runInjectAtom(window, 'find_elements', [strategy, value])).length, 1, value);
+          assert.strictEqual((await runInjectAtom(page, 'find_elements', [strategy, value])).length, 1, value);
         }
       }
     });
 
     it('id is case-sensitive on a quirks mode page too', async function () {
-      const quirks = new JSDOM('<div id="Foo"></div>', {runScripts: 'dangerously', pretendToBeVisual: true}).window;
-      assert.strictEqual(quirks.document.compatMode, 'BackCompat');
+      const quirks = await openPage('<div id="Foo"></div>');
+      assert.strictEqual(await quirks.evaluate(() => document.compatMode), 'BackCompat');
       assert.deepStrictEqual(await runInjectAtom(quirks, 'find_elements', ['id', 'foo']), []);
       assert.strictEqual(await runInjectAtom(quirks, 'find_element_fragment', ['id', 'foo']), null);
       assert.strictEqual((await runInjectAtom(quirks, 'find_elements', ['id', 'Foo'])).length, 1);
-      quirks.close();
     });
 
     it('works on a page which replaces CSS, Event, MouseEvent and Array.from', async function () {
-      const div = window.document.getElementById('somediv')!;
-      div.className = 'q"u';
-      div.setAttribute('name', 'q"u');
-      const script = window.document.createElement('script');
-      // like Prototype.js, whose `Array.from` ignores the map function
-      script.textContent = `var CSS = {}; function Event() {} function MouseEvent() {}
-        Array.from = (items) => Array.prototype.slice.call(items);`;
-      window.document.body.appendChild(script);
+      await page.evaluate(() => {
+        const div = document.getElementById('somediv')!;
+        div.className = 'q"u';
+        div.setAttribute('name', 'q"u');
+        const script = document.createElement('script');
+        // like Prototype.js, whose `Array.from` ignores the map function
+        script.textContent = `var CSS = {}; function Event() {} function MouseEvent() {}
+          Array.from = (items) => Array.prototype.slice.call(items);`;
+        document.body.appendChild(script);
+      });
       for (const [strategy, value] of [
         ['id', 'textinput'],
         ['name', 'q"u'],
         ['class name', 'q"u'],
       ]) {
-        assert.ok(await runInjectAtom(window, 'find_element_fragment', [strategy, value]), strategy);
+        assert.ok(await runInjectAtom(page, 'find_element_fragment', [strategy, value]), strategy);
       }
-      const input = await runInjectAtom(window, 'find_element_fragment', ['id', 'textinput']);
-      await runInjectAtom(window, 'type', [input, ['ab']]);
-      await runInjectAtom(window, 'click', [input]);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [input, 'value']), 'ab');
+      const input = await runInjectAtom(page, 'find_element_fragment', ['id', 'textinput']);
+      await runInjectAtom(page, 'type', [input, ['ab']]);
+      await runInjectAtom(page, 'click', [input]);
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [input, 'value']), 'ab');
     });
 
     it('searches a form whose controls shadow its query methods', async function () {
-      const form = window.document.getElementById('theform')!;
-      const input = window.document.getElementById('submitbtn')!;
-      input.setAttribute('name', 'go');
-      input.className = 'go';
-      // jsdom, unlike WebKit, does not put named controls over the form's own properties
-      for (const name of ['querySelector', 'querySelectorAll', 'getElementsByTagName']) {
-        Object.defineProperty(form, name, {value: input, configurable: true});
-      }
-      const root = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#theform']);
+      await page.evaluate(() => {
+        const input = document.getElementById('submitbtn')!;
+        input.setAttribute('name', 'go');
+        input.className = 'go';
+        const form = document.getElementById('theform') as HTMLFormElement;
+        // WebKit puts named controls over the form's own properties
+        for (const name of ['querySelector', 'querySelectorAll', 'getElementsByTagName']) {
+          form.appendChild(document.createElement('button')).name = name;
+        }
+        if (form.querySelector instanceof Function) {
+          throw new Error('the form controls do not shadow its methods');
+        }
+      });
+      const root = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#theform']);
       for (const [strategy, value] of [
         ['id', 'submitbtn'],
         ['name', 'go'],
@@ -242,15 +251,15 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
         ['css selector', 'input'],
         ['tag name', 'input'],
       ]) {
-        assert.ok(await runInjectAtom(window, 'find_element_fragment', [strategy, value, root]), strategy);
-        assert.strictEqual((await runInjectAtom(window, 'find_elements', [strategy, value, root])).length, 1, strategy);
+        assert.ok(await runInjectAtom(page, 'find_element_fragment', [strategy, value, root]), strategy);
+        assert.strictEqual((await runInjectAtom(page, 'find_elements', [strategy, value, root])).length, 1, strategy);
       }
     });
 
     it('id and name tell U+0000 and lone surrogates from U+FFFD', async function () {
-      const div = window.document.getElementById('somediv')!;
+      const div = (await page.$('#somediv'))!;
       const count = async (strategy: string, value: string) =>
-        (await runInjectAtom(window, 'find_elements', [strategy, value])).length;
+        (await runInjectAtom(page, 'find_elements', [strategy, value])).length;
       for (const [actual, other] of [
         ['a\0', 'a\uFFFD'],
         ['a\uFFFD', 'a\0'],
@@ -259,8 +268,10 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
         ['a\uFFFD', 'a\uDFFF'],
         ['a\u{1F600}', 'a\uD83D'],
       ]) {
-        div.id = actual;
-        div.setAttribute('name', actual);
+        await div.evaluate((el, v) => {
+          el.id = v;
+          el.setAttribute('name', v);
+        }, actual);
         for (const strategy of ['id', 'name']) {
           assert.strictEqual(await count(strategy, actual), 1, strategy);
           assert.strictEqual(await count(strategy, other), 0, strategy);
@@ -271,344 +282,315 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
     it('class name rejects a blank or compound name, whatever whitespace separates it', async function () {
       for (const name of ['  ', 'testclass other', 'testclass\tother']) {
         await assert.rejects(
-          runInjectAtom(window, 'find_element_fragment', ['class name', name]),
+          runInjectAtom(page, 'find_element_fragment', ['class name', name]),
           errors.InvalidSelectorError,
         );
       }
     });
 
     it('xpath finds an element by an XPath expression', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['xpath', '//*[@id="somediv"]']);
-      assert.strictEqual(await runInjectAtom(window, 'get_text', [el]), 'This is in #somediv');
+      const el = await runInjectAtom(page, 'find_element_fragment', ['xpath', '//*[@id="somediv"]']);
+      assert.strictEqual(await runInjectAtom(page, 'get_text', [el]), 'This is in #somediv');
     });
 
     it('class name finds an element by its class attribute', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['class name', 'testclass']);
-      assert.strictEqual(await runInjectAtom(window, 'get_text', [el]), 'This is in #somediv');
+      const el = await runInjectAtom(page, 'find_element_fragment', ['class name', 'testclass']);
+      assert.strictEqual(await runInjectAtom(page, 'get_text', [el]), 'This is in #somediv');
     });
 
     it('name finds an element by its name attribute', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['name', 'textinputname']);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'id']), 'textinput');
+      const el = await runInjectAtom(page, 'find_element_fragment', ['name', 'textinputname']);
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [el, 'id']), 'textinput');
     });
 
     it('tag name finds an element by its tag', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['tag name', 'select']);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'id']), 'theselect');
+      const el = await runInjectAtom(page, 'find_element_fragment', ['tag name', 'select']);
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [el, 'id']), 'theselect');
     });
 
     it('link text and partial link text find an anchor by its visible text', async function () {
-      const byFullText = await runInjectAtom(window, 'find_element_fragment', ['link text', 'Click Here']);
-      const byPartialText = await runInjectAtom(window, 'find_element_fragment', ['partial link text', 'Click']);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [byFullText, 'id']), 'thelink');
+      const byFullText = await runInjectAtom(page, 'find_element_fragment', ['link text', 'Click Here']);
+      const byPartialText = await runInjectAtom(page, 'find_element_fragment', ['partial link text', 'Click']);
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [byFullText, 'id']), 'thelink');
       assert.strictEqual(byPartialText.ELEMENT, byFullText.ELEMENT);
     });
 
     it('relative locator filters candidates by spatial position', async function () {
-      const relTop = window.document.getElementById('rel-top') as any;
-      const relBottom = window.document.getElementById('rel-bottom') as any;
-      relTop.getBoundingClientRect = () => ({
-        x: 0,
-        y: 0,
-        top: 0,
-        left: 0,
-        right: 100,
-        bottom: 20,
-        width: 100,
-        height: 20,
-      });
-      relBottom.getBoundingClientRect = () => ({
-        x: 0,
-        y: 40,
-        top: 40,
-        left: 0,
-        right: 100,
-        bottom: 60,
-        width: 100,
-        height: 20,
-      });
-
       const target = {root: {'class name': 'rel-fixture'}, filters: [{kind: 'below', args: [{id: 'rel-top'}]}]};
-      const found = await runInjectAtom(window, 'find_elements', ['relative', target]);
+      const found = await runInjectAtom(page, 'find_elements', ['relative', target]);
       assert.strictEqual(found.length, 1);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [found[0], 'id']), 'rel-bottom');
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [found[0], 'id']), 'rel-bottom');
     });
   });
 
   describe('errors', function () {
     it('a failed atom throws the Appium error class matching its W3C error string', async function () {
       await assert.rejects(
-        runInjectAtom(window, 'find_element_fragment', ['css selector', '#somediv', {ELEMENT: 'bogus-cache-key'}]),
+        runInjectAtom(page, 'find_element_fragment', ['css selector', '#somediv', {ELEMENT: 'bogus-cache-key'}]),
         errors.StaleElementReferenceError,
       );
     });
 
     it('a successful result shaped like an error (a plain `error` property) is not mistaken for a failure', async function () {
-      const raw = await runAtom(window, 'execute_script', ['return {error: "not a real WebDriver error"};', []]);
-      const result = convertJavascriptEvaluationResult(crossRealmToLocal(raw));
+      const raw = await runAtom(page, 'execute_script', ['return {error: "not a real WebDriver error"};', []]);
+      const result = convertJavascriptEvaluationResult(raw);
       assert.deepStrictEqual(result, {error: 'not a real WebDriver error'});
     });
   });
 
   describe('element state and text', function () {
     it('get_text returns the visible text of an element', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#somediv']);
-      assert.strictEqual(await runInjectAtom(window, 'get_text', [el]), 'This is in #somediv');
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#somediv']);
+      assert.strictEqual(await runInjectAtom(page, 'get_text', [el]), 'This is in #somediv');
     });
 
     it('get_text reads slots in a shadow root, and <content>/<shadow> as plain elements', async function () {
-      const host = window.document.getElementById('somediv')!;
-      host.innerHTML = '<span slot="a">assigned</span>';
-      host.attachShadow({mode: 'open'}).innerHTML =
-        '<p><slot name="a">unused</slot></p><p><slot name="b">fallback</slot></p>' +
-        '<p><content>content</content></p><p><shadow>shadow</shadow></p>';
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#somediv']);
-      assert.strictEqual(await runInjectAtom(window, 'get_text', [el]), 'assigned\nfallback\ncontent\nshadow');
+      await page.$eval('#somediv', (host) => {
+        host.innerHTML = '<span slot="a">assigned</span>';
+        host.attachShadow({mode: 'open'}).innerHTML =
+          '<p><slot name="a">unused</slot></p><p><slot name="b">fallback</slot></p>' +
+          '<p><content>content</content></p><p><shadow>shadow</shadow></p>';
+      });
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#somediv']);
+      assert.strictEqual(await runInjectAtom(page, 'get_text', [el]), 'assigned\nfallback\ncontent\nshadow');
     });
 
     it('is_displayed is true for a visible element and false for display:none', async function () {
-      const visible = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#somediv']);
-      const hidden = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#hiddendiv']);
-      assert.strictEqual(await runInjectAtom(window, 'is_displayed', [visible]), true);
-      assert.strictEqual(await runInjectAtom(window, 'is_displayed', [hidden]), false);
+      const visible = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#somediv']);
+      const hidden = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#hiddendiv']);
+      assert.strictEqual(await runInjectAtom(page, 'is_displayed', [visible]), true);
+      assert.strictEqual(await runInjectAtom(page, 'is_displayed', [hidden]), false);
     });
 
     it('is_enabled reflects the disabled attribute', async function () {
-      const enabled = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#somediv']);
-      const disabled = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#disabledbtn']);
-      assert.strictEqual(await runInjectAtom(window, 'is_enabled', [enabled]), true);
-      assert.strictEqual(await runInjectAtom(window, 'is_enabled', [disabled]), false);
+      const enabled = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#somediv']);
+      const disabled = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#disabledbtn']);
+      assert.strictEqual(await runInjectAtom(page, 'is_enabled', [enabled]), true);
+      assert.strictEqual(await runInjectAtom(page, 'is_enabled', [disabled]), false);
     });
 
     it('is_selected reflects an option/checkbox selection state', async function () {
-      const opt = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#opt2']);
-      assert.strictEqual(await runInjectAtom(window, 'is_selected', [opt]), true);
+      const opt = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#opt2']);
+      assert.strictEqual(await runInjectAtom(page, 'is_selected', [opt]), true);
     });
 
     it('get_size returns numeric element dimensions', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#somediv']);
-      const size = await runInjectAtom(window, 'get_size', [el]);
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#somediv']);
+      const size = await runInjectAtom(page, 'get_size', [el]);
       assert.strictEqual(typeof size.width, 'number');
       assert.strictEqual(typeof size.height, 'number');
     });
 
     it('get_top_left_coordinates returns numeric x/y coordinates', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#somediv']);
-      const coords = await runInjectAtom(window, 'get_top_left_coordinates', [el]);
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#somediv']);
+      const coords = await runInjectAtom(page, 'get_top_left_coordinates', [el]);
       assert.strictEqual(typeof coords.x, 'number');
       assert.strictEqual(typeof coords.y, 'number');
     });
 
     it('get_value_of_css_property returns a computed style value', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#somediv']);
-      assert.strictEqual(await runInjectAtom(window, 'get_value_of_css_property', [el, 'display']), 'block');
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#somediv']);
+      assert.strictEqual(await runInjectAtom(page, 'get_value_of_css_property', [el, 'display']), 'block');
     });
 
     it('get_attribute_value and get_attribute (fragment) return the requested attribute', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#somediv']);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'id']), 'somediv');
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#somediv']);
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [el, 'id']), 'somediv');
       assert.strictEqual(
-        await runFragmentAtom(window, 'get_attribute', [`document.getElementById('somediv')`, `'id'`]),
+        await runFragmentAtom(page, 'get_attribute', [`document.getElementById('somediv')`, `'id'`]),
         'somediv',
       );
     });
 
     it('get_effective_style (fragment) returns a computed style value', async function () {
       assert.strictEqual(
-        await runFragmentAtom(window, 'get_effective_style', [`document.getElementById('somediv')`, `'display'`]),
+        await runFragmentAtom(page, 'get_effective_style', [`document.getElementById('somediv')`, `'display'`]),
         'block',
       );
     });
 
     it('is_editable / is_focusable / is_interactable (fragment) reflect a normal text input', async function () {
       const elSrc = `document.getElementById('textinput')`;
-      assert.strictEqual(await runFragmentAtom(window, 'is_editable', [elSrc]), true);
-      assert.strictEqual(await runFragmentAtom(window, 'is_focusable', [elSrc]), true);
-      assert.strictEqual(await runFragmentAtom(window, 'is_interactable', [elSrc]), true);
+      assert.strictEqual(await runFragmentAtom(page, 'is_editable', [elSrc]), true);
+      assert.strictEqual(await runFragmentAtom(page, 'is_focusable', [elSrc]), true);
+      assert.strictEqual(await runFragmentAtom(page, 'is_interactable', [elSrc]), true);
     });
   });
 
   describe('interaction', function () {
     it('type enters text, get_attribute_value reads it back, clear resets it', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#textinput']);
-      await runInjectAtom(window, 'type', [el, 'hello world']);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'value']), 'hello world');
-      await runInjectAtom(window, 'clear', [el]);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'value']), '');
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#textinput']);
+      await runInjectAtom(page, 'type', [el, 'hello world']);
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [el, 'value']), 'hello world');
+      await runInjectAtom(page, 'clear', [el]);
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [el, 'value']), '');
     });
 
     it('type dispatches standard KeyboardEvent.key/.code values, not just legacy keyCode', async function () {
       // Widgets that read the modern KeyboardEvent API (e.g. a masked/segmented input's own
       // per-keystroke validation) see nothing usable from keyCode/charCode alone (appium/appium#16697).
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#textinput']);
-      window.eval(`
-        window.__seenKeys = [];
-        document.querySelector('#textinput').addEventListener('keydown', (e) => window.__seenKeys.push([e.key, e.code]));
-      `);
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#textinput']);
+      await page.$eval('#textinput', (input) => {
+        (window as any).__seenKeys = [];
+        input.addEventListener('keydown', (e: any) => (window as any).__seenKeys.push([e.key, e.code]));
+      });
       const backspace = String.fromCharCode(0xe003);
-      await runInjectAtom(window, 'type', [el, `7${backspace}`]);
-      assert.deepStrictEqual(crossRealmToLocal(window.eval('window.__seenKeys')), [
+      await runInjectAtom(page, 'type', [el, `7${backspace}`]);
+      assert.deepStrictEqual(await page.evaluate('window.__seenKeys'), [
         ['7', 'Digit7'],
         ['Backspace', 'Backspace'],
       ]);
     });
 
     it('type resolves a WebDriver special key (Backspace) via the PUA Key map', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#textinput']);
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#textinput']);
       // WebDriver Key.BACK_SPACE (see webdriver/key.ts), built via fromCharCode to avoid embedding
       // a raw Unicode Private-Use-Area character in source.
       const backspace = String.fromCharCode(0xe003);
-      await runInjectAtom(window, 'type', [el, `abc${backspace}`]);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'value']), 'ab');
+      await runInjectAtom(page, 'type', [el, `abc${backspace}`]);
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [el, 'value']), 'ab');
     });
 
     it('type sends the full decimal string into a number input without dropping characters (#18765)', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#numberinput']);
-      await runInjectAtom(window, 'type', [el, '0.25']);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'value']), '0.25');
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#numberinput']);
+      await runInjectAtom(page, 'type', [el, '0.25']);
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [el, 'value']), '0.25');
     });
 
     it('type sends a leading-dot decimal into a number input', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#numberinput']);
-      await runInjectAtom(window, 'type', [el, '.25']);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'value']), '.25');
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#numberinput']);
+      await runInjectAtom(page, 'type', [el, '.25']);
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [el, 'value']), '.25');
     });
 
     it('type sends scientific notation into a number input', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#numberinput']);
-      await runInjectAtom(window, 'type', [el, '1e-3']);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'value']), '1e-3');
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#numberinput']);
+      await runInjectAtom(page, 'type', [el, '1e-3']);
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [el, 'value']), '1e-3');
     });
 
     it('type appends to a number input that already has a value, matching sendKeys semantics (#16697)', async function () {
       // Same sequence reported in #16697 ("00" then "7"): appending, not replacing, is the
       // spec-conformant `sendKeys` behavior here, since `sendKeys` never implies a prior clear.
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#numberinput']);
-      await runInjectAtom(window, 'type', [el, '00']);
-      await runInjectAtom(window, 'type', [el, '7']);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'value']), '007');
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#numberinput']);
+      await runInjectAtom(page, 'type', [el, '00']);
+      await runInjectAtom(page, 'type', [el, '7']);
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [el, 'value']), '007');
     });
 
     it('type dispatches one keyup per character into a number input, not a single batched event (#16697)', async function () {
       // A plain digit run never hits the #18765 intermediate-invalid-value problem, so it should
       // stay on the per-character loop instead of the number fast path — custom number-input
       // widgets (e.g. a masked/segmented duration input) rely on per-keystroke events like this.
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#numberinput']);
-      window.eval(`
-        window.__keyupCount = 0;
-        document.querySelector('#numberinput').addEventListener('keyup', () => window.__keyupCount++);
-      `);
-      await runInjectAtom(window, 'type', [el, '777']);
-      assert.strictEqual(window.eval('window.__keyupCount'), 3);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'value']), '777');
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#numberinput']);
+      await page.$eval('#numberinput', (input) => {
+        (window as any).__keyupCount = 0;
+        input.addEventListener('keyup', () => (window as any).__keyupCount++);
+      });
+      await runInjectAtom(page, 'type', [el, '777']);
+      assert.strictEqual(await page.evaluate('window.__keyupCount'), 3);
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [el, 'value']), '777');
     });
 
     it('type accepts a raw JS number for values, not just a string', async function () {
       // xcuitest-driver's setValue()/sendKeys() accept a plain number and, under the default
       // sendKeyStrategy, forward it to this atom unconverted (only the 'oneByOne' strategy and the
       // native path stringify it first) — a bare number used to throw "keys is not iterable" here.
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#numberinput']);
-      await runInjectAtom(window, 'type', [el, 123]);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'value']), '123');
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#numberinput']);
+      await runInjectAtom(page, 'type', [el, 123]);
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [el, 'value']), '123');
     });
 
     it('type falls back to per-key handling for a number input when a special key breaks the fast path', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#numberinput']);
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#numberinput']);
       // '\n' converts to a Key.ENTER object (see webdriver/element.ts), so `values` here is
       // ['1', '2', Key.ENTER] — an array mixing strings and a Key, not a plain numeric string.
-      await runInjectAtom(window, 'type', [el, '12\n']);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'value']), '12');
+      await runInjectAtom(page, 'type', [el, '12\n']);
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [el, 'value']), '12');
     });
 
     it('type sets a date input without crashing on the touchstart/touchend simulation', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#dateinput']);
-      await runInjectAtom(window, 'type', [el, '2024-01-31']);
-      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'value']), '2024-01-31');
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#dateinput']);
+      await runInjectAtom(page, 'type', [el, '2024-01-31']);
+      assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [el, 'value']), '2024-01-31');
     });
 
     it('click toggles a checkbox', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#checkbox']);
-      assert.strictEqual(await runInjectAtom(window, 'is_selected', [el]), false);
-      await runInjectAtom(window, 'click', [el]);
-      assert.strictEqual(await runInjectAtom(window, 'is_selected', [el]), true);
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#checkbox']);
+      assert.strictEqual(await runInjectAtom(page, 'is_selected', [el]), false);
+      await runInjectAtom(page, 'click', [el]);
+      assert.strictEqual(await runInjectAtom(page, 'is_selected', [el]), true);
     });
 
     it('type fires input and change on a date input', async function () {
-      const events: string[] = [];
-      const input = window.document.getElementById('dateinput')!;
-      for (const type of ['input', 'change']) {
-        input.addEventListener(type, () => events.push(type));
-      }
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#dateinput']);
-      await runInjectAtom(window, 'type', [el, '2024-01-31']);
-      assert.deepStrictEqual(events, ['input', 'change']);
+      await recordEvents('#dateinput', ['input', 'change']);
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#dateinput']);
+      await runInjectAtom(page, 'type', [el, '2024-01-31']);
+      assert.deepStrictEqual(await recordedEvents(), ['input', 'change']);
     });
 
     describe('click events', function () {
       const types = ['pointerdown', 'mousedown', 'focus', 'pointerup', 'mouseup', 'click'];
 
-      async function clickAndRecord(selector: string, onEvent?: (e: any) => void): Promise<string[]> {
-        const events: string[] = [];
-        const target = window.document.querySelector(selector)!;
-        for (const type of types) {
-          target.addEventListener(type, (e: any) => {
-            events.push(type);
-            onEvent?.(e);
-          });
-        }
-        const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', selector]);
-        await runInjectAtom(window, 'click', [el]);
-        return events;
+      /** Runs `apply(target)` in the page when the target of `selector` gets `type`. */
+      async function onEvent(selector: string, type: string, apply: (el: any, e: any) => void): Promise<void> {
+        await page.$eval(
+          selector,
+          (el, [eventType, source]) => {
+            const handler = window.eval(`(${source})`);
+            el.addEventListener(eventType, (e) => handler(el, e));
+          },
+          [type, apply.toString()] as const,
+        );
+      }
+
+      async function click(selector: string): Promise<string[]> {
+        const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', selector]);
+        await runInjectAtom(page, 'click', [el]);
+        return await recordedEvents();
+      }
+
+      async function clickAndRecord(selector: string): Promise<string[]> {
+        await recordEvents(selector, types);
+        return await click(selector);
       }
 
       it('fires pointer events around the mouse events', async function () {
-        const pointers: unknown[] = [];
-        const events = await clickAndRecord('#textinput', (e) => {
-          if (e.type.startsWith('pointer')) {
-            pointers.push([e instanceof window.PointerEvent, e.pointerType, e.button, e.buttons]);
+        await page.$eval('#textinput', (input) => {
+          (window as any).__pointers = [];
+          for (const type of ['pointerdown', 'pointerup']) {
+            input.addEventListener(type, (e: any) => {
+              (window as any).__pointers.push([e instanceof PointerEvent, e.pointerType, e.button, e.buttons]);
+            });
           }
         });
-        assert.deepStrictEqual(events, types);
-        assert.deepStrictEqual(pointers, [
+        assert.deepStrictEqual(await clickAndRecord('#textinput'), types);
+        assert.deepStrictEqual(await page.evaluate('window.__pointers'), [
           [true, 'mouse', 0, 1],
           [true, 'mouse', 0, 0],
         ]);
       });
 
       it('skips the mouse events and the focus, but clicks, if pointerdown is cancelled', async function () {
-        const events = await clickAndRecord('#textinput', (e) => {
-          if (e.type === 'pointerdown') {
-            e.preventDefault();
-          }
-        });
-        assert.deepStrictEqual(events, ['pointerdown', 'pointerup', 'click']);
+        await onEvent('#textinput', 'pointerdown', (_el, e) => e.preventDefault());
+        assert.deepStrictEqual(await clickAndRecord('#textinput'), ['pointerdown', 'pointerup', 'click']);
       });
 
       it('fires mouseup and click if a pointerup handler disables pointer events', async function () {
-        const events = await clickAndRecord('#textinput', (e) => {
-          if (e.type === 'pointerup') {
-            e.target.style.pointerEvents = 'none';
-          }
-        });
-        assert.deepStrictEqual(events, types);
+        await onEvent('#textinput', 'pointerup', (el) => (el.style.pointerEvents = 'none'));
+        assert.deepStrictEqual(await clickAndRecord('#textinput'), types);
       });
 
-      for (const [change, apply] of [
-        ['hides', (el: any) => (el.style.display = 'none')],
-        ['turns off pointer events of', (el: any) => (el.style.pointerEvents = 'none')],
-        ['disables', (el: any) => (el.disabled = true)],
+      for (const [change, apply, gets] of [
+        // WebKit does not focus an element which cannot take the focus
+        ['hides', (el: any) => (el.style.display = 'none'), types.filter((type) => type !== 'focus')],
+        ['turns off pointer events of', (el: any) => (el.style.pointerEvents = 'none'), types],
+        ['disables', (el: any) => (el.disabled = true), types.filter((type) => type !== 'focus')],
       ] as const) {
         it(`still clicks if a pointerdown handler ${change} the element`, async function () {
-          const events = await clickAndRecord('#textinput', (e) => {
-            if (e.type === 'pointerdown') {
-              apply(e.target);
-            }
-          });
-          // jsdom and WebKit differ on whether a disabled element gets the focus
-          assert.deepStrictEqual(
-            events.filter((type) => type !== 'focus'),
-            types.filter((type) => type !== 'focus'),
-          );
+          await recordEvents('#textinput', types);
+          await onEvent('#textinput', 'pointerdown', apply);
+          assert.deepStrictEqual(await click('#textinput'), gets);
         });
       }
 
@@ -617,15 +599,9 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
         ['disables', (el: any) => (el.disabled = true)],
       ] as const) {
         it(`fires pointerup, but no mouseup or click, if a mousedown handler ${change} the element`, async function () {
-          const events = await clickAndRecord('#textinput', (e) => {
-            if (e.type === 'mousedown') {
-              apply(e.target);
-            }
-          });
-          assert.deepStrictEqual(
-            events.filter((type) => type !== 'focus'),
-            ['pointerdown', 'mousedown', 'pointerup'],
-          );
+          await recordEvents('#textinput', types);
+          await onEvent('#textinput', 'mousedown', apply);
+          assert.deepStrictEqual(await click('#textinput'), ['pointerdown', 'mousedown', 'pointerup']);
         });
       }
 
@@ -636,15 +612,15 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
     });
 
     it('submit does not throw for a form element', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#theform']);
-      await assert.doesNotReject(runInjectAtom(window, 'submit', [el]));
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#theform']);
+      await assert.doesNotReject(runInjectAtom(page, 'submit', [el]));
     });
 
     it('active_element and default_content return well-formed handles', async function () {
-      const active = await runInjectAtom(window, 'active_element');
+      const active = await runInjectAtom(page, 'active_element');
       assert.strictEqual(typeof active.ELEMENT, 'string');
       assert.strictEqual(active[W3C_ELEMENT_KEY], active.ELEMENT);
-      assert.strictEqual(typeof (await runInjectAtom(window, 'default_content')).WINDOW, 'string');
+      assert.strictEqual(typeof (await runInjectAtom(page, 'default_content')).WINDOW, 'string');
     });
   });
 
@@ -658,27 +634,24 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
       ...throwing,
     ]) {
       it(`does not break the atoms: ${declaration}`, async function () {
-        // a script element, as a class declared by `eval` stays local to it
-        const script = window.document.createElement('script');
-        script.textContent = declaration;
-        window.document.body.appendChild(script);
+        await addScript(declaration);
         const find = async (selector: string) =>
-          await runInjectAtom(window, 'find_element_fragment', ['css selector', selector]);
+          await runInjectAtom(page, 'find_element_fragment', ['css selector', selector]);
 
         const div = await find('#somediv');
         const input = await find('#textinput');
         const checkbox = await find('#checkbox');
         assert.strictEqual((await find('#somediv')).ELEMENT, div.ELEMENT);
-        assert.strictEqual(await runInjectAtom(window, 'get_text', [div]), 'This is in #somediv');
-        await runInjectAtom(window, 'click', [checkbox]);
-        assert.strictEqual(window.document.querySelector<HTMLInputElement>('#checkbox')!.checked, true);
-        await runInjectAtom(window, 'type', [input, 'Hi!']);
-        assert.strictEqual(window.document.querySelector<HTMLInputElement>('#textinput')!.value, 'Hi!');
+        assert.strictEqual(await runInjectAtom(page, 'get_text', [div]), 'This is in #somediv');
+        await runInjectAtom(page, 'click', [checkbox]);
+        assert.strictEqual(await page.isChecked('#checkbox'), true);
+        await runInjectAtom(page, 'type', [input, 'Hi!']);
+        assert.strictEqual(await page.inputValue('#textinput'), 'Hi!');
         const rawDiv = `document.getElementById('somediv')`;
-        assert.strictEqual(await runFragmentAtom(window, 'get_attribute', [rawDiv, `'id'`]), 'somediv');
-        assert.strictEqual(await runInjectAtom(window, 'is_displayed', [div]), true);
-        window.document.getElementById('somediv')!.remove();
-        await assert.rejects(runInjectAtom(window, 'get_text', [div]), errors.StaleElementReferenceError);
+        assert.strictEqual(await runFragmentAtom(page, 'get_attribute', [rawDiv, `'id'`]), 'somediv');
+        assert.strictEqual(await runInjectAtom(page, 'is_displayed', [div]), true);
+        await page.$eval('#somediv', (el) => el.remove());
+        await assert.rejects(runInjectAtom(page, 'get_text', [div]), errors.StaleElementReferenceError);
       });
     }
   });
@@ -690,67 +663,65 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
     };`;
     for (const declaration of ['function WeakRef() {}', 'function WeakRef(t) { this.deref = () => t; }', tagged]) {
       it(`does not keep detached elements in the cache: ${declaration}`, async function () {
-        const script = window.document.createElement('script');
-        script.textContent = declaration;
-        window.document.body.appendChild(script);
+        await addScript(declaration);
         const find = async (selector: string) =>
-          await runInjectAtom(window, 'find_element_fragment', ['css selector', selector]);
-        const size = () => (window.document as any).$wdc2_.size;
+          await runInjectAtom(page, 'find_element_fragment', ['css selector', selector]);
+        const size = () => page.evaluate(() => (document as any).$wdc2_.size);
         const addParagraphs = `return Array.from({length: 250}, () => document.body.appendChild(document.createElement('p')));`;
 
         // each round adds one element which stays
         for (let i = 1; i <= 3; i++) {
-          await runInjectAtom(window, 'execute_script', [addParagraphs, []]);
-          window.document.querySelectorAll('p').forEach((p) => p.remove());
-          window.document.body.insertAdjacentHTML('beforeend', `<b id="live${i}">live</b>`);
+          await runInjectAtom(page, 'execute_script', [addParagraphs, []]);
+          await page.evaluate((n) => {
+            document.querySelectorAll('p').forEach((p) => p.remove());
+            document.body.insertAdjacentHTML('beforeend', `<b id="live${n}">live</b>`);
+          }, i);
           await find(`#live${i}`);
-          assert.strictEqual(size(), i);
+          assert.strictEqual(await size(), i);
         }
 
         const link = await find('#thelink');
-        window.document.getElementById('thelink')!.remove();
-        await assert.rejects(runInjectAtom(window, 'get_text', [link]), errors.StaleElementReferenceError);
-        assert.strictEqual(size(), 3);
+        await page.$eval('#thelink', (el) => el.remove());
+        await assert.rejects(runInjectAtom(page, 'get_text', [link]), errors.StaleElementReferenceError);
+        assert.strictEqual(await size(), 3);
       });
     }
   });
 
   describe('a page which has replaced WeakMap', function () {
     it('does not keep elements as keys of its Map', async function () {
-      const script = window.document.createElement('script');
-      script.textContent = 'window.WeakMap = Map;';
-      window.document.body.appendChild(script);
-      const find = async () => await runInjectAtom(window, 'find_element_fragment', ['css selector', '#somediv']);
+      await addScript('window.WeakMap = Map;');
+      const find = async () => await runInjectAtom(page, 'find_element_fragment', ['css selector', '#somediv']);
 
       const {ELEMENT} = await find();
       assert.strictEqual((await find()).ELEMENT, ELEMENT);
-      assert.strictEqual((window.document as any).$wdc2_.ids, undefined);
+      assert.strictEqual(await page.evaluate(() => (document as any).$wdc2_.ids), undefined);
     });
   });
 
   describe('frames', function () {
     it('frame_by_id_or_name, frame_by_index and get_frame_window resolve the iframe', async function () {
-      assert.strictEqual(typeof (await runInjectAtom(window, 'frame_by_id_or_name', ['frame-one'])).WINDOW, 'string');
-      assert.strictEqual(typeof (await runInjectAtom(window, 'frame_by_index', [0])).WINDOW, 'string');
+      assert.strictEqual(typeof (await runInjectAtom(page, 'frame_by_id_or_name', ['frame-one'])).WINDOW, 'string');
+      assert.strictEqual(typeof (await runInjectAtom(page, 'frame_by_index', [0])).WINDOW, 'string');
 
-      const frameEl = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#frame1']);
-      assert.strictEqual(typeof (await runInjectAtom(window, 'get_frame_window', [frameEl])).WINDOW, 'string');
+      const frameEl = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#frame1']);
+      assert.strictEqual(typeof (await runInjectAtom(page, 'get_frame_window', [frameEl])).WINDOW, 'string');
     });
   });
 
   describe('storage', function () {
     it('local storage: set/get/keys/size/key/remove/clear round-trip', async function () {
-      assert.strictEqual(await runInjectAtom(window, 'get_local_storage_size'), 0);
-      await runInjectAtom(window, 'set_local_storage_item', ['foo', 'bar']);
-      assert.strictEqual(await runInjectAtom(window, 'get_local_storage_item', ['foo']), 'bar');
-      assert.deepStrictEqual(await runInjectAtom(window, 'get_local_storage_keys'), ['foo']);
-      assert.strictEqual(await runInjectAtom(window, 'get_local_storage_size'), 1);
-      assert.strictEqual(await runFragmentAtom(window, 'get_local_storage_key', ['0']), 'foo');
-      assert.strictEqual(await runInjectAtom(window, 'remove_local_storage_item', ['foo']), 'bar');
-      assert.strictEqual(await runInjectAtom(window, 'get_local_storage_size'), 0);
-      await runInjectAtom(window, 'set_local_storage_item', ['baz', 'qux']);
-      await runInjectAtom(window, 'clear_local_storage');
-      assert.strictEqual(await runInjectAtom(window, 'get_local_storage_size'), 0);
+      assert.strictEqual(await runInjectAtom(page, 'get_local_storage_size'), 0);
+      await runInjectAtom(page, 'set_local_storage_item', ['foo', 'bar']);
+      assert.strictEqual(await runInjectAtom(page, 'get_local_storage_item', ['foo']), 'bar');
+      assert.deepStrictEqual(await runInjectAtom(page, 'get_local_storage_keys'), ['foo']);
+      assert.strictEqual(await runInjectAtom(page, 'get_local_storage_size'), 1);
+      assert.strictEqual(await runFragmentAtom(page, 'get_local_storage_key', ['0']), 'foo');
+      assert.strictEqual(await runInjectAtom(page, 'remove_local_storage_item', ['foo']), 'bar');
+      assert.strictEqual(await runInjectAtom(page, 'get_local_storage_size'), 0);
+      await runInjectAtom(page, 'set_local_storage_item', ['baz', 'qux']);
+      await runInjectAtom(page, 'clear_local_storage');
+      assert.strictEqual(await runInjectAtom(page, 'get_local_storage_size'), 0);
     });
 
     for (const [kind, thrown, expected] of [
@@ -759,40 +730,46 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
       ['null', 'null', errors.UnknownError],
     ] as const) {
       it(`gives an unknown error when the storage throws ${kind}`, async function () {
-        window.eval(`window.Storage.prototype.getItem = function () { throw ${thrown}; };`);
-        const raw = await runAtom(window, 'get_local_storage_item', ['foo']);
+        await page.evaluate(`Storage.prototype.getItem = function () { throw ${thrown}; };`);
+        const raw = await runAtom(page, 'get_local_storage_item', ['foo']);
         assert.throws(() => convertJavascriptEvaluationResult(raw), expected);
       });
     }
 
     it('session storage: set/get/keys/size/key/remove/clear round-trip', async function () {
-      assert.strictEqual(await runInjectAtom(window, 'get_session_storage_size'), 0);
-      await runInjectAtom(window, 'set_session_storage_item', ['foo', 'bar']);
-      assert.strictEqual(await runInjectAtom(window, 'get_session_storage_item', ['foo']), 'bar');
-      assert.deepStrictEqual(await runInjectAtom(window, 'get_session_storage_keys'), ['foo']);
-      assert.strictEqual(await runInjectAtom(window, 'get_session_storage_size'), 1);
-      assert.strictEqual(await runFragmentAtom(window, 'get_session_storage_key', ['0']), 'foo');
-      assert.strictEqual(await runInjectAtom(window, 'remove_session_storage_item', ['foo']), 'bar');
-      assert.strictEqual(await runInjectAtom(window, 'get_session_storage_size'), 0);
-      await runInjectAtom(window, 'set_session_storage_item', ['baz', 'qux']);
-      await runInjectAtom(window, 'clear_session_storage');
-      assert.strictEqual(await runInjectAtom(window, 'get_session_storage_size'), 0);
+      assert.strictEqual(await runInjectAtom(page, 'get_session_storage_size'), 0);
+      await runInjectAtom(page, 'set_session_storage_item', ['foo', 'bar']);
+      assert.strictEqual(await runInjectAtom(page, 'get_session_storage_item', ['foo']), 'bar');
+      assert.deepStrictEqual(await runInjectAtom(page, 'get_session_storage_keys'), ['foo']);
+      assert.strictEqual(await runInjectAtom(page, 'get_session_storage_size'), 1);
+      assert.strictEqual(await runFragmentAtom(page, 'get_session_storage_key', ['0']), 'foo');
+      assert.strictEqual(await runInjectAtom(page, 'remove_session_storage_item', ['foo']), 'bar');
+      assert.strictEqual(await runInjectAtom(page, 'get_session_storage_size'), 0);
+      await runInjectAtom(page, 'set_session_storage_item', ['baz', 'qux']);
+      await runInjectAtom(page, 'clear_session_storage');
+      assert.strictEqual(await runInjectAtom(page, 'get_session_storage_size'), 0);
     });
   });
 
   describe('script execution', function () {
     it('execute_script runs arbitrary JS and returns the result', async function () {
-      const raw = await runAtom(window, 'execute_script', ['return 1 + 1;', []]);
-      assert.strictEqual(convertJavascriptEvaluationResult(crossRealmToLocal(raw)), 2);
+      const raw = await runAtom(page, 'execute_script', ['return 1 + 1;', []]);
+      assert.strictEqual(convertJavascriptEvaluationResult(raw), 2);
     });
 
     describe('execute_script with a script that returns a promise', function () {
       // as executeAtom calls it: stringify, default window, timeout
       async function runPromiseScript(script: string, timeout?: number): Promise<any> {
-        // not runAtom: awaiting it would unwrap the promise
-        const raw: any = window.eval(await getScriptForAtom('execute_script', [script, [], true, undefined, timeout]));
-        assert.strictEqual(typeof raw?.then, 'function', 'the atom returns a promise');
-        return convertJavascriptEvaluationResult(await raw);
+        // not runAtom: awaiting it would hide whether it is a promise
+        const {isPromise, value} = await page.evaluate(
+          async (atom) => {
+            const raw = window.eval(atom);
+            return {isPromise: typeof raw?.then === 'function', value: await raw};
+          },
+          await getScriptForAtom('execute_script', [script, [], true, undefined, timeout]),
+        );
+        assert.ok(isPromise, 'the atom returns a promise');
+        return convertJavascriptEvaluationResult(value);
       }
 
       it('resolves with the value of the promise', async function () {
@@ -830,14 +807,14 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
         ],
       ]) {
         it(`gives a javascript error when the script throws ${kind}`, async function () {
-          const raw = await runAtom(window, 'execute_script', [script, [], true]);
+          const raw = await runAtom(page, 'execute_script', [script, [], true]);
           assert.throws(() => convertJavascriptEvaluationResult(raw), errors.JavaScriptError);
         });
       }
 
       it('keeps the code of an error of the atoms', async function () {
         const args = [[{[W3C_ELEMENT_KEY]: 'not-in-the-cache'}]];
-        const raw = await runAtom(window, 'execute_script', ['return arguments[0];', ...args, true]);
+        const raw = await runAtom(page, 'execute_script', ['return arguments[0];', ...args, true]);
         assert.throws(() => convertJavascriptEvaluationResult(raw), errors.StaleElementReferenceError);
       });
 
@@ -848,7 +825,7 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
         ['throw Object.create(null);', /The script threw an error/],
       ] as const) {
         it(`reports a readable message for \`${script}\``, async function () {
-          const raw = await runAtom(window, 'execute_script', [script, [], true]);
+          const raw = await runAtom(page, 'execute_script', [script, [], true]);
           assert.throws(
             () => convertJavascriptEvaluationResult(raw),
             (err: Error) => {
@@ -900,15 +877,22 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
 
       for (const event of ['unload', 'pagehide']) {
         it(`gives an error on ${event} before the promise settles`, async function () {
-          const raw: any = window.eval(
-            await getScriptForAtom('execute_script', ['return new Promise(() => {});', [], true]),
+          const raw = await page.evaluate(
+            async ([atom, type]) => {
+              const result = window.eval(atom);
+              window.dispatchEvent(new Event(type));
+              return await result;
+            },
+            [await getScriptForAtom('execute_script', ['return new Promise(() => {});', [], true]), event] as const,
           );
-          window.dispatchEvent(new window.Event(event));
-          await assert.rejects((async () => convertJavascriptEvaluationResult(await raw))(), (err: Error) => {
-            assert.ok(err instanceof errors.UnknownError);
-            assert.match(err.message, /page unload/);
-            return true;
-          });
+          assert.throws(
+            () => convertJavascriptEvaluationResult(raw),
+            (err: Error) => {
+              assert.ok(err instanceof errors.UnknownError);
+              assert.match(err.message, /page unload/);
+              return true;
+            },
+          );
         });
       }
 
@@ -922,10 +906,14 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
       ]) {
         it(`gives a javascript error when a ${kind} value throws a primitive while serialized`, async function () {
           const atom = await getScriptForAtom('execute_script', [script, [], true]);
-          const raw = await Promise.race([
-            (async () => window.eval(atom))(),
-            new Promise((resolve) => setTimeout(() => resolve('still waiting'), 1000)),
-          ]);
+          const raw = await page.evaluate(
+            async (script) =>
+              await Promise.race([
+                (async () => window.eval(script))(),
+                new Promise((resolve) => setTimeout(() => resolve('still waiting'), 1000)),
+              ]),
+            atom,
+          );
           assert.throws(
             () => convertJavascriptEvaluationResult(raw),
             (err: Error) => {
@@ -947,63 +935,89 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
       it('returns a native promise when the page uses zone.js', async function () {
         // Runtime.awaitPromise accepts only a native promise. zone.js replaces window.Promise and
         // also patches the native then() to return its own promise.
-        const NativePromise = (window as any).Promise;
-        const nativeThen = NativePromise.prototype.then;
-        window.eval(`((N, nativeThen) => {
-          class ZoneAwarePromise {
-            constructor(executor) { this.p = Reflect.construct(N, [executor]); }
-            then(a, b) { return new ZoneAwarePromise((res, rej) => nativeThen.call(nativeThen.call(this.p, a, b), res, rej)); }
-            static resolve(v) { return new ZoneAwarePromise((r) => r(v)); }
-          }
-          N.prototype.then = function (a, b) { return new ZoneAwarePromise((res, rej) => nativeThen.call(nativeThen.call(this, a, b), res, rej)); };
-          window.Promise = ZoneAwarePromise;
-        })(window.Promise, window.Promise.prototype.then);`);
-        try {
-          const raw: any = window.eval(
-            await getScriptForAtom('execute_script', ['return Promise.resolve(5);', [], true]),
-          );
-          assert.ok(raw instanceof NativePromise, 'the atom returns a native promise');
-          assert.strictEqual(convertJavascriptEvaluationResult(await raw), 5);
-        } finally {
-          (window as any).Promise = NativePromise;
-          NativePromise.prototype.then = nativeThen;
-        }
+        const {isNative, value} = await page.evaluate(
+          async (atom) => {
+            const NativePromise: any = window.Promise;
+            const nativeThen = NativePromise.prototype.then;
+            class ZoneAwarePromise {
+              p: any;
+              constructor(executor: any) {
+                this.p = Reflect.construct(NativePromise, [executor]);
+              }
+              then(a: any, b: any): any {
+                return new ZoneAwarePromise((res: any, rej: any) =>
+                  nativeThen.call(nativeThen.call(this.p, a, b), res, rej),
+                );
+              }
+              static resolve(v: any) {
+                return new ZoneAwarePromise((r: any) => r(v));
+              }
+            }
+            NativePromise.prototype.then = function (this: any, a: any, b: any) {
+              return new ZoneAwarePromise((res: any, rej: any) =>
+                nativeThen.call(nativeThen.call(this, a, b), res, rej),
+              );
+            };
+            (window as any).Promise = ZoneAwarePromise;
+            try {
+              const raw = window.eval(atom);
+              return {isNative: raw instanceof NativePromise, value: await raw};
+            } finally {
+              window.Promise = NativePromise;
+              NativePromise.prototype.then = nativeThen;
+            }
+          },
+          await getScriptForAtom('execute_script', ['return Promise.resolve(5);', [], true]),
+        );
+        assert.ok(isNative, 'the atom returns a native promise');
+        assert.strictEqual(convertJavascriptEvaluationResult(value), 5);
       });
 
       it('limits the timeout to one hour', async function () {
-        const pageSetTimeout = window.setTimeout;
-        const delays: unknown[] = [];
-        (window as any).setTimeout = (fn: () => void, delay?: number) => {
-          delays.push(delay);
-          return pageSetTimeout.call(window, fn, delay);
-        };
-        try {
-          const script = 'return new Promise((r) => setTimeout(() => r(9), 20));';
-          assert.strictEqual(await runPromiseScript(script, 2 * 60 * 60 * 1000), 9);
-        } finally {
-          window.setTimeout = pageSetTimeout;
-        }
+        await page.evaluate(() => {
+          const pageSetTimeout = window.setTimeout;
+          const delays: unknown[] = [];
+          (window as any).__delays = delays;
+          (window as any).setTimeout = (fn: () => void, delay?: number) => {
+            delays.push(delay);
+            return pageSetTimeout.call(window, fn, delay);
+          };
+        });
+        const script = 'return new Promise((r) => setTimeout(() => r(9), 20));';
+        assert.strictEqual(await runPromiseScript(script, 2 * 60 * 60 * 1000), 9);
+        const delays = await page.evaluate<number[]>('window.__delays');
         assert.deepStrictEqual(
-          delays.toSorted((a, b) => Number(a) - Number(b)),
+          delays.toSorted((a, b) => a - b),
           [20, 60 * 60 * 1000],
         );
       });
 
       it('executeAtom gives the settled value with the real atom, as WebKit answers', async function () {
         // WebKit: evaluate gives primitives by value, objects by objectId
-        const objects = new Map<string, unknown>();
+        const objects = await page.evaluateHandle(() => new Map<string, unknown>());
+        let objectCount = 0;
         const send = async (method: string, opts: any) => {
           if (method === 'Runtime.evaluate') {
-            const value = window.eval(opts.expression);
-            if (opts.returnByValue || typeof value !== 'object') {
-              return crossRealmToLocal(value);
+            const objectId = `object-${objectCount}`;
+            const byValue = await objects.evaluate(
+              (map, [expression, id, returnByValue]) => {
+                const value = window.eval(expression);
+                if (returnByValue || typeof value !== 'object') {
+                  return {value};
+                }
+                map.set(id, value);
+                return null;
+              },
+              [opts.expression, objectId, opts.returnByValue] as const,
+            );
+            if (byValue) {
+              return byValue.value;
             }
-            const objectId = `object-${objects.size}`;
-            objects.set(objectId, value);
+            objectCount++;
             return {result: {type: 'object', className: 'Promise', objectId}};
           }
           assert.strictEqual(method, 'Runtime.awaitPromise');
-          return crossRealmToLocal(await objects.get(opts.promiseObjectId));
+          return await objects.evaluate((map, id) => map.get(id), opts.promiseObjectId);
         };
         const ctx: any = {
           _appIdKey: 'appId',
@@ -1019,13 +1033,13 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
           executeAtom.call(ctx, 'execute_script', [script, []], [], {timeoutMs});
         assert.strictEqual(await run('return new Promise((r) => setTimeout(() => r(7), 10));'), 7);
         assert.strictEqual(await run('return 1 + 1;'), 2);
-        assert.strictEqual(objects.size, 1);
+        assert.strictEqual(objectCount, 1);
         await assert.rejects(run('return Promise.reject(new Error("boom"));'), errors.JavaScriptError);
         await assert.rejects(run('return new Promise(() => {});', 20), errors.ScriptTimeoutError);
       });
 
       it('returns a value that is not a thenable synchronously', async function () {
-        const raw = await runAtom(window, 'execute_script', ['return {then: 1};', [], true]);
+        const raw = await runAtom(page, 'execute_script', ['return {then: 1};', [], true]);
         assert.strictEqual(typeof raw, 'string');
         assert.deepStrictEqual(convertJavascriptEvaluationResult(raw), {then: 1});
       });
@@ -1040,8 +1054,8 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
         [],
         asyncCallback,
       );
-      window.eval(script);
-      assert.strictEqual(convertJavascriptEvaluationResult(crossRealmToLocal((window as any)[promiseName])), 123);
+      await page.evaluate(script);
+      assert.strictEqual(convertJavascriptEvaluationResult(await page.evaluate(`window.${promiseName}`)), 123);
     });
   });
 
@@ -1064,31 +1078,31 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
     ]) {
       it(`gives a javascript error when the script throws ${kind}`, async function () {
         const callback = 'function (res) { window.atomsSpecAsyncError = res; }';
-        window.eval(await getScriptForAtom('execute_async_script', [script, [], 1000], [], callback));
-        assert.throws(
-          () => convertJavascriptEvaluationResult(crossRealmToLocal((window as any).atomsSpecAsyncError)),
-          errors.JavaScriptError,
-        );
+        await page.evaluate(await getScriptForAtom('execute_async_script', [script, [], 1000], [], callback));
+        const response = await page.evaluate('window.atomsSpecAsyncError');
+        assert.throws(() => convertJavascriptEvaluationResult(response), errors.JavaScriptError);
       });
     }
 
     it('keeps the code of an error of the atoms', async function () {
       const callback = 'function (res) { window.atomsSpecAsyncError = res; }';
       const args = ['arguments[arguments.length - 1](1);', [{[W3C_ELEMENT_KEY]: 'not-in-the-cache'}], 1000];
-      window.eval(await getScriptForAtom('execute_async_script', args, [], callback));
-      assert.throws(
-        () => convertJavascriptEvaluationResult(crossRealmToLocal((window as any).atomsSpecAsyncError)),
-        errors.StaleElementReferenceError,
-      );
+      await page.evaluate(await getScriptForAtom('execute_async_script', args, [], callback));
+      const response = await page.evaluate('window.atomsSpecAsyncError');
+      assert.throws(() => convertJavascriptEvaluationResult(response), errors.StaleElementReferenceError);
     });
 
     for (const event of ['unload', 'pagehide']) {
       it(`gives an error on ${event} before the callback is called`, async function () {
         const callback = 'function (res) { window.atomsSpecAsyncError = res; }';
-        window.eval(await getScriptForAtom('execute_async_script', ['', [], 1000], [], callback));
-        window.dispatchEvent(new window.Event(event));
+        await page.evaluate(await getScriptForAtom('execute_async_script', ['', [], 1000], [], callback));
+        // read in the same task: a deferred response would be lost with a real unload
+        const response = await page.evaluate((type) => {
+          window.dispatchEvent(new Event(type));
+          return (window as any).atomsSpecAsyncError;
+        }, event);
         assert.throws(
-          () => convertJavascriptEvaluationResult(crossRealmToLocal((window as any).atomsSpecAsyncError)),
+          () => convertJavascriptEvaluationResult(response),
           (err: Error) => err instanceof errors.UnknownError && /page unload/.test(err.message),
         );
       });
@@ -1096,51 +1110,60 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
 
     it('sends one response when the callback is called synchronously and onDone throws', async function () {
       const atom = (await getAtom('execute_async_script')).toString('utf8');
-      let calls = 0;
-      (window as any).atomsSpecOnDone = () => {
-        calls++;
-        throw new Error('onDone failed');
-      };
-      window.eval(`(${atom})('arguments[0](1);', [], 1000, window.atomsSpecOnDone, true)`);
-      assert.strictEqual(calls, 1);
+      await page.evaluate(() => {
+        (window as any).atomsSpecCalls = 0;
+        (window as any).atomsSpecOnDone = () => {
+          (window as any).atomsSpecCalls++;
+          throw new Error('onDone failed');
+        };
+      });
+      await page.evaluate(`(${atom})('arguments[0](1);', [], 1000, window.atomsSpecOnDone, true)`);
+      assert.strictEqual(await page.evaluate('window.atomsSpecCalls'), 1);
     });
   });
 
   describe('automation atoms', function () {
     // Automation.evaluateJavaScriptFunction relays only the message of a thrown error
     it('embeds the W3C state of a thrown BotError in the message of a plain Error', async function () {
-      const atom = window.eval(`(${await getAutomationAtomScript('clear')})`) as (el: unknown) => void;
-      assert.throws(
-        () => atom(window.document.getElementById('somediv')),
-        (err: Error) => {
-          assert.deepStrictEqual(JSON.parse(err.message), {
-            state: 'invalid element state',
-            message: 'Element must be user-editable in order to clear it.',
-          });
-          return true;
+      const message = await page.evaluate(
+        (source) => {
+          const atom = window.eval(`(${source})`);
+          try {
+            atom(document.getElementById('somediv'));
+          } catch (err) {
+            return (err as Error).message;
+          }
         },
+        await getAutomationAtomScript('clear'),
       );
+      assert.deepStrictEqual(JSON.parse(message!), {
+        state: 'invalid element state',
+        message: 'Element must be user-editable in order to clear it.',
+      });
     });
   });
 
   describe('html5 storage/geolocation', function () {
     it('get_location resolves the position via navigator.geolocation', async function () {
-      (window.navigator as any).geolocation = {
-        getCurrentPosition: (success: (pos: any) => void) =>
-          success({coords: {latitude: 1, longitude: 2}, timestamp: 0}),
-      };
-      (window as any).__atomsSpecLocation = undefined;
+      await page.evaluate(() => {
+        Object.defineProperty(navigator, 'geolocation', {
+          value: {
+            getCurrentPosition: (success: (pos: any) => void) =>
+              success({coords: {latitude: 1, longitude: 2}, timestamp: 0}),
+          },
+        });
+      });
       const src = (await getAtom('get_location')).toString('utf8');
-      window.eval(`(${src})(function (pos) { window.__atomsSpecLocation = pos; })`);
-      assert.strictEqual((window as any).__atomsSpecLocation.coords.latitude, 1);
+      await page.evaluate(`(${src})(function (pos) { window.__atomsSpecLocation = pos; })`);
+      assert.strictEqual(await page.evaluate('window.__atomsSpecLocation.coords.latitude'), 1);
     });
   });
 
   describe('element cache', function () {
     it('get_element_from_cache resolves a previously found element by its cache key', async function () {
-      const el = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#somediv']);
-      const resolved = await runFragmentAtom(window, 'get_element_from_cache', [JSON.stringify(el.ELEMENT)]);
-      assert.strictEqual(resolved, window.document.getElementById('somediv'));
+      const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#somediv']);
+      const script = await fragmentScript('get_element_from_cache', [JSON.stringify(el.ELEMENT)]);
+      assert.ok(await page.evaluate(`${script} === document.getElementById('somediv')`));
     });
   });
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
-import {importAtomsModule, importAtomsModuleInternal} from '../helpers/atoms-module.js';
+import {importAtomsModule} from '../helpers/atoms-module.js';
 
 describe('atoms/src/core/color.ts', function () {
   describe('standardizeColor', function () {
@@ -28,7 +28,7 @@ describe('atoms/src/core/color.ts', function () {
 
   describe('maybeParseRgbaColor (private helper)', function () {
     async function load() {
-      const mod = await importAtomsModuleInternal(['core', 'color.ts'], ['maybeParseRgbaColor']);
+      const mod = await importAtomsModule(['core', 'color.ts'], ['maybeParseRgbaColor']);
       return mod.maybeParseRgbaColor as (s: string) => [number, number, number, number] | null;
     }
 
@@ -55,7 +55,7 @@ describe('atoms/src/core/color.ts', function () {
 
   describe('maybeParseRgbColor (private helper)', function () {
     async function load() {
-      const mod = await importAtomsModuleInternal(['core', 'color.ts'], ['maybeParseRgbColor']);
+      const mod = await importAtomsModule(['core', 'color.ts'], ['maybeParseRgbColor']);
       return mod.maybeParseRgbColor as (s: string) => [number, number, number, number] | null;
     }
 
