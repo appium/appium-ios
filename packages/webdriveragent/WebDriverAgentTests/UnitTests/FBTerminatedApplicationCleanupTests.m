@@ -160,6 +160,10 @@
                                                                                                   delegate:nil];
   process.processID = pid;
   process.applicationState = XCUIApplicationStateRunningForeground;
+  if ([process respondsToSelector:@selector(setShouldContinueMonitoringAfterExit:)]) {
+    // XCTest in Xcode 26 only stores processes with this flag, which XCUIApplicationImpl sets for real applications
+    process.shouldContinueMonitoringAfterExit = YES;
+  }
   [self waitForQueuesOfProcess:process];
   return process;
 }

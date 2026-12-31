@@ -55,8 +55,9 @@
 
 static const NSUInteger FBApplicationStateNotRunning = 1; // XCUIApplicationStateNotRunning
 
-// Number of terminated processes XCTest can still match with a crash report. A kept process has no snapshot any more, but
-// still holds its invalidated session. 20 launches usually take longer than a crash report (up to 97 s were seen).
+// Number of terminated processes XCTest can still match with a crash report. A kept process
+// still holds its invalidated session, and with Xcode 26 its last snapshot. 20 launches usually take longer than a crash
+// report (up to 97 s were seen).
 static const NSUInteger FBMaxProcessesForCrashDetection = 20;
 
 static NSHashTable *automationSessions; // weak, guarded by @synchronized
