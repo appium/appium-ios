@@ -7,10 +7,10 @@ import {fs} from '@appium/support';
 import {ATOM_NAMES, getAtom, getScriptForAtom} from '../../lib/atoms.js';
 import {getModuleRoot} from '../../lib/utils/index.js';
 
-// Unlike test/unit/atoms.spec.ts (which evals the compiled atoms in jsdom to exercise the atoms'
+// Unlike test/unit/atoms.spec.ts (which evals the compiled atoms in WebKit to exercise the atoms'
 // own behavior), this file unit-tests lib/atoms.ts's own helpers directly: loading/caching a
 // compiled atom file and building the injectable script string around it. Both are plain Node
-// functions with no DOM dependency, so no jsdom is needed here.
+// functions with no DOM dependency, so no browser is needed here.
 describe('lib/atoms', function () {
   describe('ATOM_NAMES', function () {
     it('matches the committed atoms/*.js files exactly, so it cannot silently drift', async function () {

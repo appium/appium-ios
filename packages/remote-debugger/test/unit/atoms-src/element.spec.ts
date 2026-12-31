@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
-import {importAtomsModule, importAtomsModuleInternal} from '../helpers/atoms-module.js';
-import {patchLayout} from '../helpers/layout.js';
+import {importAtomsModule, loadAtomsModule} from '../helpers/atoms-module.js';
+import {openPage} from '../helpers/webkit.js';
 
 // isWebDriverKey checks whether a character falls in the Unicode Private-Use-Area range this
 // codebase's `Key` map (webdriver/key.ts) actually uses. Built via String.fromCharCode rather
@@ -11,7 +11,7 @@ import {patchLayout} from '../helpers/layout.js';
 describe('atoms/src/webdriver/element.ts', function () {
   describe('isWebDriverKey (private helper)', function () {
     async function load() {
-      const mod = await importAtomsModuleInternal(['webdriver', 'element.ts'], ['isWebDriverKey']);
+      const mod = await importAtomsModule(['webdriver', 'element.ts'], ['isWebDriverKey']);
       return mod.isWebDriverKey as (c: string) => boolean;
     }
 
@@ -44,34 +44,33 @@ describe('atoms/src/webdriver/element.ts', function () {
   describe('type (exported)', function () {
     // Minimal stand-in for a masked/segmented-input widget: field `a` moves focus to field `b`
     // once it decides `a` is "full", mimicking such a widget's own auto-advance JS.
-    function buildTwoFieldShadowWidget(): {a: HTMLInputElement; b: HTMLInputElement} {
-      const host = document.createElement('div');
-      document.body.appendChild(host);
-      const shadowRoot = host.attachShadow({mode: 'open'});
-      const a = document.createElement('input');
-      a.type = 'number';
-      const b = document.createElement('input');
-      b.type = 'number';
-      shadowRoot.append(a, b);
-      a.addEventListener('input', () => {
-        if (a.value.length >= 1) {
-          b.focus();
-        }
-      });
-      return {a, b};
+    async function typeIntoTwoFieldShadowWidget(initial: {a: string; b: string}): Promise<string[]> {
+      const page = await openPage();
+      const element = await loadAtomsModule(page, ['webdriver', 'element.ts']);
+      return await element.evaluate(({type}, values) => {
+        const host = document.body.appendChild(document.createElement('div'));
+        const shadowRoot = host.attachShadow({mode: 'open'});
+        const a = document.createElement('input');
+        a.type = 'number';
+        const b = document.createElement('input');
+        b.type = 'number';
+        shadowRoot.append(a, b);
+        a.addEventListener('input', () => {
+          if (a.value.length >= 1) {
+            b.focus();
+          }
+        });
+        a.value = values.a;
+        b.value = values.b;
+        a.focus();
+        type(a, '12');
+        return [a.value, b.value];
+      }, initial);
     }
 
     it('follows focus into a different element an app moves it to mid-typing (appium/appium#16697)', async function () {
       // A fixed keyboard target (the pre-fix behavior) would keep sending both characters to `a`.
-      const {type} = await importAtomsModule(['webdriver', 'element.ts']);
-      patchLayout();
-      const {a, b} = buildTwoFieldShadowWidget();
-      a.focus();
-
-      type(a, '12');
-
-      assert.strictEqual(a.value, '1');
-      assert.strictEqual(b.value, '2');
+      assert.deepStrictEqual(await typeIntoTwoFieldShadowWidget({a: '', b: ''}), ['1', '2']);
     });
 
     it('replaces, rather than appends to, a field it follows focus into that already has a value (appium/appium#16697)', async function () {
@@ -80,17 +79,7 @@ describe('atoms/src/webdriver/element.ts', function () {
       // Number inputs can't expose that selection to this atom, so it has to assume one exists.
       // `a` is the element sendKeys originally targeted, so it must still append (sendKeys never
       // implies a prior clear).
-      const {type} = await importAtomsModule(['webdriver', 'element.ts']);
-      patchLayout();
-      const {a, b} = buildTwoFieldShadowWidget();
-      a.value = '5';
-      b.value = '00';
-      a.focus();
-
-      type(a, '12');
-
-      assert.strictEqual(a.value, '51');
-      assert.strictEqual(b.value, '2');
+      assert.deepStrictEqual(await typeIntoTwoFieldShadowWidget({a: '5', b: '00'}), ['51', '2']);
     });
   });
 });

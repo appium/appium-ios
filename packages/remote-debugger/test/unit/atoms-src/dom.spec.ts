@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
-import {JSDOM} from 'jsdom';
-
-import {importAtomsModule, importAtomsModuleInternal} from '../helpers/atoms-module.js';
+import {importAtomsModule, loadAtomsModule} from '../helpers/atoms-module.js';
+import {openPage} from '../helpers/webkit.js';
 
 const NAMES = [
   'toCamelCase',
@@ -16,7 +15,7 @@ const NAMES = [
 describe('atoms/src/core/dom.ts', function () {
   describe('toCamelCase (private helper)', function () {
     it('converts a kebab-case CSS property name to camelCase', async function () {
-      const {toCamelCase} = await importAtomsModuleInternal(['core', 'dom.ts'], NAMES);
+      const {toCamelCase} = await importAtomsModule(['core', 'dom.ts'], NAMES);
       assert.strictEqual(toCamelCase('background-color'), 'backgroundColor');
       assert.strictEqual(toCamelCase('color'), 'color');
     });
@@ -24,12 +23,12 @@ describe('atoms/src/core/dom.ts', function () {
 
   describe('trimExcludingNonBreakingSpace (private helper)', function () {
     it('trims regular leading/trailing whitespace', async function () {
-      const {trimExcludingNonBreakingSpace} = await importAtomsModuleInternal(['core', 'dom.ts'], NAMES);
+      const {trimExcludingNonBreakingSpace} = await importAtomsModule(['core', 'dom.ts'], NAMES);
       assert.strictEqual(trimExcludingNonBreakingSpace('  \t hello \n '), 'hello');
     });
 
     it('leaves a leading/trailing non-breaking space untouched', async function () {
-      const {trimExcludingNonBreakingSpace} = await importAtomsModuleInternal(['core', 'dom.ts'], NAMES);
+      const {trimExcludingNonBreakingSpace} = await importAtomsModule(['core', 'dom.ts'], NAMES);
       const nbsp = String.fromCharCode(0xa0);
       assert.strictEqual(trimExcludingNonBreakingSpace(`${nbsp}hello${nbsp}`), `${nbsp}hello${nbsp}`);
     });
@@ -37,75 +36,56 @@ describe('atoms/src/core/dom.ts', function () {
 
   describe('concatenateCleanedLines (private helper)', function () {
     it('joins lines with newlines, trims the overall result, and converts NBSP to a regular space', async function () {
-      const {concatenateCleanedLines} = await importAtomsModuleInternal(['core', 'dom.ts'], NAMES);
+      const {concatenateCleanedLines} = await importAtomsModule(['core', 'dom.ts'], NAMES);
       const nbsp = String.fromCharCode(0xa0);
       assert.strictEqual(concatenateCleanedLines(['  a  ', `b${nbsp}c`, '  ']), `a\nb c`);
     });
   });
 
+  /** Loads dom.ts, with the private helpers, into a page with the given markup. */
+  async function load(html?: string) {
+    const page = await openPage(html);
+    return await loadAtomsModule(page, ['core', 'dom.ts'], NAMES);
+  }
+
   describe('getAreaRelativeRect (private helper)', function () {
-    async function load() {
-      const mod = await importAtomsModuleInternal(['core', 'dom.ts'], NAMES);
-      return mod.getAreaRelativeRect as (el: any) => {left: number; top: number; width: number; height: number};
+    async function getRect(shape: string, coords: string): Promise<number[]> {
+      const dom = await load(`<map><area shape="${shape}" coords="${coords}" /></map>`);
+      return await dom.evaluate(({getAreaRelativeRect}) => {
+        const {left, top, width, height} = getAreaRelativeRect(document.querySelector('area'));
+        return [left, top, width, height];
+      });
     }
 
     it('computes a rect for shape="rect"', async function () {
-      const getAreaRelativeRect = await load();
-      const {window} = new JSDOM('<map><area shape="rect" coords="10,20,110,70" /></map>');
-      const area = window.document.querySelector('area')!;
-      const rect = getAreaRelativeRect(area);
-      assert.deepStrictEqual(
-        {left: rect.left, top: rect.top, width: rect.width, height: rect.height},
-        {
-          left: 10,
-          top: 20,
-          width: 100,
-          height: 50,
-        },
-      );
+      assert.deepStrictEqual(await getRect('rect', '10,20,110,70'), [10, 20, 100, 50]);
     });
 
     it('computes a bounding rect for shape="circle"', async function () {
-      const getAreaRelativeRect = await load();
-      const {window} = new JSDOM('<map><area shape="circle" coords="50,50,10" /></map>');
-      const area = window.document.querySelector('area')!;
-      const rect = getAreaRelativeRect(area);
-      assert.deepStrictEqual(
-        {left: rect.left, top: rect.top, width: rect.width, height: rect.height},
-        {
-          left: 40,
-          top: 40,
-          width: 20,
-          height: 20,
-        },
-      );
+      assert.deepStrictEqual(await getRect('circle', '50,50,10'), [40, 40, 20, 20]);
     });
 
     it('returns a zero-size rect for an unsupported shape', async function () {
-      const getAreaRelativeRect = await load();
-      const {window} = new JSDOM('<map><area shape="default" coords="" /></map>');
-      const area = window.document.querySelector('area')!;
-      const rect = getAreaRelativeRect(area);
-      assert.deepStrictEqual(
-        {left: rect.left, top: rect.top, width: rect.width, height: rect.height},
-        {
-          left: 0,
-          top: 0,
-          width: 0,
-          height: 0,
-        },
-      );
+      assert.deepStrictEqual(await getRect('default', ''), [0, 0, 0, 0]);
     });
   });
 
   describe('appendVisibleTextLinesFromTextNode (private helper)', function () {
     async function run(text: string, whitespace: string | null, textTransform: string | null): Promise<string> {
-      const mod = await importAtomsModuleInternal(['core', 'dom.ts'], NAMES);
-      const {window} = new JSDOM('');
-      const textNode = window.document.createTextNode(text);
-      const lines: string[] = [''];
-      mod.appendVisibleTextLinesFromTextNode(textNode, lines, whitespace, textTransform);
-      return lines.join('\n');
+      const dom = await load();
+      return await dom.evaluate(
+        ({appendVisibleTextLinesFromTextNode}, args) => {
+          const lines: string[] = [''];
+          appendVisibleTextLinesFromTextNode(
+            document.createTextNode(args.text),
+            lines,
+            args.whitespace,
+            args.textTransform,
+          );
+          return lines.join('\n');
+        },
+        {text, whitespace, textTransform},
+      );
     }
 
     it('strips zero-width characters before they can be mistaken for regular spaces', async function () {
@@ -145,30 +125,30 @@ describe('atoms/src/core/dom.ts', function () {
     it('pierces into an open shadow root to find the actual focused element (appium/appium#16697)', async function () {
       // document.activeElement alone only ever reports the shadow host, not the focused element
       // inside it, which broke keyboard focus-tracking for custom elements like a masked input.
-      const {getActiveElement} = await importAtomsModule(['core', 'dom.ts']);
-      const {window} = new JSDOM('<div id="host"></div>');
-      const host = window.document.getElementById('host')!;
-      const shadowRoot = host.attachShadow({mode: 'open'});
-      const input = window.document.createElement('input');
-      shadowRoot.appendChild(input);
-      input.focus();
-
-      assert.strictEqual(window.document.activeElement, host);
-      assert.strictEqual(getActiveElement(window.document), input);
+      const dom = await load('<div id="host"></div>');
+      const result = await dom.evaluate(({getActiveElement}) => {
+        const host = document.getElementById('host')!;
+        const input = host.attachShadow({mode: 'open'}).appendChild(document.createElement('input'));
+        input.focus();
+        return [document.activeElement === host, getActiveElement(document) === input];
+      });
+      assert.deepStrictEqual(result, [true, true]);
     });
 
     it('returns the top-level active element when there is no shadow root involved', async function () {
-      const {getActiveElement} = await importAtomsModule(['core', 'dom.ts']);
-      const {window} = new JSDOM('<input id="a"/>');
-      const el = window.document.getElementById('a')!;
-      el.focus();
-      assert.strictEqual(getActiveElement(window.document), el);
+      const dom = await load('<input id="a"/>');
+      assert.ok(
+        await dom.evaluate(({getActiveElement}) => {
+          const el = document.getElementById('a')!;
+          el.focus();
+          return getActiveElement(document) === el;
+        }),
+      );
     });
 
     it('falls back to the document body when nothing is explicitly focused', async function () {
-      const {getActiveElement} = await importAtomsModule(['core', 'dom.ts']);
-      const {window} = new JSDOM('<body></body>');
-      assert.strictEqual(getActiveElement(window.document), window.document.body);
+      const dom = await load();
+      assert.ok(await dom.evaluate(({getActiveElement}) => getActiveElement(document) === document.body));
     });
   });
 });

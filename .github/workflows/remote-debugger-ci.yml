@@ -54,6 +54,8 @@ jobs:
         run: npm run build --workspace packages/remote-debugger
       - name: Typecheck fixtures
         run: npm run typecheck:fixtures --workspace packages/remote-debugger
+      - name: Install WebKit
+        run: npm run install:webkit --workspace packages/remote-debugger -- --with-deps
       - name: Unit tests
         run: npm test --workspace packages/remote-debugger
 
