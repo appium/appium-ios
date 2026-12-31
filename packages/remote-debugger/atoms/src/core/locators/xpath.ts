@@ -38,11 +38,6 @@ export function many(target: string, root: Document | Element): Element[] {
   return nodes as Element[];
 }
 
-const DEFAULT_NAMESPACES: Record<string, string> = {svg: 'http://www.w3.org/2000/svg'};
-function defaultResolver(prefix: string | null): string | null {
-  return (prefix && DEFAULT_NAMESPACES[prefix]) || null;
-}
-
 /**
  * Evaluates an XPath expression using the document's XPathEvaluator.
  * @return The XPathResult, or null if the root's ownerDocument isn't loaded yet.
@@ -76,19 +71,8 @@ function evaluateXPath(node: Document | Element, path: string, resultType: XPath
     for (const [ns, prefix] of reversedNamespaces.pairs) {
       namespaces.set(prefix, ns);
     }
-    let resolver: XPathNSResolver = (prefix: string | null): string | null =>
-      (prefix && namespaces.get(prefix)) || null;
-
-    try {
-      return doc.evaluate(path, node, resolver, resultType, null);
-    } catch (te) {
-      if (te instanceof TypeError) {
-        // Fall back to a simplified implementation.
-        resolver = doc.createNSResolver ? doc.createNSResolver(doc.documentElement) : defaultResolver;
-        return doc.evaluate(path, node, resolver, resultType, null);
-      }
-      throw te;
-    }
+    const resolver = (prefix: string | null): string | null => (prefix && namespaces.get(prefix)) || null;
+    return doc.evaluate(path, node, resolver, resultType, null);
   } catch (ex) {
     throw new BotError(
       ErrorCode.INVALID_SELECTOR_ERROR,
