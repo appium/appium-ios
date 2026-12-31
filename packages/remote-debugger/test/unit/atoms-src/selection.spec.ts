@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {beforeEach, describe, it} from 'node:test';
 
-import type {JSHandle} from 'playwright';
+import type {JSHandle} from 'playwright-core';
 
 import {loadAtomsModule} from '../helpers/atoms-module.js';
 import {openPage} from '../helpers/webkit.js';

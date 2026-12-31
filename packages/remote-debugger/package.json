@@ -48,7 +48,7 @@
     "rebuild": "npm run clean; npm run build",
     "dev": "npm run build -- --watch",
     "prepare": "npm run build",
-    "install:webkit": "playwright install webkit",
+    "install:webkit": "playwright-core install webkit",
     "test": "node --test --enable-source-maps --test-force-exit --test-timeout=60000 \"./build/test/unit/**/*.spec.js\"",
     "test:e2e": "node --enable-source-maps scripts/ci/run-e2e.mjs \"./build/test/functional/safari-e2e.spec.js\"",
     "test:e2e:web-inspector-settings": "node --enable-source-maps scripts/ci/run-e2e.mjs \"./build/test/functional/web-inspector-settings-e2e.spec.js\"",
@@ -80,7 +80,7 @@
     "@types/sinon": "^22.0.2",
     "esbuild": "^0.x",
     "mime-types": "^3.0.2",
-    "playwright": "^1.65.1",
+    "playwright-core": "^1.65.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sinon": "^22.0.0"

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {beforeEach, describe, it} from 'node:test';
 
-import type {Page} from 'playwright';
+import type {Page} from 'playwright-core';
 
 import {mountAngularFixture} from '../helpers/angular-fixture.js';
 import {loadAtomsModule} from '../helpers/atoms-module.js';

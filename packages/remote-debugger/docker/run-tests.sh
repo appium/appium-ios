@@ -8,7 +8,7 @@ set -euo pipefail
 package="$(cd "$(dirname "$0")/.." && pwd)"
 root="$(cd "$package/../.." && pwd)"
 # the image with the browsers of the installed Playwright
-version="$(cd "$package" && node -p 'require("playwright/package.json").version')"
+version="$(cd "$package" && node -p 'require("playwright-core/package.json").version')"
 
 docker run --rm --init --ipc=host \
   -v "$root":/src:ro \

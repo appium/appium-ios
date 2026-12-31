@@ -3,7 +3,7 @@ import {describe, it, beforeEach} from 'node:test';
 
 import {errors} from '@appium/base-driver';
 import {util} from '@appium/support';
-import type {Page} from 'playwright';
+import type {Page} from 'playwright-core';
 
 import {getAtom, getScriptForAtom} from '../../lib/atoms.js';
 import {executeAtom} from '../../lib/mixins/execute.js';

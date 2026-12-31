@@ -2,7 +2,7 @@ import path from 'node:path';
 
 import {fs} from '@appium/support';
 import {build} from 'esbuild';
-import type {JSHandle, Page} from 'playwright';
+import type {JSHandle, Page} from 'playwright-core';
 
 import {getModuleRoot} from '../../../lib/utils/index.js';
 

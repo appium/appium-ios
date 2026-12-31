@@ -1,7 +1,7 @@
 import path from 'node:path';
 
 import {build} from 'esbuild';
-import type {Page} from 'playwright';
+import type {Page} from 'playwright-core';
 
 import {getModuleRoot} from '../../../lib/utils/index.js';
 

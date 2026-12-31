@@ -1,6 +1,6 @@
 import {after, afterEach} from 'node:test';
 
-import {type Browser, devices, type Page, webkit} from 'playwright';
+import {type Browser, devices, type Page, webkit} from 'playwright-core';
 
 let browser: Promise<Browser> | undefined;
 
