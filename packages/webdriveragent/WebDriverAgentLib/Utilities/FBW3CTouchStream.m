@@ -5,6 +5,7 @@
 #import <dlfcn.h>
 
 #import "FBGestureCoordinateContext.h"
+#import "FBW3CPen.h"
 #import "FBXCTestDaemonsProxy.h"
 #import "XCPointerEvent.h"
 #import "XCPointerEventPath.h"
@@ -234,6 +235,50 @@ static BOOL FBPreserveTouchIDs(id<FBTouchStream> stream, NSArray<FBTouchStep *> 
     [composer advanceTime:paths.firstObject.maximumOffset - previous];
     [composer liftUp:held];
   }, nil);
+}
+
+- (nullable XCSynthesizedEventRecord *)recordForPenSamples:(NSArray<FBW3CPenSample *> *)samples
+{
+  Class cls = FBTouchStreamClass();
+  if (UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad || !samples.count
+      || ![cls instancesRespondToSelector:@selector(moveToPoints:touchCount:duration:)]
+      || ![cls instancesRespondToSelector:@selector(events)]) {
+    return nil;
+  }
+  return FBTouchStreamRecord(self.screen, ^(id<FBTouchStream> composer, CGAffineTransform transform) {
+    NSTimeInterval previous = 0;
+    for (FBW3CPenSample *sample in samples) {
+      CGPoint point = CGPointApplyAffineTransform(sample.point, transform);
+      [composer advanceTime:sample.offset - previous];
+      switch (sample.phase) {
+        case FBPenDown:
+          [composer touchDown:point];
+          break;
+        case FBPenMove:
+          [composer moveToPoints:&point touchCount:1 duration:0];
+          break;
+        case FBPenUp:
+          [composer liftUp:point];
+          break;
+        default:
+          return;
+      }
+      previous = sample.offset;
+    }
+  }, ^BOOL(id<FBTouchStream> stream) {
+    NSArray *events = stream.events;
+    if (events.count != samples.count) {
+      return NO;
+    }
+    for (NSUInteger i = 0; i < events.count; i++) {
+      id<FBRecapEvent> event = events[i];
+      CFTypeRef parent = [event respondsToSelector:@selector(hidEvent)] ? event.hidEvent : NULL;
+      if (!parent || ![samples[i] applyToDigitizerEvent:parent]) {
+        return NO;
+      }
+    }
+    return YES;
+  });
 }
 
 - (nullable XCSynthesizedEventRecord *)recordForSteps:(NSArray<FBTouchStep *> *)steps

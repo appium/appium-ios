@@ -15,6 +15,8 @@
 #import "FBScreen.h"
 #import "FBW3CActionsSynthesizer.h"
 #import "FBW3CActionsHelpers.h"
+#import "FBW3CPen.h"
+#import "FBW3CPointerItems.h"
 #import "FBXCTestDaemonsProxy.h"
 #import "FBXCodeCompatibility.h"
 #import "XCPointerEvent.h"
@@ -34,6 +36,11 @@ static NSDictionary<NSString *, id> *FBTouchSequence(NSString *sequenceId, NSArr
     @"parameters": @{@"pointerType": @"touch"},
     @"actions": actions,
   };
+}
+
+static NSDictionary *FBPenSequence(NSString *name, NSArray *actions)
+{
+  return @{@"type": @"pointer", @"id": name, @"parameters": @{@"pointerType": @"pen"}, @"actions": actions};
 }
 
 static NSDictionary<NSString *, id> *FBKeySequence(NSArray<NSDictionary<NSString *, id> *> *actions)
@@ -185,6 +192,89 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     XCTAssertNotNil(error, @"%@", testCase);
     XCTAssertTrue([error.localizedDescription containsString:testCase[@"error"]],
                   @"Expected '%@' in '%@' for %@", testCase[@"error"], error.localizedDescription, testCase);
+  }
+}
+
+- (void)testPenSamplesPreserveInstantMovesAndInterpolateTimedMoves
+{
+  FBPointerDownItem *down = [FBPointerDownItem new];
+  down.atPosition = [FBW3CPointCoordinate coordinateWithPoint:CGPointMake(10, 20)];
+  FBPointerMoveItem *instant = [FBPointerMoveItem new];
+  instant.atPosition = [FBW3CPointCoordinate coordinateWithPoint:CGPointMake(20, 30)];
+  FBPointerMoveItem *drag = [FBPointerMoveItem new];
+  drag.atPosition = [FBW3CPointCoordinate coordinateWithPoint:CGPointMake(80, 60)];
+  drag.offset = 100;
+  drag.duration = 100;
+  FBPointerUpItem *up = [FBPointerUpItem new];
+  up.offset = 200;
+  NSError *error = nil;
+  NSArray<FBW3CPenSample *> *samples = [FBW3CPenSample samplesForItems:@[down, instant, drag, up] error:&error];
+  XCTAssertNil(error);
+  XCTAssertEqual(samples.count, 9u);
+  if (samples.count != 9) {
+    return;
+  }
+  XCTAssertEqual(samples.firstObject.phase, FBPenDown);
+  XCTAssertEqual(samples[1].phase, FBPenMove);
+  XCTAssertEqual(samples[1].offset, 0);
+  XCTAssertTrue(CGPointEqualToPoint(samples[1].point, CGPointMake(20, 30)));
+  XCTAssertEqualWithAccuracy(samples[4].offset, 0.15, 0.0001);
+  XCTAssertTrue(CGPointEqualToPoint(samples[4].point, CGPointMake(50, 45)));
+  XCTAssertEqual(samples.lastObject.phase, FBPenUp);
+  XCTAssertEqualWithAccuracy(samples.lastObject.offset, 0.2, 0.0001);
+  XCTAssertTrue(CGPointEqualToPoint(samples.lastObject.point, CGPointMake(80, 60)));
+}
+
+- (void)testPenRequiresCompatibleStreamAndNeverFallsBackToTouch
+{
+  [self disableTouchStream];
+  NSDictionary *pen = FBPenSequence(@"tip", @[FBMove(20, 30), @{@"type": @"pointerDown"}, @{@"type": @"pointerUp"}]);
+  NSError *error = nil;
+  XCTAssertNil([self synthesizeActions:@[pen] error:&error]);
+  XCTAssertEqualObjects(error.domain, FBW3CUnsupportedOperationDomain);
+  XCTAssertTrue([error.localizedDescription containsString:@"Recap"]);
+}
+
+- (void)testPauseOnlyPenCanSupplyTickDurationWithoutAStream
+{
+  [self disableTouchStream];
+  NSDictionary *idle = FBPenSequence(@"idle", @[@{@"type": @"pause", @"duration": @80}]);
+  NSDictionary *touch = FBTouchSequence(@"finger", @[FBMove(30, 20), @{@"type": @"pointerDown"}, @{@"type": @"pointerUp"}]);
+  [self verifySequences:@[idle, touch] synthesizeTouches:@[@[@[@30, @20, @80], @[@30, @20, @80]]]];
+}
+
+- (void)testUnsupportedPenActionsFailBeforePlayback
+{
+  NSDictionary *move = FBMove(20, 30);
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *pen = FBPenSequence(@"tip", @[move, down, up]);
+  NSDictionary *touch = FBTouchSequence(@"finger", @[move, down, up]);
+  [self verifyRejectedGestures:@[
+    @{@"gesture": @[FBPenSequence(@"tip", @[move])], @"error": @"hover"},
+    @{@"gesture": @[FBPenSequence(@"tip", @[move, down])], @"error": @"Release the pen"},
+    @{@"gesture": @[FBPenSequence(@"tip", @[move, @{@"type": @"pointerDown", @"button": @2}, up])],
+      @"error": @"button 0"},
+    @{@"gesture": @[FBPenSequence(@"tip", @[move, down, @{@"type": @"pointerUp", @"button": @5}])],
+      @"error": @"button 0"},
+    @{@"gesture": @[pen, FBPenSequence(@"other", @[move, down, up])], @"error": @"one active pen"},
+    @{@"gesture": @[touch, pen], @"error": @"other active input"},
+    @{@"gesture": @[pen, touch], @"error": @"other active input"},
+  ]];
+}
+
+- (void)testPenValidatesPropertiesAndBoundsRecordingSize
+{
+  for (NSDictionary *item in @[
+    @{@"type": @"pointerMove", @"x": @20, @"y": @30, @"duration": @9007199254740991},
+    @{@"type": @"pointerMove", @"x": @20, @"y": @30, @"tiltX": @91},
+    @{@"type": @"pointerMove", @"x": @20, @"y": @30, @"altitudeAngle": @2},
+    @{@"type": @"pause", @"duration": @300001},
+  ]) {
+    NSDictionary *pen = FBPenSequence(@"tip", @[FBMove(20, 30), @{@"type": @"pointerDown"}, item, @{@"type": @"pointerUp"}]);
+    NSError *error = nil;
+    XCTAssertNil([self synthesizeActions:@[pen] error:&error]);
+    XCTAssertEqualObjects(error.domain, FBW3CInvalidArgumentDomain);
   }
 }
 
@@ -349,8 +439,8 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
       @"error": @"supported"},
     @{@"gesture": @[@{@"type": @"pointer", @"id": @"pointer", @"parameters": NSNull.null, @"actions": @[FBMove(100, 100)]}],
       @"error": @"parameters must be an object"},
-    @{@"gesture": @[@{@"type": @"pointer", @"id": @"pen", @"parameters": @{@"pointerType": @"pen"}, @"actions": @[FBMove(100, 100)]}],
-      @"error": @"Unsupported pointer type 'pen'"},
+    @{@"gesture": @[@{@"type": @"pointer", @"id": @"pen", @"parameters": @{@"pointerType": @"trackball"}, @"actions": @[FBMove(100, 100)]}],
+      @"error": @"Unsupported pointer type 'trackball'"},
     // Action item without type
     @{@"gesture": @[touchWith(@[@{@"duration": @0, @"x": @1, @"y": @1}])],
       @"error": @"property is mandatory to set"},

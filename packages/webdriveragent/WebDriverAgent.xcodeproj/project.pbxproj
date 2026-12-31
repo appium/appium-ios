@@ -117,6 +117,7 @@
 		1E668A3BF614D719AE5B4450 /* XCTMessagingRole_UIAutomationRunnerEventReporting-Protocol.h in Headers */ = {isa = PBXBuildFile; fileRef = 4951F55904679A17CDFEC186 /* XCTMessagingRole_UIAutomationRunnerEventReporting-Protocol.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		1E6EBAA448D2632F362FFAA7 /* FBKeyboard.h in Headers */ = {isa = PBXBuildFile; fileRef = EE3A18641CDE734B00DE4205 /* FBKeyboard.h */; };
 		1EBB250E6F79EBCBA11FCE9E /* FBW3CActionsSynthesizer.m in Sources */ = {isa = PBXBuildFile; fileRef = 7140974A1FAE1B51008FB2C5 /* FBW3CActionsSynthesizer.m */; };
+		AD2F4AA22B328B5B924D3E5F /* FBW3CPen.m in Sources */ = {isa = PBXBuildFile; fileRef = FB3B128F62401EE44299C2B7 /* FBW3CPen.m */; };
 		2E2C22426F1370E59DB8469F /* FBW3CTouchStream.m in Sources */ = {isa = PBXBuildFile; fileRef = 87879C85A8C12C5200E26733 /* FBW3CTouchStream.m */; };
 		A8C24AA83141AAFC83C21E77 /* FBW3CPointerItems.m in Sources */ = {isa = PBXBuildFile; fileRef = 91FE465B689F57209C260D4F /* FBW3CPointerItems.m */; };
 		680D76A3EA22AA2AF51CA5E3 /* FBW3CActionsSynthesizer+Keyboard.m in Sources */ = {isa = PBXBuildFile; fileRef = EB29797B4AE12A73C7FAA4BB /* FBW3CActionsSynthesizer+Keyboard.m */; };
@@ -307,6 +308,7 @@
 		641EE5E52240C5CA00173FCB /* FBKeyboard.m in Sources */ = {isa = PBXBuildFile; fileRef = EE3A18651CDE734B00DE4205 /* FBKeyboard.m */; };
 		641EE5E62240C5CA00173FCB /* FBElementUtils.m in Sources */ = {isa = PBXBuildFile; fileRef = 713C6DCE1DDC772A00285B92 /* FBElementUtils.m */; };
 		641EE5E72240C5CA00173FCB /* FBW3CActionsSynthesizer.m in Sources */ = {isa = PBXBuildFile; fileRef = 7140974A1FAE1B51008FB2C5 /* FBW3CActionsSynthesizer.m */; };
+		AFFB1EAC3DB064032CB5DBD5 /* FBW3CPen.m in Sources */ = {isa = PBXBuildFile; fileRef = FB3B128F62401EE44299C2B7 /* FBW3CPen.m */; };
 		A4C67BE0F8D976DF82E83F3F /* FBW3CTouchStream.m in Sources */ = {isa = PBXBuildFile; fileRef = 87879C85A8C12C5200E26733 /* FBW3CTouchStream.m */; };
 		C121CC1C02E3F3C175C770E6 /* FBW3CPointerItems.m in Sources */ = {isa = PBXBuildFile; fileRef = 91FE465B689F57209C260D4F /* FBW3CPointerItems.m */; };
 		AE9AF40ADF5B6080E6A67528 /* FBW3CActionsSynthesizer+Keyboard.m in Sources */ = {isa = PBXBuildFile; fileRef = EB29797B4AE12A73C7FAA4BB /* FBW3CActionsSynthesizer+Keyboard.m */; };
@@ -481,6 +483,7 @@
 		641EE6DF2240C5CA00173FCB /* FBMjpegServer.h in Headers */ = {isa = PBXBuildFile; fileRef = 7155D701211DCEF400166C20 /* FBMjpegServer.h */; };
 		641EE6E12240C5CA00173FCB /* XCUIApplicationProcess.h in Headers */ = {isa = PBXBuildFile; fileRef = EE35ACFB1E3B77D600A02D78 /* XCUIApplicationProcess.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		641EE6E22240C5CA00173FCB /* FBW3CActionsSynthesizer.h in Headers */ = {isa = PBXBuildFile; fileRef = 714097491FAE1B51008FB2C5 /* FBW3CActionsSynthesizer.h */; };
+		CC23C2E70583D10B1D0D64F9 /* FBW3CPen.h in Headers */ = {isa = PBXBuildFile; fileRef = 974A1D337BD83184A30D0956 /* FBW3CPen.h */; };
 		A5AC50FEFFA09DD2001767F1 /* FBW3CTouchStream.h in Headers */ = {isa = PBXBuildFile; fileRef = BFAF5AAC1926ECD510D2D115 /* FBW3CTouchStream.h */; };
 		E93E72C626003E55FF8AE235 /* FBW3CPointerItems.h in Headers */ = {isa = PBXBuildFile; fileRef = 0898AC471842E8499F017781 /* FBW3CPointerItems.h */; };
 		579F23F3B907069E74F8EE15 /* FBW3CActionsSynthesizer-Private.h in Headers */ = {isa = PBXBuildFile; fileRef = B8E6776D7D4CC059D68A182B /* FBW3CActionsSynthesizer-Private.h */; };
@@ -574,10 +577,12 @@
 		713C6DD01DDC772A00285B92 /* FBElementUtils.m in Sources */ = {isa = PBXBuildFile; fileRef = 713C6DCE1DDC772A00285B92 /* FBElementUtils.m */; };
 		714097431FAE1B0B008FB2C5 /* FBBaseActionsSynthesizer.h in Headers */ = {isa = PBXBuildFile; fileRef = 714097411FAE1B0B008FB2C5 /* FBBaseActionsSynthesizer.h */; };
 		7140974B1FAE1B51008FB2C5 /* FBW3CActionsSynthesizer.h in Headers */ = {isa = PBXBuildFile; fileRef = 714097491FAE1B51008FB2C5 /* FBW3CActionsSynthesizer.h */; };
+		3DD716909D7B44FEDA2A4D40 /* FBW3CPen.h in Headers */ = {isa = PBXBuildFile; fileRef = 974A1D337BD83184A30D0956 /* FBW3CPen.h */; };
 		6595FC282FE707934BC59BCB /* FBW3CTouchStream.h in Headers */ = {isa = PBXBuildFile; fileRef = BFAF5AAC1926ECD510D2D115 /* FBW3CTouchStream.h */; };
 		4DFF6A08CD597BDFFA246B90 /* FBW3CPointerItems.h in Headers */ = {isa = PBXBuildFile; fileRef = 0898AC471842E8499F017781 /* FBW3CPointerItems.h */; };
 		8D4FB6AA62ED490F41AA4D2E /* FBW3CActionsSynthesizer-Private.h in Headers */ = {isa = PBXBuildFile; fileRef = B8E6776D7D4CC059D68A182B /* FBW3CActionsSynthesizer-Private.h */; };
 		7140974C1FAE1B51008FB2C5 /* FBW3CActionsSynthesizer.m in Sources */ = {isa = PBXBuildFile; fileRef = 7140974A1FAE1B51008FB2C5 /* FBW3CActionsSynthesizer.m */; };
+		E4892F3288CCA688510E1036 /* FBW3CPen.m in Sources */ = {isa = PBXBuildFile; fileRef = FB3B128F62401EE44299C2B7 /* FBW3CPen.m */; };
 		B89FCD2B3EB1BE04259A39A5 /* FBW3CTouchStream.m in Sources */ = {isa = PBXBuildFile; fileRef = 87879C85A8C12C5200E26733 /* FBW3CTouchStream.m */; };
 		6CEAD0E87983FEE77B39A733 /* FBW3CPointerItems.m in Sources */ = {isa = PBXBuildFile; fileRef = 91FE465B689F57209C260D4F /* FBW3CPointerItems.m */; };
 		1CE34FD75199D0E10948E589 /* FBW3CActionsSynthesizer+Keyboard.m in Sources */ = {isa = PBXBuildFile; fileRef = EB29797B4AE12A73C7FAA4BB /* FBW3CActionsSynthesizer+Keyboard.m */; };
@@ -870,6 +875,7 @@
 		8E58B3CAE34ECF6644F80A9B /* XCUIApplicationMonitor-Protocol.h in Headers */ = {isa = PBXBuildFile; fileRef = 100F88CC697C688B7444D5BB /* XCUIApplicationMonitor-Protocol.h */; };
 		8E654AB7D5B1127F2CB6C540 /* FBRuntimeUtils.m in Sources */ = {isa = PBXBuildFile; fileRef = EE9AB7921CAEDF0C008C271F /* FBRuntimeUtils.m */; };
 		8EA51935E09A89896FB1D463 /* FBW3CActionsSynthesizer.h in Headers */ = {isa = PBXBuildFile; fileRef = 714097491FAE1B51008FB2C5 /* FBW3CActionsSynthesizer.h */; };
+		06B0047A748518CB70038C92 /* FBW3CPen.h in Headers */ = {isa = PBXBuildFile; fileRef = 974A1D337BD83184A30D0956 /* FBW3CPen.h */; };
 		2F7A36CC011838F20FCE35DB /* FBW3CTouchStream.h in Headers */ = {isa = PBXBuildFile; fileRef = BFAF5AAC1926ECD510D2D115 /* FBW3CTouchStream.h */; };
 		07E74D5912D494A16502EC5E /* FBW3CPointerItems.h in Headers */ = {isa = PBXBuildFile; fileRef = 0898AC471842E8499F017781 /* FBW3CPointerItems.h */; };
 		0D5B66F7348B563BF784C76B /* FBW3CActionsSynthesizer-Private.h in Headers */ = {isa = PBXBuildFile; fileRef = B8E6776D7D4CC059D68A182B /* FBW3CActionsSynthesizer-Private.h */; };
@@ -1693,10 +1699,12 @@
 		713C6DCE1DDC772A00285B92 /* FBElementUtils.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = FBElementUtils.m; sourceTree = "<group>"; };
 		714097411FAE1B0B008FB2C5 /* FBBaseActionsSynthesizer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FBBaseActionsSynthesizer.h; sourceTree = "<group>"; };
 		714097491FAE1B51008FB2C5 /* FBW3CActionsSynthesizer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FBW3CActionsSynthesizer.h; sourceTree = "<group>"; };
+		974A1D337BD83184A30D0956 /* FBW3CPen.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FBW3CPen.h; sourceTree = "<group>"; };
 		BFAF5AAC1926ECD510D2D115 /* FBW3CTouchStream.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FBW3CTouchStream.h; sourceTree = "<group>"; };
 		0898AC471842E8499F017781 /* FBW3CPointerItems.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FBW3CPointerItems.h; sourceTree = "<group>"; };
 		B8E6776D7D4CC059D68A182B /* FBW3CActionsSynthesizer-Private.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = FBW3CActionsSynthesizer-Private.h; sourceTree = "<group>"; };
 		7140974A1FAE1B51008FB2C5 /* FBW3CActionsSynthesizer.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FBW3CActionsSynthesizer.m; sourceTree = "<group>"; };
+		FB3B128F62401EE44299C2B7 /* FBW3CPen.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FBW3CPen.m; sourceTree = "<group>"; };
 		87879C85A8C12C5200E26733 /* FBW3CTouchStream.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FBW3CTouchStream.m; sourceTree = "<group>"; };
 		91FE465B689F57209C260D4F /* FBW3CPointerItems.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = FBW3CPointerItems.m; sourceTree = "<group>"; };
 		EB29797B4AE12A73C7FAA4BB /* FBW3CActionsSynthesizer+Keyboard.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = "FBW3CActionsSynthesizer+Keyboard.m"; sourceTree = "<group>"; };
@@ -2803,10 +2811,12 @@
 				C8FB547722D4C1FC00B69954 /* FBUnattachedAppLauncher.h */,
 				C8FB547822D4C1FC00B69954 /* FBUnattachedAppLauncher.m */,
 				714097491FAE1B51008FB2C5 /* FBW3CActionsSynthesizer.h */,
+				974A1D337BD83184A30D0956 /* FBW3CPen.h */,
 				BFAF5AAC1926ECD510D2D115 /* FBW3CTouchStream.h */,
 				0898AC471842E8499F017781 /* FBW3CPointerItems.h */,
 				B8E6776D7D4CC059D68A182B /* FBW3CActionsSynthesizer-Private.h */,
 				7140974A1FAE1B51008FB2C5 /* FBW3CActionsSynthesizer.m */,
+				FB3B128F62401EE44299C2B7 /* FBW3CPen.m */,
 				87879C85A8C12C5200E26733 /* FBW3CTouchStream.m */,
 				91FE465B689F57209C260D4F /* FBW3CPointerItems.m */,
 				EB29797B4AE12A73C7FAA4BB /* FBW3CActionsSynthesizer+Keyboard.m */,
@@ -3415,6 +3425,7 @@
 				641EE6DF2240C5CA00173FCB /* FBMjpegServer.h in Headers */,
 				641EE6E12240C5CA00173FCB /* XCUIApplicationProcess.h in Headers */,
 				641EE6E22240C5CA00173FCB /* FBW3CActionsSynthesizer.h in Headers */,
+				CC23C2E70583D10B1D0D64F9 /* FBW3CPen.h in Headers */,
 				A5AC50FEFFA09DD2001767F1 /* FBW3CTouchStream.h in Headers */,
 				E93E72C626003E55FF8AE235 /* FBW3CPointerItems.h in Headers */,
 				579F23F3B907069E74F8EE15 /* FBW3CActionsSynthesizer-Private.h in Headers */,
@@ -3740,6 +3751,7 @@
 				6CF55BBD548172F14D4E3BEE /* FBMjpegServer.h in Headers */,
 				CFDBE0DF5D99CB310C7AFB01 /* XCUIApplicationProcess.h in Headers */,
 				8EA51935E09A89896FB1D463 /* FBW3CActionsSynthesizer.h in Headers */,
+				06B0047A748518CB70038C92 /* FBW3CPen.h in Headers */,
 				2F7A36CC011838F20FCE35DB /* FBW3CTouchStream.h in Headers */,
 				07E74D5912D494A16502EC5E /* FBW3CPointerItems.h in Headers */,
 				0D5B66F7348B563BF784C76B /* FBW3CActionsSynthesizer-Private.h in Headers */,
@@ -4023,6 +4035,7 @@
 				7155D703211DCEF400166C20 /* FBMjpegServer.h in Headers */,
 				EE35AD6C1E3B77D600A02D78 /* XCUIApplicationProcess.h in Headers */,
 				7140974B1FAE1B51008FB2C5 /* FBW3CActionsSynthesizer.h in Headers */,
+				3DD716909D7B44FEDA2A4D40 /* FBW3CPen.h in Headers */,
 				6595FC282FE707934BC59BCB /* FBW3CTouchStream.h in Headers */,
 				4DFF6A08CD597BDFFA246B90 /* FBW3CPointerItems.h in Headers */,
 				8D4FB6AA62ED490F41AA4D2E /* FBW3CActionsSynthesizer-Private.h in Headers */,
@@ -4716,6 +4729,7 @@
 				641EE5E52240C5CA00173FCB /* FBKeyboard.m in Sources */,
 				641EE5E62240C5CA00173FCB /* FBElementUtils.m in Sources */,
 				641EE5E72240C5CA00173FCB /* FBW3CActionsSynthesizer.m in Sources */,
+				AFFB1EAC3DB064032CB5DBD5 /* FBW3CPen.m in Sources */,
 				A4C67BE0F8D976DF82E83F3F /* FBW3CTouchStream.m in Sources */,
 				C121CC1C02E3F3C175C770E6 /* FBW3CPointerItems.m in Sources */,
 				AE9AF40ADF5B6080E6A67528 /* FBW3CActionsSynthesizer+Keyboard.m in Sources */,
@@ -4883,6 +4897,7 @@
 				18E3569349630AA1C465C6E7 /* FBKeyboard.m in Sources */,
 				EA02B947C3E2FF3DDF8C66BB /* FBElementUtils.m in Sources */,
 				1EBB250E6F79EBCBA11FCE9E /* FBW3CActionsSynthesizer.m in Sources */,
+				AD2F4AA22B328B5B924D3E5F /* FBW3CPen.m in Sources */,
 				2E2C22426F1370E59DB8469F /* FBW3CTouchStream.m in Sources */,
 				A8C24AA83141AAFC83C21E77 /* FBW3CPointerItems.m in Sources */,
 				680D76A3EA22AA2AF51CA5E3 /* FBW3CActionsSynthesizer+Keyboard.m in Sources */,
@@ -5007,6 +5022,7 @@
 				713C6DD01DDC772A00285B92 /* FBElementUtils.m in Sources */,
 				71BB58E32B9631F100CB9BFE /* FBScreenRecordingPromise.m in Sources */,
 				7140974C1FAE1B51008FB2C5 /* FBW3CActionsSynthesizer.m in Sources */,
+				E4892F3288CCA688510E1036 /* FBW3CPen.m in Sources */,
 				B89FCD2B3EB1BE04259A39A5 /* FBW3CTouchStream.m in Sources */,
 				6CEAD0E87983FEE77B39A733 /* FBW3CPointerItems.m in Sources */,
 				1CE34FD75199D0E10948E589 /* FBW3CActionsSynthesizer+Keyboard.m in Sources */,

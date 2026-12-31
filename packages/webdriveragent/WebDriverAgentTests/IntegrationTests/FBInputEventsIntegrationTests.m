@@ -35,6 +35,96 @@
   };
 }
 
+- (void)testPenStrokeWithSharedTicks
+{
+  [self launchApplication];
+  XCUIElementQuery *buttons = self.testedApplication.buttons;
+  [buttons[@"input-events"] tap];
+  XCUIElement *pad = buttons[@"input_pad"];
+  CGRect frame = pad.frame;
+  NSDictionary *pen = @{
+    @"type": @"pointer", @"id": @"stylus", @"parameters": @{@"pointerType": @"pen"},
+    @"actions": @[
+      @{@"type": @"pointerMove", @"origin": pad, @"x": @(-50), @"y": @0, @"duration": @0},
+      @{@"type": @"pointerDown", @"button": @0, @"altitudeAngle": @0.7, @"azimuthAngle": @1.1,
+        @"twist": @70, @"pressure": @0.65},
+      @{@"type": @"pause", @"duration": @0},
+      @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @100, @"y": @0, @"tiltX": @0, @"tiltY": @45},
+      @{@"type": @"pointerUp", @"button": @0},
+    ],
+  };
+  NSDictionary *clock = @{@"type": @"none", @"id": @"clock", @"actions": @[
+    @{@"type": @"pause"}, @{@"type": @"pause"}, @{@"type": @"pause", @"duration": @100},
+    @{@"type": @"pause", @"duration": @300},
+  ]};
+  NSError *error = nil;
+  BOOL success = [self.testedApplication fb_performW3CActions:@[pen, clock] elementCache:nil error:&error];
+  [buttons[@"input_read"] tap];
+  NSDictionary *report = self.report;
+  if (UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad
+      || NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 17) {
+    XCTAssertFalse(success);
+    XCTAssertEqualObjects(error.domain, FBW3CUnsupportedOperationDomain);
+    XCTAssertEqualObjects(report[@"eventCount"], @0);
+    return;
+  }
+  XCTAssertTrue(success, @"%@", error);
+  NSArray *contacts = [self contactsInReport:report];
+  XCTAssertEqualObjects([contacts valueForKey:@"action"], (@[@"ACTION_DOWN", @"ACTION_UP"]));
+  XCTAssertGreaterThan([report[@"events"] count], 2u);
+  for (NSDictionary *event in report[@"events"]) {
+    XCTAssertEqualObjects(event[@"pointers"][0][@"toolType"], @(UITouchTypePencil));
+  }
+  NSDictionary *start = contacts.firstObject[@"pointers"][0];
+  NSDictionary *end = contacts.lastObject[@"pointers"][0];
+  XCTAssertEqualWithAccuracy([start[@"x"] doubleValue], CGRectGetMidX(frame) - 50, 2);
+  XCTAssertEqualWithAccuracy([end[@"x"] doubleValue], CGRectGetMidX(frame) + 50, 2);
+  XCTAssertEqualWithAccuracy([end[@"y"] doubleValue], CGRectGetMidY(frame), 2);
+  XCTAssertEqualWithAccuracy([start[@"altitude"] doubleValue], 0.7, 0.01);
+  XCTAssertEqualWithAccuracy([start[@"azimuth"] doubleValue], 1.1, 0.01);
+  if (@available(iOS 17.5, *)) {
+    XCTAssertEqualWithAccuracy([start[@"roll"] doubleValue], 70 * M_PI / 180, 0.01);
+  }
+  XCTAssertEqualWithAccuracy([end[@"altitude"] doubleValue], M_PI_4, 0.01);
+  XCTAssertEqualWithAccuracy([end[@"azimuth"] doubleValue], M_PI_2, 0.01);
+  XCTAssertEqualWithAccuracy([contacts.lastObject[@"eventTime"] doubleValue]
+                             - [contacts.firstObject[@"eventTime"] doubleValue], 400, 65);
+  XCTAssertEqualObjects(report[@"activePointers"], @0);
+}
+
+- (void)testPenRepeatedTapsAndHold
+{
+  XCTSkipIf(UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad
+            || NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 17, @"Requires iPadOS 17 or later");
+  [self launchApplication];
+  XCUIElementQuery *buttons = self.testedApplication.buttons;
+  [buttons[@"input-events"] tap];
+  NSDictionary *pen = @{
+    @"type": @"pointer", @"id": @"stylus", @"parameters": @{@"pointerType": @"pen"},
+    @"actions": @[
+      @{@"type": @"pointerMove", @"origin": buttons[@"input_pad"], @"x": @0, @"y": @0},
+      @{@"type": @"pointerDown"}, @{@"type": @"pointerUp"},
+      @{@"type": @"pause", @"duration": @100},
+      @{@"type": @"pointerDown"}, @{@"type": @"pause", @"duration": @650}, @{@"type": @"pointerUp"},
+    ],
+  };
+  NSError *error = nil;
+  XCTAssertTrue([self.testedApplication fb_performW3CActions:@[pen] elementCache:nil error:&error], @"%@", error);
+  [buttons[@"input_read"] tap];
+  NSDictionary *report = self.report;
+  NSArray *contacts = [self contactsInReport:report];
+  XCTAssertEqualObjects([contacts valueForKey:@"action"], (@[@"ACTION_DOWN", @"ACTION_UP", @"ACTION_DOWN", @"ACTION_UP"]));
+  if (contacts.count != 4) {
+    return;
+  }
+  for (NSDictionary *event in contacts) {
+    XCTAssertEqualObjects(event[@"pointers"][0][@"toolType"], @(UITouchTypePencil));
+  }
+  XCTAssertEqualWithAccuracy([contacts[2][@"eventTime"] doubleValue] - [contacts[1][@"eventTime"] doubleValue], 100, 50);
+  XCTAssertEqualWithAccuracy([contacts[3][@"eventTime"] doubleValue] - [contacts[2][@"eventTime"] doubleValue], 650, 65);
+  XCTAssertEqualObjects(report[@"activePointers"], @0);
+}
+
 - (void)testMouseButtonsAndDrag
 {
   [self launchApplication];

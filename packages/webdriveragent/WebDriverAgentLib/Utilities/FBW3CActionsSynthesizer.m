@@ -13,6 +13,7 @@
 #import "FBErrorBuilder.h"
 #import "FBElementCache.h"
 #import "FBLogger.h"
+#import "FBW3CPen.h"
 #import "FBW3CTouchStream.h"
 #import "FBMacros.h"
 #import "FBProtocolHelpers.h"
@@ -32,6 +33,7 @@ static NSString *const FB_ACTION_TYPE_KEY = @"key";
 static NSString *const FB_ACTION_TYPE_NONE = @"none";
 
 static NSString *const FB_PARAMETERS_KEY_POINTER_TYPE = @"pointerType";
+static NSString *const FB_POINTER_TYPE_PEN = @"pen";
 static NSString *const FB_POINTER_TYPE_MOUSE = @"mouse";
 static NSString *const FB_POINTER_TYPE_TOUCH = @"touch";
 static NSString *const FB_KEY_PARAMETERS = @"parameters";
@@ -357,6 +359,8 @@ static NSArray<FBTouchStep *> *FBStationaryTouchSteps(NSArray<XCPointerEventPath
 }
 
 @interface FBW3CActionsSynthesizer ()
+@property (nonatomic, nullable) NSArray<FBW3CPenSample *> *penSamples;
+@property (nonatomic, nullable) FBW3CTouchStream *penStream;
 @property (nonatomic) BOOL hasMousePath;
 @property (nonatomic) BOOL hasMouseButton;
 @property (nonatomic, nullable) NSMutableArray<FBW3CTap *> *taps;
@@ -483,7 +487,7 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
     return nil;
   }
   NSString *type = parameters[FB_PARAMETERS_KEY_POINTER_TYPE] ?: FB_POINTER_TYPE_MOUSE;
-  if ([type isEqual:FB_POINTER_TYPE_MOUSE] || [type isEqual:FB_POINTER_TYPE_TOUCH]) {
+  if ([type isEqual:FB_POINTER_TYPE_MOUSE] || [type isEqual:FB_POINTER_TYPE_TOUCH] || [type isEqual:FB_POINTER_TYPE_PEN]) {
     return type;
   }
   FBInvalidActionArgument([NSString stringWithFormat:@"Unsupported pointer type '%@' for action '%@'", type, source[FB_KEY_ID]], error);
@@ -517,6 +521,7 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
   if (!pointerType) {
     return nil;
   }
+  BOOL isPen = [pointerType isEqual:FB_POINTER_TYPE_PEN];
   BOOL isMouse = [pointerType isEqual:FB_POINTER_TYPE_MOUSE];
 
   NSArray<NSDictionary<NSString *, id> *> *actionItems = [actionDescription objectForKey:FB_KEY_ACTIONS];
@@ -553,9 +558,9 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
     NSUInteger index = chain.items.count;
     double start = self.tickOffsets[index].doubleValue;
     FBW3CGestureItem *previous = chain.items.lastObject;
-    if (isMouse && !previous.atPosition && [actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isEqual:FB_ORIGIN_TYPE_POINTER]
+    if ((isMouse || isPen) && !previous.atPosition && [actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isEqual:FB_ORIGIN_TYPE_POINTER]
         && [actionItemType isEqual:FB_ACTION_ITEM_TYPE_POINTER_MOVE]) {
-      // A new mouse starts at the viewport origin, even after leading pauses.
+      // A new mouse or pen starts at the viewport origin, even after leading pauses.
       NSMutableDictionary *initialMove = actionItem.mutableCopy;
       initialMove[FB_ACTION_ITEM_KEY_ORIGIN] = FB_ORIGIN_TYPE_VIEWPORT;
       actionItem = initialMove;
@@ -583,6 +588,20 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
     [chain addItem:gestureItem];
   }
 
+  if (isPen) {
+    NSArray *samples = [FBW3CPenSample samplesForItems:chain.items error:error];
+    if (!samples) {
+      return nil;
+    }
+    if (samples.count) {
+      if (self.penSamples) {
+        FBUnsupportedAction(@"Only one active pen source is supported per request", error);
+        return nil;
+      }
+      self.penSamples = samples;
+    }
+    return @[];
+  }
   if (isMouse) {
     NSArray *paths = [chain asMouseEventPathsWithError:error];
     if (paths.count > 0) {
@@ -794,6 +813,8 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
 
 - (nullable XCSynthesizedEventRecord *)synthesizeWithError:(NSError **)error
 {
+  self.penSamples = nil;
+  self.penStream = nil;
   self.hasMousePath = NO;
   self.hasMouseButton = NO;
   self.tapGroups = @[];
@@ -830,6 +851,23 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
       return nil;
     }
     [paths addObjectsFromArray:eventPaths];
+  }
+  NSArray *penSamples = self.penSamples;
+  if (penSamples) {
+    if (paths.count) {
+      FBUnsupportedAction(@"Pen strokes cannot be combined with other active input sources", error);
+      return nil;
+    }
+    if (offsets.lastObject.doubleValue > MAX_ACTIONS_PAUSES_MS) {
+      FBInvalidActionArgument(@"Pen actions must not exceed 300 seconds", error);
+      return nil;
+    }
+    self.penStream = [FBW3CTouchStream streamForContext:coordinateContext];
+    XCSynthesizedEventRecord *record = [self.penStream recordForPenSamples:penSamples];
+    if (!record) {
+      FBUnsupportedAction(@"Pen input requires an iPad main display with compatible Recap and stylus APIs", error);
+    }
+    return record;
   }
   NSArray<NSArray<FBW3CTap *> *> *groups = FBGroupTaps(self.taps);
   if (groups.count == 1) {
@@ -906,6 +944,9 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
 
 - (BOOL)dispatchTouchRecord:(XCSynthesizedEventRecord *)record error:(NSError **)error
 {
+  if (self.penStream) {
+    return [self.penStream dispatchRecord:record error:error];
+  }
   FBW3CTouchStream *player = self.holdPaths || self.touchSteps ? self.touchStream : nil;
   XCSynthesizedEventRecord *stream = player ? [self recordForStream:player] : nil;
   return [self dispatchTouchRecord:record stream:stream player:player error:error];

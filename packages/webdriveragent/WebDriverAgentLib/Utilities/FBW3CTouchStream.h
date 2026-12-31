@@ -5,6 +5,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @class FBGestureCoordinateContext;
+@class FBW3CPenSample;
 @class XCPointerEventPath;
 @class XCSynthesizedEventRecord;
 
@@ -20,7 +21,7 @@ enum { FBMaxStreamFingers = 5 };
 @property (nonatomic, nullable) NSIndexSet *liftIndexes;
 @end
 
-/** Compose stationary touches with Recap and play them through XCTest. */
+/** Compose stationary touches or pen strokes with Recap and play them through XCTest. */
 @interface FBW3CTouchStream : NSObject
 
 /** Return a player for the selected main display, or nil if the runtime lacks stream support. */
@@ -37,6 +38,9 @@ enum { FBMaxStreamFingers = 5 };
  preserve tick order. Return nil if composition or contact ID validation fails.
  */
 - (nullable XCSynthesizedEventRecord *)recordForSteps:(NSArray<FBTouchStep *> *)steps;
+
+/** Compose a Pencil recording only if every contact can be converted before playback. */
+- (nullable XCSynthesizedEventRecord *)recordForPenSamples:(NSArray<FBW3CPenSample *> *)samples;
 
 /**
  Send a prepared record once and wait for XCTest. On failure return NO and

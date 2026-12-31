@@ -46,10 +46,18 @@
   for (NSUInteger i = 0; i < self.active.count; i++) {
     UITouch *touch = self.active[i];
     CGPoint point = [touch locationInView:nil];
-    [pointers addObject:@{
+    NSMutableDictionary *pointer = [@{
       @"id": self.pointerIds[i], @"x": @(point.x), @"y": @(point.y),
       @"toolType": @(touch.type), @"pressure": @(touch.force), @"size": @(touch.majorRadius),
-    }];
+    } mutableCopy];
+    if (touch.type == UITouchTypePencil) {
+      pointer[@"altitude"] = @(touch.altitudeAngle);
+      pointer[@"azimuth"] = @([touch azimuthAngleInView:nil]);
+      if (@available(iOS 17.5, *)) {
+        pointer[@"roll"] = @(touch.rollAngle);
+      }
+    }
+    [pointers addObject:pointer];
   }
   long long time = llround(event.timestamp * 1000);
   if ([action isEqualToString:@"ACTION_DOWN"]) {
