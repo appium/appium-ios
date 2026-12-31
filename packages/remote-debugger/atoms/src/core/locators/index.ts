@@ -42,11 +42,6 @@ const STRATEGIES: Record<string, Strategy> = {
   xpath,
 };
 
-/** Adds or overrides an existing strategy for locating elements. */
-export function add(strategyName: string, strategy: Strategy): void {
-  STRATEGIES[strategyName] = strategy;
-}
-
 /**
  * Finds the first element in the DOM matching the target. The target object should have a single
  * key, the name of which determines the locator strategy and the value of which gives the value

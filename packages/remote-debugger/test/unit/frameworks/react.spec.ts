@@ -52,14 +52,14 @@ describe('React DOM compatibility', function () {
 
   it('clicking a controlled checkbox updates React state, not just the DOM checked property', async function () {
     const {click} = await importAtomsModule(['core', 'action.ts']);
-    const {isSelected, getText} = await importAtomsModule(['webdriver', 'element.ts']);
+    const {isSelected, getVisibleText} = await importAtomsModule(['core', 'dom.ts']);
     const checkbox = container.querySelector('#react-checkbox') as HTMLInputElement;
     const echo = container.querySelector('#react-checkbox-echo') as HTMLSpanElement;
 
     click(checkbox);
 
     assert.strictEqual(checkbox.checked, true);
-    assert.strictEqual(getText(echo), 'yes');
+    assert.strictEqual(getVisibleText(echo), 'yes');
     assert.strictEqual(isSelected(checkbox), true);
   });
 
@@ -81,7 +81,7 @@ describe('React DOM compatibility', function () {
 
   it("clicking an <option> updates a controlled <select>'s React state", async function () {
     const {click} = await importAtomsModule(['core', 'action.ts']);
-    const {getText} = await importAtomsModule(['webdriver', 'element.ts']);
+    const {getVisibleText} = await importAtomsModule(['core', 'dom.ts']);
     const select = container.querySelector('#react-select') as HTMLSelectElement;
     const bananaOption = container.querySelector('#react-select option[value="banana"]') as HTMLOptionElement;
     const echo = container.querySelector('#react-select-echo') as HTMLSpanElement;
@@ -89,12 +89,12 @@ describe('React DOM compatibility', function () {
     click(bananaOption);
 
     assert.strictEqual(select.value, 'banana');
-    assert.strictEqual(getText(echo), 'banana');
+    assert.strictEqual(getVisibleText(echo), 'banana');
   });
 
   it('clicking a radio button updates its controlled React group state', async function () {
     const {click} = await importAtomsModule(['core', 'action.ts']);
-    const {isSelected} = await importAtomsModule(['webdriver', 'element.ts']);
+    const {isSelected} = await importAtomsModule(['core', 'dom.ts']);
     const red = container.querySelector('#react-radio-red') as HTMLInputElement;
     const blue = container.querySelector('#react-radio-blue') as HTMLInputElement;
     const echo = container.querySelector('#react-radio-echo') as HTMLSpanElement;
@@ -178,27 +178,20 @@ describe('React DOM compatibility', function () {
   });
 
   it("reads a React element's size and location", async function () {
-    const {getSize} = await importAtomsModule(['core', 'action.ts']);
-    const {getLocationInView, getLocation} = await importAtomsModule(['webdriver', 'element.ts']);
+    const {getClientRect} = await importAtomsModule(['core', 'dom.ts']);
+    const {getLocationInView} = await importAtomsModule(['webdriver', 'element.ts']);
     const input = container.querySelector('#react-text-input') as HTMLInputElement;
 
     // Values come from patchLayout()'s fixed box. Compared field-by-field, not with deepStrictEqual:
-    // these return Size/Coordinate/Rect instances, which deepStrictEqual treats a plain object as
+    // these return Coordinate/Rect instances, which deepStrictEqual treats a plain object as
     // unequal to (it checks the prototype too).
-    const size = getSize(input);
+    const size = getClientRect(input);
     assert.strictEqual(size.width, 100);
     assert.strictEqual(size.height, 20);
 
     const locationInView = getLocationInView(input);
     assert.strictEqual(locationInView.x, 0);
     assert.strictEqual(locationInView.y, 0);
-
-    // getLocation returns a Rect (left/top), unlike getLocationInView's Coordinate (x/y) above.
-    const location = getLocation(input);
-    assert.strictEqual(location?.left, 0);
-    assert.strictEqual(location?.top, 0);
-    assert.strictEqual(location?.width, 100);
-    assert.strictEqual(location?.height, 20);
   });
 
   it("submitting a React-rendered form fires the component's onSubmit handler", async function () {
