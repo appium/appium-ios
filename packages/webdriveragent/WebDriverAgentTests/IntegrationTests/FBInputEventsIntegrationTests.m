@@ -1,6 +1,7 @@
 #import "FBIntegrationTestCase.h"
 #import "FBW3CActionsHelpers.h"
 #import "XCUIApplication+FBTouchAction.h"
+#import "XCUIDevice+FBRotation.h"
 
 @interface FBInputEventsIntegrationTests : FBIntegrationTestCase
 @end
@@ -178,26 +179,55 @@
   XCTAssertEqualObjects(report[@"activePointers"], @0);
 }
 
-- (void)testMouseHoverWithoutClick
+- (void)checkOneWayHoverAfterTapWithPause:(NSUInteger)pause duration:(NSUInteger)duration
 {
-  XCTSkipIf(UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad, @"Requires iPad pointer interaction");
-  [self launchApplication];
   XCUIElementQuery *buttons = self.testedApplication.buttons;
-  [buttons[@"input-events"] tap];
-  // iPadOS can suppress hover briefly after the touch that opens the recorder.
+  XCUIElement *pad = buttons[@"input_pad"];
+  CGRect frame = pad.frame;
+  [buttons[@"input_reset"] tap];
   NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[
-    @{@"type": @"pause", @"duration": @1500},
-    @{@"type": @"pointerMove", @"origin": buttons[@"input_pad"], @"x": @(-50), @"y": @0, @"duration": @0},
-    @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @100, @"y": @0, @"duration": @1500},
+    @{@"type": @"pause", @"duration": @(pause)},
+    @{@"type": @"pointerMove", @"origin": pad, @"x": @(-50), @"y": @0, @"duration": @0},
+    @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @100, @"y": @0, @"duration": @(duration)},
   ]};
   NSError *error = nil;
   NSTimeInterval started = NSProcessInfo.processInfo.systemUptime;
   XCTAssertTrue([self.testedApplication fb_performW3CActions:@[mouse] elementCache:nil error:&error], @"%@", error);
-  XCTAssertGreaterThanOrEqual(NSProcessInfo.processInfo.systemUptime - started, 2.95);
+  XCTAssertGreaterThanOrEqual(NSProcessInfo.processInfo.systemUptime - started, (pause + duration) / 1000.0 - 0.05);
   [buttons[@"input_read"] tap];
   NSDictionary *report = self.report;
-  XCTAssertGreaterThan([report[@"mouseHovers"] integerValue], 0);
   XCTAssertEqualObjects(report[@"eventCount"], @0);
+  // A hover count alone can include repeated events at the starting point.
+  NSArray<NSDictionary *> *points = report[@"mouseHoverPoints"];
+  CGFloat center = CGRectGetMidX(frame);
+  BOOL crossedPad = NO;
+  for (NSDictionary *point in points) {
+    if (fabs([point[@"x"] doubleValue] - center) < 45) {
+      crossedPad = YES;
+      break;
+    }
+  }
+  XCTAssertTrue(crossedPad, @"%@", points);
+  XCTAssertEqualWithAccuracy([points.lastObject[@"x"] doubleValue], center + 50, 2);
+  XCTAssertEqualWithAccuracy([points.lastObject[@"y"] doubleValue], CGRectGetMidY(frame), 2);
+}
+
+- (void)testMouseHoverWithoutClick
+{
+  XCTSkipIf(UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad, @"Requires iPad pointer interaction");
+  [self launchApplication];
+  [self.testedApplication.buttons[@"input-events"] tap];
+  [self checkOneWayHoverAfterTapWithPause:0 duration:600];
+
+  XCUIDevice *device = XCUIDevice.sharedDevice;
+  UIDeviceOrientation original = device.orientation;
+  [self addTeardownBlock:^{
+    [device fb_setDeviceInterfaceOrientation:original];
+  }];
+  UIDeviceOrientation rotated = UIDeviceOrientationIsLandscape(original)
+    ? UIDeviceOrientationPortrait : UIDeviceOrientationLandscapeLeft;
+  XCTAssertTrue([device fb_setDeviceInterfaceOrientation:rotated]);
+  [self checkOneWayHoverAfterTapWithPause:1500 duration:1500];
 }
 
 - (void)testTwoFingerRecording

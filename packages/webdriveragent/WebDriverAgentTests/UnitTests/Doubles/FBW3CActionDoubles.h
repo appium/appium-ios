@@ -24,6 +24,8 @@
 @interface FBW3CElementDouble : XCUIElement
 @property (nonatomic) XCUIElementType stubType;
 @property (nonatomic) CGRect stubFrame;
+/** Orientation reported by the application, initially portrait. */
+@property (nonatomic) UIInterfaceOrientation stubOrientation;
 /** The main screen when nil. */
 @property (nonatomic, nullable) FBW3CScreenDouble *stubScreen;
 + (instancetype)doubleWithType:(XCUIElementType)type frame:(CGRect)frame;

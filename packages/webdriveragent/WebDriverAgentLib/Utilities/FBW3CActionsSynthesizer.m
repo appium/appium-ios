@@ -363,6 +363,7 @@ static NSArray<FBTouchStep *> *FBStationaryTouchSteps(NSArray<XCPointerEventPath
 @property (nonatomic, nullable) FBW3CTouchStream *penStream;
 @property (nonatomic) BOOL hasMousePath;
 @property (nonatomic) BOOL hasMouseButton;
+@property (nonatomic) NSTimeInterval hoverDelay;
 @property (nonatomic, nullable) NSMutableArray<FBW3CTap *> *taps;
 @property (nonatomic, copy) NSArray<NSArray<FBW3CTap *> *> *tapGroups;
 @property (nonatomic) FBGestureCoordinateContext *tapContext;
@@ -811,6 +812,25 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
   }
 }
 
+// XCTest starts a lone mouse path at its first event, ignoring the initial
+// offset. Wait for that tick in WDA and give XCTest a zero-based path.
+// Other active sources must stay on the original shared clock.
+- (void)prepareHoverDelayForPaths:(NSArray<XCPointerEventPath *> *)paths
+{
+  self.hoverDelay = 0;
+  if (!self.hasMousePath || self.hasMouseButton || paths.count != 1) {
+    return;
+  }
+  NSArray<XCPointerEvent *> *events = paths.firstObject.pointerEvents;
+  NSTimeInterval delay = events.firstObject.offset;
+  if (delay > 0 && [events.firstObject respondsToSelector:@selector(setOffset:)]) {
+    self.hoverDelay = delay;
+    for (XCPointerEvent *event in events) {
+      event.offset -= delay;
+    }
+  }
+}
+
 - (nullable XCSynthesizedEventRecord *)synthesizeWithError:(NSError **)error
 {
   self.penSamples = nil;
@@ -870,6 +890,7 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
     return record;
   }
   NSArray<NSArray<FBW3CTap *> *> *groups = FBGroupTaps(self.taps);
+  [self prepareHoverDelayForPaths:paths];
   if (groups.count == 1) {
     [self addTouchGroup:self.taps paths:paths toRecord:eventRecord];
   } else {
@@ -881,8 +902,8 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
   self.taps = nil;
   self.tapContext = coordinateContext;
   // Bound waits outside XCTest just as we bound sleeps in the keyboard planner.
-  if (self.duration - eventRecord.maximumOffset > FBMillisToSeconds(MAX_ACTIONS_PAUSES_MS)) {
-    FBInvalidActionArgument([NSString stringWithFormat:@"Trailing pauses must not exceed %@ seconds",
+  if (MAX(self.hoverDelay, self.duration - eventRecord.maximumOffset) > FBMillisToSeconds(MAX_ACTIONS_PAUSES_MS)) {
+    FBInvalidActionArgument([NSString stringWithFormat:@"Trailing pauses and any leading hover delay must not exceed %@ seconds",
                              @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
     return nil;
   }
@@ -921,6 +942,23 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
   return steps ? [stream recordForSteps:steps] : nil;
 }
 
+// No events have been sent yet. Let orientation changes settle during a
+// requested pause and refresh the resolved coordinates once if needed.
+- (nullable XCSynthesizedEventRecord *)hoverRecordAfterDelay:(XCSynthesizedEventRecord *)record
+                                                       error:(NSError **)error
+{
+  [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:self.hoverDelay]];
+  if (self.application.interfaceOrientation == record.interfaceOrientation) {
+    return record;
+  }
+  XCSynthesizedEventRecord *updated = [self synthesizeWithError:error];
+  if (updated && self.application.interfaceOrientation != updated.interfaceOrientation) {
+    [[[FBErrorBuilder builder] withDescription:@"The interface rotated again while preparing the hover"] buildError:error];
+    return nil;
+  }
+  return updated;
+}
+
 // The only playback decision. A rejected dispatch may already have
 // delivered touches, so fallback must happen before calling XCTest.
 - (BOOL)dispatchTouchRecord:(XCSynthesizedEventRecord *)record
@@ -934,6 +972,12 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
   // Hover does not generate the button event XCTest normally waits up to
   // five seconds to confirm. Bound only the confirmation, never the move.
   if (self.hasMousePath && !self.hasMouseButton && record.eventPaths.count == 1) {
+    if (self.hoverDelay > 0) {
+      record = [self hoverRecordAfterDelay:record error:error];
+      if (!record) {
+        return NO;
+      }
+    }
     id proxy = FBXCTestDaemonsProxy.eventSynthesisProxy;
     if (proxy) {
       return [FBXCTestDaemonsProxy synthesizeEventWithRecord:record proxy:proxy confirmationInterval:0.1 error:error];
