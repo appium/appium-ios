@@ -162,7 +162,7 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
       assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'id']), 'inner');
     });
 
-    it('id and name search within a shadow root', async function () {
+    it('id, name and tag name search within a shadow root', async function () {
       const host = window.document.getElementById('somediv')!;
       host.attachShadow({mode: 'open'}).innerHTML = '<span id="1st" name="n" class="x"></span>';
       const root = await runInjectAtom(window, 'execute_script', [
@@ -173,6 +173,9 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
       for (const [strategy, value] of [
         ['id', '1st'],
         ['name', 'n'],
+        ['tag name', 'span'],
+        ['tag name', 'SPAN'],
+        ['tag name', '*'],
       ]) {
         const el = await runInjectAtom(window, 'find_element_fragment', [strategy, value, root]);
         assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'class']), 'x', strategy);
