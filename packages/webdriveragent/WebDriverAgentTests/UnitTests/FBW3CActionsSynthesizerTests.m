@@ -7,6 +7,7 @@
  */
 
 #import <XCTest/XCTest.h>
+#import <dlfcn.h>
 #import <objc/runtime.h>
 
 #import "FBConfiguration.h"
@@ -71,6 +72,23 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 
 @end
 
+@interface FBTouchStreamProxyDouble : NSObject
+@property (nonatomic) NSUInteger calls;
+@property (nonatomic) XCSynthesizedEventRecord *record;
+@property (nonatomic) NSError *failure;
+@end
+
+@implementation FBTouchStreamProxyDouble
+- (void)_XCT_synthesizeEvent:(XCSynthesizedEventRecord *)record
+ implicitConfirmationInterval:(double)interval
+                 completion:(void (^)(NSError *))completion
+{
+  self.calls++;
+  self.record = record;
+  completion(self.failure);
+}
+@end
+
 @interface FBW3CActionsSynthesizerTests : XCTestCase
 @property (nonatomic) FBW3CElementDouble *application;
 @property (nonatomic, nullable) NSNumber *previousDisplayId;
@@ -113,6 +131,20 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     method_setImplementation(method, original);
     imp_removeBlock(replacement);
   }];
+}
+
+- (FBTouchStreamProxyDouble *)stubTouchStreamProxy
+{
+  FBTouchStreamProxyDouble *proxy = [FBTouchStreamProxyDouble new];
+  [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^id(id cls) { return proxy; }];
+  return proxy;
+}
+
+- (void)disableTouchStream
+{
+  [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^id(id cls) { return nil; }];
 }
 
 // Each touch lists the x, y and offset in milliseconds of its events
@@ -484,6 +516,37 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   [self verifySequences:@[shared, held] synthesizeTouches:@[@[@[@50, @20, @100], @[@50, @20, @200]], hold]];
 }
 
+- (void)testSingleTapPrefersRecapWhileDragsStayOnOrdinaryPaths
+{
+  if (@available(iOS 17.0, *)) {
+    FBTouchStreamProxyDouble *proxy = [self stubTouchStreamProxy];
+    __block XCSynthesizedEventRecord *ordinary = nil;
+    [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:) onClass:FBXCTestDaemonsProxy.class
+                withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, BOOL wake, NSError **outError) {
+      ordinary = record;
+      return YES;
+    }];
+    NSDictionary *down = @{@"type": @"pointerDown"};
+    NSDictionary *up = @{@"type": @"pointerUp"};
+    NSArray *tap = @[FBMove(10, 20), down, up];
+    NSArray *drag = @[FBMove(10, 20), down, FBMove(70, 20), up];
+    for (NSArray *items in @[tap, drag]) {
+      proxy.calls = 0;
+      ordinary = nil;
+      NSError *error = nil;
+      NSArray *sources = @[FBTouchSequence(@"finger", items)];
+      FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:sources
+                                                                        forApplication:(XCUIApplication *)self.application
+                                                                          elementCache:nil error:&error];
+      XCSynthesizedEventRecord *record = [synth synthesizeWithError:&error];
+      XCTAssertNotNil(record, @"%@", error);
+      XCTAssertTrue([synth dispatchTouchRecord:record error:&error], @"%@", error);
+      XCTAssertEqual(proxy.calls, items == tap ? 1u : 0u);
+      XCTAssertEqualObjects(ordinary, items == drag ? record : nil);
+    }
+  }
+}
+
 - (void)testThreeSimultaneousTapsPreserveReleaseTimesForEverySourceOrder
 {
   NSDictionary *down = @{@"type": @"pointerDown"};
@@ -684,6 +747,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 - (void)testInstantTapsShareARecordUntilTheClockAdvances
 {
   // Exercise separate records on runtimes without stream playback.
+  [self disableTouchStream];
   NSDictionary *down = @{@"type": @"pointerDown"};
   NSDictionary *up = @{@"type": @"pointerUp"};
   NSDictionary *zero = @{@"type": @"pause", @"duration": @0};
@@ -721,6 +785,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 - (void)testShortGapsKeepTheValidatedDisplayAndSeparateRecords
 {
   // Exercise separate records on runtimes without stream playback.
+  [self disableTouchStream];
   NSDictionary *down = @{@"type": @"pointerDown"};
   NSDictionary *up = @{@"type": @"pointerUp"};
   NSDictionary *pause = @{@"type": @"pause", @"duration": @100};
@@ -753,6 +818,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 
 - (void)testRepeatedCenterTapChecksTheNewFrameBeforeDispatch
 {
+  [self disableTouchStream];
   FBTapElementDouble *target = (FBTapElementDouble *)[FBTapElementDouble doubleWithType:XCUIElementTypeButton
                                                                                   frame:CGRectMake(20, 30, 40, 60)];
   NSDictionary *move = @{@"type": @"pointerMove", @"origin": target, @"x": @0, @"y": @0};
@@ -783,6 +849,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 
 - (void)testLongTapSequencesUseBoundedRecords
 {
+  [self disableTouchStream];
   NSMutableArray *items = [NSMutableArray arrayWithObject:FBMove(10, 20)];
   for (NSUInteger i = 0; i < 21; i++) {
     [items addObjectsFromArray:@[@{@"type": @"pointerDown"}, @{@"type": @"pointerUp"}]];
@@ -806,6 +873,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 
 - (void)testRepeatedTapsStopOnFirstDispatchFailure
 {
+  [self disableTouchStream];
   NSDictionary *down = @{@"type": @"pointerDown"};
   NSDictionary *up = @{@"type": @"pointerUp"};
   // Force separate records on the ordinary path.

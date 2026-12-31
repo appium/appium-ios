@@ -2,7 +2,8 @@
 
 Send actions to `POST /session/:sessionId/actions`. When `GET /status` reports
 `supportsW3CActionTicks: true`, clients should preserve every tick, including
-zero-duration pauses.
+zero-duration pauses. This flag describes tick handling. Recap availability
+depends on the device, display, request and APIs present at runtime.
 
 ## Timing a gesture
 
@@ -64,7 +65,49 @@ not emulate pen hardware or enable pressure interaction on unsupported
 devices. WDA limits trailing waits, total idle time around repeated tap
 groups and total pauses per key source to 300,000 ms each.
 
+## How WDA chooses a touch path
+
+On iOS and iPadOS 17.0 or later WDA prefers a Recap stream for explicit
+stationary touches on the main display. This includes single taps, long
+presses and simultaneous touches.
+
+| Gesture | Conditions for one stream |
+| --- | --- |
+| Single group | 1–5 fingers at distinct active positions. The last lift must occur within 5,000 ms of the record start. |
+
+Drags, force presses, implicit
+touches and mixed keyboard and pointer sequences use ordinary XCTest paths.
+Held touches do not persist across requests.
+
+### Timing and fallback
+
+WDA checks the private APIs before playback. Missing methods, incompatible
+event layouts or a failed recording cause WDA to use the original XCTest
+paths when a stream cannot be prepared. WDA returns playback errors without
+retrying because a failed dispatch may already have delivered touches.
+
+On the ordinary path, up to ten instantaneous one- or two-finger taps with
+the same finger count and timestamp can share a record. All fingers in a
+tap must press and lift together. WDA spaces consecutive edges 1 ms apart
+to preserve order. UIKit can still report identical timestamps. With two
+or three fingers starting together, WDA orders fallback paths by release
+time to keep held contacts in place. Ordinary paths can still swap IDs,
+move a held finger or introduce an extra touch.
+
+A requested delay has no guaranteed delivery precision. Separate records
+wait for XCTest completion, which on an iPhone SE (2nd generation) running
+iOS 27.2 took about 200 ms after lift. A requested 100 ms gap can therefore
+exceed 200 ms. Gesture recognition near the long-press threshold also varies.
+For synchronized holds longer than 250 ms, WDA requests a stationary sample
+30 ms before lift when Recap supports it.
+
 ### Displays and rotation
+
+The same checks apply on an iPhone, iPhone Duo and iPad, including Simulator.
+On a Duo, the active main display can change with the hinge angle. WDA scales
+the recording to the selected panel's portrait size. A selected non-main
+display uses the ordinary path. See [multiple displays](multiple-displays.md)
+and [hinge angle](hinge-angle.md).
 
 WDA validates the sequence before the first press. For repeated groups it
 checks orientation before dispatch, preserves viewport positions and applies
@@ -73,3 +116,18 @@ again at its move tick. If the interface rotates during a viewport lookup,
 WDA retries the unsent record once. A second change stops the command.
 During playback WDA cannot retarget a recorded touch. UIKit can change the
 reported coordinates or cancel a touch when the screen rotates.
+
+## Private APIs used by WDA
+
+[FBW3CTouchStream.m](../WebDriverAgentLib/Utilities/FBW3CTouchStream.m)
+loads Apple's private `Recap.framework` dynamically and checks the following
+APIs. Their presence can vary across OS and XCTest builds.
+
+- `RCPSyntheticEventStream` provides `eventStreamWithEventActions:`,
+  `screenSize`, `advanceTime:` and `dataRepresentation`.
+- Grouped touches use `touchDownAtPoints:touchCount:` and
+  `liftUpAtPoints:touchCount:`. The stationary sample uses
+  `moveToPoints:touchCount:duration:` when present.
+- XCTest wraps the recording with `initForEventStream:frame:speed:` and
+  `initWithName:displayID:interfaceOrientation:`. The test runner plays it
+  through `_XCT_synthesizeEvent:implicitConfirmationInterval:completion:`.

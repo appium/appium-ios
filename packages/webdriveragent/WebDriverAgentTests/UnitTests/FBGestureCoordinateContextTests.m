@@ -198,6 +198,8 @@
 - (void)testRepeatedTapsKeepViewportPositionsAcrossRotation
 {
   // Exercise separate records on runtimes without stream playback.
+  [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^id(id cls) { return nil; }];
   CGRect portrait = CGRectMake(0, 0, 400, 800);
   CGRect landscape = CGRectMake(0, 0, 800, 400);
   FBW3CElementDouble *app = [FBRotatingApplicationDouble doubleWithType:XCUIElementTypeApplication frame:portrait];
@@ -244,6 +246,8 @@
 - (void)verifyRotationDuringLookupWithChanges:(NSUInteger)changes
 {
   // Inspect the ordinary path coordinates after the orientation retry.
+  [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^id(id cls) { return nil; }];
   CGRect portrait = CGRectMake(0, 0, 400, 800);
   CGRect landscape = CGRectMake(0, 0, 800, 400);
   FBW3CElementDouble *app = [FBRotatingApplicationDouble doubleWithType:XCUIElementTypeApplication frame:portrait];
@@ -306,6 +310,8 @@
 - (void)testRotationStopsRepeatedTapsIfTheWindowIsGone
 {
   // Exercise separate records on runtimes without stream playback.
+  [self stubClassMethod:@selector(testRunnerProxy) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^id(id cls) { return nil; }];
   FBW3CElementDouble *app = [FBRotatingApplicationDouble doubleWithType:XCUIElementTypeApplication
                                                                   frame:CGRectMake(0, 0, 400, 800)];
   self.application = app;

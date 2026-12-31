@@ -45,6 +45,13 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
 /*! Total duration in seconds of the last synthesized tick sequence, including trailing pauses. */
 @property (readonly, nonatomic) NSTimeInterval duration;
 
+/**
+ Send the record returned by `synthesizeWithError:` when `hasRepeatedTaps` is false.
+ Prefer a Recap stream for eligible touches. Use the original XCTest paths if
+ preparation fails. Return NO and set `error` on a playback failure without retrying.
+ */
+- (BOOL)dispatchTouchRecord:(XCSynthesizedEventRecord *)record error:(NSError **)error;
+
 /*! Whether the validated sequence contains independent groups of taps. */
 @property (readonly, nonatomic) BOOL hasRepeatedTaps;
 
