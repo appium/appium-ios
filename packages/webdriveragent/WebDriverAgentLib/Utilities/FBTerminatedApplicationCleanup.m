@@ -8,6 +8,8 @@
 
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#import <errno.h>
+#import <signal.h>
 
 #import "FBLogger.h"
 
@@ -30,9 +32,8 @@
     -[XCUIApplication terminate] takes it out, with -terminationTrackedForApplicationProcess:, so the latter is called
     here. The set is only read when a test ends.
 
- All of this starts when XCTest sets the pid of an application process to 0. It also does so after a termination that
- timed out, when the application may still run and its session be used again. Only the state before that call tells the
- two apart, because -setProcessID: itself sets it to "not running".
+ XCTest resets the pid to 0 on exit and also after a termination timeout. In the latter case the app may still be
+ running and its session usable. Check the state before -setProcessID: changes it to "not running".
  */
 
 @interface NSObject (FBRunnerAutomationSession)
@@ -66,26 +67,74 @@ static void (*original_connectToAutomationSession)(id, SEL, NSXPCConnection *);
 static void (*original_setProcessID)(id, SEL, int);
 static void (*original_retainApplicationProcess)(id, SEL, int);
 
+// A launch crash can reset the pid before the session registers. After a termination
+// timeout XCTest can also lose the pid while the app is still running. In either case
+// we may never see another reset. Share one delayed check across outstanding sessions.
+static BOOL checkScheduled = NO; // guarded by @synchronized (automationSessions)
+
+// Signal 0 sends nothing. A sandboxed runner can get EPERM for a live app.
+// Only ESRCH confirms absence. If the pid was reused, defer cleanup until it is gone.
+static BOOL FBProcessHasExited(int pid)
+{
+  return pid > 0 && -1 == kill(pid, 0) && ESRCH == errno;
+}
+
+// A positive pid is a confirmed XCTest termination. Zero means check for missed exits.
+static void FBInvalidateAutomationSessions(int terminatedPid)
+{
+  NSArray *sessions;
+  @synchronized (automationSessions) {
+    sessions = automationSessions.allObjects;
+  }
+  for (id session in sessions) {
+    int pid = [session connectionPid];
+    if (terminatedPid > 0 && pid != terminatedPid) {
+      continue;
+    }
+    NSXPCConnection *connection = [session connection];
+    BOOL disconnected = nil == connection.exportedObject;
+    if (0 == terminatedPid && !disconnected && !FBProcessHasExited(pid)) {
+      continue;
+    }
+    // A normal termination and the delayed check can see the same session.
+    // Claim only this session, never a replacement found by pid after the check.
+    @synchronized (automationSessions) {
+      if (![automationSessions containsObject:session]) {
+        continue;
+      }
+      [automationSessions removeObject:session];
+    }
+    if (!disconnected) {
+      [connection invalidate];
+    }
+  }
+}
+
+// Called with automationSessions locked.
+static void FBScheduleSessionCheck(void)
+{
+  if (checkScheduled || nil == automationSessions.anyObject) {
+    return;
+  }
+  checkScheduled = YES;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC),
+                 dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    @autoreleasepool {
+      FBInvalidateAutomationSessions(0);
+    }
+    @synchronized (automationSessions) {
+      checkScheduled = NO;
+      FBScheduleSessionCheck();
+    }
+  });
+}
+
 static void FBConnectToAutomationSession(id self, SEL _cmd, NSXPCConnection *connection)
 {
   original_connectToAutomationSession(self, _cmd, connection);
   @synchronized (automationSessions) {
     [automationSessions addObject:self];
-  }
-}
-
-static void FBInvalidateAutomationSessions(int pid)
-{
-  @autoreleasepool {
-    NSArray *sessions;
-    @synchronized (automationSessions) {
-      sessions = automationSessions.allObjects;
-    }
-    for (id session in sessions) {
-      if ([session connectionPid] == pid) {
-        [[session connection] invalidate];
-      }
-    }
+    FBScheduleSessionCheck();
   }
 }
 
@@ -118,7 +167,9 @@ static void FBSetProcessID(id self, SEL _cmd, int pid)
   BOOL isGone = 0 == pid && previousPid > 0 && FBApplicationStateNotRunning == [self applicationState];
   original_setProcessID(self, _cmd, pid);
   if (isGone) {
-    FBInvalidateAutomationSessions(previousPid);
+    @autoreleasepool {
+      FBInvalidateAutomationSessions(previousPid);
+    }
     [[[self device] applicationMonitor] terminationTrackedForApplicationProcess:self];
   }
 }

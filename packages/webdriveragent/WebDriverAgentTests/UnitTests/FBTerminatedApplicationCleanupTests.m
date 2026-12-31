@@ -7,6 +7,7 @@
  */
 
 #import <XCTest/XCTest.h>
+#import <unistd.h>
 
 #import "XCUIApplicationMonitor-Protocol.h"
 #import "XCUIApplicationProcess.h"
@@ -119,15 +120,17 @@
   listener.delegate = self;
   [listener resume];
 
+  // Use two live pids so the fallback cannot mask a broken immediate cleanup.
+  int terminatedPid = getppid();
   __weak id terminated = nil;
   __weak id running = nil;
   @autoreleasepool {
-    terminated = [self automationSessionWithListener:listener pid:4242];
-    running = [self automationSessionWithListener:listener pid:4343];
+    terminated = [self automationSessionWithListener:listener pid:terminatedPid];
+    running = [self automationSessionWithListener:listener pid:getpid()];
     XCTAssertNotNil(terminated);
     XCTAssertNotNil(running);
-    [self resetPidOfProcess:[self applicationProcessWithPid:4343] withState:XCUIApplicationStateRunningForeground];
-    [self resetPidOfProcess:[self applicationProcessWithPid:4242] withState:XCUIApplicationStateNotRunning];
+    [self resetPidOfProcess:[self applicationProcessWithPid:getpid()] withState:XCUIApplicationStateRunningForeground];
+    [self resetPidOfProcess:[self applicationProcessWithPid:terminatedPid] withState:XCUIApplicationStateNotRunning];
   }
 
   NSPredicate *released = [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
@@ -140,7 +143,83 @@
   [listener invalidate];
 }
 
+- (void)testLateAutomationSessionIsInvalidatedAfterProcessReset
+{
+  // No process can have INT_MAX as its pid. The reset happens before registration.
+  [self resetPidOfProcess:[self applicationProcessWithPid:INT_MAX] withState:XCUIApplicationStateNotRunning];
+  [self checkOrphanedSessionWithTimeout:NO];
+}
+
+- (void)testTimedOutTerminationDoesNotNeedAnotherPidReset
+{
+  [self checkOrphanedSessionWithTimeout:YES];
+}
+
+- (void)testSessionSurvivingFirstCheckIsInvalidatedOnALaterCheck
+{
+  NSXPCListener *listener = [NSXPCListener anonymousListener];
+  listener.delegate = self;
+  [listener resume];
+
+  id session = [self automationSessionWithListener:listener pid:getpid()];
+  NSXPCConnection *connection = [session valueForKey:@"connection"];
+  [self resetPidOfProcess:[self applicationProcessWithPid:getpid()] withState:XCUIApplicationStateRunningForeground];
+
+  // The sweep holds a strong snapshot of all sessions. Wait for the marker to be
+  // released so the sweep has finished regardless of the order it visited them in.
+  __weak id marker = nil;
+  @autoreleasepool {
+    marker = [self automationSessionWithListener:listener pid:INT_MAX];
+    XCTAssertNotNil(marker);
+  }
+  NSPredicate *released = [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
+    return nil == marker;
+  }];
+  [self waitForExpectations:@[[[XCTNSPredicateExpectation alloc] initWithPredicate:released object:nil]] timeout:12];
+  XCTAssertEqual(connection.exportedObject, session);
+
+  // Simulate exit by changing only the pid returned by the session. No new registration
+  // or process reset can schedule the next sweep.
+  [session setValue:@(INT_MAX) forKey:@"connectionPid"];
+  [self waitForConnectionToClear:connection];
+  [connection invalidate];
+  [listener invalidate];
+}
+
 #pragma mark - Helpers
+
+- (void)waitForConnectionToClear:(NSXPCConnection *)connection
+{
+  XCTAssertNotNil(connection);
+  NSPredicate *cleared = [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
+    return nil == connection.exportedObject;
+  }];
+  [self waitForExpectations:@[[[XCTNSPredicateExpectation alloc] initWithPredicate:cleared object:nil]] timeout:12];
+}
+
+- (void)checkOrphanedSessionWithTimeout:(BOOL)timedOut
+{
+  NSXPCListener *listener = [NSXPCListener anonymousListener];
+  listener.delegate = self;
+  [listener resume];
+
+  // A pending check can run as soon as the session registers. Observe the exported object
+  // instead of installing an invalidation handler after the fact.
+  id orphan = [self automationSessionWithListener:listener pid:INT_MAX];
+  NSXPCConnection *connection = [orphan valueForKey:@"connection"];
+  if (timedOut) {
+    [self resetPidOfProcess:[self applicationProcessWithPid:INT_MAX] withState:XCUIApplicationStateRunningForeground];
+  }
+  id live = [self automationSessionWithListener:listener pid:getpid()];
+  NSXPCConnection *liveConnection = [live valueForKey:@"connection"];
+  [self resetPidOfProcess:[self applicationProcessWithPid:getpid()] withState:XCUIApplicationStateRunningForeground];
+  [self waitForConnectionToClear:connection];
+  XCTAssertNotNil(live);
+  XCTAssertEqual(liveConnection.exportedObject, live);
+  [connection invalidate];
+  [liveConnection invalidate];
+  [listener invalidate];
+}
 
 // The cleanup keeps the last 20 processes
 - (void)terminateApplicationProcesses:(int)count
