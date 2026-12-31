@@ -622,6 +622,14 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   ]];
 }
 
+- (void)testMoveCoordinatesKeepDoublePrecision
+{
+  // Both values are finite doubles, but narrowing them to float produces infinities.
+  NSDictionary *move = @{@"type": @"pointerMove", @"x": @1e39, @"y": @(-1e39)};
+  NSDictionary *tap = FBTouchSequence(@"finger", @[move, @{@"type": @"pointerDown"}, @{@"type": @"pointerUp"}]);
+  [self verifySequences:@[tap] synthesizeTouches:@[@[@[@1e39, @(-1e39), @0], @[@1e39, @(-1e39), @0]]]];
+}
+
 - (void)testPointerPropertiesAreValidatedBeforeDispatch
 {
   NSDictionary *down = @{@"type": @"pointerDown"};
