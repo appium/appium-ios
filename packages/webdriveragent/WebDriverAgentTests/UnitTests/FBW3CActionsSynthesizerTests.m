@@ -878,6 +878,27 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   ]];
 }
 
+- (void)testRepeatedKeyDownWithActiveTouchFailsBeforeDispatch
+{
+  if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
+    XCTSkip(@"Key events are not supported on this platform");
+  }
+  NSDictionary *down = @{@"type": @"keyDown", @"value": @"a"};
+  NSDictionary *up = @{@"type": @"keyUp", @"value": @"a"};
+  NSDictionary *finger = FBTouchSequence(@"finger", @[
+    FBMove(10, 20), @{@"type": @"pointerDown"}, @{@"type": @"pointerUp"},
+  ]);
+  NSDictionary *keys = FBKeySequence(@[down, down, up]);
+  NSDictionary *delayed = FBKeySequence(@[down, @{@"type": @"pause", @"duration": @100}, down, up]);
+  for (NSArray *actions in @[@[keys, finger], @[finger, keys], @[finger, delayed]]) {
+    NSError *error = nil;
+    XCSynthesizedEventRecord *record = [self synthesizeActions:actions error:&error];
+    XCTAssertNil(record);
+    XCTAssertEqualObjects(error.domain, FBW3CInvalidArgumentDomain);
+    XCTAssertTrue([error.localizedDescription containsString:@"repeated keyDown"]);
+  }
+}
+
 - (void)testManyPausedKeysKeepTheirReleaseOffsets
 {
   if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
