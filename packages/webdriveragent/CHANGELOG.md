@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.8.2](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.8.1...appium-webdriveragent@17.8.2) (2026-12-31)
+
+### Bug Fixes
+
+* **webdriveragent:** invalidate automation connections after missed process exits ([#406](https://github.com/appium/appium-ios/issues/406)) ([ca059df](https://github.com/appium/appium-ios/commit/ca059df99d0d1b39e209f7149354e12997e9c7c8))
+
+
 ## [17.8.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.8.0...appium-webdriveragent@17.8.1) (2026-12-31)
 
 ### Bug Fixes
