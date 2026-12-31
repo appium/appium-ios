@@ -16,11 +16,10 @@
  test that never ends.
 
  1. The XCUIApplicationProcess. -[XCUIApplicationMonitor retainApplicationProcessUntilCrashHandlingWithPID:] stores it to
-    match a crash report that may follow, and the list is only emptied when the next test starts. The replacement below
-    does nothing. The only reader is -crashedProcessInfo:, which without an entry records a plain
-    "<process> crashed" failure rather than following the application's crashDetectionSeverity, and
-    FBFailureProofTestCase only logs failures. -resetMonitoredApplicationsForCrashes is not called instead, because it is
-    main-thread only and also resets crashDetectionSeverity of all applications and the start time of crash observation.
+    match a crash report that may follow, and the list is only emptied when the next test starts. Without the entry
+    -crashedProcessInfo: may ignore the report, and the runner log does not show the method the application crashed in.
+    The report can arrive more than a minute after the crash. So the most recent processes are kept, and only older ones
+    are removed.
 
  2. The XCTRunnerAutomationSession and its NSXPCConnection. They retain each other (connection.exportedObject is the
     session), and XCTest never invalidates the connection. Releasing the process object does not help, so the connection
@@ -42,6 +41,8 @@
 @end
 
 @interface NSObject (FBApplicationMonitor)
+- (dispatch_queue_t)queue;
+- (NSMutableDictionary<NSNumber *, id> *)applicationProcessesForCrashDetection; // only used on the queue
 - (void)terminationTrackedForApplicationProcess:(id)process;
 @end
 
@@ -54,10 +55,15 @@
 
 static const NSUInteger FBApplicationStateNotRunning = 1; // XCUIApplicationStateNotRunning
 
+// Number of terminated processes XCTest can still match with a crash report. A kept process has no snapshot any more, but
+// still holds its invalidated session. 20 launches usually take longer than a crash report (up to 97 s were seen).
+static const NSUInteger FBMaxProcessesForCrashDetection = 20;
+
 static NSHashTable *automationSessions; // weak, guarded by @synchronized
 
 static void (*original_connectToAutomationSession)(id, SEL, NSXPCConnection *);
 static void (*original_setProcessID)(id, SEL, int);
+static void (*original_retainApplicationProcess)(id, SEL, int);
 
 static void FBConnectToAutomationSession(id self, SEL _cmd, NSXPCConnection *connection)
 {
@@ -82,6 +88,26 @@ static void FBInvalidateAutomationSessions(int pid)
   }
 }
 
+static void FBRetainApplicationProcessUntilCrashHandling(id self, SEL _cmd, int pid)
+{
+  original_retainApplicationProcess(self, _cmd, pid);
+  // The original adds the process on the same serial queue
+  dispatch_async([self queue], ^{
+    NSMutableDictionary<NSNumber *, id> *processes = [self applicationProcessesForCrashDetection];
+    NSMutableOrderedSet<NSNumber *> *pids = objc_getAssociatedObject(self, _cmd);
+    if (nil == pids) {
+      pids = [NSMutableOrderedSet orderedSet];
+      objc_setAssociatedObject(self, _cmd, pids, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [pids removeObject:@(pid)]; // the pid may have been used before
+    [pids addObject:@(pid)];
+    while (pids.count > FBMaxProcessesForCrashDetection) {
+      [processes removeObjectForKey:(NSNumber *)pids.firstObject];
+      [pids removeObjectAtIndex:0];
+    }
+  });
+}
+
 static void FBSetProcessID(id self, SEL _cmd, int pid)
 {
   int previousPid = [self processID];
@@ -91,10 +117,6 @@ static void FBSetProcessID(id self, SEL _cmd, int pid)
     FBInvalidateAutomationSessions(previousPid);
     [[[self device] applicationMonitor] terminationTrackedForApplicationProcess:self];
   }
-}
-
-static void FBRetainApplicationProcessUntilCrashHandling(id self, SEL _cmd, int pid)
-{
 }
 
 static Method FBFindMethod(Class cls, NSString *name)
@@ -132,6 +154,8 @@ static Method FBFindMethod(Class cls, NSString *name)
       || nil == FBFindMethod(processClass, @"applicationState")
       || nil == FBFindMethod(processClass, @"device")
       || nil == FBFindMethod(NSClassFromString(@"XCUIDevice"), @"applicationMonitor")
+      || nil == FBFindMethod(monitorClass, @"queue")
+      || nil == FBFindMethod(monitorClass, @"applicationProcessesForCrashDetection")
       || nil == FBFindMethod(monitorClass, @"terminationTrackedForApplicationProcess:")) {
     return;
   }
@@ -139,7 +163,7 @@ static Method FBFindMethod(Class cls, NSString *name)
   automationSessions = [NSHashTable weakObjectsHashTable];
   original_connectToAutomationSession = (void (*)(id, SEL, NSXPCConnection *))method_setImplementation(connect, (IMP)FBConnectToAutomationSession);
   original_setProcessID = (void (*)(id, SEL, int))method_setImplementation(setProcessID, (IMP)FBSetProcessID);
-  method_setImplementation(retainProcess, (IMP)FBRetainApplicationProcessUntilCrashHandling);
+  original_retainApplicationProcess = (void (*)(id, SEL, int))method_setImplementation(retainProcess, (IMP)FBRetainApplicationProcessUntilCrashHandling);
 }
 
 #pragma clang diagnostic pop

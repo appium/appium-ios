@@ -58,17 +58,33 @@
   XCTAssertNotNil(self.device.applicationMonitor);
 }
 
-// XCTest would keep the process until the next test starts, which never happens in WDA.
-- (void)testTerminatedApplicationProcessIsNotRetained
+// XCTest would keep all processes until the next test starts, which never happens in WDA. It looks them up by their old
+// pid to report the method an application crashed in, so the last ones have to stay.
+- (void)testOnlyLastTerminatedApplicationProcessesAreRetained
 {
   __weak id weakProcess = nil;
   @autoreleasepool {
     XCUIApplicationProcess *process = [self applicationProcessWithPid:4242];
     weakProcess = process;
-    XCTAssertEqual([(id)self.device.applicationMonitor applicationProcessForCrashDetectionWithPID:4242], process);
     [self resetPidOfProcess:process withState:XCUIApplicationStateNotRunning];
   }
+  [self terminateApplicationProcesses:19];
+  XCTAssertNotNil(weakProcess);
+  @autoreleasepool {
+    XCTAssertEqual([(id)self.device.applicationMonitor applicationProcessForCrashDetectionWithPID:4242], weakProcess);
+  }
+  [self terminateApplicationProcesses:1];
   XCTAssertNil(weakProcess);
+}
+
+- (void)testApplicationProcessWithReusedPidIsRetainedAsNew
+{
+  [self resetPidOfProcess:[self applicationProcessWithPid:4242] withState:XCUIApplicationStateNotRunning];
+  [self terminateApplicationProcesses:10];
+  XCUIApplicationProcess *process = [self applicationProcessWithPid:4242];
+  [self resetPidOfProcess:process withState:XCUIApplicationStateNotRunning];
+  [self terminateApplicationProcesses:19];
+  XCTAssertEqual([(id)self.device.applicationMonitor applicationProcessForCrashDetectionWithPID:4242], process);
 }
 
 // An application that crashed or was killed never goes through -[XCUIApplication terminate].
@@ -81,6 +97,7 @@
     [self.device.applicationMonitor launchRequestedForApplicationProcess:process];
     [self resetPidOfProcess:process withState:XCUIApplicationStateNotRunning];
   }
+  [self terminateApplicationProcesses:20];
   XCTAssertNil(weakProcess);
 }
 
@@ -114,6 +131,17 @@
 }
 
 #pragma mark - Helpers
+
+// The cleanup keeps the last 20 processes
+- (void)terminateApplicationProcesses:(int)count
+{
+  static int pid = 5000;
+  for (int i = 0; i < count; i++) {
+    @autoreleasepool {
+      [self resetPidOfProcess:[self applicationProcessWithPid:pid++] withState:XCUIApplicationStateNotRunning];
+    }
+  }
+}
 
 - (XCUIApplicationProcess *)applicationProcessWithPid:(int)pid
 {
