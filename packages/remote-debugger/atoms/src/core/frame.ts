@@ -12,11 +12,6 @@ export function activeElement(): Element {
   return document.activeElement || document.body;
 }
 
-/** Returns the parent window of the given window, or of the current window if none is given. */
-export function parentFrame(root: Window = window): Window {
-  return root.parent;
-}
-
 /**
  * Returns a reference to the window object corresponding to the given element. The element must
  * be a frame or an iframe.
@@ -42,11 +37,7 @@ export function findFrameByNameOrId(nameOrId: string | number, root: Window = wi
     const frame = root.frames[i];
     const frameElement = (frame as unknown as {frameElement?: Element}).frameElement || (frame as unknown as Window);
     if ((frameElement as unknown as {name?: unknown}).name === nameOrId) {
-      // Safari can return an HTMLFrameElement here instead of a Window object.
-      if ((frame as Window).document) {
-        return frame;
-      }
-      return getFrameContentWindow(frameElement as HTMLFrameElement | HTMLIFrameElement);
+      return frame;
     }
   }
 
@@ -65,29 +56,6 @@ export function findFrameByNameOrId(nameOrId: string | number, root: Window = wi
  */
 export function findFrameByIndex(index: number, root: Window = window): Window | null {
   return root.frames[index] || null;
-}
-
-/**
- * Gets the index of a frame in the given window. The element must be a frame or an iframe.
- */
-export function getFrameIndex(element: HTMLFrameElement | HTMLIFrameElement, root: Window = window): number | null {
-  let elementWindow: Window | null;
-  try {
-    elementWindow = element.contentWindow;
-  } catch {
-    return null;
-  }
-
-  if (!isFrame(element)) {
-    return null;
-  }
-
-  for (let i = 0; i < root.frames.length; i++) {
-    if (elementWindow === root.frames[i]) {
-      return i;
-    }
-  }
-  return null;
 }
 
 function isFrame(element: Element): boolean {

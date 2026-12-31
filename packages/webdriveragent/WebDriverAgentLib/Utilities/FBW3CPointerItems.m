@@ -141,12 +141,11 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
   return FB_ACTION_ITEM_TYPE_POINTER_DOWN;
 }
 
-// Some clients, like selenium-webdriver, always send a pressure of zero.
-// It ends a force press only if the pointer is already pressed.
+// A first down starts a contact at its own tick even when it carries
+// pressure. Only a subsequent down can change or release that pressure.
 - (BOOL)isForcePress
 {
-  return nil != self.pressure
-    && (self.pressure.doubleValue > 0 || self.previousItem.pointerPressed);
+  return self.pressure != nil && self.previousItem.pointerPressed;
 }
 
 - (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
@@ -154,29 +153,9 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
                                  currentItemIndex:(NSUInteger)currentItemIndex
                                             error:(NSError **)error
 {
-  if (self.isForcePress && nil != eventPath && currentItemIndex >= 1) {
-    NSInteger previousIndex = (NSInteger)currentItemIndex - 1;
-    while (previousIndex >= 0 && [allItems[previousIndex] isKindOfClass:FBPointerPauseItem.class]
-           && fabs(((FBW3CGestureItem *)allItems[previousIndex]).offset - self.offset) < DBL_EPSILON) {
-      previousIndex--;
-    }
-    FBW3CGestureItem *precedingItem = previousIndex < 0 ? nil : allItems[previousIndex];
-    // Only skip creating a new touch if the preceding pointerMove is the one that
-    // implicitly opened this touch, i.e. nothing but (possibly zero-duration) pauses
-    // came before it. Pauses never create an event path themselves.
-    BOOL isPrecedingMoveTheFirstRealItem = YES;
-    for (NSInteger index = previousIndex - 1; index >= 0; index--) {
-      if (![[allItems objectAtIndex:index] isKindOfClass:FBPointerPauseItem.class]) {
-        isPrecedingMoveTheFirstRealItem = NO;
-        break;
-      }
-    }
-    if ([precedingItem isKindOfClass:FBPointerMoveItem.class] && isPrecedingMoveTheFirstRealItem) {
-      return @[];
-    }
-  }
   if (!self.isForcePress) {
-    XCPointerEventPath *result = [[XCPointerEventPath alloc] initForTouchAtPoint:self.screenPoint
+    CGPoint point = self.validationPoint ? self.validationPoint.CGPointValue : self.screenPoint;
+    XCPointerEventPath *result = [[XCPointerEventPath alloc] initForTouchAtPoint:point
                                                                           offset:FBMillisToSeconds(self.offset)];
     return @[result];
   }
@@ -262,14 +241,14 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
   return FB_ACTION_ITEM_TYPE_POINTER_MOVE;
 }
 
-// A force press cannot start a touch, so the move must do it
-- (BOOL)isFollowedByRegularPointerDownInItems:(NSArray *)allItems
-                             currentItemIndex:(NSUInteger)currentItemIndex
+// Preserve implicit touches for legacy sequences that omit pointerDown.
+- (BOOL)isFollowedByPointerDownInItems:(NSArray *)allItems
+                      currentItemIndex:(NSUInteger)currentItemIndex
 {
   for (NSUInteger index = currentItemIndex + 1; index < allItems.count; index++) {
     FBW3CGestureItem *item = allItems[index];
     if ([item isKindOfClass:FBPointerDownItem.class]) {
-      return !((FBPointerDownItem *)item).isForcePress;
+      return YES;
     }
     if ([item isKindOfClass:FBPointerUpItem.class]) {
       return NO;
@@ -286,8 +265,7 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
   if (nil == eventPath) {
     // An earlier move that has not opened the touch has already found the pointerDown
     if (nil != self.previousItem.atPosition
-        || [self isFollowedByRegularPointerDownInItems:allItems
-                                      currentItemIndex:currentItemIndex]) {
+        || [self isFollowedByPointerDownInItems:allItems currentItemIndex:currentItemIndex]) {
       return @[];
     }
     return @[[[XCPointerEventPath alloc] initForTouchAtPoint:self.screenPoint

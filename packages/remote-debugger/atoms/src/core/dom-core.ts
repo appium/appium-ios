@@ -2,20 +2,17 @@ import {BotError, ErrorCode} from './error.js';
 
 /**
  * Gets the user-specified value of the given attribute of the element, or
- * null if the attribute is not present.
+ * null if the attribute is not present. The name is case-sensitive for SVG elements.
  *
  * For the style attribute, standardizes the value by lower-casing the
  * property names and always including a trailing semicolon.
  */
 export function getAttribute(element: Element, attributeName: string): string | null {
-  attributeName = attributeName.toLowerCase();
-
-  if (attributeName === 'style') {
+  if (attributeName.toLowerCase() === 'style') {
     return standardizeStyleAttribute((element as HTMLElement).style.cssText);
   }
 
-  const attr = element.getAttributeNode(attributeName);
-  return attr && attr.specified ? attr.value : null;
+  return element.getAttribute(attributeName);
 }
 
 /**

@@ -5,6 +5,14 @@ Send actions to `POST /session/:sessionId/actions`. When `GET /status` reports
 zero-duration pauses. This flag describes tick handling. Recap availability
 depends on the device, display, request and APIs present at runtime.
 
+If you use a preinstalled or remote WDA, upgrade the XCUITest driver to
+a version that preserves these pauses before updating WDA. Older drivers
+can shift a later tap onto the same tick as another finger's press.
+
+WDA waits for trailing pauses after dispatch. A pause-only request waits
+without sending events. WDA rejects trailing waits over 300 seconds before
+dispatching any input.
+
 ## Timing a gesture
 
 Each source contributes one action per [WebDriver tick](https://www.w3.org/TR/webdriver2/#dispatching-actions).
@@ -12,9 +20,9 @@ The longest pause or move sets the tick duration. An omitted move duration
 inherits the tick. An explicit zero moves immediately. A `none` source can
 supply pauses without adding a finger.
 
-For example, this request presses for 100 ms, waits 100 ms after the lift,
-then taps again at the same position. The clock source sets the duration
-of the second tick even though the finger's own pause is zero.
+This request schedules a 100 ms press, a 100 ms gap after the lift and
+another tap at the same position. In the third tick, the finger pauses
+for zero milliseconds, but the clock source delays the lift by 100 ms.
 
 ```json
 {
@@ -142,11 +150,20 @@ taps. A group starts with the first press and ends with the last lift.
 | Gesture | Conditions for one stream |
 | --- | --- |
 | Single group | 1–5 fingers at distinct active positions. The last lift must occur within 5,000 ms of the record start. |
-| Repeated groups | At most 10 groups, 1–5 fingers per group. Each group lasts at most 2,000 ms. From the last lift to the next press the gap is 0–1,000 ms. The first press to final lift spans at most 5,000 ms. |
+| Repeated groups | Each planning batch contains at most 10 groups, 1–5 fingers per group. Each group lasts at most 2,000 ms. From the last lift to the next press the gap is 0–1,000 ms. The first press to final lift spans at most 5,000 ms. |
 | Staggered presses or lifts across repeated groups | All fingers press before the first lift in each group. Synchronized and staggered groups use separate batches. A later element lookup starts a new record. |
 | Overlapping contacts | With 3–5 fingers, up to 10 contacts in a single group if later fingers lift first. A tick containing both a press and a lift uses ordinary paths. |
 | Earlier finger lifts first | 2–5 fingers, each pressing once per group, all before the first lift. WDA preserves each active contact ID until lift. It resets the mapping after the last lift. |
 | One finger held while a second taps | 1–10 taps strictly inside one hold ending within 300,000 ms of record start. Leave at least 1 ms after the first press, between taps and before the final lift. A tap itself may last 0 ms. |
+
+WDA can join multiple planning batches on one Recap timeline within a
+single Actions command. Each contact must have one explicit viewport move.
+All fingers in each group must press together and lift together after
+1–250 ms. The initial wait and each gap must be at most 250 ms. Each batch
+ends with all fingers up. WDA preserves the original tick offsets across
+boundaries and checks the orientation before sending the complete stream.
+Use a stable layout. Longer recordings take more memory and preparation
+time, and WDA cannot retarget them during playback.
 
 These are WDA scheduling limits. A sequence that exceeds a batching limit
 can still run as separate records. WDA tries Recap independently for each

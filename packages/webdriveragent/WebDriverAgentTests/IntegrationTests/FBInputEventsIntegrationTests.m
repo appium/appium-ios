@@ -522,6 +522,23 @@
   }
 }
 
+- (void)testTrailingPauseStartsAfterLift
+{
+  [self launchApplication];
+  XCUIElementQuery *buttons = self.testedApplication.buttons;
+  [buttons[@"input-events"] tap];
+  NSMutableDictionary *finger = [self finger:@"finger" offset:@0].mutableCopy;
+  finger[@"actions"] = [finger[@"actions"] arrayByAddingObject:@{@"type": @"pause", @"duration": @300}];
+  NSError *error = nil;
+  XCTAssertTrue([self.testedApplication fb_performW3CActions:@[finger] elementCache:nil error:&error], @"%@", error);
+  double returnedAt = NSProcessInfo.processInfo.systemUptime * 1000;
+  [buttons[@"input_read"] tap];
+  NSDictionary *lift = [self contactsInReport:self.report].lastObject;
+  XCTAssertEqualObjects(lift[@"action"], @"ACTION_UP");
+  // UIKit timestamps and systemUptime share a clock. Allow for rounding to milliseconds.
+  XCTAssertGreaterThanOrEqual(returnedAt - [lift[@"eventTime"] doubleValue], 299);
+}
+
 - (void)testOmittedMoveDurationUsesPauseOfNoneSource
 {
   [self launchApplication];
