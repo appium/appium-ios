@@ -3,6 +3,27 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.8.3](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.8.2...appium-webdriveragent@17.8.3) (2026-12-31)
+
+### Bug Fixes
+
+* **wda:** validate W3C action durations and pointer properties before dispatch ([#390](https://github.com/appium/appium-ios/issues/390)) ([c03812c](https://github.com/appium/appium-ios/commit/c03812cbf2aef5354fa2ab591c6de4c2c4d26377))
+
+
+## [17.8.2](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.8.1...appium-webdriveragent@17.8.2) (2026-12-31)
+
+### Bug Fixes
+
+* **webdriveragent:** invalidate automation connections after missed process exits ([#406](https://github.com/appium/appium-ios/issues/406)) ([ca059df](https://github.com/appium/appium-ios/commit/ca059df99d0d1b39e209f7149354e12997e9c7c8))
+
+
+## [17.8.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.8.0...appium-webdriveragent@17.8.1) (2026-12-31)
+
+### Bug Fixes
+
+* **webdriveragent:** release XCTest objects and connections of terminated applications ([#401](https://github.com/appium/appium-ios/issues/401)) ([c4b301e](https://github.com/appium/appium-ios/commit/c4b301eafa9b189ff557096f11cb785dfc4cd592)), closes [#400](https://github.com/appium/appium-ios/issues/400)
+
+
 ## [17.8.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.7.4...appium-webdriveragent@17.8.0) (2026-12-29)
 
 ### Features

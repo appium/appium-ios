@@ -92,10 +92,34 @@ static NSString *const FB_ACTION_ITEM_TYPE_POINTER_CANCEL = @"pointerCancel";
 @implementation FBW3CTap
 @end
 
+// XCTest can snapshot the window on every screenPoint read. Resolve each
+// absolute point once per source during validation. Playback resolves it
+// independently, including after an orientation change.
+static void FBResolveValidationPoints(NSArray<FBW3CGestureItem *> *items,
+                                      NSArray<FBW3CTap *> *taps, NSUInteger first)
+{
+  NSMutableDictionary<NSValue *, NSValue *> *points = [NSMutableDictionary dictionary];
+  for (NSUInteger i = first; i < taps.count; i++) {
+    FBW3CTap *press = taps[i];
+    NSDictionary *move = press.moves.lastObject.actionItem;
+    if (![move[FB_ACTION_ITEM_KEY_ORIGIN] isEqual:FB_ORIGIN_TYPE_VIEWPORT]) {
+      continue;
+    }
+    CGPoint point = CGPointMake([move[FB_ACTION_ITEM_KEY_X] doubleValue], [move[FB_ACTION_ITEM_KEY_Y] doubleValue]);
+    NSValue *key = [NSValue valueWithCGPoint:point];
+    FBPointerDownItem *down = (FBPointerDownItem *)items[press.down];
+    if (!points[key]) {
+      points[key] = [NSValue valueWithCGPoint:down.screenPoint];
+    }
+    down.validationPoint = points[key];
+  }
+}
+
 // Only split ordinary taps. Keep drags, force presses, implicit touches and
 // incomplete sequences on the original XCTest path.
 static BOOL FBCollectTaps(NSArray<FBW3CGestureItem *> *items, NSString *source, NSMutableArray<FBW3CTap *> *taps)
 {
+  NSUInteger first = taps.count;
   FBW3CTap *tap = nil;
   NSMutableArray *moves = [NSMutableArray array];
   for (NSUInteger i = 0; i < items.count; i++) {
@@ -123,7 +147,13 @@ static BOOL FBCollectTaps(NSArray<FBW3CGestureItem *> *items, NSString *source, 
       tap = nil;
     }
   }
-  return nil == tap && moves.count == 0;
+  if (tap || moves.count) {
+    return NO;
+  }
+  if (taps.count - first > 1) {
+    FBResolveValidationPoints(items, taps, first);
+  }
+  return YES;
 }
 
 static NSArray<NSArray<FBW3CTap *> *> *FBGroupTaps(NSArray<FBW3CTap *> *taps)
@@ -228,6 +258,9 @@ static NSArray<XCPointerEventPath *> *FBAddEventPaths(XCSynthesizedEventRecord *
 static const double FBMaxTapGapMs = 1000;
 static const double FBMaxTapHoldMs = 2000;
 static const double FBMaxTapStreamMs = 5000;
+static const double FBMaxJoinedGapMs = 250;
+// Longer presses may need an extra stationary sample before lift.
+static const double FBMaxJoinedHoldMs = 250;
 
 // The indexed lift API compacts the active array. The next event reuses
 // the vacated digitizer IDs, even for fingers that have never lifted.
@@ -421,11 +454,6 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
   return durations;
 }
 
-- (NSTimeInterval)duration
-{
-  return FBMillisToSeconds(self.tickOffsets.lastObject.doubleValue);
-}
-
 - (NSArray<NSDictionary<NSString *, id> *> *)preprocessedActionItemsWith:(NSArray<NSDictionary<NSString *, id> *> *)actionItems
 {
   NSMutableArray<NSDictionary<NSString *, id> *> *result = [NSMutableArray array];
@@ -495,10 +523,7 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
   return nil;
 }
 
-- (nullable NSArray<XCPointerEventPath *> *)eventPathsWithGestureAction:(NSDictionary<NSString *, id> *)actionDescription
-                                                         forActionId:(NSString *)actionId
-                                                   coordinateContext:(FBGestureCoordinateContext *)coordinateContext
-                                                               error:(NSError **)error
+static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NSError **error)
 {
   static NSDictionary<NSString *, Class> *gestureItemsMapping;
   static NSArray<NSString *> *supportedActionItemTypes;
@@ -517,76 +542,96 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
                                  FB_ACTION_ITEM_TYPE_POINTER_DOWN,
                                  FB_ACTION_ITEM_TYPE_POINTER_MOVE];
   });
-
-  NSString *pointerType = FBPointerType(actionDescription, error);
-  if (!pointerType) {
-    return nil;
-  }
-  BOOL isPen = [pointerType isEqual:FB_POINTER_TYPE_PEN];
-  BOOL isMouse = [pointerType isEqual:FB_POINTER_TYPE_MOUSE];
-
-  NSArray<NSDictionary<NSString *, id> *> *actionItems = [actionDescription objectForKey:FB_KEY_ACTIONS];
-  if (nil == actionItems || 0 == actionItems.count) {
-    NSString *description = [NSString stringWithFormat:@"It is mandatory to have at least one gesture item defined for each action. Action with id '%@' contains none", actionId];
+  id actionItemType = [actionItem objectForKey:FB_KEY_TYPE];
+  if (![actionItemType isKindOfClass:NSString.class]) {
+    NSString *description = [NSString stringWithFormat:@"The %@ property is mandatory to set for '%@' action item", FB_KEY_TYPE, actionItem];
     if (error) {
       *error = [[FBErrorBuilder.builder withDescription:description] build];
     }
     return nil;
   }
 
+  Class gestureItemClass = [gestureItemsMapping objectForKey:actionItemType];
+  if (nil == gestureItemClass) {
+    NSString *description = [NSString stringWithFormat:@"'%@' action item type '%@' is not supported. Only the following action item types are supported: %@", actionId, actionItemType, supportedActionItemTypes];
+    if (error) {
+      *error = [[FBErrorBuilder.builder withDescription:description] build];
+    }
+    return nil;
+  }
+
+  return gestureItemClass;
+}
+
+- (nullable FBW3CGestureItem *)gestureItemForAction:(NSDictionary *)actionItem
+                                       forActionId:(NSString *)actionId
+                                          previous:(nullable FBW3CGestureItem *)previous
+                                            atTick:(NSUInteger)index
+                         allowInitialPointerOrigin:(BOOL)allowInitialPointerOrigin
+                                 coordinateContext:(FBGestureCoordinateContext *)coordinateContext
+                                             error:(NSError **)error
+{
+  Class gestureItemClass = FBPointerItemClass(actionItem, actionId, error);
+  if (!gestureItemClass) {
+    return nil;
+  }
+  double start = self.tickOffsets[index].doubleValue;
+  if (allowInitialPointerOrigin && !previous.atPosition && gestureItemClass == FBPointerMoveItem.class
+      && [actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isEqual:FB_ORIGIN_TYPE_POINTER]) {
+    // A new mouse or pen starts at the viewport origin, even after leading pauses.
+    NSMutableDictionary *initialMove = actionItem.mutableCopy;
+    initialMove[FB_ACTION_ITEM_KEY_ORIGIN] = FB_ORIGIN_TYPE_VIEWPORT;
+    actionItem = initialMove;
+  }
+  FBW3CGestureItem *gestureItem = [[gestureItemClass alloc] initWithActionItem:actionItem
+                                                                 application:self.application
+                                                                previousItem:previous
+                                                           coordinateContext:coordinateContext
+                                                                      offset:start
+                                                                       error:error];
+  if (nil == gestureItem) {
+    return nil;
+  }
+
+  if ([gestureItem isKindOfClass:FBPointerMoveItem.class]) {
+    FBPointerMoveItem *move = (FBPointerMoveItem *)gestureItem;
+    move.tickDuration = self.tickOffsets[index + 1].doubleValue - start;
+    // Only an omitted duration inherits the tick. An explicit zero stays instantaneous.
+    NSNumber *duration = actionItem[@"duration"];
+    move.duration = duration ? duration.doubleValue : move.tickDuration;
+  }
+  return gestureItem;
+}
+
+- (nullable NSArray<XCPointerEventPath *> *)eventPathsWithGestureAction:(NSDictionary<NSString *, id> *)actionDescription
+                                                         forActionId:(NSString *)actionId
+                                                   coordinateContext:(FBGestureCoordinateContext *)coordinateContext
+                                                               error:(NSError **)error
+{
+  NSString *pointerType = FBPointerType(actionDescription, error);
+  if (!pointerType) {
+    return nil;
+  }
+  BOOL isPen = [pointerType isEqual:FB_POINTER_TYPE_PEN];
+  BOOL isMouse = [pointerType isEqual:FB_POINTER_TYPE_MOUSE];
+  // validatedActionsWithError: has already excluded empty sources.
+  NSArray *items = [self preprocessedActionItemsWith:actionDescription[FB_KEY_ACTIONS]];
   FBW3CGestureItemsChain *chain = [[FBW3CGestureItemsChain alloc] init];
-  NSArray<NSDictionary<NSString *, id> *> *processedItems = [self preprocessedActionItemsWith:actionItems];
-  for (NSDictionary<NSString *, id> *rawItem in processedItems) {
-    NSDictionary *actionItem = rawItem;
-    id actionItemType = [actionItem objectForKey:FB_KEY_TYPE];
-    if (![actionItemType isKindOfClass:NSString.class]) {
-      NSString *description = [NSString stringWithFormat:@"The %@ property is mandatory to set for '%@' action item", FB_KEY_TYPE, actionItem];
-      if (error) {
-        *error = [[FBErrorBuilder.builder withDescription:description] build];
-      }
+  for (NSDictionary *action in items) {
+    FBW3CGestureItem *item = [self gestureItemForAction:action
+                                           forActionId:actionId
+                                              previous:chain.items.lastObject
+                                                atTick:chain.items.count
+                                   allowInitialPointerOrigin:(isMouse || isPen)
+                                     coordinateContext:coordinateContext
+                                                 error:error];
+    if (!item) {
       return nil;
     }
-
-    Class gestureItemClass = [gestureItemsMapping objectForKey:actionItemType];
-    if (nil == gestureItemClass) {
-      NSString *description = [NSString stringWithFormat:@"'%@' action item type '%@' is not supported. Only the following action item types are supported: %@", actionId, actionItemType, supportedActionItemTypes];
-      if (error) {
-        *error = [[FBErrorBuilder.builder withDescription:description] build];
-      }
-      return nil;
-    }
-
-    NSUInteger index = chain.items.count;
-    double start = self.tickOffsets[index].doubleValue;
-    FBW3CGestureItem *previous = chain.items.lastObject;
-    if ((isMouse || isPen) && !previous.atPosition && [actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isEqual:FB_ORIGIN_TYPE_POINTER]
-        && [actionItemType isEqual:FB_ACTION_ITEM_TYPE_POINTER_MOVE]) {
-      // A new mouse or pen starts at the viewport origin, even after leading pauses.
-      NSMutableDictionary *initialMove = actionItem.mutableCopy;
-      initialMove[FB_ACTION_ITEM_KEY_ORIGIN] = FB_ORIGIN_TYPE_VIEWPORT;
-      actionItem = initialMove;
-    }
-    FBW3CGestureItem *gestureItem = [[gestureItemClass alloc] initWithActionItem:actionItem
-                                                                   application:self.application
-                                                                  previousItem:previous
-                                                             coordinateContext:coordinateContext
-                                                                        offset:start
-                                                                         error:error];
-    if (nil == gestureItem) {
-      return nil;
-    }
-
-    if ([actionItemType isEqual:FB_ACTION_ITEM_TYPE_POINTER_MOVE]) {
-      // Only omission inherits the tick duration. An explicit zero stays instantaneous.
-      NSNumber *duration = actionItem[@"duration"];
-      FBPointerMoveItem *move = (FBPointerMoveItem *)gestureItem;
-      move.tickDuration = self.tickOffsets[index + 1].doubleValue - start;
-      move.duration = duration ? duration.doubleValue : move.tickDuration;
-    }
-    if (isMouse && [gestureItem isKindOfClass:FBPointerDownItem.class]) {
+    if (isMouse && [item isKindOfClass:FBPointerDownItem.class]) {
       self.hasMouseButton = YES;
     }
-    [chain addItem:gestureItem];
+    [chain addItem:item];
   }
 
   if (isPen) {
@@ -849,6 +894,7 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
     return nil;
   }
   self.tickOffsets = offsets;
+  _trailingPause = 0;
   self.taps = [NSMutableArray array];
   // A fresh context owns routing and anchors for every pointer source in this command.
   FBGestureCoordinateContext *coordinateContext = [FBGestureCoordinateContext
@@ -860,6 +906,7 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
   if (nil == eventRecord) {
     return nil;
   }
+  NSTimeInterval lastEvent = 0;
   NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray array];
   for (NSDictionary<NSString *, id> *actionDescription in actions) {
     if ([actionDescription[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_NONE]) {
@@ -869,6 +916,16 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
     NSArray<XCPointerEventPath *> *eventPaths = [self eventPathsWithActionDescription:actionDescription forActionId:actionId coordinateContext:coordinateContext error:error];
     if (nil == eventPaths) {
       return nil;
+    }
+    // Text paths include XCTest's typing time in maximumOffset. The final
+    // key release, like a finger lift, starts the trailing pause.
+    if ([actionDescription[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_KEY]) {
+      XCPointerEvent *release = eventPaths.lastObject.pointerEvents.firstObject;
+      lastEvent = MAX(lastEvent, release.offset);
+    } else {
+      for (XCPointerEventPath *path in eventPaths) {
+        lastEvent = MAX(lastEvent, path.maximumOffset);
+      }
     }
     [paths addObjectsFromArray:eventPaths];
   }
@@ -882,6 +939,7 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
       FBInvalidActionArgument(@"Pen actions must not exceed 300 seconds", error);
       return nil;
     }
+    _trailingPause = MAX(0, FBMillisToSeconds(offsets.lastObject.doubleValue) - self.penSamples.lastObject.offset);
     self.penStream = [FBW3CTouchStream streamForContext:coordinateContext];
     XCSynthesizedEventRecord *record = [self.penStream recordForPenSamples:penSamples];
     if (!record) {
@@ -902,12 +960,13 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
   self.taps = nil;
   self.tapContext = coordinateContext;
   // Compare whole milliseconds so rounding XCTest offsets cannot reject a wait at the limit.
-  double trailingMs = offsets.lastObject.doubleValue - round(eventRecord.maximumOffset * 1000.0);
+  double trailingMs = offsets.lastObject.doubleValue - round(lastEvent * 1000.0);
   if (trailingMs > MAX_ACTIONS_PAUSES_MS || self.hoverDelay > FBMillisToSeconds(MAX_ACTIONS_PAUSES_MS)) {
     FBInvalidActionArgument([NSString stringWithFormat:@"Trailing pauses and any leading hover delay must not exceed %@ seconds",
                              @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
     return nil;
   }
+  _trailingPause = FBMillisToSeconds(MAX(0, trailingMs));
   if (groups.count > 1) {
     double idleMs = offsets.lastObject.doubleValue;
     for (NSArray<FBW3CTap *> *group in groups) {
@@ -1225,7 +1284,110 @@ static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup,
   return nil;
 }
 
+// A live element, a relative move or a long rest needs the usual per-record
+// lookup. Only short, synchronized viewport taps can share a fixed timeline.
+- (BOOL)canJoinViewportBatches
+{
+  if (!self.hasRepeatedTaps
+      || [self tapGroupCountForRecordAtIndex:0 usingStream:YES] == self.tapGroups.count) {
+    return NO;
+  }
+  double previousLift = 0;
+  for (NSArray<FBW3CTap *> *group in self.tapGroups) {
+    FBW3CTap *first = group.firstObject;
+    double down = self.tickOffsets[first.down].doubleValue;
+    double up = self.tickOffsets[first.up].doubleValue;
+    double gap = down - previousLift;
+    double hold = up - down;
+    if (group.count > FBMaxStreamFingers || gap < 0 || gap > FBMaxJoinedGapMs
+        || hold <= 0 || hold > FBMaxJoinedHoldMs) {
+      return NO;
+    }
+    for (FBW3CTap *tap in group) {
+      if (tap.down != first.down || tap.up != first.up || tap.moves.count != 1
+          || ![tap.moves.firstObject.actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isEqual:FB_ORIGIN_TYPE_VIEWPORT]) {
+        return NO;
+      }
+    }
+    previousLift = up;
+  }
+  return YES;
+}
+
+// Each eligible tap has one absolute move. Share its screen lookup only
+// within this attempt. The fallback resolves each tap again at dispatch.
+- (BOOL)prepareViewportPositions
+{
+  NSMutableDictionary<NSValue *, FBW3CTapPosition *> *positions = [NSMutableDictionary dictionary];
+  for (NSArray<FBW3CTap *> *group in self.tapGroups) {
+    for (FBW3CTap *tap in group) {
+      FBW3CTapPosition *position = [self positionForTap:tap previous:nil base:0 groupStart:0 error:NULL];
+      if (!position) {
+        return NO;
+      }
+      NSValue *key = [NSValue valueWithCGPoint:position.point];
+      if (!positions[key]) {
+        positions[key] = position;
+      }
+      tap.position = positions[key];
+    }
+  }
+  return YES;
+}
+
+// Keep each batch's normal path validation, but use the original tick
+// timestamps for playback. Summing rounded offsets can turn a zero gap
+// into a negative delay at a batch boundary.
+- (nullable XCSynthesizedEventRecord *)continuousRecordForPlayer:(FBW3CTouchStream *)player
+{
+  UIInterfaceOrientation orientation = self.application.interfaceOrientation;
+  [self updateTapOrientation:orientation];
+  if (![self prepareViewportPositions]) {
+    return nil;
+  }
+  NSMutableArray<FBTouchStep *> *timeline = [NSMutableArray array];
+  for (NSUInteger index = 0; index < self.tapGroups.count;) {
+    @autoreleasepool {
+      NSUInteger count = [self tapGroupCountForRecordAtIndex:index usingStream:YES];
+      double start = self.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
+      XCSynthesizedEventRecord *record = [self tapRecordAtIndex:index count:count start:start
+                                                   usingStream:YES error:NULL];
+      NSArray<FBTouchStep *> *steps = self.touchSteps;
+      if (!record || self.tapOrientation != orientation || steps.count != 2 * count) {
+        return nil;
+      }
+      for (NSUInteger i = 0; i < count; i++) {
+        FBW3CTap *first = self.tapGroups[index + i].firstObject;
+        steps[2 * i].offset = FBMillisToSeconds(self.tickOffsets[first.down].doubleValue);
+        steps[2 * i + 1].offset = FBMillisToSeconds(self.tickOffsets[first.up].doubleValue);
+      }
+      [timeline addObjectsFromArray:steps];
+      index += count;
+    }
+  }
+  return [player recordForSteps:timeline];
+}
+
 - (BOOL)performRepeatedTapsWithError:(NSError **)error
+{
+  if ([self canJoinViewportBatches]) {
+    FBW3CTouchStream *player = self.touchStream;
+    XCSynthesizedEventRecord *stream = player ? [self continuousRecordForPlayer:player] : nil;
+    if (stream && self.application.interfaceOrientation == self.tapOrientation) {
+      // Fall back only before dispatch. XCTest may have delivered a partial stream.
+      if (![player dispatchRecord:stream error:error]) {
+        return NO;
+      }
+      if (self.trailingPause > 0) {
+        [NSThread sleepForTimeInterval:self.trailingPause];
+      }
+      return YES;
+    }
+  }
+  return [self performSeparateTapRecordsWithError:error];
+}
+
+- (BOOL)performSeparateTapRecordsWithError:(NSError **)error
 {
   // synthesizeWithError: has already validated every input, including the
   // last element origin. Re-resolve later element moves after prior taps.
@@ -1284,7 +1446,9 @@ static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup,
     NSTimeInterval end = FBMillisToSeconds(start) + (count > 1 && !stream ? 0 : record.maximumOffset);
     base = MIN(base, NSProcessInfo.processInfo.systemUptime - end);
   }
-  FBWaitUntil(base + self.duration);
+  if (self.trailingPause > 0) {
+    [NSThread sleepForTimeInterval:self.trailingPause];
+  }
   return YES;
 }
 
