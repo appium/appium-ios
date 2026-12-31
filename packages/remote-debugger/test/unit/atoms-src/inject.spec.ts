@@ -101,6 +101,13 @@ describe('atoms/src/core/inject.ts', function () {
       shadowRoot.appendChild(inner);
       assert.strictEqual(isStale(window.document, inner), false);
     });
+
+    it('an element attached to another document is stale', async function () {
+      const isStale = await load();
+      const {window} = new JSDOM('<span></span>');
+      const other = new JSDOM('').window;
+      assert.strictEqual(isStale(other.document, window.document.querySelector('span')), true);
+    });
   });
 
   describe('wrapValue (exported)', function () {

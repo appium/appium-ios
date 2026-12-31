@@ -162,6 +162,112 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
       assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'id']), 'inner');
     });
 
+    it('id, name and tag name search within a shadow root', async function () {
+      const host = window.document.getElementById('somediv')!;
+      host.attachShadow({mode: 'open'}).innerHTML = '<span id="1st" name="n" class="x"></span>';
+      const root = await runInjectAtom(window, 'execute_script', [
+        'return document.getElementById("somediv").shadowRoot;',
+        [],
+        true,
+      ]);
+      for (const [strategy, value] of [
+        ['id', '1st'],
+        ['name', 'n'],
+        ['tag name', 'span'],
+        ['tag name', 'SPAN'],
+        ['tag name', '*'],
+      ]) {
+        const el = await runInjectAtom(window, 'find_element_fragment', [strategy, value, root]);
+        assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [el, 'class']), 'x', strategy);
+        assert.strictEqual((await runInjectAtom(window, 'find_elements', [strategy, value, root])).length, 1, strategy);
+      }
+    });
+
+    it('id and name match any value exactly', async function () {
+      const div = window.document.getElementById('somediv')!;
+      for (const value of ['a b', `q'u"o\\te`, '1.2:3', 'line\nbreak', '"] div']) {
+        div.id = value;
+        div.setAttribute('name', value);
+        for (const strategy of ['id', 'name']) {
+          assert.strictEqual((await runInjectAtom(window, 'find_elements', [strategy, value])).length, 1, value);
+        }
+      }
+    });
+
+    it('id is case-sensitive on a quirks mode page too', async function () {
+      const quirks = new JSDOM('<div id="Foo"></div>', {runScripts: 'dangerously', pretendToBeVisual: true}).window;
+      assert.strictEqual(quirks.document.compatMode, 'BackCompat');
+      assert.deepStrictEqual(await runInjectAtom(quirks, 'find_elements', ['id', 'foo']), []);
+      assert.strictEqual(await runInjectAtom(quirks, 'find_element_fragment', ['id', 'foo']), null);
+      assert.strictEqual((await runInjectAtom(quirks, 'find_elements', ['id', 'Foo'])).length, 1);
+      quirks.close();
+    });
+
+    it('works on a page which replaces CSS, Event, MouseEvent and Array.from', async function () {
+      const div = window.document.getElementById('somediv')!;
+      div.className = 'q"u';
+      div.setAttribute('name', 'q"u');
+      const script = window.document.createElement('script');
+      // like Prototype.js, whose `Array.from` ignores the map function
+      script.textContent = `var CSS = {}; function Event() {} function MouseEvent() {}
+        Array.from = (items) => Array.prototype.slice.call(items);`;
+      window.document.body.appendChild(script);
+      for (const [strategy, value] of [
+        ['id', 'textinput'],
+        ['name', 'q"u'],
+        ['class name', 'q"u'],
+      ]) {
+        assert.ok(await runInjectAtom(window, 'find_element_fragment', [strategy, value]), strategy);
+      }
+      const input = await runInjectAtom(window, 'find_element_fragment', ['id', 'textinput']);
+      await runInjectAtom(window, 'type', [input, ['ab']]);
+      await runInjectAtom(window, 'click', [input]);
+      assert.strictEqual(await runInjectAtom(window, 'get_attribute_value', [input, 'value']), 'ab');
+    });
+
+    it('searches a form whose controls shadow its query methods', async function () {
+      const form = window.document.getElementById('theform')!;
+      const input = window.document.getElementById('submitbtn')!;
+      input.setAttribute('name', 'go');
+      input.className = 'go';
+      // jsdom, unlike WebKit, does not put named controls over the form's own properties
+      for (const name of ['querySelector', 'querySelectorAll', 'getElementsByTagName']) {
+        Object.defineProperty(form, name, {value: input, configurable: true});
+      }
+      const root = await runInjectAtom(window, 'find_element_fragment', ['css selector', '#theform']);
+      for (const [strategy, value] of [
+        ['id', 'submitbtn'],
+        ['name', 'go'],
+        ['class name', 'go'],
+        ['css selector', 'input'],
+        ['tag name', 'input'],
+      ]) {
+        assert.ok(await runInjectAtom(window, 'find_element_fragment', [strategy, value, root]), strategy);
+        assert.strictEqual((await runInjectAtom(window, 'find_elements', [strategy, value, root])).length, 1, strategy);
+      }
+    });
+
+    it('id and name tell U+0000 and lone surrogates from U+FFFD', async function () {
+      const div = window.document.getElementById('somediv')!;
+      const count = async (strategy: string, value: string) =>
+        (await runInjectAtom(window, 'find_elements', [strategy, value])).length;
+      for (const [actual, other] of [
+        ['a\0', 'a\uFFFD'],
+        ['a\uFFFD', 'a\0'],
+        ['a\uD800', 'a\uFFFD'],
+        ['a\uFFFD', 'a\uD800'],
+        ['a\uFFFD', 'a\uDFFF'],
+        ['a\u{1F600}', 'a\uD83D'],
+      ]) {
+        div.id = actual;
+        div.setAttribute('name', actual);
+        for (const strategy of ['id', 'name']) {
+          assert.strictEqual(await count(strategy, actual), 1, strategy);
+          assert.strictEqual(await count(strategy, other), 0, strategy);
+        }
+      }
+    });
+
     it('class name rejects a blank or compound name, whatever whitespace separates it', async function () {
       for (const name of ['  ', 'testclass other', 'testclass\tother']) {
         await assert.rejects(

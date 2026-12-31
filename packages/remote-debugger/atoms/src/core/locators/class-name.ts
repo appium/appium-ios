@@ -1,17 +1,18 @@
 import {BotError, ErrorCode} from '../error.js';
+import {escapeCss, querySelector, querySelectorAll} from './css.js';
 
 /**
  * Finds an element by (a single, non-compound) class name.
  */
 export function single(target: string, root: Document | Element): Element | null {
-  return root.querySelector(toSelector(target));
+  return querySelector(root, toSelector(target));
 }
 
 /**
  * Finds all elements with (a single, non-compound) class name.
  */
 export function many(target: string, root: Document | Element): NodeListOf<Element> {
-  return root.querySelectorAll(toSelector(target));
+  return querySelectorAll(root, toSelector(target));
 }
 
 function toSelector(target: string): string {
@@ -23,6 +24,5 @@ function toSelector(target: string): string {
   if (/[\t\n\f\r ]/.test(name)) {
     throw new BotError(ErrorCode.INVALID_SELECTOR_ERROR, 'Compound class names not permitted');
   }
-  // every character as a CSS escape, so any name is a valid selector
-  return `.${Array.from(name, (char) => `\\${Number(char.codePointAt(0)).toString(16)} `).join('')}`;
+  return `.${escapeCss(name)}`;
 }
