@@ -1,21 +1,20 @@
 import {ArrayMap} from './array-map.js';
-import {Device, Modifier, findAncestorForm, isFormSubmitElement, type ModifiersState} from './device.js';
+import {Device, Modifier, findAncestorForm, isFormSubmitElement} from './device.js';
 import {getActiveElement, isEditable, isElement, setElementValue} from './dom.js';
 import {BotError, ErrorCode} from './error.js';
 import * as events from './events.js';
-import {isMac} from './platform.js';
 import * as selection from './selection.js';
 
 /** A key on the keyboard. */
 export class Key {
-  /** Keycode for the key; null for the (rare) case that pressing the key issues no key events. */
-  code: number | null;
+  /** Keycode for the key. */
+  code: number;
   /** Character when shift is not pressed; null when the key doesn't cause a character to be typed. */
   character: string | null;
   /** Character when shift is pressed; null when the key doesn't cause a character to be typed. */
   shiftChar: string | null;
 
-  constructor(code: number | null, char?: string, shiftChar?: string) {
+  constructor(code: number, char?: string, shiftChar?: string) {
     this.code = code;
     this.character = char || null;
     this.shiftChar = shiftChar || this.character;
@@ -33,7 +32,6 @@ export const Keys = {
   CONTROL: newKey(17),
   ALT: newKey(18),
   PAUSE: newKey(19),
-  CAPS_LOCK: newKey(20),
   ESC: newKey(27),
   SPACE: newKey(32, ' '),
   PAGE_UP: newKey(33),
@@ -44,7 +42,6 @@ export const Keys = {
   UP: newKey(38),
   RIGHT: newKey(39),
   DOWN: newKey(40),
-  PRINT_SCREEN: newKey(44),
   INSERT: newKey(45),
   DELETE: newKey(46),
 
@@ -88,13 +85,7 @@ export const Keys = {
   Y: newKey(89, 'y', 'Y'),
   Z: newKey(90, 'z', 'Z'),
 
-  // Branded keys. The vendored source picks a per-(Windows/Mac/Linux) keycode; Windows never
-  // applies to this build's iOS-Safari-only target, and the Gecko-specific alternative codes are
-  // always dead (this build never takes the Gecko engine branch) — but `isMac()` is a genuine
-  // runtime fact (iPadOS can spoof a macOS Safari user agent), so it stays a real check.
   META: newKey(91),
-  META_RIGHT: newKey(isMac() ? 93 : 92),
-  CONTEXT_MENU: newKey(isMac() ? 0 : null),
 
   // Numpad keys
   NUM_ZERO: newKey(96, '0'),
@@ -112,7 +103,6 @@ export const Keys = {
   NUM_MINUS: newKey(109, '-'),
   NUM_PERIOD: newKey(110, '.'),
   NUM_DIVISION: newKey(111, '/'),
-  NUM_LOCK: newKey(144),
 
   // Function keys
   F1: newKey(112),
@@ -171,10 +161,10 @@ export function keyFromChar(ch: string): {key: Key; shift: boolean} {
 export const MODIFIERS: Key[] = [Keys.ALT, Keys.CONTROL, Keys.META, Keys.SHIFT];
 
 const KEY_CODE_TO_MODIFIER = new ArrayMap<number, Modifier>([
-  [Keys.SHIFT.code as number, Modifier.SHIFT],
-  [Keys.CONTROL.code as number, Modifier.CONTROL],
-  [Keys.ALT.code as number, Modifier.ALT],
-  [Keys.META.code as number, Modifier.META],
+  [Keys.SHIFT.code, Modifier.SHIFT],
+  [Keys.CONTROL.code, Modifier.CONTROL],
+  [Keys.ALT.code, Modifier.ALT],
+  [Keys.META.code, Modifier.META],
 ]);
 
 /** Standard `KeyboardEvent.code`/`.key` values for a `Key`. `key` is omitted for character keys — their `.key` is just the typed character, resolved dynamically via `getChar` since it depends on shift state. */
@@ -191,7 +181,6 @@ const KEY_TO_DOM_INFO = new ArrayMap<Key, DomKeyInfo>([
   [Keys.CONTROL, {code: 'ControlLeft', key: 'Control'}],
   [Keys.ALT, {code: 'AltLeft', key: 'Alt'}],
   [Keys.PAUSE, {code: 'Pause', key: 'Pause'}],
-  [Keys.CAPS_LOCK, {code: 'CapsLock', key: 'CapsLock'}],
   [Keys.ESC, {code: 'Escape', key: 'Escape'}],
   [Keys.SPACE, {code: 'Space'}],
   [Keys.PAGE_UP, {code: 'PageUp', key: 'PageUp'}],
@@ -202,7 +191,6 @@ const KEY_TO_DOM_INFO = new ArrayMap<Key, DomKeyInfo>([
   [Keys.UP, {code: 'ArrowUp', key: 'ArrowUp'}],
   [Keys.RIGHT, {code: 'ArrowRight', key: 'ArrowRight'}],
   [Keys.DOWN, {code: 'ArrowDown', key: 'ArrowDown'}],
-  [Keys.PRINT_SCREEN, {code: 'PrintScreen', key: 'PrintScreen'}],
   [Keys.INSERT, {code: 'Insert', key: 'Insert'}],
   [Keys.DELETE, {code: 'Delete', key: 'Delete'}],
   [Keys.ZERO, {code: 'Digit0'}],
@@ -242,8 +230,6 @@ const KEY_TO_DOM_INFO = new ArrayMap<Key, DomKeyInfo>([
   [Keys.Y, {code: 'KeyY'}],
   [Keys.Z, {code: 'KeyZ'}],
   [Keys.META, {code: 'MetaLeft', key: 'Meta'}],
-  [Keys.META_RIGHT, {code: 'MetaRight', key: 'Meta'}],
-  [Keys.CONTEXT_MENU, {code: 'ContextMenu', key: 'ContextMenu'}],
   [Keys.NUM_ZERO, {code: 'Numpad0'}],
   [Keys.NUM_ONE, {code: 'Numpad1'}],
   [Keys.NUM_TWO, {code: 'Numpad2'}],
@@ -259,7 +245,6 @@ const KEY_TO_DOM_INFO = new ArrayMap<Key, DomKeyInfo>([
   [Keys.NUM_MINUS, {code: 'NumpadSubtract'}],
   [Keys.NUM_PERIOD, {code: 'NumpadDecimal'}],
   [Keys.NUM_DIVISION, {code: 'NumpadDivide'}],
-  [Keys.NUM_LOCK, {code: 'NumLock', key: 'NumLock'}],
   [Keys.F1, {code: 'F1', key: 'F1'}],
   [Keys.F2, {code: 'F2', key: 'F2'}],
   [Keys.F3, {code: 'F3', key: 'F3'}],
@@ -289,32 +274,15 @@ const KEY_TO_DOM_INFO = new ArrayMap<Key, DomKeyInfo>([
 /** The value used for newlines in this browser/OS combination. */
 const NEW_LINE = '\n';
 
-/**
- * Describes the current state of a keyboard, round-tripped across separate atom invocations —
- * see the note on `MouseState`. Property names are part of that wire contract.
- */
-export interface KeyboardState {
-  pressed: Key[];
-  currentPos: number;
-}
-
 /** A keyboard that provides atomic typing actions. */
 export class Keyboard extends Device {
   private editable: boolean;
   private currentPos = 0;
   private pressed: Key[] = [];
 
-  constructor(state?: KeyboardState) {
+  constructor() {
     super();
-
     this.editable = isEditable(this.getElement());
-
-    if (state) {
-      for (const key of state.pressed) {
-        this.setKeyPressed(key, true);
-      }
-      this.currentPos = state.currentPos || 0;
-    }
   }
 
   /** Whether the key is currently pressed. */
@@ -325,7 +293,7 @@ export class Keyboard extends Device {
   /** Sets the modifier state if the given key is a modifier; always updates the pressed set. */
   private setKeyPressed(key: Key, isPressed: boolean): void {
     if (MODIFIERS.includes(key)) {
-      const modifier = KEY_CODE_TO_MODIFIER.get(key.code as number) as Modifier;
+      const modifier = KEY_CODE_TO_MODIFIER.get(key.code) as Modifier;
       this.modifiersState.setPressed(modifier, isPressed);
     }
 
@@ -348,9 +316,9 @@ export class Keyboard extends Device {
 
     const followedFocus = this.followActiveElement();
 
-    const performDefault = key.code !== null && this.fireKeyEventInternal(events.EventType.KEYDOWN, key);
+    const performDefault = this.fireKeyEventInternal(events.EventType.KEYDOWN, key);
     if (performDefault) {
-      if (!this.requiresKeyPress(key) || this.fireKeyEventInternal(events.EventType.KEYPRESS, key, false)) {
+      if (!this.requiresKeyPress(key) || this.fireKeyEventInternal(events.EventType.KEYPRESS, key)) {
         this.maybeSubmitForm(key);
         if (this.editable) {
           this.maybeEditText(key, followedFocus);
@@ -429,9 +397,7 @@ export class Keyboard extends Device {
       throw new BotError(ErrorCode.UNKNOWN_ERROR, `Cannot release a key that is not pressed. (${key.code})`);
     }
 
-    if (key.code !== null) {
-      this.fireKeyEventInternal(events.EventType.KEYUP, key);
-    }
+    this.fireKeyEventInternal(events.EventType.KEYUP, key);
 
     this.setKeyPressed(key, false);
   }
@@ -624,11 +590,7 @@ export class Keyboard extends Device {
     this.currentPos = pos;
   }
 
-  private fireKeyEventInternal(type: events.EventTypeValue, key: Key, preventDefault: boolean = false): boolean {
-    if (key.code === null) {
-      throw new BotError(ErrorCode.UNKNOWN_ERROR, 'Key must have a keycode to be fired.');
-    }
-
+  private fireKeyEventInternal(type: events.EventTypeValue, key: Key): boolean {
     const domInfo = KEY_TO_DOM_INFO.get(key);
     const args: events.KeyboardArgs = {
       altKey: this.isPressed(Keys.ALT),
@@ -639,7 +601,6 @@ export class Keyboard extends Device {
       charCode: key.character && type === events.EventType.KEYPRESS ? this.getChar(key).charCodeAt(0) : 0,
       key: key.character ? this.getChar(key) : (domInfo?.key ?? 'Unidentified'),
       code: domInfo?.code ?? '',
-      preventDefault,
     };
 
     return this.fireKeyboardEvent(type, args);
@@ -660,26 +621,13 @@ export class Keyboard extends Device {
       this.updateCurrentPos(length);
     }
   }
-
-  /** Serializes the current state of the keyboard. */
-  getState(): KeyboardState {
-    return {
-      pressed: [...this.pressed],
-      currentPos: this.currentPos,
-    };
-  }
-
-  /** Returns the state of the modifier keys, to be shared with other input devices. */
-  getModifiersState(): ModifiersState {
-    return this.modifiersState;
-  }
 }
 
 /**
  * Constructs a new key and, if it is a character key, adds a mapping from the character to it in
  * `CHAR_TO_KEY`.
  */
-function newKey(code: number | null, char?: string, shiftChar?: string): Key {
+function newKey(code: number, char?: string, shiftChar?: string): Key {
   const key = new Key(code, char, shiftChar);
 
   // For a character key, potentially map the character to the key. Because of the numpad,

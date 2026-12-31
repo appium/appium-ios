@@ -1,6 +1,6 @@
 /**
- * Small geometry value types, replacing `goog.math.{Coordinate,Rect,Vec2,Box,Size}` and
- * `goog.math.clamp`. Trimmed to the surface the atoms actually use rather than Closure's full API.
+ * Small geometry value types, replacing `goog.math.{Coordinate,Rect,Box,Size}`. Trimmed to the
+ * surface the atoms actually use rather than Closure's full API.
  */
 
 export class Coordinate {
@@ -10,55 +10,6 @@ export class Coordinate {
   constructor(x: number = 0, y: number = 0) {
     this.x = x;
     this.y = y;
-  }
-}
-
-/** A two-dimensional vector, for offset/delta math (as opposed to `Coordinate`'s absolute positions). */
-export class Vec2 {
-  x: number;
-  y: number;
-
-  constructor(x: number, y: number) {
-    this.x = x;
-    this.y = y;
-  }
-
-  magnitude(): number {
-    return Math.hypot(this.x, this.y);
-  }
-
-  scale(sx: number, sy: number = sx): this {
-    this.x *= sx;
-    this.y *= sy;
-    return this;
-  }
-
-  subtract(b: Coordinate): this {
-    this.x -= b.x;
-    this.y -= b.y;
-    return this;
-  }
-
-  rotate(angleRadians: number): this {
-    const cos = Math.cos(angleRadians);
-    const sin = Math.sin(angleRadians);
-    const newX = this.x * cos - this.y * sin;
-    const newY = this.y * cos + this.x * sin;
-    this.x = newX;
-    this.y = newY;
-    return this;
-  }
-
-  static fromCoordinate(a: Coordinate): Vec2 {
-    return new Vec2(a.x, a.y);
-  }
-
-  static sum(a: Coordinate, b: Coordinate): Vec2 {
-    return new Vec2(a.x + b.x, a.y + b.y);
-  }
-
-  static difference(a: Coordinate, b: Coordinate): Vec2 {
-    return new Vec2(a.x - b.x, a.y - b.y);
   }
 }
 
@@ -121,9 +72,4 @@ export class Rect {
       a.left <= b.left + b.width && b.left <= a.left + a.width && a.top <= b.top + b.height && b.top <= a.top + a.height
     );
   }
-}
-
-/** Clamps `value` to lie within the range [`min`, `max`]. */
-export function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max);
 }
