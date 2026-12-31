@@ -225,6 +225,32 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   XCTAssertTrue(CGPointEqualToPoint(samples.lastObject.point, CGPointMake(80, 60)));
 }
 
+- (void)testPenSampleLimitCountsExactFrameBoundariesOnce
+{
+  FBPointerDownItem *down = [FBPointerDownItem new];
+  down.atPosition = [FBW3CPointCoordinate coordinateWithPoint:CGPointMake(10, 20)];
+  FBPointerMoveItem *first = [FBPointerMoveItem new];
+  first.atPosition = [FBW3CPointCoordinate coordinateWithPoint:CGPointMake(20, 30)];
+  first.duration = 4150; // Exactly 249 samples at 60 Hz.
+  FBPointerMoveItem *second = [FBPointerMoveItem new];
+  second.atPosition = [FBW3CPointCoordinate coordinateWithPoint:CGPointMake(20, 40)];
+  second.offset = first.duration;
+  second.duration = 64083; // 3845 more. Down and up bring the total to 4096.
+  FBPointerUpItem *up = [FBPointerUpItem new];
+  up.offset = second.offset + second.duration;
+  NSArray *items = @[down, first, second, up];
+  NSError *error = nil;
+  NSArray<FBW3CPenSample *> *samples = [FBW3CPenSample samplesForItems:items error:&error];
+  XCTAssertEqual(samples.count, 4096U, @"%@", error);
+  XCTAssertEqualWithAccuracy(samples.lastObject.offset, 68.233, 0.0001);
+
+  second.duration += 1;
+  up.offset += 1;
+  error = nil;
+  XCTAssertNil([FBW3CPenSample samplesForItems:items error:&error]);
+  XCTAssertEqualObjects(error.domain, FBW3CInvalidArgumentDomain);
+}
+
 - (void)testPenRequiresCompatibleStreamAndNeverFallsBackToTouch
 {
   [self disableTouchStream];
