@@ -493,18 +493,7 @@ function isStale(doc: Document, el: Element | Window): boolean {
     return !!el.closed;
   }
 
-  // Make sure the element is still attached to the DOM.
-  let node: Node | null = el as Node;
-  while (node) {
-    if (node === doc.documentElement) {
-      return false;
-    }
-    if ((node as unknown as {host?: Node}).host && node.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
-      node = (node as unknown as {host: Node}).host;
-    }
-    node = node.parentNode;
-  }
-  return true;
+  return !el.isConnected || el.ownerDocument !== doc;
 }
 
 /**

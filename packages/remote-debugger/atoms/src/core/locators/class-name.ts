@@ -1,4 +1,5 @@
 import {BotError, ErrorCode} from '../error.js';
+import {escapeCss} from './css.js';
 
 /**
  * Finds an element by (a single, non-compound) class name.
@@ -23,6 +24,5 @@ function toSelector(target: string): string {
   if (/[\t\n\f\r ]/.test(name)) {
     throw new BotError(ErrorCode.INVALID_SELECTOR_ERROR, 'Compound class names not permitted');
   }
-  // every character as a CSS escape, so any name is a valid selector
-  return `.${Array.from(name, (char) => `\\${Number(char.codePointAt(0)).toString(16)} `).join('')}`;
+  return `.${escapeCss(name)}`;
 }

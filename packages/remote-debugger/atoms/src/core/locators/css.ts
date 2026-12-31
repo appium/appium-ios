@@ -1,5 +1,20 @@
 import {BotError, ErrorCode} from '../error.js';
 
+/** Escapes every character, for an identifier or a string. */
+export function escapeCss(value: string): string {
+  // no `CSS.escape` or `Array.from`: pages replace them, e.g. Prototype.js
+  let escaped = '';
+  for (const char of value) {
+    escaped += `\\${Number(char.codePointAt(0)).toString(16)} `;
+  }
+  return escaped;
+}
+
+/** A selector matching an attribute value exactly (unlike `#id`, also in quirks mode). */
+export function attributeSelector(name: string, value: string): string {
+  return `[${name}="${escapeCss(value)}"]`;
+}
+
 /**
  * Finds an element using a CSS selector.
  */
