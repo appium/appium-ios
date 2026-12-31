@@ -575,6 +575,24 @@ describe('atoms (green path, jsdom, mobile Safari)', function () {
         ]);
       });
 
+      it('fires mouse events which reach listeners outside a shadow root', async function () {
+        const host = window.document.getElementById('somediv')!;
+        host.attachShadow({mode: 'open'}).innerHTML = '<button id="inner">inner</button>';
+        const events: string[] = [];
+        const mouseTypes = ['mouseover', 'mousemove', 'mousedown', 'mouseup', 'click'];
+        for (const type of mouseTypes) {
+          window.document.addEventListener(type, () => events.push(type));
+        }
+        const root = await runInjectAtom(window, 'execute_script', [
+          'return document.getElementById("somediv").shadowRoot;',
+          [],
+          true,
+        ]);
+        const el = await runInjectAtom(window, 'find_element_fragment', ['id', 'inner', root]);
+        await runInjectAtom(window, 'click', [el]);
+        assert.deepStrictEqual(events, mouseTypes);
+      });
+
       it('skips the mouse events and the focus, but clicks, if pointerdown is cancelled', async function () {
         const events = await clickAndRecord('#textinput', (e) => {
           if (e.type === 'pointerdown') {

@@ -58,6 +58,22 @@ describe('Safari remote debugger atoms', function () {
     },
   );
 
+  it('should fire mouse events which leave a shadow root', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
+    await fixture.selectTestPage();
+    const rd = fixture.rd();
+    const run = async (script: string) => await rd.executeAtom('execute_script', [script, []]);
+    await run(`const host = document.body.appendChild(document.createElement('div'));
+      host.id = 'clickhost';
+      host.attachShadow({mode: 'open'}).innerHTML = '<button id="inner">inner</button>';
+      window.seen = [];
+      for (const type of ['mousedown', 'mouseup', 'click']) {
+        document.addEventListener(type, () => window.seen.push(type));
+      }`);
+    const root = await run('return document.getElementById("clickhost").shadowRoot;');
+    await rd.executeAtom('click', [await rd.executeAtom('find_element_fragment', ['id', 'inner', root])]);
+    assert.deepStrictEqual(await run('return window.seen;'), ['mousedown', 'mouseup', 'click']);
+  });
+
   it('should keep element ids through garbage collection', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
     await fixture.selectTestPage();
     const rd = fixture.rd();

@@ -61,31 +61,26 @@ class MouseEventFactory extends EventFactory {
   override create(target: EventTarget_, opt_args?: EventArgs): Event {
     const args = opt_args as MouseArgs;
     const doc = 'ownerDocument' in target ? target.ownerDocument : target.document;
-    const view = doc.defaultView as Window;
-    const event = doc.createEvent('MouseEvents') as MouseEvent;
-    const detail = 1;
-
-    // screenX/screenY are set to clientX/clientY. While not strictly correct, applications under
-    // test depend on accurate relative positioning, which this satisfies.
-    event.initMouseEvent(
-      this.type,
-      this.bubbles,
-      this.cancelable,
-      view,
-      detail,
-      /* screenX */ args.clientX,
-      /* screenY */ args.clientY,
-      args.clientX,
-      args.clientY,
-      args.ctrlKey,
-      args.altKey,
-      args.shiftKey,
-      args.metaKey,
-      args.button,
-      args.relatedTarget,
-    );
-
-    return event;
+    // not `window.MouseEvent`, which pages can replace
+    const {constructor} = Object.getPrototypeOf(doc.createEvent('MouseEvents'));
+    return new (constructor as typeof MouseEvent)(this.type, {
+      bubbles: this.bubbles,
+      cancelable: this.cancelable,
+      composed: true,
+      view: doc.defaultView,
+      detail: 1,
+      // screen coordinates are not strictly right, but keep relative positions
+      screenX: args.clientX,
+      screenY: args.clientY,
+      clientX: args.clientX,
+      clientY: args.clientY,
+      ctrlKey: args.ctrlKey,
+      altKey: args.altKey,
+      shiftKey: args.shiftKey,
+      metaKey: args.metaKey,
+      button: args.button,
+      relatedTarget: args.relatedTarget,
+    });
   }
 }
 
