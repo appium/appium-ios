@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.3.11](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.10...appium-remote-debugger@19.3.11) (2026-12-31)
+
+### Bug Fixes
+
+* **remote-debugger:** let the atoms' mouse events leave a shadow root ([#408](https://github.com/appium/appium-ios/issues/408)) ([a760ad8](https://github.com/appium/appium-ios/commit/a760ad8c9f0431c9108c25051548b31e9c40294c))
+
+
 ## [19.3.10](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.9...appium-remote-debugger@19.3.10) (2026-12-31)
 
 ### Bug Fixes
