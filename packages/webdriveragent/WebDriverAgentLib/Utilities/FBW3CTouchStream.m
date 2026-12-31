@@ -240,32 +240,6 @@ static BOOL FBPreserveTouchIDs(id<FBTouchStream> stream, NSArray<FBTouchStep *> 
 
 - (nullable XCSynthesizedEventRecord *)recordForSteps:(NSArray<FBTouchStep *> *)steps
 {
-  return [self recordForStepBatches:@[steps]];
-}
-
-- (nullable XCSynthesizedEventRecord *)recordForStepBatches:(NSArray<NSArray<FBTouchStep *> *> *)batches
-{
-  NSArray<FBTouchStep *> *steps = batches.firstObject;
-  // A boundary must have no fingers down. Crossed lifts with explicit
-  // indexes still use the existing single-batch ID preservation logic.
-  if (batches.count > 1) {
-    NSTimeInterval previous = 0;
-    for (NSArray<FBTouchStep *> *batch in batches) {
-      NSUInteger active = 0;
-      for (FBTouchStep *step in batch) {
-        NSUInteger count = step.points.count;
-        if (step.offset < previous || step.liftIndexes || !count
-            || (step.lift ? count > active : count + active > FBMaxStreamFingers)) {
-          return nil;
-        }
-        active = step.lift ? active - count : active + count;
-        previous = step.offset;
-      }
-      if (!batch.count || active) {
-        return nil;
-      }
-    }
-  }
   Class cls = FBTouchStreamClass();
   if (!steps.count || ![cls instancesRespondToSelector:@selector(touchDownAtPoints:touchCount:)]
       || ![cls instancesRespondToSelector:@selector(liftUpAtPoints:touchCount:)]) {
@@ -284,43 +258,40 @@ static BOOL FBPreserveTouchIDs(id<FBTouchStream> stream, NSArray<FBTouchStep *> 
     NSTimeInterval previous = 0;
     FBTouchStep *last = nil;
     NSUInteger active = 0;
-    // Carry the clock across batches, including the rest after the last lift.
-    for (NSArray<FBTouchStep *> *batch in batches) {
-      for (FBTouchStep *step in batch) {
-        NSUInteger count = step.points.count;
-        CGPoint points[FBMaxStreamFingers];
-        for (NSUInteger i = 0; i < count; i++) {
-          points[i] = CGPointApplyAffineTransform(step.points[i].CGPointValue, transform);
-        }
-        NSTimeInterval delay = step.offset - previous;
-        // A long silent interval can end a press early. Sample the same
-        // positions just before lift, only for a fully synchronized hold.
-        if (step.lift && !last.lift && active == count && delay > 0.25
-            && [last.points isEqualToArray:step.points]
-            && [composer respondsToSelector:@selector(moveToPoints:touchCount:duration:)]) {
-          [composer advanceTime:delay - 0.03];
-          [composer moveToPoints:points touchCount:count duration:0];
-          delay = 0.03;
-        }
-        [composer advanceTime:delay];
-        if (step.lift) {
-          if (step.liftIndexes) {
-            NSMutableArray *indexes = [NSMutableArray arrayWithCapacity:count];
-            [step.liftIndexes enumerateIndexesUsingBlock:^(NSUInteger index, BOOL *stop) {
-              [indexes addObject:@(index)];
-            }];
-            [composer liftUpActivePointsByIndex:indexes];
-          } else {
-            [composer liftUpAtPoints:points touchCount:count];
-          }
-          active -= count;
-        } else {
-          [composer touchDownAtPoints:points touchCount:count];
-          active += count;
-        }
-        previous = step.offset;
-        last = step;
+    for (FBTouchStep *step in steps) {
+      NSUInteger count = step.points.count;
+      CGPoint points[FBMaxStreamFingers];
+      for (NSUInteger i = 0; i < count; i++) {
+        points[i] = CGPointApplyAffineTransform(step.points[i].CGPointValue, transform);
       }
+      NSTimeInterval delay = step.offset - previous;
+      // A long silent interval can end a press early. Sample the same
+      // positions just before lift, only for a fully synchronized hold.
+      if (step.lift && !last.lift && active == count && delay > 0.25
+          && [last.points isEqualToArray:step.points]
+          && [composer respondsToSelector:@selector(moveToPoints:touchCount:duration:)]) {
+        [composer advanceTime:delay - 0.03];
+        [composer moveToPoints:points touchCount:count duration:0];
+        delay = 0.03;
+      }
+      [composer advanceTime:delay];
+      if (step.lift) {
+        if (step.liftIndexes) {
+          NSMutableArray *indexes = [NSMutableArray arrayWithCapacity:count];
+          [step.liftIndexes enumerateIndexesUsingBlock:^(NSUInteger index, BOOL *stop) {
+            [indexes addObject:@(index)];
+          }];
+          [composer liftUpActivePointsByIndex:indexes];
+        } else {
+          [composer liftUpAtPoints:points touchCount:count];
+        }
+        active -= count;
+      } else {
+        [composer touchDownAtPoints:points touchCount:count];
+        active += count;
+      }
+      previous = step.offset;
+      last = step;
     }
   }, prepare);
 }

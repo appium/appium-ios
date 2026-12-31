@@ -48,13 +48,13 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 }
 
 @interface FBPlanningStream : FBW3CTouchStream
-@property (nonatomic, copy) NSArray<NSArray<FBTouchStep *> *> *batches;
+@property (nonatomic, copy) NSArray<FBTouchStep *> *steps;
 @end
 
 @implementation FBPlanningStream
-- (nullable XCSynthesizedEventRecord *)recordForStepBatches:(NSArray<NSArray<FBTouchStep *> *> *)batches
+- (nullable XCSynthesizedEventRecord *)recordForSteps:(NSArray<FBTouchStep *> *)steps
 {
-  self.batches = batches;
+  self.steps = steps;
   return nil;
 }
 @end
@@ -1061,7 +1061,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 
 - (void)testViewportBatchesShareOneClock
 {
-  for (NSNumber *gap in @[@55, @250, @251]) {
+  for (NSNumber *gap in @[@0, @55, @250, @251]) {
     NSMutableArray *sources = [NSMutableArray array];
     for (NSUInteger finger = 0; finger < 3; finger++) {
       NSMutableArray *items = [NSMutableArray array];
@@ -1087,18 +1087,18 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     }
     FBPlanningStream *player = [FBPlanningStream new];
     [synth continuousRecordForPlayer:player];
-    XCTAssertEqual(player.batches.count, 3u);
-    NSUInteger chord = 0;
-    for (NSArray<FBTouchStep *> *batch in player.batches) {
-      XCTAssertEqual(batch.count, chord == 20 ? 2u : 20u);
-      for (FBTouchStep *step in batch) {
-        double expected = (chord * (70 + gap.doubleValue) + (step.lift ? 70 : 0)) / 1000;
-        XCTAssertEqualWithAccuracy(step.offset, expected, 0.000001);
-        XCTAssertEqual(step.points.count, 3u);
-        chord += step.lift ? 1 : 0;
-      }
+    XCTAssertEqual([synth tapGroupCountForRecordAtIndex:0 usingStream:YES], 10u);
+    XCTAssertEqual([synth tapGroupCountForRecordAtIndex:10 usingStream:YES], 10u);
+    XCTAssertEqual([synth tapGroupCountForRecordAtIndex:20 usingStream:YES], 1u);
+    XCTAssertEqual(player.steps.count, 42u);
+    for (NSUInteger i = 0; i < player.steps.count; i++) {
+      FBTouchStep *step = player.steps[i];
+      BOOL lift = i % 2 == 1;
+      double expectedMs = (i / 2) * (70 + gap.doubleValue) + (lift ? 70 : 0);
+      XCTAssertEqual(step.lift, lift);
+      XCTAssertEqual(step.offset, expectedMs / 1000.0);
+      XCTAssertEqual(step.points.count, 3u);
     }
-    XCTAssertEqual(chord, 21u);
   }
 }
 
