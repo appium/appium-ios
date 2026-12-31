@@ -155,6 +155,7 @@
   UILabel *_history;
   NSUInteger _delay;
   NSUInteger _revision;
+  NSUInteger _mouseHovers;
   NSUInteger _clicks;
   NSUInteger _longClicks;
   NSUInteger _doubleTaps;
@@ -217,6 +218,9 @@
   UIButton *hold = [self button:@"input_hold" title:@"Press and hold" action:@selector(clicked:)];
   [hold addGestureRecognizer:[[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(held:)]];
   _pad = [self button:@"input_pad" title:@"Multi-touch area" action:@selector(clicked:)];
+  UIHoverGestureRecognizer *hover = [[UIHoverGestureRecognizer alloc] initWithTarget:self action:@selector(mouseHovered:)];
+  hover.allowedTouchTypes = @[@(UITouchTypeIndirectPointer)];
+  [_pad addGestureRecognizer:hover];
   _pad.multipleTouchEnabled = YES;
   [_pad.heightAnchor constraintGreaterThanOrEqualToConstant:140].active = YES;
   [_pad setContentHuggingPriority:UILayoutPriorityDefaultLow - 1 forAxis:UILayoutConstraintAxisVertical];
@@ -378,8 +382,16 @@
   _doubleTaps++;
 }
 
+- (void)mouseHovered:(UIHoverGestureRecognizer *)recognizer
+{
+  if (recognizer.state == UIGestureRecognizerStateBegan || recognizer.state == UIGestureRecognizerStateChanged) {
+    _mouseHovers++;
+  }
+}
+
 - (void)reset
 {
+  _mouseHovers = 0;
   [_recorder clear];
   _doubleTap.enabled = NO;
   _doubleTap.enabled = YES;
@@ -409,7 +421,7 @@
     @"revision": @(++_revision), @"eventCount": @(_recorder.count), @"events": events,
     @"activePointers": @(_recorder.active.count), @"lastDurationMs": @(_recorder.duration),
     @"doubleTaps": @(_doubleTaps), @"clicks": @(_clicks), @"longClicks": @(_longClicks),
-    @"lastClicked": _lastClicked ?: @"",
+    @"mouseHovers": @(_mouseHovers), @"lastClicked": _lastClicked ?: @"",
   };
   _summary.text = [NSString stringWithFormat:@"Events %@ · Clicks %@ · Long %@\nDouble %@ · Last %@ ms",
                    report[@"eventCount"], report[@"clicks"], report[@"longClicks"],

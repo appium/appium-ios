@@ -14,6 +14,15 @@
 
 NSErrorDomain const FBW3CInvalidArgumentDomain = @"com.appium.WebDriverAgent.invalidActionArgument";
 
+NSErrorDomain const FBW3CUnsupportedOperationDomain = @"com.appium.WebDriverAgent.unsupportedAction";
+
+void FBUnsupportedAction(NSString *message, NSError **error)
+{
+  if (error) {
+    *error = [NSError errorWithDomain:FBW3CUnsupportedOperationDomain code:1 userInfo:@{NSLocalizedDescriptionKey: message}];
+  }
+}
+
 void FBInvalidActionArgument(NSString *message, NSError **error)
 {
   if (error) {

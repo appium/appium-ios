@@ -63,6 +63,8 @@ static NSString *const FB_ACTION_ITEM_KEY_Y = @"y";
 @end
 
 @interface FBW3CGestureItemsChain : FBBaseActionItemsChain
+/** Build a single XCTest mouse path, or no paths for a pause-only source. */
+- (nullable NSArray<XCPointerEventPath *> *)asMouseEventPathsWithError:(NSError **)error;
 @end
 
 NS_ASSUME_NONNULL_END

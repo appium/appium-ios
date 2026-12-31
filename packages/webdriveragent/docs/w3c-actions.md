@@ -46,6 +46,57 @@ of the second tick even though the finger's own pause is zero.
 }
 ```
 
+## Mouse input
+
+For direct WDA requests, set `parameters.pointerType` to `touch` for a finger.
+For mouse input, set it to `mouse` or omit it to use the
+[WebDriver default](https://www.w3.org/TR/webdriver2/#dfn-default-pointer-parameters).
+An upstream driver may convert mouse actions to touch before sending them to WDA.
+
+On devices where XCTest reports pointer interaction support, WDA builds
+a native mouse path. A move before a press hovers, a move while pressed
+drags, and a move after release hovers again. Use an initial `pointerMove`
+to position the cursor. Viewport, element and pointer origins use the same
+coordinates as touch. A first pointer-relative move starts at the viewport
+origin. For example, this sequence drags 80 points to the right.
+
+```json
+{
+  "actions": [
+    {
+      "type": "pointer",
+      "id": "mouse",
+      "parameters": {"pointerType": "mouse"},
+      "actions": [
+        {"type": "pointerMove", "x": 100, "y": 200, "duration": 0},
+        {"type": "pointerDown", "button": 0},
+        {"type": "pointerMove", "origin": "pointer", "x": 80, "y": 0, "duration": 300},
+        {"type": "pointerUp", "button": 0}
+      ]
+    }
+  ]
+}
+```
+
+- Use one active mouse source and one button at a time. Buttons 0, 1 and 2
+  select primary, middle and secondary respectively. An omitted button means
+  primary. Release the button in the same request.
+- XCTest requires mouse moves longer than 1 ms. WDA uses 2 ms for a move
+  of 0 or 1 ms and delays overlapping actions on that mouse until it arrives.
+  Other sources keep their original tick times.
+- iPadOS can suppress a short hover immediately after a finger tap. When
+  switching from touch to mouse, allow time for the pointer to become active.
+  On the tested iPad mini the regression test uses a 1500 ms pause and a
+  1500 ms move. Shorter timings can also work.
+- For hover alone, WDA limits XCTest's implicit confirmation interval to
+  100 ms when the runtime supports it. Older runtimes may wait several
+  seconds after the move. WDA never retries a failed dispatch.
+- A device without pointer interaction support, such as an iPhone SE, returns
+  `unsupported operation` before dispatch. Pause-only sources still work.
+- Apps that distinguish mouse clicks from touches can receive
+  [indirect pointer events](https://developer.apple.com/documentation/bundleresources/information-property-list/uiapplicationsupportsindirectinputevents).
+  These actions do not emulate a pen or a wheel.
+
 ## Input ranges
 
 | Input | Accepted values |
@@ -53,7 +104,7 @@ of the second tick even though the finger's own pause is zero.
 | Pause or move duration | Whole milliseconds from 0 to 9,007,199,254,740,991. The smallest positive value is 1 ms. |
 | Press duration and gap between independent taps | Zero is allowed. Keep down and up in separate ticks even at equal timestamps. |
 | Move coordinates | Finite numbers. A pointer-relative offset may be negative. |
-| Button | Non-negative safe integer. Use 0 for a primary touch. |
+| Button | Non-negative safe integer. Use 0 for a primary touch. Mouse buttons support 0, 1 and 2. |
 | Pressure | 0 through 1. WDA treats `null` as omitted. |
 | Width and height | Finite numbers greater than or equal to 0. |
 | Tangential pressure | −1 through 1. |

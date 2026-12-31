@@ -357,6 +357,8 @@ static NSArray<FBTouchStep *> *FBStationaryTouchSteps(NSArray<XCPointerEventPath
 }
 
 @interface FBW3CActionsSynthesizer ()
+@property (nonatomic) BOOL hasMousePath;
+@property (nonatomic) BOOL hasMouseButton;
 @property (nonatomic, nullable) NSMutableArray<FBW3CTap *> *taps;
 @property (nonatomic, copy) NSArray<NSArray<FBW3CTap *> *> *tapGroups;
 @property (nonatomic) FBGestureCoordinateContext *tapContext;
@@ -473,6 +475,21 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
   return [[result reverseObjectEnumerator] allObjects];
 }
 
+static NSString *FBPointerType(NSDictionary *source, NSError **error)
+{
+  NSDictionary *parameters = source[FB_KEY_PARAMETERS];
+  if (parameters && ![parameters isKindOfClass:NSDictionary.class]) {
+    FBInvalidActionArgument(@"Pointer parameters must be an object", error);
+    return nil;
+  }
+  NSString *type = parameters[FB_PARAMETERS_KEY_POINTER_TYPE] ?: FB_POINTER_TYPE_MOUSE;
+  if ([type isEqual:FB_POINTER_TYPE_MOUSE] || [type isEqual:FB_POINTER_TYPE_TOUCH]) {
+    return type;
+  }
+  FBInvalidActionArgument([NSString stringWithFormat:@"Unsupported pointer type '%@' for action '%@'", type, source[FB_KEY_ID]], error);
+  return nil;
+}
+
 - (nullable NSArray<XCPointerEventPath *> *)eventPathsWithGestureAction:(NSDictionary<NSString *, id> *)actionDescription
                                                          forActionId:(NSString *)actionId
                                                    coordinateContext:(FBGestureCoordinateContext *)coordinateContext
@@ -496,18 +513,11 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
                                  FB_ACTION_ITEM_TYPE_POINTER_MOVE];
   });
 
-  id parameters = [actionDescription objectForKey:FB_KEY_PARAMETERS];
-  id pointerType = FB_POINTER_TYPE_MOUSE;
-  if ([parameters isKindOfClass:NSDictionary.class]) {
-    pointerType = [parameters objectForKey:FB_PARAMETERS_KEY_POINTER_TYPE] ?: FB_POINTER_TYPE_MOUSE;
-  }
-  if (![pointerType isKindOfClass:NSString.class] || ![pointerType isEqualToString:FB_POINTER_TYPE_TOUCH]) {
-    NSString *description = [NSString stringWithFormat:@"Only pointer type '%@' is supported. '%@' is given instead for action with id '%@'", FB_POINTER_TYPE_TOUCH, pointerType, actionId];
-    if (error) {
-      *error = [[FBErrorBuilder.builder withDescription:description] build];
-    }
+  NSString *pointerType = FBPointerType(actionDescription, error);
+  if (!pointerType) {
     return nil;
   }
+  BOOL isMouse = [pointerType isEqual:FB_POINTER_TYPE_MOUSE];
 
   NSArray<NSDictionary<NSString *, id> *> *actionItems = [actionDescription objectForKey:FB_KEY_ACTIONS];
   if (nil == actionItems || 0 == actionItems.count) {
@@ -520,7 +530,8 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
 
   FBW3CGestureItemsChain *chain = [[FBW3CGestureItemsChain alloc] init];
   NSArray<NSDictionary<NSString *, id> *> *processedItems = [self preprocessedActionItemsWith:actionItems];
-  for (NSDictionary<NSString *, id> *actionItem in processedItems) {
+  for (NSDictionary<NSString *, id> *rawItem in processedItems) {
+    NSDictionary *actionItem = rawItem;
     id actionItemType = [actionItem objectForKey:FB_KEY_TYPE];
     if (![actionItemType isKindOfClass:NSString.class]) {
       NSString *description = [NSString stringWithFormat:@"The %@ property is mandatory to set for '%@' action item", FB_KEY_TYPE, actionItem];
@@ -541,9 +552,17 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
 
     NSUInteger index = chain.items.count;
     double start = self.tickOffsets[index].doubleValue;
+    FBW3CGestureItem *previous = chain.items.lastObject;
+    if (isMouse && !previous.atPosition && [actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isEqual:FB_ORIGIN_TYPE_POINTER]
+        && [actionItemType isEqual:FB_ACTION_ITEM_TYPE_POINTER_MOVE]) {
+      // A new mouse starts at the viewport origin, even after leading pauses.
+      NSMutableDictionary *initialMove = actionItem.mutableCopy;
+      initialMove[FB_ACTION_ITEM_KEY_ORIGIN] = FB_ORIGIN_TYPE_VIEWPORT;
+      actionItem = initialMove;
+    }
     FBW3CGestureItem *gestureItem = [[gestureItemClass alloc] initWithActionItem:actionItem
                                                                    application:self.application
-                                                                  previousItem:chain.items.lastObject
+                                                                  previousItem:previous
                                                              coordinateContext:coordinateContext
                                                                         offset:start
                                                                          error:error];
@@ -558,9 +577,25 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
       move.tickDuration = self.tickOffsets[index + 1].doubleValue - start;
       move.duration = duration ? duration.doubleValue : move.tickDuration;
     }
+    if (isMouse && [gestureItem isKindOfClass:FBPointerDownItem.class]) {
+      self.hasMouseButton = YES;
+    }
     [chain addItem:gestureItem];
   }
 
+  if (isMouse) {
+    NSArray *paths = [chain asMouseEventPathsWithError:error];
+    if (paths.count > 0) {
+      if (self.hasMousePath) {
+        FBUnsupportedAction(@"Only one active mouse source is supported per request", error);
+        return nil;
+      }
+      self.hasMousePath = YES;
+      // Recap tap planning only knows about fingers. Keep all sources together.
+      self.taps = nil;
+    }
+    return paths;
+  }
   if (self.taps && !FBCollectTaps(chain.items, actionId, self.taps)) {
     self.taps = nil;
   }
@@ -604,12 +639,10 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
       keyboard = source;
       continue;
     }
-    // Selenium adds an idle touch source to keyboard sequences. It must not
+    // Selenium adds an idle pointer source to keyboard sequences. It must not
     // disable the single-keyboard planner for modifiers and special keys.
     if (![source[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_NONE]
-        && !([source[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_POINTER]
-             && [source[FB_KEY_PARAMETERS] isKindOfClass:NSDictionary.class]
-             && [source[FB_KEY_PARAMETERS][FB_PARAMETERS_KEY_POINTER_TYPE] isEqual:FB_POINTER_TYPE_TOUCH])) {
+        && !([source[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_POINTER] && FBPointerType(source, nil))) {
       return nil;
     }
     for (NSDictionary *item in source[FB_KEY_ACTIONS]) {
@@ -761,6 +794,8 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
 
 - (nullable XCSynthesizedEventRecord *)synthesizeWithError:(NSError **)error
 {
+  self.hasMousePath = NO;
+  self.hasMouseButton = NO;
   self.tapGroups = @[];
   self.holdPaths = nil;
   self.touchSteps = nil;
@@ -857,6 +892,14 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
 {
   if (stream) {
     return [player dispatchRecord:stream error:error];
+  }
+  // Hover does not generate the button event XCTest normally waits up to
+  // five seconds to confirm. Bound only the confirmation, never the move.
+  if (self.hasMousePath && !self.hasMouseButton && record.eventPaths.count == 1) {
+    id proxy = FBXCTestDaemonsProxy.eventSynthesisProxy;
+    if (proxy) {
+      return [FBXCTestDaemonsProxy synthesizeEventWithRecord:record proxy:proxy confirmationInterval:0.1 error:error];
+    }
   }
   return [FBXCTestDaemonsProxy synthesizeEventWithRecord:record wakeOnCompletion:self.hasRepeatedTaps error:error];
 }

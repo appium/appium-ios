@@ -1,4 +1,5 @@
 #import "FBIntegrationTestCase.h"
+#import "FBW3CActionsHelpers.h"
 #import "XCUIApplication+FBTouchAction.h"
 
 @interface FBInputEventsIntegrationTests : FBIntegrationTestCase
@@ -32,6 +33,76 @@
       @{@"type": @"pointerUp"},
     ],
   };
+}
+
+- (void)testMouseButtonsAndDrag
+{
+  [self launchApplication];
+  XCUIElementQuery *buttons = self.testedApplication.buttons;
+  [buttons[@"input-events"] tap];
+  XCUIElement *pad = buttons[@"input_pad"];
+  CGRect frame = pad.frame;
+  NSDictionary *mouse = @{
+    @"type": @"pointer", @"id": @"mouse", @"parameters": @{@"pointerType": @"mouse"},
+    @"actions": @[
+      @{@"type": @"pointerMove", @"origin": pad, @"x": @(-40), @"y": @0, @"duration": @0},
+      @{@"type": @"pointerDown", @"button": @0}, @{@"type": @"pointerUp", @"button": @0},
+      @{@"type": @"pause", @"duration": @100},
+      @{@"type": @"pointerDown", @"button": @1}, @{@"type": @"pause", @"duration": @60},
+      @{@"type": @"pointerUp", @"button": @1},
+      @{@"type": @"pause", @"duration": @100},
+      @{@"type": @"pointerDown", @"button": @2}, @{@"type": @"pause", @"duration": @60},
+      @{@"type": @"pointerUp", @"button": @2},
+      @{@"type": @"pause", @"duration": @100},
+      @{@"type": @"pointerDown", @"button": @0},
+      @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @80, @"y": @0, @"duration": @300},
+      @{@"type": @"pointerUp", @"button": @0},
+    ],
+  };
+  NSError *error = nil;
+  BOOL success = [self.testedApplication fb_performW3CActions:@[mouse] elementCache:nil error:&error];
+  [buttons[@"input_read"] tap];
+  NSDictionary *report = self.report;
+  if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone) {
+    XCTAssertFalse(success);
+    XCTAssertEqualObjects(error.domain, FBW3CUnsupportedOperationDomain);
+    XCTAssertEqualObjects(report[@"eventCount"], @0);
+    return;
+  }
+  XCTAssertTrue(success, @"%@", error);
+  NSArray *contacts = [self contactsInReport:report];
+  XCTAssertEqualObjects([contacts valueForKey:@"action"], (@[@"ACTION_DOWN", @"ACTION_UP", @"ACTION_DOWN", @"ACTION_UP",
+                                                          @"ACTION_DOWN", @"ACTION_UP", @"ACTION_DOWN", @"ACTION_UP"]));
+  XCTAssertEqualObjects([contacts valueForKey:@"buttonState"], (@[@1, @1, @4, @4, @2, @2, @1, @1]));
+  XCTAssertTrue([[report[@"events"] valueForKey:@"action"] containsObject:@"ACTION_MOVE"]);
+  XCTAssertGreaterThanOrEqual([report[@"lastDurationMs"] integerValue], 250);
+  for (NSDictionary *event in report[@"events"]) {
+    XCTAssertEqualObjects(event[@"pointers"][0][@"toolType"], @(UITouchTypeIndirectPointer));
+  }
+  XCTAssertEqualWithAccuracy([contacts.firstObject[@"pointers"][0][@"x"] doubleValue], CGRectGetMidX(frame) - 40, 2);
+  XCTAssertEqualWithAccuracy([contacts.lastObject[@"pointers"][0][@"x"] doubleValue], CGRectGetMidX(frame) + 40, 2);
+  XCTAssertEqualWithAccuracy([contacts.lastObject[@"pointers"][0][@"y"] doubleValue], CGRectGetMidY(frame), 2);
+  XCTAssertEqualObjects(report[@"activePointers"], @0);
+}
+
+- (void)testMouseHoverWithoutClick
+{
+  XCTSkipIf(UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad, @"Requires iPad pointer interaction");
+  [self launchApplication];
+  XCUIElementQuery *buttons = self.testedApplication.buttons;
+  [buttons[@"input-events"] tap];
+  // iPadOS can suppress hover briefly after the touch that opens the recorder.
+  NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[
+    @{@"type": @"pause", @"duration": @1500},
+    @{@"type": @"pointerMove", @"origin": buttons[@"input_pad"], @"x": @(-50), @"y": @0, @"duration": @0},
+    @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @100, @"y": @0, @"duration": @1500},
+  ]};
+  NSError *error = nil;
+  XCTAssertTrue([self.testedApplication fb_performW3CActions:@[mouse] elementCache:nil error:&error], @"%@", error);
+  [buttons[@"input_read"] tap];
+  NSDictionary *report = self.report;
+  XCTAssertGreaterThan([report[@"mouseHovers"] integerValue], 0);
+  XCTAssertEqualObjects(report[@"eventCount"], @0);
 }
 
 - (void)testTwoFingerRecording

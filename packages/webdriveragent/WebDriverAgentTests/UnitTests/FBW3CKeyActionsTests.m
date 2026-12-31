@@ -204,7 +204,7 @@ static NSArray<NSDictionary<NSString *, id> *> *KeyActions(NSArray<NSDictionary<
 
   NSArray *pointer = @[@{@"type": @"pointer", @"id": @"mouse", @"actions": @[]}];
   XCTAssertFalse([self synthesizerWithActions:pointer].requiresKeyRecords);
-  NSDictionary *activePointer = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[@{@"type": @"pause", @"duration": @0}]};
+  NSDictionary *activePointer = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[@{@"type": @"pointerMove", @"x": @1, @"y": @2}]};
   NSArray *mixed = @[KeyActions(Flat(@[Press(K(0xE012))])).firstObject, activePointer];
   XCTAssertFalse([self synthesizerWithActions:mixed].requiresKeyRecords);
 }
@@ -219,6 +219,8 @@ static NSArray<NSDictionary<NSString *, id> *> *KeyActions(NSArray<NSDictionary<
     return @{@"type": @"pointer", @"id": @"mouse", @"parameters": @{@"pointerType": @"touch"},
              @"actions": @[Pause(@0), Pause(duration)]};
   };
+  NSDictionary *idleMouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[Pause(@0)]};
+  XCTAssertTrue([self synthesizerWithActions:(@[idleMouse, keyboard])].requiresKeyRecords);
   XCTAssertTrue([self synthesizerWithActions:(@[touch(@0), keyboard])].requiresKeyRecords);
   FBW3CActionsSynthesizer *synth = [self synthesizerWithActions:@[touch(@50), keyboard]];
   XCTAssertTrue(synth.requiresKeyRecords);
