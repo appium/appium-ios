@@ -63,19 +63,22 @@ export default defineConfig({
       rules: {'unicorn/no-thenable': 'off'},
     },
     {
-      // These tests reference DOM globals (document, TouchEvent, ...) installed onto globalThis
-      // by test/unit/helpers/atoms-module.ts, to run atoms/src code in the same realm it expects.
-      files: ['packages/remote-debugger/test/unit/atoms-src/**'],
-      env: {browser: true, node: true},
+      // Atom scripts reach the page as source text, which these tests have to evaluate there.
+      files: [
+        'packages/remote-debugger/test/unit/atoms.spec.ts',
+        'packages/remote-debugger/test/unit/mixins/execute.spec.ts',
+      ],
+      rules: {'no-eval': 'off'},
     },
     {
-      // Reference DOM globals (document, getComputedStyle, ...) the same way, either directly or
-      // via JSX/React markup that only makes sense in a browser-like environment.
+      // These tests reference DOM globals (document, getComputedStyle, ...) in the functions they run
+      // inside a WebKit page, or via JSX/React markup.
       files: [
-        'packages/remote-debugger/test/unit/helpers/layout.ts',
-        'packages/remote-debugger/test/unit/helpers/react-fixture.ts',
-        'packages/remote-debugger/test/unit/helpers/angular-fixture.ts',
+        'packages/remote-debugger/test/unit/atoms.spec.ts',
+        'packages/remote-debugger/test/unit/atoms-src/**',
         'packages/remote-debugger/test/unit/frameworks/**',
+        'packages/remote-debugger/test/unit/helpers/*-fixture.ts',
+        'packages/remote-debugger/test/unit/mixins/execute.spec.ts',
         'packages/remote-debugger/test/fixtures/frameworks/**',
       ],
       env: {browser: true, node: true},

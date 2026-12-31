@@ -1,27 +1,34 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
-import {importAtomsModule} from '../helpers/atoms-module.js';
+import {loadAtomsModule} from '../helpers/atoms-module.js';
+import {openPage} from '../helpers/webkit.js';
 
 describe('atoms/src/entrypoints/automation/enter_fullscreen.ts', function () {
-  // jsdom has no Fullscreen API
+  // stubbed, as headless WebKit cannot really enter fullscreen
   async function enter(enabled: boolean, initially: boolean, request: 'resolve' | 'reject') {
-    const {default: enterFullscreen} = await importAtomsModule(['entrypoints', 'automation', 'enter_fullscreen.ts']);
-    let fullscreen = initially;
-    let requests = 0;
-    Object.defineProperties(document, {
-      fullscreenEnabled: {configurable: true, get: () => enabled},
-      fullscreenElement: {configurable: true, get: () => (fullscreen ? document.documentElement : null)},
-    });
-    document.documentElement.requestFullscreen = async () => {
-      requests++;
-      if (request === 'reject') {
-        throw new TypeError('not allowed');
-      }
-      fullscreen = true;
-    };
-    const result = await new Promise<boolean>((resolve) => enterFullscreen(resolve));
-    return {result, requests};
+    const page = await openPage();
+    const atom = await loadAtomsModule(page, ['entrypoints', 'automation', 'enter_fullscreen.ts']);
+    return await atom.evaluate(
+      async ({default: enterFullscreen}, state) => {
+        let fullscreen = state.initially;
+        let requests = 0;
+        Object.defineProperties(document, {
+          fullscreenEnabled: {configurable: true, get: () => state.enabled},
+          fullscreenElement: {configurable: true, get: () => (fullscreen ? document.documentElement : null)},
+        });
+        document.documentElement.requestFullscreen = async () => {
+          requests++;
+          if (state.request === 'reject') {
+            throw new TypeError('not allowed');
+          }
+          fullscreen = true;
+        };
+        const result = await new Promise<boolean>((resolve) => enterFullscreen(resolve));
+        return {result, requests};
+      },
+      {enabled, initially, request},
+    );
   }
 
   it('requests fullscreen and reports whether it was entered', async function () {

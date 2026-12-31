@@ -13,6 +13,7 @@
 #import "FBW3CActionDoubles.h"
 #import "FBScreen.h"
 #import "FBW3CActionsSynthesizer.h"
+#import "FBW3CActionsHelpers.h"
 #import "FBXCodeCompatibility.h"
 #import "XCPointerEvent.h"
 #import "XCPointerEventPath.h"
@@ -182,7 +183,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     // Negative duration
     @{@"gesture": @[FBTouchSequence(@"finger1", @[FBMove(1, 1), @{@"type": @"pointerDown"},
                                                   @{@"type": @"pause", @"duration": @-100}, @{@"type": @"pointerUp"}])],
-      @"error": @"Duration must be a valid positive number"},
+      @"error": @"Duration must be a non-negative safe integer"},
     // Pressure that is not a number
     @{@"gesture": @[FBTouchSequence(@"finger1", @[FBMove(1, 1), @{@"type": @"pointerDown", @"pressure": @"1"}, @{@"type": @"pointerUp"}])],
       @"error": @"Pressure must be a number"},
@@ -199,7 +200,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
       @"error": @"There is no previous item"},
     // The canceled item is dropped, which leaves pointerDown without a preceding move
     @{@"gesture": @[FBTouchSequence(@"finger1", @[FBMove(1, 1), @{@"type": @"pointerCancel"}, @{@"type": @"pointerDown"},
-                                                  @{@"type": @"pause", @"duration": @-100}, @{@"type": @"pointerUp"}])],
+                                                  @{@"type": @"pause", @"duration": @100}, @{@"type": @"pointerUp"}])],
       @"error": @"must be preceded by"},
     // One of the chains has a duplicated id
     @{@"gesture": @[touchWith(@[FBMove(1, 1)]), touchWith(@[FBMove(1, 1)])],
@@ -372,6 +373,72 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     @[@[@100, @200, @200], @[@100, @200, @250]],
     @[@[@250, @200, @0], @[@250, @200, @250]],
   ]];
+}
+
+- (void)testInvalidDurationsAndPressureAreRejected
+{
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  for (id bad in @[@YES, @NO, @"25", NSNull.null, @(-1), @1.5, @(NAN), @(INFINITY), @(9007199254740992LL)]) {
+    NSDictionary *pause = @{@"type": @"pause", @"duration": bad};
+    NSDictionary *move = @{@"type": @"pointerMove", @"x": @1, @"y": @1, @"duration": bad};
+    [self verifyRejectedGestures:@[
+      @{@"gesture": @[FBTouchSequence(@"a", @[move, down, up])], @"error": @"Duration"},
+      @{@"gesture": @[FBTouchSequence(@"a", @[FBMove(1, 1), down, pause, up])], @"error": @"Duration"},
+    ]];
+  }
+  for (id bad in @[@YES, @NO, @"0.5", @(-0.1), @1.1, @(NAN), @(INFINITY)]) {
+    for (NSDictionary *item in @[FBMove(1, 1), down, up]) {
+      NSMutableDictionary *invalid = item.mutableCopy;
+      invalid[@"pressure"] = bad;
+      [self verifyRejectedGestures:@[
+        @{@"gesture": @[FBTouchSequence(@"a", @[FBMove(1, 1), down, invalid, up])], @"error": @"Pressure"},
+      ]];
+    }
+  }
+}
+
+- (void)testMoveCoordinatesKeepDoublePrecision
+{
+  // Both values are finite doubles, but narrowing them to float produces infinities.
+  NSDictionary *move = @{@"type": @"pointerMove", @"x": @1e39, @"y": @(-1e39)};
+  NSDictionary *tap = FBTouchSequence(@"finger", @[move, @{@"type": @"pointerDown"}, @{@"type": @"pointerUp"}]);
+  [self verifySequences:@[tap] synthesizeTouches:@[@[@[@1e39, @(-1e39), @0], @[@1e39, @(-1e39), @0]]]];
+}
+
+- (void)testPointerPropertiesAreValidatedBeforeDispatch
+{
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *move = @{@"type": @"pointerMove", @"x": @1.5, @"y": @2.5};
+  NSDictionary *valid = @{@"width": @0, @"height": @0.5, @"pressure": @1,
+                          @"tangentialPressure": @(-1), @"tiltX": @(-90), @"tiltY": @90,
+                          @"twist": @359, @"altitudeAngle": @(M_PI_2), @"azimuthAngle": @(2 * M_PI)};
+  NSMutableDictionary *position = move.mutableCopy;
+  [position addEntriesFromDictionary:valid];
+  NSError *error = nil;
+  XCTAssertNotNil([self synthesizeActions:@[FBTouchSequence(@"tap", @[position, down, up])] error:&error], @"%@", error);
+
+  NSDictionary *bad = @{@"width": @(-0.1), @"height": @YES, @"tangentialPressure": @1.1,
+                        @"tiltX": @(-91), @"tiltY": @1.5, @"twist": @360,
+                        @"altitudeAngle": @1.6, @"azimuthAngle": @(-0.1), @"button": @0.5,
+                        @"x": @"1", @"y": NSNull.null};
+  for (NSString *key in bad) {
+    BOOL coordinate = [key isEqual:@"x"] || [key isEqual:@"y"];
+    NSArray *actions = coordinate ? @[move] : @[move, down, up];
+    if ([key isEqual:@"button"]) {
+      actions = @[down, up];
+    }
+    for (NSDictionary *action in actions) {
+      NSMutableDictionary *invalid = action.mutableCopy;
+      invalid[key] = bad[key];
+      NSArray *items = @[move, down, up, action == move ? invalid : move,
+                         action == down ? invalid : down, action == up ? invalid : up];
+      error = nil;
+      XCTAssertNil([self synthesizeActions:@[FBTouchSequence(@"tap", items)] error:&error], @"%@", invalid);
+      XCTAssertEqualObjects(error.domain, FBW3CInvalidArgumentDomain, @"%@", invalid);
+    }
+  }
 }
 
 - (void)testFirstMoveStartsTheTouchWithoutARegularPointerDown

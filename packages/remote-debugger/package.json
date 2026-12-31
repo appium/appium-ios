@@ -1,6 +1,6 @@
 {
   "name": "appium-remote-debugger",
-  "version": "19.3.11",
+  "version": "19.3.12",
   "description": "Appium proxy for Remote Debugger protocol",
   "keywords": [
     "appium"
@@ -48,6 +48,7 @@
     "rebuild": "npm run clean; npm run build",
     "dev": "npm run build -- --watch",
     "prepare": "npm run build",
+    "install:webkit": "playwright-core install webkit",
     "test": "node --test --enable-source-maps --test-force-exit --test-timeout=60000 \"./build/test/unit/**/*.spec.js\"",
     "test:e2e": "node --enable-source-maps scripts/ci/run-e2e.mjs \"./build/test/functional/safari-e2e.spec.js\"",
     "test:e2e:web-inspector-settings": "node --enable-source-maps scripts/ci/run-e2e.mjs \"./build/test/functional/web-inspector-settings-e2e.spec.js\"",
@@ -72,15 +73,14 @@
     "@appium/coresim": "^2.2.1",
     "@appium/tsconfig": "^2.0.0-beta.2",
     "@appium/types": "^3.0.0",
-    "@types/jsdom": "^30.0.0",
     "@types/mime-types": "^3.0.1",
     "@types/node": "^26.6.5",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
     "@types/sinon": "^22.0.2",
     "esbuild": "^0.x",
-    "jsdom": "^31.0.0",
     "mime-types": "^3.0.2",
+    "playwright-core": "^1.65.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sinon": "^22.0.0"
