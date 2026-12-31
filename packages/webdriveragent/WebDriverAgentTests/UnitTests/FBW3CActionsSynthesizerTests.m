@@ -311,6 +311,16 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   [self verifyRejectedGestures:@[@{@"gesture": @[mouse, tooLong], @"error": @"pauses"}]];
 }
 
+- (void)testStandaloneHoverSharesOneWaitLimitBeforeAndAfterMovement
+{
+  [self enableMouse];
+  NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[
+    @{@"type": @"pause", @"duration": @200000}, FBMove(10, 20),
+    @{@"type": @"pause", @"duration": @110000},
+  ]};
+  [self verifyRejectedGestures:@[@{@"gesture": @[mouse], @"error": @"pauses"}]];
+}
+
 - (void)testRotationBeforeTheFirstHoverResolvesTheElementAgainAndDispatchesOnce
 {
   [self enableMouse];

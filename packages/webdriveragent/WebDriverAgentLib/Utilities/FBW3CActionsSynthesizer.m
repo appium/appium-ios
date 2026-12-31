@@ -617,7 +617,7 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
                                            forActionId:actionId
                                               previous:chain.items.lastObject
                                                 atTick:chain.items.count
-                                   allowInitialPointerOrigin:isMouse
+                             allowInitialPointerOrigin:isMouse
                                      coordinateContext:coordinateContext
                                                  error:error];
     if (!item) {
@@ -921,13 +921,13 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
   self.taps = nil;
   self.tapContext = coordinateContext;
   // Compare whole milliseconds so rounding XCTest offsets cannot reject a wait at the limit.
-  double trailingMs = offsets.lastObject.doubleValue - round(lastEvent * 1000.0);
-  if (trailingMs > MAX_ACTIONS_PAUSES_MS || self.hoverDelay > FBMillisToSeconds(MAX_ACTIONS_PAUSES_MS)) {
+  double trailingMs = MAX(0, offsets.lastObject.doubleValue - round(lastEvent * 1000.0));
+  if (trailingMs + round(self.hoverDelay * 1000.0) > MAX_ACTIONS_PAUSES_MS) {
     FBInvalidActionArgument([NSString stringWithFormat:@"Trailing pauses and any leading hover delay must not exceed %@ seconds",
                              @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
     return nil;
   }
-  _trailingPause = FBMillisToSeconds(MAX(0, trailingMs));
+  _trailingPause = FBMillisToSeconds(trailingMs);
   if (groups.count > 1) {
     double idleMs = offsets.lastObject.doubleValue;
     for (NSArray<FBW3CTap *> *group in groups) {
