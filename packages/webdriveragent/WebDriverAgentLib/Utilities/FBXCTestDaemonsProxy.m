@@ -105,22 +105,25 @@ static void swizzledLaunchApp(id self, SEL _cmd, NSString *path, NSString *bundl
 
 + (BOOL)synthesizeEventWithRecord:(XCSynthesizedEventRecord *)record error:(NSError *__autoreleasing*)error
 {
-  __block NSError *innerError = nil;
-  [FBRunLoopSpinner spinUntilCompletion:^(void(^completion)(void)){
-    void (^errorHandler)(NSError *) = ^(NSError *invokeError) {
-      if (nil != invokeError) {
-        innerError = invokeError;
-      }
-      completion();
-    };
+  return [self synthesizeEventWithRecord:record wakeOnCompletion:NO error:error];
+}
 
-    void (^handlerBlock)(XCSynthesizedEventRecord *, NSError *) = ^(XCSynthesizedEventRecord *innerRecord, NSError *invokeError) {
-      errorHandler(invokeError);
-    };
-    [[XCUIDevice.sharedDevice eventSynthesizer] synthesizeEvent:record completion:(id)^(BOOL result, NSError *invokeError) {
-      handlerBlock(record, invokeError);
++ (BOOL)synthesizeEventWithRecord:(XCSynthesizedEventRecord *)record
+                 wakeOnCompletion:(BOOL)wakeOnCompletion
+                            error:(NSError *__autoreleasing*)error
+{
+  __block NSError *innerError = nil;
+  void (^synthesize)(void (^)(void)) = ^(void (^completion)(void)) {
+    [XCUIDevice.sharedDevice.eventSynthesizer synthesizeEvent:record completion:^(BOOL result, NSError *invokeError) {
+      innerError = invokeError;
+      completion();
     }];
-  }];
+  };
+  if (wakeOnCompletion) {
+    [FBRunLoopSpinner spinUntilSignaled:synthesize];
+  } else {
+    [FBRunLoopSpinner spinUntilCompletion:synthesize];
+  }
   if (nil != innerError) {
     if (error) {
       *error = innerError;

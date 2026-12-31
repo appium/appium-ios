@@ -143,6 +143,80 @@ static NSArray<NSArray<FBW3CTap *> *> *FBGroupTaps(NSArray<FBW3CTap *> *taps)
   return groups;
 }
 
+// Return the held path followed by the later presses in time order.
+// Both the initial plan and a repeated tap group keep each source's
+// presses in order. The held path can be first or last.
+static NSArray<XCPointerEventPath *> *FBPathsForPressesDuringHold(NSArray<XCPointerEventPath *> *paths,
+                                                                 NSArray<FBW3CTap *> *taps,
+                                                                 BOOL *hasInstantTap)
+{
+  NSUInteger heldIndex = taps.firstObject.down < taps.lastObject.down ? 0 : paths.count - 1;
+  NSUInteger first = heldIndex == 0 ? 1 : 0;
+  NSUInteger end = heldIndex == 0 ? paths.count : heldIndex;
+  XCPointerEventPath *held = paths[heldIndex];
+  XCPointerEvent *start = held.pointerEvents.firstObject;
+  NSTimeInterval previousUp = start.offset;
+  for (NSUInteger i = first; i < end; i++) {
+    XCPointerEvent *down = paths[i].pointerEvents.firstObject;
+    NSTimeInterval up = paths[i].maximumOffset;
+    if (![taps[i].source isEqualToString:taps[first].source]
+        || down.offset <= previousUp || up < down.offset || up >= held.maximumOffset) {
+      return nil;
+    }
+    if (up <= down.offset) {
+      *hasInstantTap = YES;
+    }
+    previousUp = up;
+  }
+  if (heldIndex == 0) {
+    return paths;
+  }
+  NSMutableArray *ordered = paths.mutableCopy;
+  [ordered removeLastObject];
+  [ordered insertObject:held atIndex:0];
+  return ordered;
+}
+
+// Register paths in the order XCTest expects without changing their timing.
+static void FBAddEventPaths(XCSynthesizedEventRecord *record,
+                            NSArray<XCPointerEventPath *> *paths,
+                            NSArray<FBW3CTap *> *taps)
+{
+  // For stationary contacts starting together, XCTest can move a held
+  // finger into a released finger's slot. On iOS 26 and 27 the stable
+  // release order is path 2, then 1, then 3 (when present). Keep equal
+  // lifts in source order. Do not extrapolate to larger groups or drags.
+  BOOL stationary = paths.count == taps.count && paths.count >= 2;
+  if (stationary && paths.count <= 3 && taps[0].down == taps[1].down && taps[0].down == taps.lastObject.down) {
+    NSMutableArray<XCPointerEventPath *> *ordered = paths.mutableCopy;
+    [ordered sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(XCPointerEventPath *a, XCPointerEventPath *b) {
+      return [@(a.maximumOffset) compare:@(b.maximumOffset)];
+    }];
+    if (ordered[0].maximumOffset < ordered[1].maximumOffset) {
+      [ordered exchangeObjectAtIndex:0 withObjectAtIndex:1];
+    }
+    paths = ordered;
+  } else if (stationary && paths.count <= 11) {
+    BOOL hasInstantTap = NO;
+    NSArray<XCPointerEventPath *> *hold = FBPathsForPressesDuringHold(paths, taps, &hasInstantTap);
+    // With separate paths XCTest keeps the held touch in slot 1 for
+    // one later press and slot 3 for several. Do not reorder instant
+    // taps on this fallback path, which can send a touch to (0, 0).
+    if (hold && !hasInstantTap) {
+      paths = hold;
+      if (hold.count > 2) {
+        NSMutableArray *ordered = hold.mutableCopy;
+        [ordered removeObjectAtIndex:0];
+        [ordered insertObject:hold[0] atIndex:2];
+        paths = ordered;
+      }
+    }
+  }
+  for (XCPointerEventPath *path in paths) {
+    [record addPointerEventPath:path];
+  }
+}
+
 @interface FBW3CActionsSynthesizer ()
 @property (nonatomic, nullable) NSMutableArray<FBW3CTap *> *taps;
 @property (nonatomic, copy) NSArray<NSArray<FBW3CTap *> *> *tapGroups;
@@ -567,8 +641,13 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
     [paths addObjectsFromArray:eventPaths];
   }
   NSArray<NSArray<FBW3CTap *> *> *groups = FBGroupTaps(self.taps);
-  for (XCPointerEventPath *path in paths) {
-    [eventRecord addPointerEventPath:path];
+  if (groups.count == 1) {
+    FBAddEventPaths(eventRecord, paths, self.taps);
+  } else {
+    // Validate timing now. Independent groups are rebuilt at dispatch.
+    for (XCPointerEventPath *path in paths) {
+      [eventRecord addPointerEventPath:path];
+    }
   }
   self.taps = nil;
   self.tapContext = coordinateContext;
@@ -612,6 +691,38 @@ static void FBWaitUntil(NSTimeInterval deadline)
   if (remaining > 0) {
     [NSThread sleepForTimeInterval:remaining];
   }
+}
+
+// XCTest needs distinct offsets for back-to-back taps at the same tick time.
+- (NSUInteger)instantTapCountAtIndex:(NSUInteger)index
+{
+  NSUInteger fingers = self.tapGroups[index].count;
+  if (fingers > 2) {
+    return 1;
+  }
+  double start = self.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
+  NSUInteger count = 0;
+  NSUInteger limit = MIN(self.tapGroups.count - index, 10u);
+  for (; count < limit; count++) {
+    NSArray<FBW3CTap *> *group = self.tapGroups[index + count];
+    if (group.count != fingers) {
+      break;
+    }
+    for (FBW3CTap *tap in group) {
+      if (tap.down != group.firstObject.down || tap.up != group.firstObject.up
+          || self.tickOffsets[tap.up].doubleValue > start) {
+        return MAX(count, 1u);
+      }
+      if (count > 0) {
+        for (FBPointerMoveItem *move in tap.moves) {
+          if ([move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isKindOfClass:XCUIElement.class]) {
+            return count;
+          }
+        }
+      }
+    }
+  }
+  return MAX(count, 1u);
 }
 
 // For an explicit center offset, the normalized anchor is independent of
@@ -693,6 +804,7 @@ static void FBWaitUntil(NSTimeInterval deadline)
 }
 
 - (nullable XCSynthesizedEventRecord *)tapRecordAtIndex:(NSUInteger)index
+                                                 count:(NSUInteger)count
                                                  start:(double)start
                                                  error:(NSError **)error
 {
@@ -708,24 +820,39 @@ static void FBWaitUntil(NSTimeInterval deadline)
     }
     [self updateTapOrientation:record.interfaceOrientation];
     BOOL rotated = NO;
-    for (FBW3CTap *tap in self.tapGroups[index]) {
-      BOOL needsLookup = [tap.position needsLookupForOrientation:self.tapOrientation];
-      NSValue *position = [tap.position screenPointForOrientation:self.tapOrientation error:error];
-      if (nil == position) {
-        return nil;
+    BOOL instantFallback = count > 1;
+    for (NSUInteger i = 0; i < count; i++) {
+      NSArray<FBW3CTap *> *group = self.tapGroups[index + i];
+      NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray arrayWithCapacity:group.count];
+      for (FBW3CTap *tap in group) {
+        BOOL needsLookup = [tap.position needsLookupForOrientation:self.tapOrientation];
+        NSValue *position = [tap.position screenPointForOrientation:self.tapOrientation error:error];
+        if (nil == position) {
+          return nil;
+        }
+        // A window lookup can run the main loop. Check before another
+        // lookup can rotate us back and hide a change of orientation.
+        if (needsLookup && self.application.interfaceOrientation != self.tapOrientation) {
+          rotated = YES;
+          break;
+        }
+        double down = instantFallback ? 2 * (double)i : self.tickOffsets[tap.down].doubleValue - start;
+        double up = instantFallback ? down + 1 : self.tickOffsets[tap.up].doubleValue - start;
+        XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTouchAtPoint:position.CGPointValue
+                                                                           offset:FBMillisToSeconds(down)];
+        [path liftUpAtOffset:FBMillisToSeconds(up)];
+        [paths addObject:path];
       }
-      // A window lookup can run the main loop. Check before another
-      // lookup can rotate us back and hide a change of orientation.
-      if (needsLookup && self.application.interfaceOrientation != self.tapOrientation) {
-        rotated = YES;
+      if (rotated) {
         break;
       }
-      double down = self.tickOffsets[tap.down].doubleValue - start;
-      double up = self.tickOffsets[tap.up].doubleValue - start;
-      XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTouchAtPoint:position.CGPointValue
-                                                                         offset:FBMillisToSeconds(down)];
-      [path liftUpAtOffset:FBMillisToSeconds(up)];
-      [record addPointerEventPath:path];
+      if (count == 1) {
+        FBAddEventPaths(record, paths, group);
+      } else {
+        for (XCPointerEventPath *path in paths) {
+          [record addPointerEventPath:path];
+        }
+      }
     }
     // Retry only the unsent record, without replaying relative moves.
     if (!rotated) {
@@ -743,27 +870,40 @@ static void FBWaitUntil(NSTimeInterval deadline)
   // last element origin. Re-resolve later element moves after prior taps.
   NSMutableDictionary<NSString *, FBW3CTapPosition *> *positions = [NSMutableDictionary dictionary];
   NSTimeInterval base = NSProcessInfo.processInfo.systemUptime;
-  for (NSUInteger index = 0; index < self.tapGroups.count; index++) {
+  NSUInteger index = 0;
+  while (index < self.tapGroups.count) {
+    NSUInteger count = [self instantTapCountAtIndex:index];
     double start = self.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
-    for (FBW3CTap *tap in self.tapGroups[index]) {
-      tap.position = [self positionForTap:tap previous:positions[tap.source] base:base groupStart:start error:error];
-      if (nil == tap.position) {
-        return NO;
+    for (NSUInteger i = 0; i < count; i++) {
+      for (FBW3CTap *tap in self.tapGroups[index + i]) {
+        tap.position = [self positionForTap:tap
+                                   previous:positions[tap.source]
+                                       base:base
+                                 groupStart:start
+                                      error:error];
+        if (nil == tap.position) {
+          return NO;
+        }
+        positions[tap.source] = tap.position;
       }
-      positions[tap.source] = tap.position;
     }
+    // The interface may rotate during a pause. Sample it at dispatch.
     FBWaitUntil(base + FBMillisToSeconds(start));
-    XCSynthesizedEventRecord *record = [self tapRecordAtIndex:index start:start error:error];
+    XCSynthesizedEventRecord *record = [self tapRecordAtIndex:index
+                                                       count:count
+                                                       start:start
+                                                       error:error];
     if (nil == record) {
       return NO;
     }
+    index += count;
     // A late record must not consume the pause following that record.
     base = NSProcessInfo.processInfo.systemUptime - FBMillisToSeconds(start);
-    if (![FBXCTestDaemonsProxy synthesizeEventWithRecord:record error:error]) {
+    if (![FBXCTestDaemonsProxy synthesizeEventWithRecord:record wakeOnCompletion:YES error:error]) {
       return NO;
     }
     // Even if XCTest returns early, only sleep for the validated idle time.
-    NSTimeInterval end = FBMillisToSeconds(start) + record.maximumOffset;
+    NSTimeInterval end = FBMillisToSeconds(start) + (count > 1 ? 0 : record.maximumOffset);
     base = MIN(base, NSProcessInfo.processInfo.systemUptime - end);
   }
   FBWaitUntil(base + self.duration);
