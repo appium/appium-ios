@@ -19,6 +19,12 @@ The longest pause or move sets the tick duration. An omitted move duration
 inherits the tick. An explicit zero moves immediately. A `none` source can
 supply pauses without adding a finger.
 
+A keyboard can repeat a key before releasing it. For example, two
+`keyDown` actions for `a` followed by one `keyUp` type `aa`. If another
+input source is active, WDA rejects the request before dispatch because
+XCTest cannot reliably replay both inputs together. A touch source that
+only pauses can still supply timing for the keyboard.
+
 This request schedules a 100 ms press, a 100 ms gap after the lift and
 another tap at the same position. In the third tick, the finger pauses
 for zero milliseconds, but the clock source delays the lift by 100 ms.
