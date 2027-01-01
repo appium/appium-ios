@@ -186,9 +186,7 @@ static NSArray<XCPointerEventPath *> *FBPathsForPressesDuringHold(NSArray<XCPoin
         || down.offset <= previousUp || up < down.offset || up >= held.maximumOffset) {
       return nil;
     }
-    if (up <= down.offset) {
-      *hasInstantTap = YES;
-    }
+    *hasInstantTap |= up == down.offset;
     previousUp = up;
   }
   if (heldIndex == 0) {
@@ -197,6 +195,17 @@ static NSArray<XCPointerEventPath *> *FBPathsForPressesDuringHold(NSArray<XCPoin
   NSMutableArray *ordered = paths.mutableCopy;
   [ordered removeLastObject];
   [ordered insertObject:held atIndex:0];
+  return ordered;
+}
+
+static NSArray<XCPointerEventPath *> *FBOrderedHoldPaths(NSArray<XCPointerEventPath *> *hold)
+{
+  if (hold.count == 2) {
+    return hold;
+  }
+  NSMutableArray *ordered = hold.mutableCopy;
+  [ordered removeObjectAtIndex:0];
+  [ordered insertObject:hold.firstObject atIndex:2];
   return ordered;
 }
 
@@ -226,13 +235,7 @@ static void FBAddEventPaths(XCSynthesizedEventRecord *record,
     // one later press and slot 3 for several. Do not reorder instant
     // taps on this fallback path, which can send a touch to (0, 0).
     if (hold && !hasInstantTap) {
-      paths = hold;
-      if (hold.count > 2) {
-        NSMutableArray *ordered = hold.mutableCopy;
-        [ordered removeObjectAtIndex:0];
-        [ordered insertObject:hold[0] atIndex:2];
-        paths = ordered;
-      }
+      paths = FBOrderedHoldPaths(hold);
     }
   }
   for (XCPointerEventPath *path in paths) {

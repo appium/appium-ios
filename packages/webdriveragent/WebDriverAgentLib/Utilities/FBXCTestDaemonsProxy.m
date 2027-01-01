@@ -112,10 +112,17 @@ static void swizzledLaunchApp(id self, SEL _cmd, NSString *path, NSString *bundl
                  wakeOnCompletion:(BOOL)wakeOnCompletion
                             error:(NSError *__autoreleasing*)error
 {
+  id<XCUIEventSynthesizing> synthesizer = XCUIDevice.sharedDevice.eventSynthesizer;
+  if (!synthesizer) {
+    return [[FBErrorBuilder.builder withDescription:@"XCTest event synthesis is unavailable"] buildError:error];
+  }
   __block NSError *innerError = nil;
   void (^synthesize)(void (^)(void)) = ^(void (^completion)(void)) {
-    [XCUIDevice.sharedDevice.eventSynthesizer synthesizeEvent:record completion:^(BOOL result, NSError *invokeError) {
+    [synthesizer synthesizeEvent:record completion:^(BOOL success, NSError *invokeError) {
       innerError = invokeError;
+      if (!success && !innerError) {
+        innerError = [[FBErrorBuilder.builder withDescription:@"XCTest failed to synthesize the event"] build];
+      }
       completion();
     }];
   };
