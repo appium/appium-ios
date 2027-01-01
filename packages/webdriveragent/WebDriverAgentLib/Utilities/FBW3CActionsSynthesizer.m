@@ -260,12 +260,7 @@ static NSArray<FBTouchStep *> *FBIndexedTouchSteps(NSArray<FBTouchStep *> *steps
 {
   NSMutableArray<NSValue *> *active = [NSMutableArray array];
   BOOL releasing = NO;
-  NSTimeInterval previous = 0;
   for (FBTouchStep *step in steps) {
-    if (step.offset < previous || step.offset > FBMillisToSeconds(FBMaxTapStreamMs)) {
-      return nil;
-    }
-    previous = step.offset;
     if (!step.lift) {
       // Once a group starts lifting, adding a finger before the last
       // lift could reuse an ID that is still active.
@@ -323,22 +318,21 @@ static NSArray<FBTouchStep *> *FBTouchSteps(NSArray<XCPointerEventPath *> *paths
       [step.points addObject:point];
     }
   }
-  NSArray *ticks = [steps.allKeys sortedArrayUsingSelector:@selector(compare:)];
+  // Validate the timeline once before choosing either release order.
+  NSArray<NSNumber *> *ticks = [steps.allKeys sortedArrayUsingSelector:@selector(compare:)];
   NSMutableArray<FBTouchStep *> *result = [NSMutableArray arrayWithCapacity:ticks.count];
   for (NSNumber *tick in ticks) {
     FBTouchStep *step = steps[tick];
+    if (step.offset < result.lastObject.offset || step.offset > FBMillisToSeconds(FBMaxTapStreamMs)) {
+      return nil;
+    }
     [result addObject:step];
   }
   NSMutableArray<NSValue *> *active = [NSMutableArray array];
   // Recap releases the last registered fingers, even if given other
   // coordinates. Walk backwards from the lifts to register simultaneous
   // presses longest first. Crossings need explicit indexes instead.
-  NSTimeInterval next = FBMillisToSeconds(FBMaxTapStreamMs);
   for (FBTouchStep *step in result.reverseObjectEnumerator) {
-    if (step.offset > next) {
-      return nil;
-    }
-    next = step.offset;
     if (step.lift) {
       for (NSValue *point in step.points) {
         if (active.count >= FBMaxStreamFingers || [active containsObject:point]) {
@@ -367,7 +361,7 @@ static NSArray<FBTouchStep *> *FBTouchSteps(NSArray<XCPointerEventPath *> *paths
 // split off from a longer sequence. Nested holds have their own composer.
 static NSArray<FBTouchStep *> *FBStationaryTouchSteps(NSArray<XCPointerEventPath *> *paths, NSArray<FBW3CTap *> *taps)
 {
-  if (!taps.count || taps.count > 10 || paths.count != taps.count) {
+  if (taps.count > 10) {
     return nil;
   }
   NSMutableSet *sources = [NSMutableSet set];

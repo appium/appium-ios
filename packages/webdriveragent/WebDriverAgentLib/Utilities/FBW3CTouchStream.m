@@ -43,8 +43,6 @@ static Class<FBTouchStream> FBTouchStreamClass(void)
       if ([cls respondsToSelector:@selector(eventStreamWithEventActions:)]
           && [cls instancesRespondToSelector:@selector(screenSize)]
           && [cls instancesRespondToSelector:@selector(advanceTime:)]
-          && [cls instancesRespondToSelector:@selector(touchDown:)]
-          && [cls instancesRespondToSelector:@selector(liftUp:)]
           && [cls instancesRespondToSelector:@selector(dataRepresentation)]
           && [XCSynthesizedEventRecord instancesRespondToSelector:@selector(initWithName:displayID:interfaceOrientation:)]
           && [XCPointerEventPath instancesRespondToSelector:@selector(initForEventStream:frame:speed:)]) {
@@ -216,6 +214,11 @@ static BOOL FBPreserveTouchIDs(id<FBTouchStream> stream, NSArray<FBTouchStep *> 
 
 - (nullable XCSynthesizedEventRecord *)recordForHold:(NSArray<XCPointerEventPath *> *)paths
 {
+  Class cls = FBTouchStreamClass();
+  if (paths.count < 2 || ![cls instancesRespondToSelector:@selector(touchDown:)]
+      || ![cls instancesRespondToSelector:@selector(liftUp:)]) {
+    return nil;
+  }
   return FBTouchStreamRecord(self.screen, ^(id<FBTouchStream> composer, CGAffineTransform transform) {
     XCPointerEvent *start = paths.firstObject.pointerEvents.firstObject;
     CGPoint held = CGPointApplyAffineTransform(start.coordinate, transform);
