@@ -618,6 +618,17 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
         });
       }
 
+      it('fires only beforeinput on Backspace at the start', async function () {
+        // which is where an editor deletes e.g. an image itself
+        assert.deepStrictEqual(await typeAndRecord(`${home}${backspace}`), [['beforeinput', 'deleteContentBackward']]);
+        assert.strictEqual(await text(), 'ab');
+      });
+
+      it('types on after Backspace in an emptied element', async function () {
+        await typeAndRecord(`${backspace.repeat(3)}x`);
+        assert.strictEqual(await text(), 'x');
+      });
+
       it('works on a page which replaces InputEvent', async function () {
         await addScript('function InputEvent() {}');
         await typeAndRecord('z');
