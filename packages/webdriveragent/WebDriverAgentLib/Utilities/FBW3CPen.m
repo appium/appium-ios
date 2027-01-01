@@ -216,8 +216,28 @@ static CFTypeRef FBSingleContact(const FBPenHID *hid, CFTypeRef event, CFIndex t
   return samples;
 }
 
+// UIKit reports azimuth in the view's axes. Recap records a portrait screen
+// and HID measures the angle in the opposite direction.
+static double FBStylusAzimuth(double angle, UIInterfaceOrientation orientation)
+{
+  switch (orientation) {
+    case UIInterfaceOrientationLandscapeLeft:
+      angle -= M_PI_2;
+      break;
+    case UIInterfaceOrientationLandscapeRight:
+      angle += M_PI_2;
+      break;
+    case UIInterfaceOrientationPortraitUpsideDown:
+      angle += M_PI;
+      break;
+    default:
+      break;
+  }
+  return fmod(4 * M_PI - angle, 2 * M_PI);
+}
+
 // Replace only the finger child. Recap owns the parent, timing and normalized position.
-- (BOOL)applyToDigitizerEvent:(CFTypeRef)event
+- (BOOL)applyToDigitizerEvent:(CFTypeRef)event orientation:(UIInterfaceOrientation)orientation
 {
   const FBPenHID *hid = FBPenHIDFunctions();
   if (!hid || !event || hid->eventType(event) != FBDigitizer) {
@@ -230,14 +250,15 @@ static CFTypeRef FBSingleContact(const FBPenHID *hid, CFTypeRef event, CFIndex t
   }
 
   // WebKit scales normalized pressure to 500. UIKit may still report zero force.
-  // HID measures altitude from the normal and reverses the azimuth direction.
+  // HID measures altitude from the normal.
   double force = touching ? self.pressure * 500 : 0;
   CFTypeRef pen = hid->createStylus(NULL, hid->timestamp(finger),
                                     (uint32_t)hid->integer(finger, FBDigitizerIndex),
                                     (uint32_t)hid->integer(finger, FBDigitizerIdentity),
                                     (uint32_t)hid->integer(finger, FBDigitizerMask), 0,
                                     hid->scalar(finger, FBDigitizerX), hid->scalar(finger, FBDigitizerY), 0,
-                                    force, force, self.twist, M_PI_2 - self.altitude, 2 * M_PI - self.azimuth,
+                                    force, force, self.twist, M_PI_2 - self.altitude,
+                                    FBStylusAzimuth(self.azimuth, orientation),
                                     hid->integer(finger, FBDigitizerRange) != 0, touching,
                                     touching ? FBTransducerTouch : 0);
   if (!pen) {

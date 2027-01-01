@@ -37,11 +37,9 @@
   };
 }
 
-- (void)testPenStrokeWithSharedTicks
+- (void)checkPenStrokeWithSharedTicks
 {
-  [self launchApplication];
   XCUIElementQuery *buttons = self.testedApplication.buttons;
-  [buttons[@"input-events"] tap];
   XCUIElement *pad = buttons[@"input_pad"];
   CGRect frame = pad.frame;
   NSDictionary *pen = @{
@@ -92,6 +90,28 @@
   XCTAssertEqualWithAccuracy([contacts.lastObject[@"eventTime"] doubleValue]
                              - [contacts.firstObject[@"eventTime"] doubleValue], 400, 65);
   XCTAssertEqualObjects(report[@"activePointers"], @0);
+}
+
+- (void)testPenStrokeWithSharedTicks
+{
+  [self launchApplication];
+  [self.testedApplication.buttons[@"input-events"] tap];
+  [self checkPenStrokeWithSharedTicks];
+}
+
+- (void)testPenStrokeInLandscape
+{
+  XCTSkipUnless(UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad, @"Requires iPad");
+  [self launchApplication];
+  XCUIDevice *device = XCUIDevice.sharedDevice;
+  UIDeviceOrientation original = device.orientation;
+  [self addTeardownBlock:^{ [device fb_setDeviceInterfaceOrientation:original]; }];
+  [self.testedApplication.buttons[@"input-events"] tap];
+  for (NSNumber *orientation in @[@(UIDeviceOrientationLandscapeLeft), @(UIDeviceOrientationLandscapeRight)]) {
+    XCTAssertTrue([device fb_setDeviceInterfaceOrientation:orientation.integerValue]);
+    [self.testedApplication.buttons[@"input_reset"] tap];
+    [self checkPenStrokeWithSharedTicks];
+  }
 }
 
 - (void)testPenRepeatedTapsAndHold

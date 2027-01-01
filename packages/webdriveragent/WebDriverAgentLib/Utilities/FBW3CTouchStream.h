@@ -1,4 +1,4 @@
-#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
 
@@ -39,8 +39,9 @@ enum { FBMaxStreamFingers = 5 };
  */
 - (nullable XCSynthesizedEventRecord *)recordForSteps:(NSArray<FBTouchStep *> *)steps;
 
-/** Compose a Pencil recording only if every contact can be converted before playback. */
-- (nullable XCSynthesizedEventRecord *)recordForPenSamples:(NSArray<FBW3CPenSample *> *)samples;
+/** Compose Pencil samples in the given interface orientation. Return nil if any contact cannot be converted. */
+- (nullable XCSynthesizedEventRecord *)recordForPenSamples:(NSArray<FBW3CPenSample *> *)samples
+                                             orientation:(UIInterfaceOrientation)orientation;
 
 /**
  Send a prepared record once and wait for XCTest. On failure return NO and

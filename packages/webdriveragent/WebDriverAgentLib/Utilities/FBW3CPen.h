@@ -23,8 +23,8 @@ typedef NS_ENUM(NSUInteger, FBPenPhase) {
 + (nullable NSArray<FBW3CPenSample *> *)samplesForItems:(NSArray<FBW3CGestureItem *> *)items
                                                  error:(NSError *_Nullable *_Nullable)error;
 
-/** Replace the single finger in a local Recap event. Discard the recording on failure. */
-- (BOOL)applyToDigitizerEvent:(CFTypeRef)event;
+/** Convert a single finger to a stylus using the interface orientation for azimuth. Discard the recording on failure. */
+- (BOOL)applyToDigitizerEvent:(CFTypeRef)event orientation:(UIInterfaceOrientation)orientation;
 
 @end
 

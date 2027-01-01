@@ -909,6 +909,7 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
 // A pen cannot use the touch fallback. Finish validation and composition
 // before retaining the player used to dispatch this specific record.
 - (nullable XCSynthesizedEventRecord *)penRecordForContext:(FBGestureCoordinateContext *)context
+                                              orientation:(UIInterfaceOrientation)orientation
                                                     error:(NSError **)error
 {
   double durationMs = self.tickOffsets.lastObject.doubleValue;
@@ -918,7 +919,7 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
   }
   FBW3CTouchStream *player = [FBW3CTouchStream streamForContext:context];
   NSArray<FBW3CPenSample *> *samples = self.penSamples;
-  XCSynthesizedEventRecord *record = [player recordForPenSamples:samples];
+  XCSynthesizedEventRecord *record = [player recordForPenSamples:samples orientation:orientation];
   if (!record) {
     FBUnsupportedAction(@"Pen input requires an iPad main display with compatible Recap and stylus APIs", error);
     return nil;
@@ -987,7 +988,7 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
       FBUnsupportedAction(@"Pen strokes cannot be combined with other active input sources", error);
       return nil;
     }
-    return [self penRecordForContext:coordinateContext error:error];
+    return [self penRecordForContext:coordinateContext orientation:eventRecord.interfaceOrientation error:error];
   }
   NSArray<NSArray<FBW3CTap *> *> *groups = FBGroupTaps(self.taps);
   [self prepareHoverDelayForPaths:paths];

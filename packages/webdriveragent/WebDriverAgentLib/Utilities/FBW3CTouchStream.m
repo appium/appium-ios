@@ -246,6 +246,7 @@ static BOOL FBPreserveTouchIDs(id<FBTouchStream> stream, NSArray<FBTouchStep *> 
 }
 
 - (nullable XCSynthesizedEventRecord *)recordForPenSamples:(NSArray<FBW3CPenSample *> *)samples
+                                             orientation:(UIInterfaceOrientation)orientation
 {
   Class cls = FBTouchStreamClass();
   if (UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad || !samples.count
@@ -282,7 +283,7 @@ static BOOL FBPreserveTouchIDs(id<FBTouchStream> stream, NSArray<FBTouchStep *> 
     for (NSUInteger i = 0; i < events.count; i++) {
       id<FBRecapEvent> event = events[i];
       CFTypeRef parent = [event respondsToSelector:@selector(hidEvent)] ? event.hidEvent : NULL;
-      if (!parent || ![samples[i] applyToDigitizerEvent:parent]) {
+      if (!parent || ![samples[i] applyToDigitizerEvent:parent orientation:orientation]) {
         return NO;
       }
     }

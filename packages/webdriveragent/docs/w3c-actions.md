@@ -158,7 +158,8 @@ or later when the required Recap and IOKit APIs are present.
 - UIKit receives [Pencil touches](https://developer.apple.com/documentation/uikit/uitouch/touchtype/pencil).
   Set angles on the press or during a stroke. WDA converts
   [tilt to polar angles](https://www.w3.org/TR/pointerevents3/#converting-between-tiltx-tilty-and-altitudeangle-azimuthangle).
-  Explicit polar angles take precedence. A new stroke starts upright by
+  Explicit polar angles take precedence. Azimuth is relative to the app’s
+  current interface orientation at recording time. A new stroke starts upright by
   default. WDA maps `twist` to roll where UIKit exposes it.
 - WDA writes pressure to the recording. UIKit reported zero force on both
   the iPad mini and Simulator tested. Width, height and tangential pressure
