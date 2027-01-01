@@ -185,5 +185,21 @@ describe('navigate', function () {
         clock.restore();
       }
     });
+
+    it('should clear all timers when cancelPageLoad cancels waitForDom during an in-flight readiness check', async function () {
+      const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+      try {
+        const remoteDebugger = new RemoteDebugger({bundleId: 'com.apple.mobilesafari'});
+        (remoteDebugger as any)._appIdKey = 'PID:42';
+        sinon.stub(remoteDebugger, 'execute').returns(new Promise(() => {}));
+        const waitPromise = remoteDebugger.waitForDom();
+        await clock.tickAsync(50);
+        remoteDebugger.cancelPageLoad();
+        await waitPromise;
+        assert.strictEqual(clock.countTimers(), 0);
+      } finally {
+        clock.restore();
+      }
+    });
   });
 });

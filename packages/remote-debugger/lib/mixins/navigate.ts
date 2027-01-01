@@ -1,5 +1,5 @@
 import {timing} from '@appium/support';
-import {sleep, withTimeout} from 'asyncbox';
+import {sleep} from 'asyncbox';
 
 import type {RemoteDebugger} from '../remote-debugger.js';
 import type {AppIdKey, PageIdKey} from '../types.js';
@@ -87,6 +87,7 @@ export async function waitForDom(this: RemoteDebugger, startPageLoadTimer?: timi
   setPageLoading(this, true);
   const pageLoadDelay = sleep({ms: readinessTimeoutMs, cancelError: new DelayCancellation()});
   setPageLoadDelay(this, pageLoadDelay);
+  const readinessAbortController = new AbortController();
   let retryDelay: ReturnType<typeof sleep> | undefined;
   const pageReadinessPromise = (async () => {
     let retry = 0;
@@ -117,7 +118,7 @@ export async function waitForDom(this: RemoteDebugger, startPageLoadTimer?: timi
       }
 
       const maxWaitMs = (readinessTimeoutMs - elapsedMs) * 0.95;
-      if (await this.checkPageIsReady(maxWaitMs)) {
+      if (await this.checkPageIsReady(maxWaitMs, readinessAbortController.signal)) {
         if (isPageLoading) {
           this.log.debug(`Page is ready in ${elapsedMs}ms`);
           isPageLoading = false;
@@ -145,6 +146,7 @@ export async function waitForDom(this: RemoteDebugger, startPageLoadTimer?: timi
     setPageLoading(this, false);
     pageLoadDelay.cancel();
     retryDelay?.cancel();
+    readinessAbortController.abort();
     if (getPageLoadDelay(this) === pageLoadDelay) {
       setPageLoadDelay(this, undefined);
     }
@@ -160,15 +162,37 @@ export async function waitForDom(this: RemoteDebugger, startPageLoadTimer?: timi
  * @returns A promise that resolves to true if the page is ready according to
  *          the page load strategy, false otherwise or if the check times out.
  */
-export async function checkPageIsReady(this: RemoteDebugger, timeoutMs?: number): Promise<boolean> {
+export async function checkPageIsReady(
+  this: RemoteDebugger,
+  timeoutMs?: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
   const readyCmd = 'document.readyState;';
   const actualTimeoutMs = timeoutMs ?? getPageReadyTimeout(this);
+  if (signal?.aborted) {
+    return false;
+  }
+  let timeoutId: NodeJS.Timeout | undefined;
+  let onAbort: (() => void) | undefined;
   try {
-    const readyState = await withTimeout(
+    const readyState = await Promise.race([
       this.execute(readyCmd),
-      actualTimeoutMs,
-      new TimeoutError(`Operation timed out after ${actualTimeoutMs}ms`),
-    );
+      new Promise<never>((_resolve, reject) => {
+        timeoutId = setTimeout(() => {
+          reject(new TimeoutError(`Operation timed out after ${actualTimeoutMs}ms`));
+        }, actualTimeoutMs);
+        if (signal) {
+          onAbort = () => {
+            if (timeoutId) {
+              clearTimeout(timeoutId);
+              timeoutId = undefined;
+            }
+            reject(new DelayCancellation());
+          };
+          signal.addEventListener('abort', onAbort, {once: true});
+        }
+      }),
+    ]);
     this.log.debug(
       JSON.stringify({
         readyState,
@@ -177,12 +201,22 @@ export async function checkPageIsReady(this: RemoteDebugger, timeoutMs?: number)
     );
     return this.isPageLoadingCompleted(readyState);
   } catch (err: any) {
+    if (err instanceof DelayCancellation) {
+      return false;
+    }
     if (err instanceof TimeoutError) {
       this.log.debug(`Page readiness check timed out after ${actualTimeoutMs}ms`);
     } else {
       this.log.warn(`Page readiness check has failed. Original error: ${err.message}`);
     }
     return false;
+  } finally {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+    }
+    if (signal && onAbort) {
+      signal.removeEventListener('abort', onAbort);
+    }
   }
 }
 
