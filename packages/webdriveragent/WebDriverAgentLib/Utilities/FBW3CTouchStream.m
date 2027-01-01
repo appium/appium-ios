@@ -5,9 +5,7 @@
 #import <dlfcn.h>
 
 #import "FBGestureCoordinateContext.h"
-#import "FBRunLoopSpinner.h"
 #import "FBXCTestDaemonsProxy.h"
-#import "XCTMessagingRole_ForcePressureSupportQuerying-Protocol.h"
 #import "XCPointerEvent.h"
 #import "XCPointerEventPath.h"
 #import "XCSynthesizedEventRecord.h"
@@ -111,8 +109,8 @@ static XCSynthesizedEventRecord *FBTouchStreamRecord(XCUIScreen *screen,
       && context.screen.displayID != XCUIScreen.mainScreen.displayID)) {
     return nil;
   }
-  id proxy = FBXCTestDaemonsProxy.testRunnerProxy;
-  if (![proxy respondsToSelector:@selector(_XCT_synthesizeEvent:implicitConfirmationInterval:completion:)]) {
+  id proxy = FBXCTestDaemonsProxy.eventSynthesisProxy;
+  if (!proxy) {
     return nil;
   }
   FBW3CTouchStream *player = [self new];
@@ -124,6 +122,15 @@ static XCSynthesizedEventRecord *FBTouchStreamRecord(XCUIScreen *screen,
 - (nullable XCSynthesizedEventRecord *)recordForSteps:(NSArray<FBTouchStep *> *)steps
 {
   Class cls = FBTouchStreamClass();
+  // Check the fixed point buffer and timing before calling the composer.
+  NSTimeInterval lastOffset = 0;
+  for (FBTouchStep *step in steps) {
+    if (!step.points.count || step.points.count > FBMaxStreamFingers
+        || !isfinite(step.offset) || step.offset < lastOffset) {
+      return nil;
+    }
+    lastOffset = step.offset;
+  }
   if (!steps.count || ![cls instancesRespondToSelector:@selector(touchDownAtPoints:touchCount:)]
       || ![cls instancesRespondToSelector:@selector(liftUpAtPoints:touchCount:)]) {
     return nil;
@@ -166,17 +173,7 @@ static XCSynthesizedEventRecord *FBTouchStreamRecord(XCUIScreen *screen,
 {
   // The high-level synthesizer rejects a target frame. Send the
   // stream to XCTest directly and never replay on a dispatch error.
-  __block NSError *failure = nil;
-  [FBRunLoopSpinner spinUntilSignaled:^(void (^done)(void)) {
-    [self.proxy _XCT_synthesizeEvent:stream implicitConfirmationInterval:1 completion:^(NSError *err) {
-      failure = err;
-      done();
-    }];
-  }];
-  if (failure && error) {
-    *error = failure;
-  }
-  return failure == nil;
+  return [FBXCTestDaemonsProxy synthesizeEventWithRecord:stream proxy:self.proxy confirmationInterval:1 error:error];
 }
 
 @end

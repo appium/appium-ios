@@ -13,6 +13,8 @@
 #import "FBConfiguration.h"
 #import "FBW3CActionDoubles.h"
 #import "FBScreen.h"
+#import "FBGestureCoordinateContext.h"
+#import "FBW3CTouchStream.h"
 #import "FBW3CActionsSynthesizer.h"
 #import "FBW3CActionsHelpers.h"
 #import "FBXCTestDaemonsProxy.h"
@@ -603,6 +605,30 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   NSArray *hold = @[@[@10, @20, @0], @[@10, @20, @200]];
   [self verifySequences:@[instant, held] synthesizeTouches:@[@[@[@50, @20, @100], @[@50, @20, @100]], hold]];
   [self verifySequences:@[shared, held] synthesizeTouches:@[@[@[@50, @20, @100], @[@50, @20, @200]], hold]];
+}
+
+- (void)testStreamRejectsOversizedTicksAndNegativeDelaysBeforeComposition
+{
+  if (@available(iOS 17.0, *)) {
+    [self stubTouchStreamProxy];
+    FBGestureCoordinateContext *context = [FBGestureCoordinateContext contextWithDisplayRequired:YES error:nil];
+    FBW3CTouchStream *player = [FBW3CTouchStream streamForContext:context];
+    XCTAssertNotNil(player);
+    FBTouchStep *press = [FBTouchStep new];
+    press.points = [NSMutableArray arrayWithObject:[NSValue valueWithCGPoint:CGPointMake(10, 10)]];
+    FBTouchStep *lift = [FBTouchStep new];
+    lift.lift = YES;
+    lift.points = press.points;
+    NSArray *steps = @[press, lift];
+    XCTAssertNotNil([player recordForSteps:steps]);
+    press.offset = 0.1;
+    XCTAssertNil([player recordForSteps:steps]);
+    lift.offset = 0.2;
+    for (NSUInteger i = 1; i <= FBMaxStreamFingers; i++) {
+      [press.points addObject:[NSValue valueWithCGPoint:CGPointMake(10 + i, 10)]];
+    }
+    XCTAssertNil([player recordForSteps:steps]);
+  }
 }
 
 - (void)testSingleTapPrefersRecapWhileDragsStayOnOrdinaryPaths
