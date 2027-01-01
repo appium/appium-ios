@@ -187,7 +187,9 @@ static NSArray<XCPointerEventPath *> *FBPathsForPressesDuringHold(NSArray<XCPoin
         || down.offset <= previousUp || up < down.offset || up >= held.maximumOffset) {
       return nil;
     }
-    *hasInstantTap |= up == down.offset;
+    if (up <= down.offset) {
+      *hasInstantTap = YES;
+    }
     previousUp = up;
   }
   if (heldIndex == 0) {
@@ -206,7 +208,7 @@ static NSArray<XCPointerEventPath *> *FBOrderedHoldPaths(NSArray<XCPointerEventP
   }
   NSMutableArray *ordered = hold.mutableCopy;
   [ordered removeObjectAtIndex:0];
-  [ordered insertObject:hold.firstObject atIndex:2];
+  [ordered insertObject:hold[0] atIndex:2];
   return ordered;
 }
 
