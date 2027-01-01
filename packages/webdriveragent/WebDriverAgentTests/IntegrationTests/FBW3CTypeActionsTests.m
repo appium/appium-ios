@@ -96,7 +96,10 @@ static NSDictionary<NSString *, id> *FBKeyUp(NSString *value) { return @{@"type"
     @"type": @"pointer", @"id": @"finger", @"parameters": @{@"pointerType": @"touch"},
     @"actions": @[
       @{@"type": @"pointerMove", @"x": @(CGRectGetMidX(frame)), @"y": @(CGRectGetMidY(frame))},
-      @{@"type": @"pointerDown"}, @{@"type": @"pointerUp"},
+      @{@"type": @"pointerDown"},
+      // A zero-duration tap can leave the switch unchanged even if it was dispatched.
+      @{@"type": @"pause", @"duration": @100},
+      @{@"type": @"pointerUp"},
     ],
   };
   NSArray *repeat = @[FBKeyDown(@"a"), FBKeyDown(@"a"), FBKeyUp(@"a")];
@@ -106,7 +109,7 @@ static NSDictionary<NSString *, id> *FBKeyUp(NSString *value) { return @{@"type"
   NSArray *plain = @[FBKeyDown(@"a"), FBKeyUp(@"a")];
   // Wait 500 ms after the tap ends. Even with a gap, XCTest can deliver only one source.
   NSDictionary *idleTick = @{@"type": @"pause"};
-  NSArray *afterTap = @[idleTick, idleTick, idleTick, @{@"type": @"pause", @"duration": @500},
+  NSArray *afterTap = @[idleTick, idleTick, idleTick, idleTick, @{@"type": @"pause", @"duration": @500},
                         FBKeyDown(@"a"), FBKeyUp(@"a")];
   for (NSArray *items in @[plain, repeat, modified, afterTap]) {
     NSDictionary *keys = @{@"type": @"key", @"id": @"keyboard", @"actions": items};
