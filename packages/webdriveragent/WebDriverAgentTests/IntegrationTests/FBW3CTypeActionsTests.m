@@ -102,7 +102,8 @@ static NSDictionary<NSString *, id> *FBKeyUp(NSString *value) { return @{@"type"
   NSString *shift = @"\uE008";
   NSArray *modified = @[FBKeyDown(shift), @{@"type": @"pause", @"duration": @100},
                         FBKeyDown(@"a"), FBKeyUp(@"a"), FBKeyUp(shift)];
-  for (NSArray *items in @[repeat, modified]) {
+  NSArray *plain = @[FBKeyDown(@"a"), FBKeyUp(@"a")];
+  for (NSArray *items in @[plain, repeat, modified]) {
     NSDictionary *keys = @{@"type": @"key", @"id": @"keyboard", @"actions": items};
     for (NSArray *actions in @[@[finger, keys], @[keys, finger]]) {
       NSError *error = nil;
