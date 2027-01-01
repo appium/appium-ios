@@ -228,6 +228,64 @@ describe('execute', function () {
       });
     });
 
+    describe('perform_actions', function () {
+      function makeCtx(policy: boolean, ...responses: any[]) {
+        const send = sinon.stub();
+        responses.forEach((response, i) => send.onCall(i).resolves(response));
+        const ctx: any = {
+          _appIdKey: 'appId',
+          _pageIdKey: 'pageId',
+          _emulateUserGestureForInteractionAtoms: policy,
+          log: {debug: () => {}},
+          _rpcClient: {isConnected: true, send, waitForPage: async () => {}},
+          requireRpcClient() {
+            return this._rpcClient;
+          },
+        };
+        return {ctx, send};
+      }
+      const done = JSON.stringify({status: 0, value: null});
+      const source = (type: string, ...actions: any[]) => [{type, id: type, actions}];
+
+      it('waits for the promise of actions which take time', async function () {
+        const promise = {result: {type: 'object', className: 'Promise', objectId: 'promise-1'}};
+        const {ctx, send} = makeCtx(false, promise, done);
+        assert.strictEqual(await executeAtom.call(ctx, 'perform_actions', [[]]), null);
+        assert.strictEqual(send.secondCall.args[0], 'Runtime.awaitPromise');
+        assert.strictEqual(send.secondCall.args[1].promiseObjectId, 'promise-1');
+      });
+
+      it('has no Node timer, whatever timeoutMs is', async function () {
+        const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+        try {
+          const promise = {result: {type: 'object', className: 'Promise', objectId: 'promise-1'}};
+          const {ctx, send} = makeCtx(false, promise);
+          let answer!: (value: string) => void;
+          send.onCall(1).returns(new Promise((resolve) => (answer = resolve)));
+          const result = executeAtom.call(ctx, 'perform_actions', [[]], [], {timeoutMs: 10});
+          await clock.tickAsync(60_000);
+          answer(done);
+          assert.strictEqual(await result, null);
+        } finally {
+          clock.restore();
+        }
+      });
+
+      for (const [name, actions, expected] of [
+        ['a pointer press', source('pointer', {type: 'pointerDown', button: 0}), true],
+        ['typed text', source('key', {type: 'keyDown', value: 'a'}), true],
+        ['the Enter key', source('key', {type: 'keyDown', value: '\uE007'}), true],
+        ['a modifier shortcut', source('key', {type: 'keyDown', value: '\uE03D'}), false],
+        ['a wheel', source('wheel', {type: 'scroll', x: 0, y: 0, deltaX: 0, deltaY: 1}), false],
+      ] as const) {
+        it(`${expected ? 'emulates' : 'does not emulate'} a gesture for ${name} with the policy`, async function () {
+          const {ctx, send} = makeCtx(true, done);
+          await executeAtom.call(ctx, 'perform_actions', [actions]);
+          assert.strictEqual(send.firstCall.args[1].emulateUserGesture, expected);
+        });
+      }
+    });
+
     it('keeps returnByValue for the other atoms', async function () {
       const send = sinon.stub().resolves({hello: 'world'});
       const ctx: any = {

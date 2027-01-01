@@ -1,6 +1,6 @@
 import {ArrayMap} from './array-map.js';
 import {Device, Modifier, findAncestorForm, isFormSubmitElement} from './device.js';
-import {getActiveElement, isEditable, isElement, setElementValue} from './dom.js';
+import {getActiveElement, isEditable, isElement, isTextual, setElementValue} from './dom.js';
 import {BotError, ErrorCode} from './error.js';
 import * as events from './events.js';
 import * as selection from './selection.js';
@@ -157,6 +157,26 @@ export function keyFromChar(ch: string): {key: Key; shift: boolean} {
   return keyShiftPair;
 }
 
+const LITERAL_KEYS = new ArrayMap<string, Key>();
+
+/**
+ * Returns a key which types exactly `value`, whatever the state of SHIFT, as a W3C key action
+ * does. It keeps the codes of the physical key, if there is one.
+ */
+export function literalKey(value: string): Key {
+  let key = LITERAL_KEYS.get(value);
+  if (!key) {
+    const base = value.length === 1 ? keyFromChar(value).key : undefined;
+    key = new Key(base?.code ?? 0, value);
+    const domInfo = base && KEY_TO_DOM_INFO.get(base);
+    if (domInfo) {
+      KEY_TO_DOM_INFO.set(key, domInfo);
+    }
+    LITERAL_KEYS.set(value, key);
+  }
+  return key;
+}
+
 /** Array of modifier keys. */
 export const MODIFIERS: Key[] = [Keys.ALT, Keys.CONTROL, Keys.META, Keys.SHIFT];
 
@@ -280,14 +300,33 @@ export class Keyboard extends Device {
   private currentPos = 0;
   private pressed: Key[] = [];
 
-  constructor() {
+  private readonly shortcutsDoNotType: boolean;
+
+  /** @param options.shortcutsDoNotType Whether a character with CONTROL or META edits no text. */
+  constructor({shortcutsDoNotType = false}: {shortcutsDoNotType?: boolean} = {}) {
     super();
+    this.shortcutsDoNotType = shortcutsDoNotType;
     this.editable = isEditable(this.getElement());
+  }
+
+  /** Types into `element` from now on, as if the focus had moved there. */
+  retarget(element: Element): void {
+    if (element === this.getElement()) {
+      return;
+    }
+    this.setElement(element);
+    this.editable = isEditable(element);
+    this.updateCurrentPos(selection.supportsSelection(element) ? selection.getStart(element) : 0);
   }
 
   /** Whether the key is currently pressed. */
   isPressed(key: Key): boolean {
     return this.pressed.includes(key);
+  }
+
+  /** Marks a key as held down without firing events, for a state kept between atom calls. */
+  restorePressed(key: Key): void {
+    this.setKeyPressed(key, true);
   }
 
   /** Sets the modifier state if the given key is a modifier; always updates the pressed set. */
@@ -320,7 +359,8 @@ export class Keyboard extends Device {
     if (performDefault) {
       if (!this.requiresKeyPress(key) || this.fireKeyEventInternal(events.EventType.KEYPRESS, key)) {
         this.maybeSubmitForm(key);
-        if (this.editable) {
+        const isShortcut = !!key.character && (this.isPressed(Keys.CONTROL) || this.isPressed(Keys.META));
+        if (this.editable && !(this.shortcutsDoNotType && isShortcut)) {
           this.maybeEditText(key, followedFocus);
         }
       }
@@ -441,7 +481,7 @@ export class Keyboard extends Device {
   private updateOnCharacter(key: Key, replaceUnselectableValue: boolean): void {
     const character = this.getChar(key);
     const element = this.getElement();
-    const newPos = selection.getStart(element) + 1;
+    const newPos = selection.getStart(element) + character.length;
     if (selection.supportsSelection(element)) {
       // a cancelled edit is followed by no `textInput` or `input`
       const endpoints = String(selection.getEndPoints(element));
@@ -481,6 +521,10 @@ export class Keyboard extends Device {
   }
 
   private updateOnBackspaceOrDelete(key: Key): void {
+    if (!selection.supportsSelection(this.getElement())) {
+      this.deleteAtEnd(key);
+      return;
+    }
     // Determine what should be deleted: if text is already selected, that text is deleted; else
     // move left/right from the current cursor.
     selection.checkCanUpdateSelection(this.getElement());
@@ -518,8 +562,24 @@ export class Keyboard extends Device {
     this.updateCurrentPos(endpoints[1]);
   }
 
+  /** `email` and `number` inputs tell no caret position: as when typing, it is taken to be at the end. */
+  private deleteAtEnd(key: Key): void {
+    const element = this.getElement() as HTMLInputElement;
+    if (key === Keys.BACKSPACE && isTextual(element) && element.value) {
+      let value = Array.from(element.value).slice(0, -1).join('');
+      if (element.type === 'number') {
+        value = value.replace(/[.e+-]+$/i, ''); // else the whole value would be dropped as invalid
+      }
+      setElementValue(element, value);
+      this.fireHtmlEvent(events.EventType.INPUT, {inputType: 'deleteContentBackward', data: null});
+    }
+  }
+
   private updateOnLeftOrRight(key: Key): void {
-    selection.checkCanUpdateSelection(this.getElement());
+    // there is no caret to move
+    if (!selection.supportsSelection(this.getElement())) {
+      return;
+    }
     const element = this.getElement();
     const start = selection.getStart(element);
     const end = selection.getEnd(element);
@@ -572,7 +632,9 @@ export class Keyboard extends Device {
   }
 
   private updateOnHomeOrEnd(key: Key): void {
-    selection.checkCanUpdateSelection(this.getElement());
+    if (!selection.supportsSelection(this.getElement())) {
+      return;
+    }
     const element = this.getElement();
     const start = selection.getStart(element);
     const end = selection.getEnd(element);
@@ -616,7 +678,7 @@ export class Keyboard extends Device {
       metaKey: this.isPressed(Keys.META),
       shiftKey: this.isPressed(Keys.SHIFT),
       keyCode: key.code,
-      charCode: key.character && type === events.EventType.KEYPRESS ? this.getChar(key).charCodeAt(0) : 0,
+      charCode: key.character && type === events.EventType.KEYPRESS ? (this.getChar(key).codePointAt(0) as number) : 0,
       key: key.character ? this.getChar(key) : (domInfo?.key ?? 'Unidentified'),
       code: domInfo?.code ?? '',
     };

@@ -38,6 +38,25 @@ This package actually ships two differently-shaped atom sets, built by the same 
   only relays a thrown error's `.message` back to Node - `lib/rpc/automation/errors.ts` recovers
   the precise W3C error from that on the other side (see its own module docs).
 
+### W3C actions
+
+`perform_actions` takes the `actions` array of a
+[W3C Perform Actions](https://w3c.github.io/webdriver/#actions) request; element origins are
+`{ELEMENT}` handles. `release_actions` takes no arguments. Use them with `executeAtom`; the input
+state stays on the page until `release_actions` or a navigation. Implementation:
+`atoms/src/webdriver/actions/`.
+
+The events are synthetic (`isTrusted` is false), so the atoms do only part of what Safari does for
+real input:
+
+- Emulated: hit testing (open shadow roots, same-origin frames), pointer, mouse, touch, wheel and
+  keyboard events, focus, clicks with their activation behaviour, text editing, and scrolling by
+  wheel or touch drag (no momentum).
+- Not emulated: `:hover`/`:active` styles, pinch zoom, HTML drag and drop, native pickers and
+  context menus, focus movement by TAB, activation of buttons and links by ENTER/SPACE.
+- A long press still ends with a `click`. CONTROL/META shortcuts, such as select all, do nothing.
+- `setPointerCapture` throws `NotFoundError` for these pointers.
+
 ## Building
 
 ```bash

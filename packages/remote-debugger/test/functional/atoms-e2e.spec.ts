@@ -244,6 +244,63 @@ describe('Safari remote debugger atoms', function () {
     },
   );
 
+  it('should perform W3C actions', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
+    await fixture.selectTestPage();
+    const rd = fixture.rd();
+    const run = async (script: string) => await rd.executeAtom('execute_script', [script, []]);
+    // a fresh page, as other tests leave listeners on theirs
+    await rd.navToUrl(fixture.freshUrl());
+    await run(`const box = document.createElement('div');
+      box.id = 'actions';
+      box.style.cssText = 'position:fixed;inset:0;background:white;z-index:9999';
+      box.innerHTML = '<input id="field" style="width:200px;height:40px">' +
+        '<div id="scroller" style="width:200px;height:100px;overflow:auto"><div style="height:1000px"></div></div>' +
+        '<a id="link" href="#followed" style="display:block;height:40px">link</a>';
+      document.body.appendChild(box);
+      window.seen = [];
+      for (const type of ['pointerdown', 'pointercancel', 'touchstart', 'touchend', 'click']) {
+        box.addEventListener(type, () => window.seen.push(type), true);
+      }`);
+    const center = async (id: string) =>
+      await run(`const r = document.getElementById('${id}').getBoundingClientRect();
+        return {x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2)};`);
+    const touch = (...actions: object[]) => [{type: 'pointer', id: 'f', parameters: {pointerType: 'touch'}, actions}];
+    const down = {type: 'pointerDown', button: 0};
+    const up = {type: 'pointerUp', button: 0};
+    const tap = async (id: string) =>
+      await rd.executeAtom('perform_actions', [touch({type: 'pointerMove', ...(await center(id))}, down, up)]);
+
+    await tap('field');
+    const keys = ['H', 'i'].flatMap((value) => [
+      {type: 'keyDown', value},
+      {type: 'keyUp', value},
+    ]);
+    await rd.executeAtom('perform_actions', [[{type: 'key', id: 'k', actions: keys}]]);
+    assert.strictEqual(await run('return document.getElementById("field").value;'), 'Hi');
+    assert.deepStrictEqual(await run('return window.seen.splice(0);'), [
+      'pointerdown',
+      'touchstart',
+      'touchend',
+      'click',
+    ]);
+
+    const from = await center('scroller');
+    await rd.executeAtom('perform_actions', [
+      touch({type: 'pointerMove', ...from}, down, {type: 'pointerMove', x: from.x, y: from.y - 40, duration: 200}, up),
+    ]);
+    assert.strictEqual(await run('return document.getElementById("scroller").scrollTop;'), 40);
+    assert.deepStrictEqual(await run('return window.seen.splice(0);'), [
+      'pointerdown',
+      'touchstart',
+      'pointercancel',
+      'touchend',
+    ]);
+
+    await tap('link');
+    assert.strictEqual(await run('return location.hash;'), '#followed');
+    await rd.executeAtom('release_actions', []);
+  });
+
   describe('executeAtomAsync', function () {
     const timeout = 1000;
 

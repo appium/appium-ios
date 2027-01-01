@@ -33,8 +33,8 @@ const NODE_TIMEOUT_MARGIN_MS = 1000;
 /* Runtime.awaitPromise gave no atom response: the page changed */
 const PAGE_CHANGED_MESSAGE = 'The page changed before the promise returned by the script settled';
 
-/** Options of the execute_script path of executeAtom. */
-interface ExecuteScriptAtomOptions {
+/** Options of the promise-returning atoms of executeAtom. */
+interface PromiseAtomOptions {
   timeoutMs?: number;
   emulateUserGesture?: boolean;
 }
@@ -73,10 +73,19 @@ export async function executeAtom<R = any>(
   this.log.debug(`Executing atom '${atom}' with 'args=${JSON.stringify(args)}; frames=${frames.join(',')}'`);
   const emulateUserGesture =
     options.emulateUserGesture ?? (getEmulateUserGestureForInteractionAtoms(this) && isGestureInteraction(atom, args));
-  const value =
-    atom === 'execute_script'
-      ? await new ScriptPromiseExecutor(this, {timeoutMs: options.timeoutMs, emulateUserGesture}).run(args, frames)
-      : await this.execute<R>(await getScriptForAtom(atom, args, frames), undefined, {emulateUserGesture});
+  const promiseOptions = {timeoutMs: options.timeoutMs, emulateUserGesture};
+  let value: any;
+  if (atom === 'execute_script') {
+    const [script, scriptArgs = []] = args;
+    // stringify, default window, timeout
+    const atomArgs = [script, scriptArgs, true, undefined, options.timeoutMs];
+    value = await new PromiseAtomExecutor(this, promiseOptions).run(atom, atomArgs, frames);
+  } else if (atom === 'perform_actions') {
+    // W3C has no timeout for actions, and the page could not be stopped by a Node timer anyway
+    value = await new PromiseAtomExecutor(this, {emulateUserGesture}).run(atom, args, frames);
+  } else {
+    value = await this.execute<R>(await getScriptForAtom(atom, args, frames), undefined, {emulateUserGesture});
+  }
   this.log.debug(
     `Received result for atom '${atom}' execution: ${util.truncateString(simpleStringify(value), RESPONSE_LOG_LENGTH)}`,
   );
@@ -216,6 +225,9 @@ function isGestureInteraction(atom: AtomName, args: any[]): boolean {
   if (atom === 'click' || atom === 'clear' || atom === 'submit') {
     return true;
   }
+  if (atom === 'perform_actions') {
+    return hasGestureAction(args[0]);
+  }
   if (atom !== 'type') {
     return false;
   }
@@ -232,43 +244,50 @@ function isGestureInteraction(atom: AtomName, args: any[]): boolean {
   return text.length > 0 && hasOnlyTextOrNewlines && !/[\uE000-\uE005\uE008-\uF8FF]/u.test(text);
 }
 
+/** Whether W3C actions press a pointer, or else type only text and newlines. */
+function hasGestureAction(sources: unknown): boolean {
+  const actions: any[] = Array.isArray(sources) ? sources.flatMap((source) => source?.actions ?? []) : [];
+  if (actions.some((action) => action?.type === 'pointerDown')) {
+    return true;
+  }
+  const keys = actions
+    .filter((action) => action?.type === 'keyDown')
+    .map(({value}) => (value === '\uE006' || value === '\uE007' ? '\n' : value));
+  return isGestureInteraction('type', [undefined, keys]);
+}
+
 /**
- * execute_script: one `Runtime.evaluate` of the atom (stringify, no returnByValue): a sync result is
+ * execute_script and perform_actions: one `Runtime.evaluate` of the atom (stringify, no returnByValue): a sync result is
  * a string; a returned promise comes back as an object, awaited by `Runtime.awaitPromise`.
  */
-class ScriptPromiseExecutor {
+class PromiseAtomExecutor {
   /** The promise exists only on the page that created it. */
   private readonly keys: PageKeys;
 
   /**
    * @param rd - The remote debugger with the selected page.
-   * @param opts - Script timeout and user gesture for this call.
+   * @param opts - Timeout and user gesture for this call.
    * @throws When no app or page is selected.
    */
   constructor(
     private readonly rd: RemoteDebugger,
-    private readonly opts: ExecuteScriptAtomOptions,
+    private readonly opts: PromiseAtomOptions,
   ) {
     this.keys = checkParams({appIdKey: getAppIdKey(rd), pageIdKey: getPageIdKey(rd)}) as PageKeys;
   }
 
   /**
-   * Runs the script and waits for a promise that it returns.
+   * Runs the atom and waits for a promise that it returns.
    *
-   * @param args - `[script, scriptArgs]` of the execute_script atom.
+   * @param atom - Name of the atom.
+   * @param args - Arguments of the atom.
    * @param frames - Frame context array for frame-specific execution.
-   * @returns The value of the script, or of the promise that it returns.
+   * @returns The value of the atom, or of the promise that it returns.
    * @throws {errors.ScriptTimeoutError} When the promise does not settle within `timeoutMs`.
    * @throws {errors.UnknownError} When the page goes before the promise settles.
    */
-  async run(args: any[], frames: string[]): Promise<any> {
-    const [script, scriptArgs = []] = args;
-    // stringify, default window, timeout
-    const atomScript = await getScriptForAtom(
-      'execute_script',
-      [script, scriptArgs, true, undefined, this.opts.timeoutMs],
-      frames,
-    );
+  async run(atom: AtomName, args: any[], frames: string[]): Promise<any> {
+    const atomScript = await getScriptForAtom(atom, args, frames);
     // the gesture is for the script only
     const res = await evaluateOnPage(this.rd, this.keys, atomScript, {
       emulateUserGesture: this.opts.emulateUserGesture ?? false,
