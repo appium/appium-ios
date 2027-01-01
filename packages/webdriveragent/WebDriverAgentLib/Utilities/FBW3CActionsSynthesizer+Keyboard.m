@@ -206,7 +206,7 @@ static NSUInteger FBUpdateModifiers(NSMutableSet<NSString *> *modifiers, FBW3CKe
                                                   forActionId:actionId
                                                   tickOffsets:self.tickOffsets
                                                         error:error];
-  return nil == chain ? nil : [chain asEventPathsWithError:error];
+  return [chain asEventPathsWithError:error];
 }
 
 - (BOOL)requiresKeyRecords
@@ -214,25 +214,20 @@ static NSUInteger FBUpdateModifiers(NSMutableSet<NSString *> *modifiers, FBW3CKe
   if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
     return NO;
   }
-  NSArray *items = [[self singleKeyAction] objectForKey:FB_KEY_ACTIONS];
-  if (![items isKindOfClass:NSArray.class]) {
-    return NO;
-  }
+  // singleKeyAction has already checked the source and item shapes.
+  NSArray<NSDictionary *> *items = [self singleKeyAction][FB_KEY_ACTIONS];
   NSMutableSet<NSString *> *pressed = [NSMutableSet set];
-  for (id item in items) {
-    id value = [item isKindOfClass:NSDictionary.class] ? [item objectForKey:@"value"] : nil;
+  for (NSDictionary *item in items) {
+    id value = item[@"value"];
     if (![value isKindOfClass:NSString.class]) {
       continue;
     }
-    if (FBRequiresKeyRecord(value)) {
-      return YES;
-    }
-    // Repeated key downs are only supported by the planner
-    id type = [item objectForKey:@"type"];
+    id type = item[FB_KEY_TYPE];
     if ([type isEqual:FB_ACTION_ITEM_TYPE_KEY_UP]) {
       [pressed removeObject:value];
     } else if ([type isEqual:FB_ACTION_ITEM_TYPE_KEY_DOWN]) {
-      if ([pressed containsObject:value]) {
+      // Only the planner can send special keys and repeated key downs.
+      if (FBRequiresKeyRecord(value) || [pressed containsObject:value]) {
         return YES;
       }
       [pressed addObject:value];
