@@ -301,6 +301,8 @@ static NSArray<XCPointerEventPath *> *FBAddEventPaths(XCSynthesizedEventRecord *
 static const double FBMaxTapGapMs = 1000;
 static const double FBMaxTapHoldMs = 2000;
 static const double FBMaxTapStreamMs = 5000;
+static const NSUInteger FBMaxJoinedHoldContacts = 512;
+static const double FBMaxJoinedTimelineMs = 90000;
 static const double FBMaxJoinedGapMs = 250;
 // Longer presses may need an extra stationary sample before lift.
 static const double FBMaxJoinedHoldMs = 250;
@@ -340,7 +342,7 @@ static NSArray<FBTouchStep *> *FBIndexedTouchSteps(NSArray<FBTouchStep *> *steps
   return active.count == 0 ? steps : nil;
 }
 
-static NSArray<FBTouchStep *> *FBTouchSteps(NSArray<XCPointerEventPath *> *paths, NSArray<FBW3CTap *> *taps)
+static NSArray<FBTouchStep *> *FBTouchSteps(NSArray<XCPointerEventPath *> *paths, NSArray<FBW3CTap *> *taps, double maxDurationMs)
 {
   if (paths.count != taps.count || taps.count == 0) {
     return nil;
@@ -375,7 +377,7 @@ static NSArray<FBTouchStep *> *FBTouchSteps(NSArray<XCPointerEventPath *> *paths
   NSMutableArray<FBTouchStep *> *result = [NSMutableArray arrayWithCapacity:ticks.count];
   for (NSNumber *tick in ticks) {
     FBTouchStep *step = steps[tick];
-    if (step.offset < result.lastObject.offset || step.offset > FBMillisToSeconds(FBMaxTapStreamMs)) {
+    if (step.offset < result.lastObject.offset || step.offset > FBMillisToSeconds(maxDurationMs)) {
       return nil;
     }
     [result addObject:step];
@@ -425,12 +427,54 @@ static NSArray<FBTouchStep *> *FBStationaryTouchSteps(NSArray<XCPointerEventPath
   if (sources.count > FBMaxStreamFingers || (sources.count == 2 && taps.count > 2)) {
     return nil;
   }
-  return FBTouchSteps(paths, taps);
+  return FBTouchSteps(paths, taps, FBMaxTapStreamMs);
+}
+
+// A held contact can span multiple taps. Each group then has more than
+// two steps, so the synchronized batch planner cannot retime it by pairs.
+// Keep original path offsets and only join fixed viewport coordinates.
+static NSArray<FBTouchStep *> *FBJoinedHoldSteps(NSArray<XCPointerEventPath *> *paths,
+                                               NSArray<FBW3CTap *> *taps,
+                                               NSArray<NSArray<FBW3CTap *> *> *groups,
+                                               NSArray<NSNumber *> *offsets)
+{
+  // Bound speculative composition. Larger requests retain separate dispatch.
+  if (taps.count > FBMaxJoinedHoldContacts || paths.count != taps.count) {
+    return nil;
+  }
+  double previousLift = 0;
+  BOOL hasHold = NO;
+  for (NSArray<FBW3CTap *> *group in groups) {
+    FBW3CTap *first = group.firstObject;
+    double start = offsets[first.down].doubleValue;
+    if (start - previousLift > FBMaxJoinedGapMs) {
+      return nil;
+    }
+    for (FBW3CTap *tap in group) {
+      double down = offsets[tap.down].doubleValue;
+      double up = offsets[tap.up].doubleValue;
+      if (up <= down || tap.moves.count != 1
+          || ![tap.moves.firstObject.actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isEqual:FB_ORIGIN_TYPE_VIEWPORT]) {
+        return nil;
+      }
+      if (group.count > 1 && up - down > FBMaxJoinedHoldMs) {
+        hasHold = YES;
+      }
+      previousLift = MAX(previousLift, up);
+    }
+  }
+  if (!hasHold) {
+    return nil;
+  }
+  NSArray<FBTouchStep *> *steps = FBTouchSteps(paths, taps, FBMaxJoinedTimelineMs);
+  // Indexed releases cannot safely insert stationary samples.
+  return steps.lastObject.liftIndexes ? nil : steps;
 }
 
 @interface FBW3CActionsSynthesizer ()
 @property (nonatomic, nullable) NSMutableArray<FBW3CTap *> *taps;
 @property (nonatomic, copy) NSArray<NSArray<FBW3CTap *> *> *tapGroups;
+@property (nonatomic, nullable) NSArray<FBTouchStep *> *joinedHoldSteps;
 @property (nonatomic) FBGestureCoordinateContext *tapContext;
 @property (nonatomic) UIInterfaceOrientation tapOrientation;
 @property (nonatomic, nullable) NSArray<XCPointerEventPath *> *holdPaths;
@@ -859,6 +903,7 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
 - (nullable XCSynthesizedEventRecord *)synthesizeWithError:(NSError **)error
 {
   self.tapGroups = @[];
+  self.joinedHoldSteps = nil;
   self.holdPaths = nil;
   self.touchSteps = nil;
   NSArray<NSDictionary<NSString *, id> *> *actions = [self validatedActionsWithError:error];
@@ -910,6 +955,9 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
     for (XCPointerEventPath *path in paths) {
       [eventRecord addPointerEventPath:path];
     }
+  }
+  if (groups.count > 1) {
+    self.joinedHoldSteps = FBJoinedHoldSteps(paths, self.taps, groups, offsets);
   }
   self.taps = nil;
   self.tapContext = coordinateContext;
@@ -1187,7 +1235,7 @@ static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup,
     if (!rotated) {
       if (batch) {
         self.holdPaths = nil;
-        self.touchSteps = FBTouchSteps(record.eventPaths, batch);
+        self.touchSteps = FBTouchSteps(record.eventPaths, batch, FBMaxTapStreamMs);
       }
       return record;
     }
@@ -1254,6 +1302,9 @@ static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup,
 // into a negative delay at a batch boundary.
 - (nullable XCSynthesizedEventRecord *)continuousRecordForPlayer:(FBW3CTouchStream *)player
 {
+  if (self.joinedHoldSteps) {
+    return [player recordForSteps:self.joinedHoldSteps];
+  }
   UIInterfaceOrientation orientation = self.application.interfaceOrientation;
   [self updateTapOrientation:orientation];
   [self prepareViewportPositions];
@@ -1282,7 +1333,7 @@ static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup,
 
 - (BOOL)performRepeatedTapsWithError:(NSError **)error
 {
-  FBW3CTouchStream *player = [self canJoinViewportBatches] ? self.touchStream : nil;
+  FBW3CTouchStream *player = (self.joinedHoldSteps || [self canJoinViewportBatches]) ? self.touchStream : nil;
   XCSynthesizedEventRecord *stream = player ? [self continuousRecordForPlayer:player] : nil;
   // Decide before dispatch. Retrying a failed stream could duplicate a tap.
   BOOL useStream = stream && self.application.interfaceOrientation == self.tapOrientation;

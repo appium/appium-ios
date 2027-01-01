@@ -1303,6 +1303,56 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   }
 }
 
+- (void)testRepeatedHoldsUseOriginalOffsetsAcrossInnerTaps
+{
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *idle = @{@"type": @"pause"};
+  NSDictionary *move = @{@"type": @"pointerMove", @"origin": @"viewport", @"x": @10, @"y": @20};
+  NSDictionary *high = @{@"type": @"pointerMove", @"origin": @"viewport", @"x": @60, @"y": @20};
+  for (NSNumber *gap in @[@50, @251]) {
+    NSMutableArray *bass = [NSMutableArray array];
+    NSMutableArray *melody = [NSMutableArray array];
+    const NSUInteger repeats = 120;
+    for (NSUInteger i = 0; i < repeats; i++) {
+      [bass addObjectsFromArray:@[
+        move, down, @{@"type": @"pause", @"duration": @300}, idle,
+        @{@"type": @"pause", @"duration": @50}, idle, idle,
+        @{@"type": @"pause", @"duration": @300}, up, @{@"type": @"pause", @"duration": gap},
+      ]];
+      [melody addObjectsFromArray:@[high, down, idle, up, idle, high, down, idle, up, idle]];
+    }
+    NSArray *actions = @[FBTouchSequence(@"bass", bass), FBTouchSequence(@"melody", melody)];
+    NSError *error = nil;
+    FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:actions
+                                                                      forApplication:(XCUIApplication *)self.application
+                                                                        elementCache:nil error:&error];
+    XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
+    FBPlanningStream *player = [FBPlanningStream new];
+    [synth continuousRecordForPlayer:player];
+    if (gap.integerValue > 250) {
+      XCTAssertNil(player.steps);
+      continue;
+    }
+    XCTAssertEqual(player.steps.count, 4 * repeats);
+    if (player.steps.count != 4 * repeats) {
+      return;
+    }
+    for (NSUInteger i = 0; i < repeats; i++) {
+      XCTAssertEqual(player.steps[i * 4].points.count, 2u);
+      XCTAssertEqual(player.steps[i * 4 + 1].points.count, 1u);
+      XCTAssertEqual(player.steps[i * 4 + 2].points.count, 1u);
+      XCTAssertEqual(player.steps[i * 4 + 3].points.count, 2u);
+      for (NSUInteger j = 0; j < 4; j++) {
+        FBTouchStep *step = player.steps[i * 4 + j];
+        XCTAssertEqual(step.lift, j % 2 == 1);
+        double offset = [@[@0, @300, @350, @650][j] doubleValue];
+        XCTAssertEqualWithAccuracy(step.offset, (700 * i + offset) / 1000, 0.000001);
+      }
+    }
+  }
+}
+
 - (void)testViewportBatchesShareOneClock
 {
   for (NSNumber *gap in @[@0, @55, @250, @251]) {
