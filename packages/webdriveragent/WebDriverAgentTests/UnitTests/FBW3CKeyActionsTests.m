@@ -233,6 +233,33 @@ static NSArray<NSDictionary<NSString *, id> *> *KeyActions(NSArray<NSDictionary<
   XCTAssertFalse([self synthesizerWithActions:(@[touch(@NO), keyboard])].requiresKeyRecords);
 }
 
+- (void)testCancelledPointerMoveLeavesShiftAndKeyboardTimingIntact
+{
+  if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
+    XCTSkip(@"Key events are not supported on this platform");
+  }
+  NSString *shift = K(0xE008);
+  NSDictionary *keys = KeyActions(@[Down(shift), Pause(@100), Down(@"a"), Up(@"a"), Up(shift)]).firstObject;
+  NSDictionary *finger = @{
+    @"type": @"pointer", @"id": @"finger", @"parameters": @{@"pointerType": @"touch"},
+    @"actions": @[
+      @{@"type": @"pointerMove", @"x": @10, @"y": @20, @"duration": @500},
+      @{@"type": @"pointerCancel"},
+    ],
+  };
+  FBW3CActionsSynthesizer *synth = [self synthesizerWithActions:@[finger, keys]];
+  XCTAssertTrue(synth.requiresKeyRecords);
+  NSError *error = nil;
+  NSArray<FBKeyAction *> *plan = [synth keyActionsWithError:&error];
+  XCTAssertEqual(plan.count, 4u, @"%@", error);
+  if (plan.count == 4) {
+    XCTAssertEqual(plan[0].kind, FBKeyActionKindModifiers);
+    XCTAssertEqualWithAccuracy(plan[1].delay, 0.1, 0.001);
+    XCTAssertEqualObjects(plan[2].value, @"A");
+    XCTAssertEqual(plan[3].kind, FBKeyActionKindModifiers);
+  }
+}
+
 - (void)testRepeatedKeyDownWithIdleTouchUsesKeyboardPlanner
 {
   if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
