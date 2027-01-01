@@ -23,7 +23,7 @@
 #import "FBResponsePayload.h"
 #import "RouteResponse.h"
 #import "FBElementCache.h"
-#import "FBBaseActionsSynthesizer.h"
+#import "FBW3CPointerItems.h"
 #import "FBW3CActionsSynthesizer.h"
 #import "FBMathUtils.h"
 #import "XCUIElement+FBWebDriverAttributes.h"
@@ -39,11 +39,6 @@
 #import "XCUIElement+FBScrolling.h"
 #import "XCUIDevice+FBRotation.h"
 #import "XCUIDevice+FBHinge.h"
-
-// The private gesture item is exercised directly to isolate origin resolution.
-@interface FBW3CGestureItem : FBBaseGestureItem
-@property (nonatomic) FBGestureCoordinateContext *coordinateContext;
-@end
 
 static NSString *const FBPortraitAppBundleID = @"io.appium.test.DuoPortraitApp";
 static NSString *const FBHostedAppBundleID = @"io.appium.test.DuoHostedApp";
@@ -514,18 +509,19 @@ static NSString *const FBHostedAppBundleID = @"io.appium.test.DuoHostedApp";
 - (void)testApplicationOriginUsesItsOwnAppInsteadOfTheSessionApp
 {
   XCTSkipIf(![FBScreen hasMultipleScreensWithError:nil].boolValue, @"Requires multiple displays");
-  FBW3CGestureItem *item = [NSClassFromString(@"FBW3CGestureItem") new];
-  // Accessing this app's windows would fail. Only the supplied origin should be used.
-  item.application = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.appium.nonexistent-session-app"];
+  // Only the supplied origin may resolve a window on the selected display.
+  XCUIApplication *session = [[XCUIApplication alloc] initWithBundleIdentifier:@"com.appium.nonexistent-session-app"];
   NSError *error = nil;
-  item.coordinateContext = [FBGestureCoordinateContext contextWithDisplayRequired:YES error:&error];
-  XCTAssertNotNil(item.coordinateContext);
-  XCUICoordinate *coordinate = [item hitpointWithElement:self.testedApplication
-                                       positionOffset:[NSValue valueWithCGPoint:CGPointZero] error:&error];
+  FBGestureCoordinateContext *context = [FBGestureCoordinateContext contextWithDisplayRequired:YES error:&error];
+  XCTAssertNotNil(context);
+  NSDictionary *move = @{@"type": @"pointerMove", @"origin": self.testedApplication, @"x": @0, @"y": @0};
+  FBPointerMoveItem *item = [[FBPointerMoveItem alloc] initWithActionItem:move application:session
+                                                            previousItem:nil coordinateContext:context offset:0 error:&error];
+  XCUICoordinate *coordinate = item.atPosition;
   XCTAssertNotNil(coordinate);
   XCTAssertNil(error);
   CGRect frame = self.testedApplication.wdFrame;
-  XCUICoordinate *expected = [item.coordinateContext coordinateWithApplication:self.testedApplication
+  XCUICoordinate *expected = [context coordinateWithApplication:self.testedApplication
     offset:CGVectorMake(CGRectGetMidX(frame), CGRectGetMidY(frame)) error:&error];
   XCTAssertNotNil(expected);
   XCTAssertEqualWithAccuracy(coordinate.screenPoint.x, expected.screenPoint.x, 1);
@@ -535,10 +531,12 @@ static NSString *const FBHostedAppBundleID = @"io.appium.test.DuoHostedApp";
 - (void)testSingleDisplayW3COriginsRetainLegacyCoordinates
 {
   XCTSkipIf([FBScreen hasMultipleScreensWithError:nil].boolValue, @"Requires a single display");
-  FBW3CGestureItem *item = [NSClassFromString(@"FBW3CGestureItem") new];
-  item.application = self.testedApplication;
-  item.coordinateContext = [FBGestureCoordinateContext contextWithDisplayRequired:YES error:nil];
-  XCTAssertNotNil(item.coordinateContext);
+  FBGestureCoordinateContext *context = [FBGestureCoordinateContext contextWithDisplayRequired:YES error:nil];
+  XCTAssertNotNil(context);
+  NSDictionary *move = @{@"type": @"pointerMove", @"origin": @"viewport", @"x": @30, @"y": @40};
+  FBPointerMoveItem *item = [[FBPointerMoveItem alloc] initWithActionItem:move application:self.testedApplication
+                                                            previousItem:nil coordinateContext:context offset:0 error:nil];
+  XCTAssertNotNil(item);
   FBBaseGestureItem *legacy = [FBBaseGestureItem new];
   legacy.application = self.testedApplication;
   for (NSNumber *orientation in @[@(UIDeviceOrientationPortrait), @(UIDeviceOrientationLandscapeLeft), @(UIDeviceOrientationLandscapeRight)]) {

@@ -13,6 +13,7 @@
 #import "FBConfiguration.h"
 #import "FBW3CActionDoubles.h"
 #import "FBScreen.h"
+#import "FBGestureCoordinateContext.h"
 #import "FBW3CTouchStream.h"
 #import "FBW3CActionsSynthesizer.h"
 #import "FBW3CActionsHelpers.h"
@@ -70,6 +71,21 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 - (BOOL)canJoinViewportBatches;
 - (nullable XCSynthesizedEventRecord *)continuousRecordForPlayer:(FBW3CTouchStream *)player;
 - (NSUInteger)tapGroupCountForRecordAtIndex:(NSUInteger)index usingStream:(BOOL)usingStream;
+@end
+
+@interface FBFailedSynthesisDevice : NSObject
+@end
+
+@implementation FBFailedSynthesisDevice
+- (id)eventSynthesizer
+{
+  return self;
+}
+
+- (void)synthesizeEvent:(id)event completion:(void (^)(BOOL, NSError *))completion
+{
+  completion(NO, nil);
+}
 @end
 
 @interface FBInputDeviceDouble : NSObject
@@ -1008,6 +1024,30 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   [self verifySequences:@[shared, held] synthesizeTouches:@[@[@[@50, @20, @100], @[@50, @20, @200]], hold]];
 }
 
+- (void)testStreamRejectsOversizedTicksAndNegativeDelaysBeforeComposition
+{
+  if (@available(iOS 17.0, *)) {
+    [self stubTouchStreamProxy];
+    FBGestureCoordinateContext *context = [FBGestureCoordinateContext contextWithDisplayRequired:YES error:nil];
+    FBW3CTouchStream *player = [FBW3CTouchStream streamForContext:context];
+    XCTAssertNotNil(player);
+    FBTouchStep *press = [FBTouchStep new];
+    press.points = [NSMutableArray arrayWithObject:[NSValue valueWithCGPoint:CGPointMake(10, 10)]];
+    FBTouchStep *lift = [FBTouchStep new];
+    lift.lift = YES;
+    lift.points = press.points;
+    NSArray *steps = @[press, lift];
+    XCTAssertNotNil([player recordForSteps:steps]);
+    press.offset = 0.1;
+    XCTAssertNil([player recordForSteps:steps]);
+    lift.offset = 0.2;
+    for (NSUInteger i = 1; i <= FBMaxStreamFingers; i++) {
+      [press.points addObject:[NSValue valueWithCGPoint:CGPointMake(10 + i, 10)]];
+    }
+    XCTAssertNil([player recordForSteps:steps]);
+  }
+}
+
 - (void)testHoldUsesOriginalRecordWhenDaemonLacksStreamSelector
 {
   // A test runner can expose a proxy without supporting stream playback.
@@ -1389,6 +1429,34 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   [self verifyRejectedGestures:@[
     @{@"gesture": @[FBTouchSequence(@"a", @[move, down, up, longWait, down, up])], @"error": @"waits"},
   ]];
+}
+
+- (void)testFailedSynthesisWithoutAnErrorIsNotReportedAsSuccess
+{
+  XCSynthesizedEventRecord *record = [self synthesizeActions:@[FBTouchSequence(@"a", @[FBMove(10, 20),
+    @{@"type": @"pointerDown"}, @{@"type": @"pointerUp"}])] error:nil];
+  XCTAssertNotNil(record);
+  [self stubClassMethod:@selector(sharedDevice) onClass:XCUIDevice.class withBlock:^id(id cls) {
+    return [FBFailedSynthesisDevice new];
+  }];
+  for (NSNumber *wake in @[@NO, @YES]) {
+    NSError *error = nil;
+    XCTAssertFalse([FBXCTestDaemonsProxy synthesizeEventWithRecord:record wakeOnCompletion:wake.boolValue error:&error]);
+    XCTAssertNotNil(error);
+  }
+}
+
+- (void)testRepeatedTapWaitBudgetExcludesTimeWithAFingerDown
+{
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *wait = @{@"type": @"pause", @"duration": @100000};
+  NSArray *items = @[wait, FBMove(10, 20), down, wait, up, wait, down, up, wait];
+  NSError *error = nil;
+  XCTAssertNotNil([self synthesizeActions:@[FBTouchSequence(@"a", items)] error:&error], @"%@", error);
+  NSArray *overLimit = [items arrayByAddingObject:@{@"type": @"pause", @"duration": @1}];
+  XCTAssertNil([self synthesizeActions:@[FBTouchSequence(@"a", overLimit)] error:&error]);
+  XCTAssertTrue([error.localizedDescription containsString:@"waits"], @"%@", error);
 }
 
 - (void)testInstantTapsShareARecordUntilTheClockAdvances

@@ -24,12 +24,6 @@
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
 @implementation FBBaseActionItem
 
-+ (NSString *)actionName
-{
-  @throw [[FBErrorBuilder.builder withDescription:@"Override this method in subclasses"] build];
-  return nil;
-}
-
 - (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
                                          allItems:(NSArray *)allItems
                                  currentItemIndex:(NSUInteger)currentItemIndex
@@ -91,11 +85,6 @@
     _items = [NSMutableArray array];
   }
   return self;
-}
-
-- (void)addItem:(FBBaseActionItem *)item __attribute__((noreturn))
-{
-  @throw [[FBErrorBuilder.builder withDescription:@"Override this method in subclasses"] build];
 }
 
 - (nullable NSArray<XCPointerEventPath *> *)asEventPathsWithError:(NSError **)error
