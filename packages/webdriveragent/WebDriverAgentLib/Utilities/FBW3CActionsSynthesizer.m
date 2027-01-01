@@ -38,6 +38,13 @@ static NSString *const FB_ACTION_ITEM_TYPE_POINTER_CANCEL = @"pointerCancel";
 
 #pragma mark - Stationary contacts
 
+// Validation has already checked the coordinate pair. A relative move
+// without offsets leaves both axes unchanged.
+static CGPoint FBMoveOffset(NSDictionary *move)
+{
+  return CGPointMake([move[FB_ACTION_ITEM_KEY_X] doubleValue], [move[FB_ACTION_ITEM_KEY_Y] doubleValue]);
+}
+
 // A viewport position is in WebDriver points. XCTest screen points can be
 // in portrait coordinates even when the application is in landscape.
 @interface FBW3CTapPosition : NSObject
@@ -58,19 +65,20 @@ static NSString *const FB_ACTION_ITEM_TYPE_POINTER_CANCEL = @"pointerCancel";
 
 - (nullable NSValue *)screenPointForOrientation:(UIInterfaceOrientation)orientation error:(NSError **)error
 {
-  if (nil == self.viewportOrigin) {
+  if (!self.viewportOrigin) {
     return [NSValue valueWithCGPoint:self.point];
   }
-  if ([self needsLookupForOrientation:orientation]) {
-    XCUICoordinate *coordinate = [self.viewportOrigin hitpointWithElement:nil
-                                                          positionOffset:[NSValue valueWithCGPoint:self.point]
-                                                                   error:error];
-    if (nil == coordinate) {
-      return nil;
-    }
-    self.screenPoint = [NSValue valueWithCGPoint:coordinate.screenPoint];
-    self.orientation = orientation;
+  if (![self needsLookupForOrientation:orientation]) {
+    return self.screenPoint;
   }
+  XCUICoordinate *coordinate = [self.viewportOrigin hitpointWithElement:nil
+                                                        positionOffset:[NSValue valueWithCGPoint:self.point]
+                                                                 error:error];
+  if (nil == coordinate) {
+    return nil;
+  }
+  self.screenPoint = [NSValue valueWithCGPoint:coordinate.screenPoint];
+  self.orientation = orientation;
   return self.screenPoint;
 }
 
@@ -697,12 +705,13 @@ static void FBWaitUntil(NSTimeInterval deadline)
   }
   FBW3CTapPosition *position = [FBW3CTapPosition new];
   position.viewportOrigin = previous.viewportOrigin;
-  CGPoint point = nil == previous ? CGPointZero : previous.point;
+  CGPoint point = previous ? previous.point : CGPointZero;
   for (FBPointerMoveItem *move in tap.moves) {
     id origin = move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN];
     if ([origin isEqual:FB_ORIGIN_TYPE_POINTER]) {
-      point.x += [move.actionItem[FB_ACTION_ITEM_KEY_X] doubleValue];
-      point.y += [move.actionItem[FB_ACTION_ITEM_KEY_Y] doubleValue];
+      CGPoint delta = FBMoveOffset(move.actionItem);
+      point.x += delta.x;
+      point.y += delta.y;
     } else if ([origin isKindOfClass:XCUIElement.class]) {
       // The element may move again between the move tick and the press.
       FBWaitUntil(base + FBMillisToSeconds(MIN(move.offset, start)));
@@ -717,20 +726,17 @@ static void FBWaitUntil(NSTimeInterval deadline)
       point = coordinate.screenPoint;
     } else {
       position.viewportOrigin = move;
-      point = CGPointMake([move.actionItem[FB_ACTION_ITEM_KEY_X] doubleValue],
-                          [move.actionItem[FB_ACTION_ITEM_KEY_Y] doubleValue]);
+      point = FBMoveOffset(move.actionItem);
     }
   }
   position.point = point;
   // Use the idle part of a gap for the window lookup. Dispatch checks
   // orientation again in case it changes during the remaining wait.
-  if (position.viewportOrigin != nil && base + FBMillisToSeconds(start) > NSProcessInfo.processInfo.systemUptime) {
-    [self updateTapOrientation:self.application.interfaceOrientation];
-    if (nil == [position screenPointForOrientation:self.tapOrientation error:error]) {
-      return nil;
-    }
+  if (!position.viewportOrigin || base + FBMillisToSeconds(start) <= NSProcessInfo.processInfo.systemUptime) {
+    return position;
   }
-  return position;
+  [self updateTapOrientation:self.application.interfaceOrientation];
+  return [position screenPointForOrientation:self.tapOrientation error:error] ? position : nil;
 }
 
 - (nullable XCSynthesizedEventRecord *)tapRecordAtIndex:(NSUInteger)index
