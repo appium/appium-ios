@@ -50,8 +50,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface FBBaseGestureItem : FBBaseActionItem
 
-/*! Absolute position on the screen where the gesure should be performed */
-@property (nonatomic) XCUICoordinate *atPosition;
+/** Resolved screen position, or nil for a pause before the first move. */
+@property (nullable, nonatomic) XCUICoordinate *atPosition;
 /*! Gesture duration in milliseconds */
 @property (nonatomic) double duration;
 
