@@ -152,6 +152,9 @@ static BOOL FBCollectTaps(NSArray<FBW3CGestureItem *> *items, NSString *source, 
 
 static NSArray<NSArray<FBW3CTap *> *> *FBGroupTaps(NSArray<FBW3CTap *> *taps)
 {
+  if (taps.count < 2) {
+    return taps.count ? @[taps] : @[];
+  }
   NSArray<FBW3CTap *> *ordered = [taps sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(FBW3CTap *a, FBW3CTap *b) {
     return [@(a.down) compare:@(b.down)];
   }];
@@ -230,26 +233,34 @@ static NSArray<XCPointerEventPath *> *FBOrderedHoldPaths(NSArray<XCPointerEventP
   return ordered;
 }
 
+static const NSUInteger FBMaxTapGroupsPerRecord = 10;
+static const NSUInteger FBMaxTapsDuringHold = 10;
+
+// For stationary contacts starting together, XCTest can move a held
+// finger into a released finger's slot. On iOS 26 and 27 the stable
+// release order is path 2, then 1, then 3 (when present). Keep equal
+// lifts in source order. Do not extrapolate to larger groups or drags.
+static NSArray<XCPointerEventPath *> *FBPathsForSimultaneousPresses(NSArray<XCPointerEventPath *> *paths)
+{
+  NSMutableArray<XCPointerEventPath *> *ordered = paths.mutableCopy;
+  [ordered sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(XCPointerEventPath *a, XCPointerEventPath *b) {
+    return [@(a.maximumOffset) compare:@(b.maximumOffset)];
+  }];
+  if (ordered[0].maximumOffset < ordered[1].maximumOffset) {
+    [ordered exchangeObjectAtIndex:0 withObjectAtIndex:1];
+  }
+  return ordered;
+}
+
 // Register paths in the order XCTest expects without changing their timing.
 static void FBAddEventPaths(XCSynthesizedEventRecord *record,
                             NSArray<XCPointerEventPath *> *paths,
                             NSArray<FBW3CTap *> *taps)
 {
-  // For stationary contacts starting together, XCTest can move a held
-  // finger into a released finger's slot. On iOS 26 and 27 the stable
-  // release order is path 2, then 1, then 3 (when present). Keep equal
-  // lifts in source order. Do not extrapolate to larger groups or drags.
   BOOL stationary = paths.count == taps.count && paths.count >= 2;
   if (stationary && paths.count <= 3 && taps[0].down == taps[1].down && taps[0].down == taps.lastObject.down) {
-    NSMutableArray<XCPointerEventPath *> *ordered = paths.mutableCopy;
-    [ordered sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(XCPointerEventPath *a, XCPointerEventPath *b) {
-      return [@(a.maximumOffset) compare:@(b.maximumOffset)];
-    }];
-    if (ordered[0].maximumOffset < ordered[1].maximumOffset) {
-      [ordered exchangeObjectAtIndex:0 withObjectAtIndex:1];
-    }
-    paths = ordered;
-  } else if (stationary && paths.count <= 11) {
+    paths = FBPathsForSimultaneousPresses(paths);
+  } else if (stationary && paths.count <= 1 + FBMaxTapsDuringHold) {
     BOOL hasInstantTap = NO;
     NSArray<XCPointerEventPath *> *hold = FBPathsForPressesDuringHold(paths, taps, &hasInstantTap);
     // With separate paths XCTest keeps the held touch in slot 1 for
@@ -462,22 +473,15 @@ static BOOL FBValidateTouchSource(NSDictionary *actionDescription, NSString *act
 
 static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NSError **error)
 {
-  static NSDictionary<NSString *, Class> *gestureItemsMapping;
-  static NSArray<NSString *> *supportedActionItemTypes;
+  static NSDictionary<NSString *, Class> *classes;
   static dispatch_once_t onceToken;
   dispatch_once(&onceToken, ^{
-    NSMutableDictionary<NSString *, Class> *itemsMapping = [NSMutableDictionary dictionary];
-    for (Class cls in @[FBPointerDownItem.class,
-                        FBPointerMoveItem.class,
-                        FBPointerPauseItem.class,
-                        FBPointerUpItem.class]) {
-      [itemsMapping setObject:cls forKey:[cls actionName]];
-    }
-    gestureItemsMapping = itemsMapping.copy;
-    supportedActionItemTypes = @[FB_ACTION_ITEM_TYPE_PAUSE,
-                                 FB_ACTION_ITEM_TYPE_POINTER_UP,
-                                 FB_ACTION_ITEM_TYPE_POINTER_DOWN,
-                                 FB_ACTION_ITEM_TYPE_POINTER_MOVE];
+    classes = @{
+      FB_ACTION_ITEM_TYPE_POINTER_DOWN: FBPointerDownItem.class,
+      FB_ACTION_ITEM_TYPE_POINTER_MOVE: FBPointerMoveItem.class,
+      FB_ACTION_ITEM_TYPE_POINTER_UP: FBPointerUpItem.class,
+      FB_ACTION_ITEM_TYPE_PAUSE: FBPointerPauseItem.class,
+    };
   });
   id actionItemType = [actionItem objectForKey:FB_KEY_TYPE];
   if (![actionItemType isKindOfClass:NSString.class]) {
@@ -488,9 +492,9 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
     return nil;
   }
 
-  Class gestureItemClass = [gestureItemsMapping objectForKey:actionItemType];
+  Class gestureItemClass = classes[actionItemType];
   if (nil == gestureItemClass) {
-    NSString *description = [NSString stringWithFormat:@"'%@' action item type '%@' is not supported. Only the following action item types are supported: %@", actionId, actionItemType, supportedActionItemTypes];
+    NSString *description = [NSString stringWithFormat:@"'%@' action item type '%@' is not supported. Only the following action item types are supported: %@", actionId, actionItemType, [classes.allKeys sortedArrayUsingSelector:@selector(compare:)]];
     if (error) {
       *error = [[FBErrorBuilder.builder withDescription:description] build];
     }
@@ -553,7 +557,7 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
     if (!item) {
       return nil;
     }
-    [chain addItem:item];
+    [chain.items addObject:item];
   }
 
   if (self.taps && !FBCollectTaps(chain.items, actionId, self.taps)) {
@@ -582,8 +586,7 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
     return [self eventPathsWithGestureAction:actionDescription forActionId:actionId coordinateContext:coordinateContext error:error];
   }
 
-  // Keyboard state and touch paths must stay in the same record.
-  self.taps = nil;
+  // A pause-only keyboard contributes to the clock without disabling tap planning.
   return [self eventPathsWithKeyAction:actionDescription forActionId:actionId error:error];
 }
 
@@ -765,6 +768,8 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
     return nil;
   }
   NSTimeInterval lastEvent = 0;
+  BOOL hasText = NO;
+  BOOL hasPointer = NO;
   NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray array];
   for (NSDictionary<NSString *, id> *actionDescription in actions) {
     if ([actionDescription[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_NONE]) {
@@ -778,12 +783,20 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
     // Text paths include XCTest's typing time in maximumOffset. The final
     // key release, like a finger lift, starts the trailing pause.
     if ([actionDescription[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_KEY]) {
+      hasText |= eventPaths.count > 0;
       XCPointerEvent *release = eventPaths.lastObject.pointerEvents.firstObject;
       lastEvent = MAX(lastEvent, release.offset);
     } else {
+      hasPointer |= eventPaths.count > 0;
       for (XCPointerEventPath *path in eventPaths) {
         lastEvent = MAX(lastEvent, path.maximumOffset);
       }
+    }
+    // XCTest can report success after delivering only one input. A source
+    // that only contributes pauses has no paths and remains a valid clock.
+    if (hasText && hasPointer) {
+      FBInvalidActionArgument(@"Send keyboard input and pointer gestures in separate requests", error);
+      return nil;
     }
     [paths addObjectsFromArray:eventPaths];
   }
@@ -874,7 +887,7 @@ static void FBWaitUntil(NSTimeInterval deadline)
   }
   double start = self.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
   NSUInteger count = 0;
-  NSUInteger limit = MIN(self.tapGroups.count - index, 10u);
+  NSUInteger limit = MIN(self.tapGroups.count - index, FBMaxTapGroupsPerRecord);
   for (; count < limit; count++) {
     NSArray<FBW3CTap *> *group = self.tapGroups[index + count];
     if (group.count != fingers) {
@@ -942,16 +955,21 @@ static void FBWaitUntil(NSTimeInterval deadline)
   CGPoint point = previous ? previous.point : CGPointZero;
   for (FBPointerMoveItem *move in tap.moves) {
     id origin = move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN];
-    if ([origin isEqual:FB_ORIGIN_TYPE_POINTER]) {
+    BOOL relative = [origin isEqual:FB_ORIGIN_TYPE_POINTER];
+    BOOL element = [origin isKindOfClass:XCUIElement.class];
+    // Both an element and an offset from a resolved element depend on the
+    // display at the move tick. Viewport offsets can be added in advance.
+    if (element || (relative && !position.viewportOrigin)) {
+      FBWaitUntil(base + FBMillisToSeconds(MIN(move.offset, start)));
+    }
+    if (relative) {
       CGPoint delta = FBMoveOffset(move.actionItem);
       if (!position.viewportOrigin) {
         delta = FBScreenDelta(delta, self.application.interfaceOrientation);
       }
       point.x += delta.x;
       point.y += delta.y;
-    } else if ([origin isKindOfClass:XCUIElement.class]) {
-      // The element may move again between the move tick and the press.
-      FBWaitUntil(base + FBMillisToSeconds(MIN(move.offset, start)));
+    } else if (element) {
       if (self.tapContext.usesWindowCoordinates && [origin elementType] == XCUIElementTypeApplication) {
         [self updateTapOrientation:self.application.interfaceOrientation];
       }
