@@ -396,6 +396,13 @@ static NSArray<NSDictionary<NSString *, id> *> *KeyActions(NSArray<NSDictionary<
             equals:@[@"mod:4", @"mod:6", @"mod:0", @"text:a"]];
 }
 
+- (void)testNullKeepsOrdinaryKeysPressed
+{
+  NSString *shift = K(0xE008);
+  [self assertPlan:@[Down(shift), Down(@"a"), Press(K(0xE000)), Up(@"a"), Up(shift), Press(@"b")]
+            equals:@[@"mod:2", @"text:A", @"mod:0", @"text:b"]];
+}
+
 - (void)testNullKeyReleasesModifiersWithoutKeyUp
 {
   NSString *shift = K(0xE008);
@@ -447,6 +454,14 @@ static NSArray<NSDictionary<NSString *, id> *> *KeyActions(NSArray<NSDictionary<
   [self assertPlanFails:@[Down(@"a")]];
   [self assertPlanFails:@[Down(K(0xE009)), Press(@"a")]];
   [self assertPlanFails:@[Down(@"a"), Up(@"b")]];
+}
+
+- (void)testFirstUnmatchedKeyDownIsReportedInInputOrder
+{
+  NSError *error;
+  NSArray *sequence = @[Down(@"a"), Up(@"a"), Down(@"b"), Down(@"a")];
+  XCTAssertNil([self plan:sequence error:&error]);
+  XCTAssertTrue([error.localizedDescription containsString:@"'b'"], @"%@", error);
 }
 
 - (void)testBalancedKeysAcrossPauseAreAccepted

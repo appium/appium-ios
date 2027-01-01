@@ -89,7 +89,6 @@
   self = [super init];
   if (self) {
     _items = [NSMutableArray array];
-    _durationOffset = 0.0;
   }
   return self;
 }
