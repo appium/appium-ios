@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.3.13](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.12...appium-remote-debugger@19.3.13) (2027-01-01)
+
+### Bug Fixes
+
+* **remote-debugger:** send real KeyboardEvent and InputEvent from the atoms ([#411](https://github.com/appium/appium-ios/issues/411)) ([6d0691b](https://github.com/appium/appium-ios/commit/6d0691b817a84ae7be09bf81fa847eb4eaff77a6))
+
+
 ## [19.3.12](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.11...appium-remote-debugger@19.3.12) (2026-12-31)
 
 **Note:** Version bump only for package appium-remote-debugger
