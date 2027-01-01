@@ -97,6 +97,11 @@ static FBW3CKeyItem *FBParseKeyItem(NSDictionary *action, NSString *actionId, NS
   NSMutableString *text = [NSMutableString string];
   double offset = 0;
   for (FBW3CKeyItem *item in self.items) {
+    // A modifier may be released by NULL without a matching keyUp.
+    if (item.kind == FBKeyItemDown && FBRequiresKeyRecord(item.value)) {
+      FBInvalidActionArgument(@"Cannot combine keys requiring separate records with another active input source", error);
+      return nil;
+    }
     if (item.kind != FBKeyItemUp) {
       continue;
     }
