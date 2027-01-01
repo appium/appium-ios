@@ -140,8 +140,8 @@ NS_ASSUME_NONNULL_END
       || (previousItem.pointerPressed && ![self isKindOfClass:FBPointerUpItem.class]);
     _coordinateContext = coordinateContext;
     XCUICoordinate *position = [self positionWithError:error];
-    // A pause may legally have no position yet (nil position, no error set)
-    if (nil == position && error && nil != *error) {
+    // Only a pause can precede the first position, even if the caller ignores errors.
+    if (!position && ![self isKindOfClass:FBPointerPauseItem.class]) {
       return nil;
     }
     self.atPosition = position;
