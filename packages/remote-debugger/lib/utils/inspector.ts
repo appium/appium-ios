@@ -97,8 +97,11 @@ export function pageArrayFromDict(pageDict: StringRecord, app?: AppInfo): Page[]
   }
   // Apply conflicts first and learn new names last, regardless of listing order.
   for (const [page, name] of blanks) {
-    if (names.get(name)) {
+    const known = names.get(name);
+    if (known === true) {
       page.matchesKnownExtensionName = true;
+    } else if (known === undefined) {
+      page.hasUnconfirmedInspectorName = true;
     }
   }
   for (const name of confirmed) {

@@ -22,6 +22,7 @@ describe('connect', function () {
     const extension = {...blank, WIRPageIdentifierKey: 1, WIRURLKey: 'safari-web-extension://example/background'};
     const ordinary = {...blank, WIRPageIdentifierKey: 3, WIRURLKey: 'https://example.test/'};
     const matches = (key = id) => rd.appDict[key].pageArray?.find((page) => page.id === 2)?.matchesKnownExtensionName;
+    const unconfirmed = () => rd.appDict[id].pageArray?.find((page) => page.id === 2)?.hasUnconfirmedInspectorName;
 
     beforeEach(async function () {
       await rd.onAppConnect(null, app);
@@ -46,6 +47,20 @@ describe('connect', function () {
       assert.equal(selectApp.callCount, 1);
     });
 
+    it('reports a new override without disclosing it or treating it as a confirmed match', async function () {
+      const listener = sinon.spy();
+      rd.on(RemoteDebugger.EVENT_PAGE_CHANGE, listener);
+      await rd.onPageChange(null, id, {blank});
+      assert.equal(listener.firstCall.args[0].pageArray[0].hasUnconfirmedInspectorName, true);
+      assert.equal(matches(), undefined);
+      assert.equal(JSON.stringify(listener.firstCall.args[0]).includes(name), false);
+      await rd.onPageChange(null, id, {extension: {...extension, WIRPageIdentifierKey: 2}});
+      assert.equal(unconfirmed(), undefined);
+      await rd.onPageChange(null, id, {blank});
+      assert.equal(matches(), true);
+      assert.equal(unconfirmed(), undefined);
+    });
+
     it('uses only earlier confirmed names, independent of page ID, title and app updates', async function () {
       await rd.onPageChange(null, id, {extension, blank});
       assert.equal(matches(), undefined);
@@ -63,6 +78,7 @@ describe('connect', function () {
       await rd.onPageChange(null, id, {extension});
       await rd.onPageChange(null, id, {blank, ordinary});
       assert.equal(matches(), undefined);
+      assert.equal(unconfirmed(), undefined);
       await rd.onPageChange(null, id, {extension});
       await rd.onPageChange(null, id, {blank});
       assert.equal(matches(), undefined);
@@ -71,13 +87,15 @@ describe('connect', function () {
       await rd.onPageChange(null, id, {extension});
       await rd.onPageChange(null, id, {blank});
       assert.equal(matches(), undefined);
+      assert.equal(unconfirmed(), undefined);
     });
 
     it('does not learn from empty names, missing URLs, or non-page targets', async function () {
-      for (const value of [undefined, '', '  ']) {
+      for (const value of [undefined, null, '', '  ']) {
         await rd.onPageChange(null, id, {extension: {...extension, WIROverrideNameKey: value}});
         await rd.onPageChange(null, id, {blank: {...blank, WIROverrideNameKey: value}});
         assert.equal(matches(), undefined);
+        assert.equal(unconfirmed(), undefined);
       }
       await rd.onPageChange(null, id, {
         script: {...extension, WIRTypeKey: 'WIRTypeJavaScript'},
@@ -97,6 +115,7 @@ describe('connect', function () {
       await rd.onPageChange(null, id, {extension});
       await rd.onPageChange(null, id, {blank});
       assert.equal(matches(), undefined);
+      assert.equal(unconfirmed(), undefined);
     });
 
     it('forgets names on app and Inspector reconnect, even with reused IDs', async function () {

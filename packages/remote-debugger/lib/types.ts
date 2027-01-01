@@ -52,6 +52,8 @@ export interface Page {
   isKey: boolean;
   /** A blank Safari page matches a previously confirmed extension's Inspector name. */
   matchesKnownExtensionName?: boolean;
+  /** A blank Safari page has an Inspector override not yet classified by a resolved URL. */
+  hasUnconfirmedInspectorName?: boolean;
   bundleId?: string;
 }
 

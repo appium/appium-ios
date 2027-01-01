@@ -26,7 +26,7 @@ These links pin one public WebKit revision. The installed Safari build may diffe
   The timer bounds neither navigation time nor the gap between notifications.
   A client may first see a blank URL or the final URL.
 
-## Device observations
+## Device observations before deferring unseen names
 
 We used Safari 27.3.1 on an iPad mini (A17 Pro) with iPadOS 27.3.1 over USB.
 We compared successive `_rpc_applicationSentListing:` notifications for the same
@@ -53,34 +53,64 @@ for over three seconds. Selection timing measures the interval from receipt of
 the first listing to the driver's decision log, with 1 ms resolution. It excludes
 attachment and page load.
 
-The 203 ms and 351 ms samples came from the earlier run with the same draft
-changes ([Remote Debugger](https://github.com/appium/appium-ios/pull/414) and
-[XCUITest driver](https://github.com/appium/appium-xcuitest-driver/pull/3252)).
-In offline replay, deferring only the lone unconfirmed named blank
-prevented both transient selections and left the ordinary cases unchanged.
-Replay used normalized candidate timelines, a virtual clock and a stubbed page
-selection call. The device ran the existing drafts without this proposed rule.
+These observations used [Remote Debugger at 78426ebc](https://github.com/appium/appium-ios/commit/78426ebc8bba407534eb4cbdfe4090040fd3d06f)
+and [the driver at e2ea715b8](https://github.com/appium/appium-xcuitest-driver/commit/e2ea715b8d060f4a369601ed2d1d9eccbb74f5a9)
+with the local actions changes.
 
 ## Selection policy and compatibility
 
-[Remote Debugger](../lib/utils/inspector.ts) learns an exact override from a
-confirmed `safari-web-extension:` URL for the same Safari app object. An ordinary
-resolved page using the same name disables that match. A blank page with an
-unseen name gets no positive `matchesKnownExtensionName` hint. The page remains
-in the listing so callers can select it explicitly.
+[Remote Debugger](../lib/utils/inspector.ts) keeps the raw Inspector name local
+to each Safari app object. For a blank page it reports one of two optional hints.
 
-[The XCUITest driver proposal](https://github.com/appium/appium-xcuitest-driver/pull/3252)
-owns automatic selection and its 500 ms fallback. A possible follow-up is to
-defer a **single new** Safari `about:blank` candidate with a nonempty, unconflicted
-override until the next decisive listing or the original deadline. This would
-need a distinct optional hint for an unconfirmed name. Keep the raw name local.
-A missing hint from an older debugger, an empty value or whitespace should keep
-the immediate path. Preserve explicit selections and the existing multiple-page policy.
+| Evidence | Page field |
+| --- | --- |
+| An earlier listing had a `safari-web-extension:` URL with the same override | `matchesKnownExtensionName` |
+| A nonempty override has no earlier classification | `hasUnconfirmedInspectorName` |
+| An ordinary URL has used this override, including in the current listing | Neither |
+| The override is missing, empty or whitespace | Neither |
 
-An ordinary page with a custom override could then wait up to 500 ms. An extension
+An ordinary URL takes precedence over a previous extension match. A confirmed
+extension name in the current listing is learned for subsequent listings.
+The debugger keeps every page addressable by ID.
+
+[The XCUITest driver](https://github.com/appium/appium-xcuitest-driver/pull/3252)
+uses the weaker, unconfirmed hint only when the current page still exists and
+the new Safari `about:blank` page is the sole candidate. It keeps the current
+page until a decisive listing arrives or the original 500 ms deadline expires.
+A normal URL allows immediate selection. Multiple candidates retain the existing
+selection rules. Explicit selection takes precedence. An older debugger that
+omits both hints preserves immediate selection for a lone blank page.
+
+An ordinary blank page with a custom override can wait up to 500 ms. An extension
 with an empty override or a URL arriving after the deadline can still be selected.
-These are tradeoffs of the proposed heuristic. The traces do not establish a
-universal classifier or justify reducing the fallback.
+The traces do not establish a universal classifier or justify a shorter timeout.
+
+## Device observations with the unconfirmed hint
+
+On the same iPad, we waited for the background page to disappear, reconnected
+Inspector with just the parent listed and switched away from Safari and back.
+No child tab was opened. The next new page was a lone `about:blank` with a
+nonempty override and no prior match. The driver received
+`hasUnconfirmedInspectorName` and kept the parent. The extension URL arrived
+**385 ms later** with no connection identifier on that page. There was no
+automatic selection of the background at any point in this run.
+
+We repeated the 17 ordinary tab and popup trials. All selected the child and
+returned to the parent on close. Eleven children first appeared as blank.
+The override was empty for every child, including the five with extension-like
+titles and window names. Decisions took 0–8 ms from the first Inspector listing
+(median 0 ms), including 0–1 ms after the driver received the notification.
+Explicit selection of the background by ID and window handle still worked.
+
+## Replay of the earlier listings
+
+We replayed the two unseen extension timelines, the known extension and all
+17 ordinary cases with a virtual clock and a stubbed page selection call. With
+both changes the driver kept the parent in all three background cases. It
+selected each ordinary child immediately. Updating only one side preserved
+the earlier behavior. Synthetic cases confirmed that repeated notifications
+retain the original 500 ms deadline and that a URL arriving after it can still
+require a correction.
 
 ## Reproducing the comparison
 
