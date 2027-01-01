@@ -1,5 +1,7 @@
 #import "FBIntegrationTestCase.h"
 #import "XCUIApplication+FBTouchAction.h"
+#import "XCUIDevice+FBRotation.h"
+#import "XCUIDevice+FBHinge.h"
 
 @interface FBInputEventsIntegrationTests : FBIntegrationTestCase
 @end
@@ -338,6 +340,34 @@
   if (events.count == 8) {
     long long gap = [events[4][@"eventTime"] longLongValue] - [events[3][@"eventTime"] longLongValue];
     XCTAssertGreaterThanOrEqual(gap, 900);
+  }
+}
+
+- (void)testElementRelativeTapsUseInterfaceAxesInLandscape
+{
+  XCUIDevice *device = XCUIDevice.sharedDevice;
+  XCTSkipIf(device.fb_canAttemptSimulatedHingeAngleInjection, @"Requires a rotating display");
+  [self launchApplication];
+  UIDeviceOrientation original = device.orientation;
+  [self addTeardownBlock:^{ [device fb_setDeviceInterfaceOrientation:original]; }];
+  XCUIElementQuery *buttons = self.testedApplication.buttons;
+  [buttons[@"input-events"] tap];
+  for (NSNumber *orientation in @[@(UIDeviceOrientationLandscapeLeft), @(UIDeviceOrientationLandscapeRight)]) {
+    XCTAssertTrue([device fb_setDeviceInterfaceOrientation:orientation.integerValue]);
+    [buttons[@"input_reset"] tap];
+    NSDictionary *move = [self finger:@"finger" offset:@(-40)][@"actions"][0];
+    NSDictionary *down = @{@"type": @"pointerDown"};
+    NSDictionary *up = @{@"type": @"pointerUp"};
+    NSDictionary *relative = @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @80, @"y": @10};
+    NSArray *items = @[move, down, up, @{@"type": @"pause", @"duration": @100}, relative, down, up];
+    NSArray *events = [self contactsInReport:[self recordSequence:items withClock:@[]]];
+    XCTAssertEqual(events.count, 4u);
+    if (events.count == 4) {
+      NSDictionary *first = events[0][@"pointers"][0];
+      NSDictionary *second = events[2][@"pointers"][0];
+      XCTAssertEqualWithAccuracy([second[@"x"] doubleValue] - [first[@"x"] doubleValue], 80, 1);
+      XCTAssertEqualWithAccuracy([second[@"y"] doubleValue] - [first[@"y"] doubleValue], 10, 1);
+    }
   }
 }
 
