@@ -46,6 +46,21 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   return @{@"type": @"pointerMove", @"duration": @0, @"x": @(x), @"y": @(y)};
 }
 
+@interface FBFailedSynthesisDevice : NSObject
+@end
+
+@implementation FBFailedSynthesisDevice
+- (id)eventSynthesizer
+{
+  return self;
+}
+
+- (void)synthesizeEvent:(id)event completion:(void (^)(BOOL, NSError *))completion
+{
+  completion(NO, nil);
+}
+@end
+
 @interface FBForcePressDeviceDouble : NSObject
 @end
 
@@ -900,6 +915,34 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   [self verifyRejectedGestures:@[
     @{@"gesture": @[FBTouchSequence(@"a", @[move, down, up, longWait, down, up])], @"error": @"waits"},
   ]];
+}
+
+- (void)testFailedSynthesisWithoutAnErrorIsNotReportedAsSuccess
+{
+  XCSynthesizedEventRecord *record = [self synthesizeActions:@[FBTouchSequence(@"a", @[FBMove(10, 20),
+    @{@"type": @"pointerDown"}, @{@"type": @"pointerUp"}])] error:nil];
+  XCTAssertNotNil(record);
+  [self stubClassMethod:@selector(sharedDevice) onClass:XCUIDevice.class withBlock:^id(id cls) {
+    return [FBFailedSynthesisDevice new];
+  }];
+  for (NSNumber *wake in @[@NO, @YES]) {
+    NSError *error = nil;
+    XCTAssertFalse([FBXCTestDaemonsProxy synthesizeEventWithRecord:record wakeOnCompletion:wake.boolValue error:&error]);
+    XCTAssertNotNil(error);
+  }
+}
+
+- (void)testRepeatedTapWaitBudgetExcludesTimeWithAFingerDown
+{
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *wait = @{@"type": @"pause", @"duration": @100000};
+  NSArray *items = @[wait, FBMove(10, 20), down, wait, up, wait, down, up, wait];
+  NSError *error = nil;
+  XCTAssertNotNil([self synthesizeActions:@[FBTouchSequence(@"a", items)] error:&error], @"%@", error);
+  NSArray *overLimit = [items arrayByAddingObject:@{@"type": @"pause", @"duration": @1}];
+  XCTAssertNil([self synthesizeActions:@[FBTouchSequence(@"a", overLimit)] error:&error]);
+  XCTAssertTrue([error.localizedDescription containsString:@"waits"], @"%@", error);
 }
 
 - (void)testInstantTapsShareARecordUntilTheClockAdvances
