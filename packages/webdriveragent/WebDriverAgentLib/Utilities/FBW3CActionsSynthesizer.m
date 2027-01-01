@@ -46,6 +46,22 @@ static CGPoint FBMoveOffset(NSDictionary *move)
   return CGPointMake([move[FB_ACTION_ITEM_KEY_X] doubleValue], [move[FB_ACTION_ITEM_KEY_Y] doubleValue]);
 }
 
+// An element hit point is already in portrait screen coordinates. Convert
+// only the relative vector from interface axes, leaving the resolved anchor fixed.
+static CGPoint FBScreenDelta(CGPoint delta, UIInterfaceOrientation orientation)
+{
+  switch (orientation) {
+    case UIInterfaceOrientationLandscapeLeft:
+      return CGPointMake(delta.y, -delta.x);
+    case UIInterfaceOrientationLandscapeRight:
+      return CGPointMake(-delta.y, delta.x);
+    case UIInterfaceOrientationPortraitUpsideDown:
+      return CGPointMake(-delta.x, -delta.y);
+    default:
+      return delta;
+  }
+}
+
 // A viewport position is in WebDriver points. XCTest screen points can be
 // in portrait coordinates even when the application is in landscape.
 @interface FBW3CTapPosition : NSObject
@@ -1073,6 +1089,9 @@ static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup,
     id origin = move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN];
     if ([origin isEqual:FB_ORIGIN_TYPE_POINTER]) {
       CGPoint delta = FBMoveOffset(move.actionItem);
+      if (!position.viewportOrigin) {
+        delta = FBScreenDelta(delta, self.application.interfaceOrientation);
+      }
       point.x += delta.x;
       point.y += delta.y;
     } else if ([origin isKindOfClass:XCUIElement.class]) {
