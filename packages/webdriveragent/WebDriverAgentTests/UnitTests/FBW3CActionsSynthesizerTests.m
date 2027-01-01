@@ -400,7 +400,8 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   NSDictionary *down = @{@"type": @"pointerDown"};
   NSDictionary *up = @{@"type": @"pointerUp"};
   NSDictionary *relative = @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @1, @"y": @1};
-  for (NSArray *items in @[@[pause, down, up], @[relative, down, up]]) {
+  NSDictionary *missingY = @{@"type": @"pointerMove", @"x": @1};
+  for (NSArray *items in @[@[pause, down, up], @[relative, down, up], @[missingY, down, up]]) {
     NSArray *actions = @[FBTouchSequence(@"finger", items)];
     XCTAssertNil([self synthesizeActions:actions error:nil]);
   }
