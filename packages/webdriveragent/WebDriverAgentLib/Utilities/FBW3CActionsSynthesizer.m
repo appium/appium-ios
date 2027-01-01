@@ -56,6 +56,8 @@ static CGPoint FBScreenDelta(CGPoint delta, UIInterfaceOrientation orientation)
       return CGPointMake(-delta.y, delta.x);
     case UIInterfaceOrientationPortraitUpsideDown:
       return CGPointMake(-delta.x, -delta.y);
+    case UIInterfaceOrientationUnknown:
+    case UIInterfaceOrientationPortrait:
     default:
       return delta;
   }
