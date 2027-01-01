@@ -22,145 +22,65 @@
 static NSString *const FB_ACTION_ITEM_TYPE_KEY_UP = @"keyUp";
 static NSString *const FB_ACTION_ITEM_TYPE_KEY_DOWN = @"keyDown";
 
-@interface FBW3CKeyItem : FBBaseActionItem
+typedef NS_ENUM(NSUInteger, FBKeyItemKind) {
+  FBKeyItemDown,
+  FBKeyItemUp,
+  FBKeyItemPause,
+};
 
-@end
-
-@interface FBKeyUpItem : FBW3CKeyItem
-
-@property (readonly, nonatomic) NSString *value;
-
-@end
-
-@interface FBKeyDownItem : FBW3CKeyItem
-
-@property (readonly, nonatomic) NSString *value;
-
-@end
-
-@interface FBKeyPauseItem : FBW3CKeyItem
-
-@property (readonly, nonatomic) double duration;
-
+// One parsed WebDriver action. Only pauses have a duration.
+@interface FBW3CKeyItem : NSObject
+@property (nonatomic) FBKeyItemKind kind;
+@property (nonatomic) NSDictionary *actionItem;
+// Only keyDown and keyUp carry a validated value.
+@property (nonatomic, copy) NSString *value;
+@property (nonatomic) double offset;
+@property (nonatomic) double duration;
 @end
 
 @implementation FBW3CKeyItem
-
-- (nullable instancetype)initWithActionItem:(NSDictionary<NSString *, id> *)actionItem
-                                application:(XCUIApplication *)application
-                                     offset:(double)offset
-                                      error:(NSError **)error
-{
-  self = [super init];
-  if (self) {
-    self.actionItem = actionItem;
-    self.application = application;
-    self.offset = offset;
-  }
-  return self;
-}
-
 @end
 
-@implementation FBKeyUpItem : FBW3CKeyItem
-
-- (nullable instancetype)initWithActionItem:(NSDictionary<NSString *, id> *)actionItem
-                                application:(XCUIApplication *)application
-                                     offset:(double)offset
-                                      error:(NSError **)error
+static FBW3CKeyItem *FBParseKeyItem(NSDictionary *action, NSString *actionId, NSError **error)
 {
-  self = [super initWithActionItem:actionItem
-                       application:application
-                            offset:offset
-                             error:error];
-  if (self) {
-    NSString *value = FBRequireValue(actionItem, error);
-    if (nil == value) {
+  id type = action[FB_KEY_TYPE];
+  if (![type isKindOfClass:NSString.class]) {
+    FBInvalidActionArgument([NSString stringWithFormat:@"The %@ property is mandatory to set for '%@' action item",
+                             FB_KEY_TYPE, action], error);
+    return nil;
+  }
+
+  FBW3CKeyItem *item = [FBW3CKeyItem new];
+  item.actionItem = action;
+  if ([type isEqual:FB_ACTION_ITEM_TYPE_PAUSE]) {
+    NSNumber *duration = FBOptDuration(action, @0, error);
+    if (!duration) {
       return nil;
     }
-    _value = value;
+    item.kind = FBKeyItemPause;
+    item.duration = duration.doubleValue;
+    return item;
   }
-  return self;
-}
-
-+ (NSString *)actionName
-{
-  return FB_ACTION_ITEM_TYPE_KEY_UP;
-}
-
-@end
-
-@implementation FBKeyDownItem : FBW3CKeyItem
-
-- (nullable instancetype)initWithActionItem:(NSDictionary<NSString *, id> *)actionItem
-                                application:(XCUIApplication *)application
-                                     offset:(double)offset
-                                      error:(NSError **)error
-{
-  self = [super initWithActionItem:actionItem
-                       application:application
-                            offset:offset
-                             error:error];
-  if (self) {
-    NSString *value = FBRequireValue(actionItem, error);
-    if (nil == value) {
-      return nil;
-    }
-    _value = value;
+  if ([type isEqual:FB_ACTION_ITEM_TYPE_KEY_DOWN]) {
+    item.kind = FBKeyItemDown;
+  } else if ([type isEqual:FB_ACTION_ITEM_TYPE_KEY_UP]) {
+    item.kind = FBKeyItemUp;
+  } else {
+    NSArray *supported = @[FB_ACTION_ITEM_TYPE_PAUSE, FB_ACTION_ITEM_TYPE_KEY_UP, FB_ACTION_ITEM_TYPE_KEY_DOWN];
+    FBInvalidActionArgument([NSString stringWithFormat:@"'%@' action item type '%@' is not supported. Only the following action item types are supported: %@",
+                             actionId, type, supported], error);
+    return nil;
   }
-  return self;
+  item.value = FBRequireValue(action, error);
+  return item.value ? item : nil;
 }
 
-+ (NSString *)actionName
-{
-  return FB_ACTION_ITEM_TYPE_KEY_DOWN;
-}
-
-@end
-
-@implementation FBKeyPauseItem
-
-- (nullable instancetype)initWithActionItem:(NSDictionary<NSString *, id> *)actionItem
-                                application:(XCUIApplication *)application
-                                     offset:(double)offset
-                                      error:(NSError **)error
-{
-  self = [super initWithActionItem:actionItem
-                       application:application
-                            offset:offset
-                             error:error];
-  if (self) {
-    NSNumber *duration = FBOptDuration(actionItem, @0, error);
-    if (nil == duration) {
-      return nil;
-    }
-    _duration = [duration doubleValue];
-  }
-  return self;
-}
-
-+ (NSString *)actionName
-{
-  return FB_ACTION_ITEM_TYPE_PAUSE;
-}
-
-@end
-
-@interface FBW3CKeyItemsChain : FBBaseActionItemsChain
-
+@interface FBW3CKeyItemsChain : NSObject
+@property (nonatomic, copy) NSArray<FBW3CKeyItem *> *items;
 @property (nonatomic) BOOL hasRepeatedKeyDown;
-
 @end
 
 @implementation FBW3CKeyItemsChain
-
-- (void)addItem:(FBBaseActionItem *)item
-{
-  if ([item isKindOfClass:FBKeyPauseItem.class]) {
-    self.durationOffset += ((FBKeyPauseItem *)item).duration;
-  }
-  [self.items addObject:item];
-}
 
 // The chain is already validated. XCTest types text at release time, so
 // group only key releases with the same shared offset.
@@ -177,7 +97,7 @@ static NSString *const FB_ACTION_ITEM_TYPE_KEY_DOWN = @"keyDown";
   NSMutableString *text = [NSMutableString string];
   double offset = 0;
   for (FBW3CKeyItem *item in self.items) {
-    if (![item isKindOfClass:FBKeyUpItem.class]) {
+    if (item.kind != FBKeyItemUp) {
       continue;
     }
     if (text.length && item.offset > offset) {
@@ -185,7 +105,7 @@ static NSString *const FB_ACTION_ITEM_TYPE_KEY_DOWN = @"keyDown";
       text = [NSMutableString string];
     }
     offset = item.offset;
-    [text appendString:FBMapIfSpecialCharacter(((FBKeyUpItem *)item).value)];
+    [text appendString:FBMapIfSpecialCharacter(item.value)];
   }
   if (text.length) {
     [paths addObject:[self textPath:text atOffset:offset]];
@@ -224,14 +144,22 @@ static NSString *const FB_ACTION_ITEM_TYPE_KEY_DOWN = @"keyDown";
 
 @end
 
-// The flags of the pressed modifier keys (the NULL key has no flags)
-static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
+// Left and right modifiers share a flag but can be released independently.
+static NSUInteger FBUpdateModifiers(NSMutableSet<NSString *> *modifiers, FBW3CKeyItem *item, NSUInteger flag)
 {
-  NSUInteger result = 0;
-  for (NSString *key in pressedKeys) {
-    result |= [FBToMetaModifier(key) unsignedIntegerValue];
+  if (item.kind == FBKeyItemUp) {
+    [modifiers removeObject:item.value];
+  } else if (flag == 0) {
+    // WebDriver NULL releases all modifiers.
+    [modifiers removeAllObjects];
+  } else {
+    [modifiers addObject:item.value];
   }
-  return result;
+  NSUInteger flags = 0;
+  for (NSString *key in modifiers) {
+    flags |= FBToMetaModifier(key).unsignedIntegerValue;
+  }
+  return flags;
 }
 
 // XCUIKeyModifierShift
@@ -244,60 +172,25 @@ static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
                                                 tickOffsets:(nullable NSArray<NSNumber *> *)tickOffsets
                                                       error:(NSError **)error
 {
-  static NSDictionary<NSString *, Class> *keyItemsMapping;
-  static NSArray<NSString *> *supportedActionItemTypes;
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    NSMutableDictionary<NSString *, Class> *itemsMapping = [NSMutableDictionary dictionary];
-    for (Class cls in @[FBKeyDownItem.class,
-                        FBKeyPauseItem.class,
-                        FBKeyUpItem.class]) {
-      [itemsMapping setObject:cls forKey:[cls actionName]];
-    }
-    keyItemsMapping = itemsMapping.copy;
-    supportedActionItemTypes = @[FB_ACTION_ITEM_TYPE_PAUSE,
-                                 FB_ACTION_ITEM_TYPE_KEY_UP,
-                                 FB_ACTION_ITEM_TYPE_KEY_DOWN];
-  });
-
-  NSArray<NSDictionary<NSString *, id> *> *actionItems = [actionDescription objectForKey:FB_KEY_ACTIONS];
-  if (nil == actionItems || 0 == actionItems.count) {
-    NSString *description = [NSString stringWithFormat:@"It is mandatory to have at least one item defined for each action. Action with id '%@' contains none", actionId];
-    if (error) {
-      *error = [[FBErrorBuilder.builder withDescription:description] build];
-    }
+  NSArray<NSDictionary *> *actions = actionDescription[FB_KEY_ACTIONS];
+  if (!actions.count) {
+    [[FBErrorBuilder.builder withDescriptionFormat:@"It is mandatory to have at least one item defined for each action. Action with id '%@' contains none", actionId] buildError:error];
     return nil;
   }
 
-  FBW3CKeyItemsChain *chain = [[FBW3CKeyItemsChain alloc] init];
-  for (NSDictionary<NSString *, id> *actionItem in actionItems) {
-    id actionItemType = [actionItem objectForKey:FB_KEY_TYPE];
-    if (![actionItemType isKindOfClass:NSString.class]) {
-      NSString *description = [NSString stringWithFormat:@"The %@ property is mandatory to set for '%@' action item", FB_KEY_TYPE, actionItem];
-      FBInvalidActionArgument(description, error);
+  NSMutableArray<FBW3CKeyItem *> *items = [NSMutableArray arrayWithCapacity:actions.count];
+  double elapsed = 0;
+  for (NSDictionary *action in actions) {
+    FBW3CKeyItem *item = FBParseKeyItem(action, actionId, error);
+    if (!item) {
       return nil;
     }
-
-    Class keyItemClass = [keyItemsMapping objectForKey:actionItemType];
-    if (nil == keyItemClass) {
-      NSString *description = [NSString stringWithFormat:@"'%@' action item type '%@' is not supported. Only the following action item types are supported: %@", actionId, actionItemType, supportedActionItemTypes];
-      FBInvalidActionArgument(description, error);
-      return nil;
-    }
-
-    NSUInteger index = chain.items.count;
-    double offset = tickOffsets ? tickOffsets[index].doubleValue : chain.durationOffset;
-    FBW3CKeyItem *keyItem = [[keyItemClass alloc] initWithActionItem:actionItem
-                                                         application:self.application
-                                                              offset:offset
-                                                               error:error];
-    if (nil == keyItem) {
-      return nil;
-    }
-
-    [chain addItem:keyItem];
+    item.offset = tickOffsets ? tickOffsets[items.count].doubleValue : elapsed;
+    elapsed += item.duration;
+    [items addObject:item];
   }
-
+  FBW3CKeyItemsChain *chain = [FBW3CKeyItemsChain new];
+  chain.items = items;
   return [self verifyKeyItemsInChain:chain forActionId:actionId error:error] ? chain : nil;
 }
 
@@ -348,63 +241,57 @@ static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
                   forActionId:(NSString *)actionId
                         error:(NSError **)error
 {
-  // A repeated key down of a pressed key does not press it again
-  NSMutableOrderedSet<FBKeyDownItem *> *pressedItems = [NSMutableOrderedSet orderedSet];
-  NSMutableDictionary<NSString *, FBKeyDownItem *> *pressedByValue = [NSMutableDictionary dictionary];
-  // Modifiers released by the NULL key may still get their own key up
+  NSMutableDictionary<NSString *, FBW3CKeyItem *> *pressed = [NSMutableDictionary dictionary];
+  // A modifier released by NULL may still get its own key up.
   NSMutableSet<NSString *> *releasedByNull = [NSMutableSet set];
   double totalPausesMs = 0;
   for (FBW3CKeyItem *item in chain.items) {
-    if ([item isKindOfClass:FBKeyPauseItem.class]) {
-      totalPausesMs += ((FBKeyPauseItem *)item).duration;
+    if (item.kind == FBKeyItemPause) {
+      totalPausesMs += item.duration;
       if (totalPausesMs > MAX_ACTIONS_PAUSES_MS) {
         NSString *description = [NSString stringWithFormat:@"The total duration of pauses in '%@' must not exceed %@ seconds",
                                  actionId, @(MAX_ACTIONS_PAUSES_MS / 1000)];
         FBInvalidActionArgument(description, error);
         return NO;
       }
-    } else if ([item isKindOfClass:FBKeyDownItem.class]) {
-      FBKeyDownItem *downItem = (FBKeyDownItem *)item;
-      [releasedByNull removeObject:downItem.value];
-      if (nil == pressedByValue[downItem.value]) {
-        pressedByValue[downItem.value] = downItem;
-        [pressedItems addObject:downItem];
-      } else {
-        chain.hasRepeatedKeyDown = YES;
+      continue;
+    }
+
+    NSString *value = item.value;
+    if (item.kind == FBKeyItemUp) {
+      if (!pressed[value] && ![releasedByNull containsObject:value]) {
+        return [[FBErrorBuilder.builder withDescriptionFormat:@"Key Up action '%@' is not balanced with a preceding Key Down one in '%@'",
+                 value, item.actionItem] buildError:error];
       }
-      NSNumber *downModifier = FBToMetaModifier(downItem.value);
-      if (nil != downModifier && 0 == downModifier.unsignedIntegerValue) {
-        // The NULL key releases all the pressed modifiers
-        for (NSString *value in pressedByValue.allKeys) {
-          if ([FBToMetaModifier(value) unsignedIntegerValue] > 0) {
-            FBKeyDownItem *pressed = pressedByValue[value];
-            if (nil != pressed) {
-              [pressedItems removeObject:pressed];
-            }
-            [pressedByValue removeObjectForKey:value];
-            [releasedByNull addObject:value];
-          }
+      [pressed removeObjectForKey:value];
+      [releasedByNull removeObject:value];
+      continue;
+    }
+
+    [releasedByNull removeObject:value];
+    if (pressed[value]) {
+      chain.hasRepeatedKeyDown = YES;
+    } else {
+      pressed[value] = item;
+    }
+    if ([FBToMetaModifier(value) isEqual:@0]) {
+      for (NSString *key in pressed.allKeys) {
+        if (FBToMetaModifier(key).unsignedIntegerValue > 0) {
+          [pressed removeObjectForKey:key];
+          [releasedByNull addObject:key];
         }
       }
-    } else if ([item isKindOfClass:FBKeyUpItem.class]) {
-      FBKeyUpItem *upItem = (FBKeyUpItem *)item;
-      FBKeyDownItem *downItem = pressedByValue[upItem.value];
-      if (nil == downItem && [releasedByNull containsObject:upItem.value]) {
-        [releasedByNull removeObject:upItem.value];
-        continue;
-      }
-      if (nil == downItem) {
-        NSString *description = [NSString stringWithFormat:@"Key Up action '%@' is not balanced with a preceding Key Down one in '%@'", upItem.value, upItem.actionItem];
-        return [[FBErrorBuilder.builder withDescription:description] buildError:error];
-      }
-      [pressedByValue removeObjectForKey:upItem.value];
-      [pressedItems removeObject:downItem];
     }
   }
-  if (pressedItems.count > 0) {
-    FBKeyDownItem *downItem = pressedItems.firstObject;
-    NSString *description = [NSString stringWithFormat:@"Key Down action '%@' must have a closing Key Up successor in '%@'", downItem.value, downItem.actionItem];
-    return [[FBErrorBuilder.builder withDescription:description] buildError:error];
+
+  // Report the first unmatched down in input order without maintaining a second collection.
+  if (pressed.count) {
+    for (FBW3CKeyItem *item in chain.items) {
+      if (item.kind == FBKeyItemDown && pressed[item.value] == item) {
+        return [[FBErrorBuilder.builder withDescriptionFormat:@"Key Down action '%@' must have a closing Key Up successor in '%@'",
+                 item.value, item.actionItem] buildError:error];
+      }
+    }
   }
   return YES;
 }
@@ -465,6 +352,44 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
   [text setString:@""];
 }
 
+static BOOL FBAppendKeyPress(NSString *value, NSString *actionId, NSUInteger flags,
+                            NSMutableString *pendingText, NSMutableArray<FBKeyAction *> *result,
+                            NSError **error)
+{
+  NSString *key = FBMapToXCUIKeyboardKey(value);
+  NSString *text = FBMapIfSpecialCharacter(value);
+  if (nil == key && 0 == text.length) {
+    NSString *description = [NSString stringWithFormat:@"The key '%@' in '%@' is not supported", value, actionId];
+    [[FBErrorBuilder.builder withDescription:description] buildError:error];
+    return NO;
+  }
+  unichar code = [value characterAtIndex:0];
+  BOOL isDeletion = 0xE003 == code || 0xE017 == code || 0xE05D == code;
+  if (nil == key && flags > 0 && isDeletion) {
+    // Delete keys are only delivered as text, which cannot carry modifiers
+    NSString *description = [NSString stringWithFormat:@"The key '%@' in '%@' is not supported while modifier keys are pressed", value, actionId];
+    [[FBErrorBuilder.builder withDescription:description] buildError:error];
+    return NO;
+  }
+  NSString *shifted = text.uppercaseString;
+  if (nil == key && FBKeyModifierShift == flags && shifted.length == text.length && ![shifted isEqualToString:text]) {
+    // Shifted letters are typed as text: physical devices ignore them when sent as modified keys
+    [pendingText appendString:shifted];
+    return YES;
+  }
+  if (nil == key && 0 == flags) {
+    [pendingText appendString:text];
+    return YES;
+  }
+  FBFlushText(pendingText, result);
+  FBKeyAction *keyAction = [FBKeyAction new];
+  keyAction.kind = FBKeyActionKindKey;
+  keyAction.value = key ?: text;
+  keyAction.modifierFlags = flags;
+  [result addObject:keyAction];
+  return YES;
+}
+
 - (nullable NSArray<FBKeyAction *> *)keyActionsWithError:(NSError **)error
 {
   NSDictionary<NSString *, id> *action = [self singleKeyAction];
@@ -483,95 +408,40 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
     return nil;
   }
 
-  // Every physical key is either pressed or released. Regular keys are typed when they go down,
-  // so the modifiers pressed at that moment apply regardless of the order of the releases.
   NSMutableArray<FBKeyAction *> *result = [NSMutableArray array];
-  NSMutableSet<NSString *> *pressedKeys = [NSMutableSet set];
   NSMutableString *pendingText = [NSMutableString string];
+  NSMutableSet<NSString *> *modifiers = [NSMutableSet set];
+  NSUInteger flags = 0;
   for (FBW3CKeyItem *item in chain.items) {
-    if ([item isKindOfClass:FBKeyPauseItem.class]) {
-      double durationMs = ((FBKeyPauseItem *)item).duration;
-      if (durationMs <= 0) {
-        continue;
+    if (item.kind == FBKeyItemPause) {
+      if (item.duration > 0) {
+        FBFlushText(pendingText, result);
+        FBKeyAction *delay = [FBKeyAction new];
+        delay.kind = FBKeyActionKindDelay;
+        delay.delay = FBMillisToSeconds(item.duration);
+        [result addObject:delay];
       }
+      continue;
+    }
+
+    NSNumber *modifier = FBToMetaModifier(item.value);
+    if (!modifier) {
+      // Type every down, including repeats, with the modifiers held at that tick.
+      if (item.kind == FBKeyItemDown && !FBAppendKeyPress(item.value, actionId, flags, pendingText, result, error)) {
+        return nil;
+      }
+      continue;
+    }
+
+    NSUInteger nextFlags = FBUpdateModifiers(modifiers, item, modifier.unsignedIntegerValue);
+    if (nextFlags != flags) {
       FBFlushText(pendingText, result);
-      FBKeyAction *delay = [FBKeyAction new];
-      delay.kind = FBKeyActionKindDelay;
-      delay.delay = durationMs / 1000.0;
-      [result addObject:delay];
-      continue;
+      FBKeyAction *change = [FBKeyAction new];
+      change.kind = FBKeyActionKindModifiers;
+      change.modifierFlags = nextFlags;
+      [result addObject:change];
+      flags = nextFlags;
     }
-
-    BOOL isKeyDown = [item isKindOfClass:FBKeyDownItem.class];
-    NSString *value = isKeyDown ? ((FBKeyDownItem *)item).value : ((FBKeyUpItem *)item).value;
-    if (!isKeyDown && ![pressedKeys containsObject:value]) {
-      // A key up of a released key
-      continue;
-    }
-    // A repeated key down is dispatched again, while the key stays pressed once
-    NSUInteger oldFlags = FBHeldModifierFlags(pressedKeys);
-    if (isKeyDown) {
-      [pressedKeys addObject:value];
-    } else {
-      [pressedKeys removeObject:value];
-    }
-
-    NSNumber *modifier = FBToMetaModifier(value);
-    if (nil != modifier) {
-      if (isKeyDown && 0 == modifier.unsignedIntegerValue) {
-        // The NULL key releases all the modifiers
-        for (NSString *pressedKey in pressedKeys.copy) {
-          if ([FBToMetaModifier(pressedKey) unsignedIntegerValue] > 0) {
-            [pressedKeys removeObject:pressedKey];
-          }
-        }
-      }
-      NSUInteger newFlags = FBHeldModifierFlags(pressedKeys);
-      if (newFlags == oldFlags) {
-        continue;
-      }
-      FBFlushText(pendingText, result);
-      FBKeyAction *modifiers = [FBKeyAction new];
-      modifiers.kind = FBKeyActionKindModifiers;
-      modifiers.modifierFlags = newFlags;
-      [result addObject:modifiers];
-      continue;
-    }
-    if (!isKeyDown) {
-      continue;
-    }
-
-    NSString *key = FBMapToXCUIKeyboardKey(value);
-    NSString *text = FBMapIfSpecialCharacter(value);
-    if (nil == key && 0 == text.length) {
-      NSString *description = [NSString stringWithFormat:@"The key '%@' in '%@' is not supported", value, actionId];
-      [[FBErrorBuilder.builder withDescription:description] buildError:error];
-      return nil;
-    }
-    unichar code = [value characterAtIndex:0];
-    BOOL isDeletion = 0xE003 == code || 0xE017 == code || 0xE05D == code;
-    if (nil == key && oldFlags > 0 && isDeletion) {
-      // Delete keys are only delivered as text, which cannot carry modifiers
-      NSString *description = [NSString stringWithFormat:@"The key '%@' in '%@' is not supported while modifier keys are pressed", value, actionId];
-      [[FBErrorBuilder.builder withDescription:description] buildError:error];
-      return nil;
-    }
-    NSString *shifted = text.uppercaseString;
-    if (nil == key && FBKeyModifierShift == oldFlags && shifted.length == text.length && ![shifted isEqualToString:text]) {
-      // Shifted letters are typed as text: physical devices ignore them when sent as modified keys
-      [pendingText appendString:shifted];
-      continue;
-    }
-    if (nil == key && 0 == oldFlags) {
-      [pendingText appendString:text];
-      continue;
-    }
-    FBFlushText(pendingText, result);
-    FBKeyAction *keyAction = [FBKeyAction new];
-    keyAction.kind = FBKeyActionKindKey;
-    keyAction.value = key ?: text;
-    keyAction.modifierFlags = oldFlags;
-    [result addObject:keyAction];
   }
   FBFlushText(pendingText, result);
   return result.copy;

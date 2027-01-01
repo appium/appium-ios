@@ -50,8 +50,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface FBBaseGestureItem : FBBaseActionItem
 
-/*! Absolute position on the screen where the gesure should be performed */
-@property (nonatomic) XCUICoordinate *atPosition;
+/** Resolved screen position, or nil for a pause before the first move. */
+@property (nullable, nonatomic) XCUICoordinate *atPosition;
 /*! Gesture duration in milliseconds */
 @property (nonatomic) double duration;
 
@@ -74,8 +74,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 /*! All gesture items collected in the chain */
 @property (readonly, nonatomic) NSMutableArray *items;
-/*! Total length of all the gestures in the chain in milliseconds */
-@property (nonatomic) double durationOffset;
 
 /**
  Add a new gesture item to the current chain. The method is expected to be overriden in subclasses.
