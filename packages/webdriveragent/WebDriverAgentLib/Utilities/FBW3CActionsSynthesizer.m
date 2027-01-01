@@ -407,35 +407,64 @@ static NSArray<FBTouchStep *> *FBStationaryTouchSteps(NSArray<XCPointerEventPath
 
 #pragma mark - Shared tick clock and input sources
 
-// Walk the sources once, including shorter sequences and sources consisting only of pauses.
-// Check timing and pressure before resolving origins or sending any event to XCTest.
-static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSError **error)
+// Validate even cancelled input. Walk backwards so adjacent pointerCancel
+// actions cancel each other, preserving WDA's existing pairing order.
+static NSDictionary *FBValidatedSource(NSDictionary *source, NSError **error)
+{
+  BOOL isPointer = [source[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_POINTER];
+  BOOL isNone = [source[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_NONE];
+  NSArray *items = source[FB_KEY_ACTIONS];
+  NSMutableArray *normalized = nil;
+  BOOL cancelPrevious = NO;
+  for (NSUInteger i = items.count; i > 0; i--) {
+    NSDictionary *item = items[i - 1];
+    if (![item isKindOfClass:NSDictionary.class]) {
+      FBInvalidActionArgument(@"Each action item must be an object", error);
+      return nil;
+    }
+    NSString *type = item[FB_KEY_TYPE];
+    BOOL isPause = [type isEqual:FB_ACTION_ITEM_TYPE_PAUSE];
+    BOOL isMove = [type isEqual:FB_ACTION_ITEM_TYPE_POINTER_MOVE];
+    if (isNone && !isPause) {
+      FBInvalidActionArgument(@"A 'none' input source only supports pauses", error);
+      return nil;
+    }
+    if ((isMove || [type isEqual:FB_ACTION_ITEM_TYPE_POINTER_DOWN] || [type isEqual:FB_ACTION_ITEM_TYPE_POINTER_UP])
+        && !FBValidatePointerProperties(item, isMove, error)) {
+      return nil;
+    }
+    if ((isMove || isPause) && !FBOptDuration(item, @0, error)) {
+      return nil;
+    }
+    if (cancelPrevious || (isPointer && [type isEqual:FB_ACTION_ITEM_TYPE_POINTER_CANCEL])) {
+      // Keep both tick indices, but let only the other sources set their durations.
+      normalized = normalized ?: items.mutableCopy;
+      normalized[i - 1] = @{FB_KEY_TYPE: FB_ACTION_ITEM_TYPE_PAUSE, @"duration": @0};
+      cancelPrevious = !cancelPrevious;
+    }
+  }
+  if (!normalized) {
+    return source;
+  }
+  NSMutableDictionary *result = source.mutableCopy;
+  result[FB_KEY_ACTIONS] = normalized;
+  return result;
+}
+
+// Timing and path construction use the same validated, normalized items.
+static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources)
 {
   NSMutableArray<NSNumber *> *durations = [NSMutableArray array];
   for (NSDictionary *source in sources) {
-    BOOL isNone = [source[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_NONE];
     NSArray *items = source[FB_KEY_ACTIONS];
     for (NSUInteger i = 0; i < items.count; i++) {
       NSDictionary *item = items[i];
       NSString *type = item[FB_KEY_TYPE];
-      BOOL isPause = [type isEqual:FB_ACTION_ITEM_TYPE_PAUSE];
-      BOOL isMove = [type isEqual:FB_ACTION_ITEM_TYPE_POINTER_MOVE];
-      if (isNone && !isPause) {
-        FBInvalidActionArgument(@"A 'none' input source only supports pauses", error);
-        return nil;
-      }
-      if ((isMove || [type isEqual:FB_ACTION_ITEM_TYPE_POINTER_DOWN] || [type isEqual:FB_ACTION_ITEM_TYPE_POINTER_UP])
-          && !FBValidatePointerProperties(item, isMove, error)) {
-        return nil;
-      }
       if (durations.count == i) {
         [durations addObject:@0];
       }
-      if (isMove || isPause) {
-        NSNumber *duration = FBOptDuration(item, @0, error);
-        if (nil == duration) {
-          return nil;
-        }
+      if ([type isEqual:FB_ACTION_ITEM_TYPE_POINTER_MOVE] || [type isEqual:FB_ACTION_ITEM_TYPE_PAUSE]) {
+        NSNumber *duration = item[@"duration"];
         if (duration.doubleValue > durations[i].doubleValue) {
           durations[i] = duration;
         }
@@ -452,28 +481,13 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
   return durations;
 }
 
-- (NSArray<NSDictionary<NSString *, id> *> *)preprocessedActionItemsWith:(NSArray<NSDictionary<NSString *, id> *> *)actionItems
+- (NSArray<NSDictionary<NSString *, id> *> *)itemsByResolvingOriginsIn:(NSArray<NSDictionary<NSString *, id> *> *)actionItems
 {
+  if (!self.elementCache) {
+    return actionItems;
+  }
   NSMutableArray<NSDictionary<NSString *, id> *> *result = [NSMutableArray array];
-  BOOL shouldCancelNextItem = NO;
-  for (NSDictionary<NSString *, id> *actionItem in [actionItems reverseObjectEnumerator]) {
-    // Preserve the tick indices of subsequent actions when dropping a cancelled pair.
-    if (shouldCancelNextItem) {
-      [result addObject:@{@"type": FB_ACTION_ITEM_TYPE_PAUSE, @"duration": @0}];
-      shouldCancelNextItem = NO;
-      continue;
-    }
-    NSString *actionItemType = [actionItem objectForKey:FB_KEY_TYPE];
-    if ([actionItemType isEqual:FB_ACTION_ITEM_TYPE_POINTER_CANCEL]) {
-      [result addObject:@{@"type": FB_ACTION_ITEM_TYPE_PAUSE, @"duration": @0}];
-      shouldCancelNextItem = YES;
-      continue;
-    }
-
-    if (nil == self.elementCache) {
-      [result addObject:actionItem];
-      continue;
-    }
+  for (NSDictionary<NSString *, id> *actionItem in actionItems) {
     id origin = [actionItem objectForKey:FB_ACTION_ITEM_KEY_ORIGIN];
     if (nil == origin || [@[FB_ORIGIN_TYPE_POINTER, FB_ORIGIN_TYPE_VIEWPORT] containsObject:origin]) {
       [result addObject:actionItem];
@@ -503,7 +517,7 @@ static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources, NSEr
     [processedItem setObject:instance forKey:FB_ACTION_ITEM_KEY_ORIGIN];
     [result addObject:processedItem.copy];
   }
-  return [[result reverseObjectEnumerator] allObjects];
+  return result;
 }
 
 static BOOL FBValidateTouchSource(NSDictionary *actionDescription, NSString *actionId, NSError **error)
@@ -604,7 +618,7 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
     return nil;
   }
   // validatedActionsWithError: has already excluded empty sources.
-  NSArray *items = [self preprocessedActionItemsWith:actionDescription[FB_KEY_ACTIONS]];
+  NSArray *items = [self itemsByResolvingOriginsIn:actionDescription[FB_KEY_ACTIONS]];
   FBW3CGestureItemsChain *chain = [[FBW3CGestureItemsChain alloc] init];
   for (NSDictionary *action in items) {
     FBW3CGestureItem *item = [self gestureItemForAction:action
@@ -674,11 +688,7 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
       if (![item[FB_KEY_TYPE] isEqual:FB_ACTION_ITEM_TYPE_PAUSE]) {
         return nil;
       }
-      NSNumber *delay = FBOptDuration(item, @0, nil);
-      if (nil == delay) {
-        return nil;
-      }
-      hasSharedWait |= delay.doubleValue > 0;
+      hasSharedWait |= [item[@"duration"] doubleValue] > 0;
     }
   }
   if (nil == keyboard || !hasSharedWait) {
@@ -687,10 +697,7 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
 
   // The modifier planner dispatches separate records. Fold idle sources into
   // its delays, including ticks after the end of the keyboard sequence.
-  NSArray<NSNumber *> *offsets = FBTickOffsets(validated, nil);
-  if (nil == offsets) {
-    return nil;
-  }
+  NSArray<NSNumber *> *offsets = FBTickOffsets(validated);
   NSArray *items = keyboard[FB_KEY_ACTIONS];
   NSMutableArray *timed = [NSMutableArray array];
   for (NSUInteger i = 0; i + 1 < offsets.count; i++) {
@@ -745,18 +752,16 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
       FBInvalidActionArgument(@"The actions property must be an array", error);
       return nil;
     }
-    for (id item in actionItems) {
-      if (![item isKindOfClass:NSDictionary.class]) {
-        FBInvalidActionArgument(@"Each action item must be an object", error);
-        return nil;
-      }
-    }
     if (0 == actionItems.count) {
       [FBLogger logFmt:@"Action items in the action id '%@' had an empty array. Skipping the action.", actionId];
       continue;
     }
 
-    [validatedActions addObject:action];
+    NSDictionary *validated = FBValidatedSource(action, error);
+    if (!validated) {
+      return nil;
+    }
+    [validatedActions addObject:validated];
   }
   return validatedActions.copy;
 }
@@ -826,10 +831,7 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
   if (nil == actions) {
     return nil;
   }
-  NSArray<NSNumber *> *offsets = FBTickOffsets(actions, error);
-  if (nil == offsets) {
-    return nil;
-  }
+  NSArray<NSNumber *> *offsets = FBTickOffsets(actions);
   self.tickOffsets = offsets;
   _trailingPause = 0;
   self.taps = [NSMutableArray array];
