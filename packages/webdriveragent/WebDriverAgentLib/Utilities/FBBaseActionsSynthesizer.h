@@ -25,13 +25,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) double offset;
 
 /**
- Get the name of the corresponding raw action item. This method is expected to be overriden in subclasses.
- 
- @return The corresponding action item key in object's raw JSON reprsentation
- */
-+ (NSString *)actionName;
-
-/**
  Add the current gesture to XCPointerEventPath instance. This method is expected to be overriden in subclasses.
  
  @param eventPath The destination XCPointerEventPath instance. If nil value is passed then a new XCPointerEventPath instance is going to be created
@@ -76,13 +69,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (readonly, nonatomic) NSMutableArray *items;
 
 /**
- Add a new gesture item to the current chain. The method is expected to be overriden in subclasses.
- 
- @param item The actual gesture instance to be added
- */
-- (void)addItem:(FBBaseActionItem *)item;
-
-/**
  Represents the chain as XCPointerEventPath instance.
  
  @param error If there is an error, upon return contains an NSError object that describes the problem
@@ -114,7 +100,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable instancetype)initWithActions:(NSArray *)actions
                           forApplication:(XCUIApplication *)application
                             elementCache:(nullable FBElementCache *)elementCache
-                                   error:(NSError **)error;
+                                   error:(NSError *_Nullable *_Nullable)error;
 
 /**
  Synthesizes XCTest-compatible event record to be performed in the UI. This method is supposed to be overriden by subclasses.

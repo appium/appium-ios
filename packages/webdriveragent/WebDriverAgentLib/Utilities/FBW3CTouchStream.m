@@ -186,6 +186,33 @@ static BOOL FBPreserveTouchIDs(id<FBTouchStream> stream, NSArray<FBTouchStep *> 
   return active.count == 0;
 }
 
+// Check the whole sequence before passing any points to Recap. Separate
+// down ticks can share the same set of active fingers.
+static BOOL FBValidTouchSteps(NSArray<FBTouchStep *> *steps)
+{
+  NSUInteger active = 0;
+  BOOL indexed = steps.lastObject.liftIndexes != nil;
+  NSTimeInterval lastOffset = 0;
+  for (FBTouchStep *step in steps) {
+    NSUInteger count = step.points.count;
+    if (!count || !isfinite(step.offset) || step.offset < lastOffset
+        || (step.lift ? count > active : count > FBMaxStreamFingers - active)) {
+      return NO;
+    }
+    // Either all lifts use active indices or all use coordinates.
+    if (indexed && step.lift) {
+      if (step.liftIndexes.count != count || step.liftIndexes.lastIndex >= active) {
+        return NO;
+      }
+    } else if (step.liftIndexes) {
+      return NO;
+    }
+    active = step.lift ? active - count : active + count;
+    lastOffset = step.offset;
+  }
+  return steps.count > 0 && active == 0;
+}
+
 @interface FBW3CTouchStream ()
 @property (nonatomic) XCUIScreen *screen;
 @property (nonatomic) id proxy;
@@ -242,16 +269,7 @@ static BOOL FBPreserveTouchIDs(id<FBTouchStream> stream, NSArray<FBTouchStep *> 
 - (nullable XCSynthesizedEventRecord *)recordForSteps:(NSArray<FBTouchStep *> *)steps
 {
   Class cls = FBTouchStreamClass();
-  // Check the fixed point buffer and timing before calling the composer.
-  NSTimeInterval lastOffset = 0;
-  for (FBTouchStep *step in steps) {
-    if (!step.points.count || step.points.count > FBMaxStreamFingers
-        || !isfinite(step.offset) || step.offset < lastOffset) {
-      return nil;
-    }
-    lastOffset = step.offset;
-  }
-  if (!steps.count || ![cls instancesRespondToSelector:@selector(touchDownAtPoints:touchCount:)]
+  if (!FBValidTouchSteps(steps) || ![cls instancesRespondToSelector:@selector(touchDownAtPoints:touchCount:)]
       || ![cls instancesRespondToSelector:@selector(liftUpAtPoints:touchCount:)]) {
     return nil;
   }
@@ -280,9 +298,10 @@ static BOOL FBPreserveTouchIDs(id<FBTouchStream> stream, NSArray<FBTouchStep *> 
       if (step.lift && !last.lift && active == count && delay > 0.25
           && [last.points isEqualToArray:step.points]
           && [composer respondsToSelector:@selector(moveToPoints:touchCount:duration:)]) {
-        [composer advanceTime:delay - 0.03];
+        const NSTimeInterval sampleBeforeLift = 0.03;
+        [composer advanceTime:delay - sampleBeforeLift];
         [composer moveToPoints:points touchCount:count duration:0];
-        delay = 0.03;
+        delay = sampleBeforeLift;
       }
       [composer advanceTime:delay];
       if (step.lift) {

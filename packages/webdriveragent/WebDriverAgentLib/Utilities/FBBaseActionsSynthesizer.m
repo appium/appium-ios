@@ -24,12 +24,6 @@
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
 @implementation FBBaseActionItem
 
-+ (NSString *)actionName
-{
-  @throw [[FBErrorBuilder.builder withDescription:@"Override this method in subclasses"] build];
-  return nil;
-}
-
 - (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
                                          allItems:(NSArray *)allItems
                                  currentItemIndex:(NSUInteger)currentItemIndex
@@ -93,11 +87,6 @@
   return self;
 }
 
-- (void)addItem:(FBBaseActionItem *)item __attribute__((noreturn))
-{
-  @throw [[FBErrorBuilder.builder withDescription:@"Override this method in subclasses"] build];
-}
-
 - (nullable NSArray<XCPointerEventPath *> *)asEventPathsWithError:(NSError **)error
 {
   if (0 == self.items.count) {
@@ -138,8 +127,10 @@
 {
   self = [super init];
   if (self) {
-    if ((nil == actions || 0 == actions.count) && error) {
-      *error = [[FBErrorBuilder.builder withDescription:@"Actions list cannot be empty"] build];
+    if (!actions.count) {
+      if (error) {
+        *error = [[FBErrorBuilder.builder withDescription:@"Actions list cannot be empty"] build];
+      }
       return nil;
     }
     _actions = actions;
