@@ -8,6 +8,8 @@
 
 #import "FBW3CActionsSynthesizer.h"
 
+#if !TARGET_OS_TV && !TARGET_OS_WATCH
+
 #import "FBErrorBuilder.h"
 #import "FBElementCache.h"
 #import "FBConfiguration.h"
@@ -19,11 +21,8 @@
 #import "FBW3CActionsHelpers.h"
 #import "FBXCodeCompatibility.h"
 #import "FBXCTestDaemonsProxy.h"
-#import "FBXCElementSnapshotWrapper+Helpers.h"
 #import "XCUIApplication+FBHelpers.h"
 #import "XCUIDevice.h"
-#import "XCUIElement+FBCaching.h"
-#import "XCUIElement+FBIsVisible.h"
 #import "XCUIElement+FBUtilities.h"
 #import "XCUIElement.h"
 #import "XCSynthesizedEventRecord.h"
@@ -31,6 +30,16 @@
 #import "XCPointerEvent.h"
 #import "XCUIScreen.h"
 
+NS_ASSUME_NONNULL_BEGIN
+
+static NSString *const FB_ACTION_ITEM_TYPE_POINTER_MOVE = @"pointerMove";
+static NSString *const FB_ACTION_ITEM_TYPE_POINTER_DOWN = @"pointerDown";
+static NSString *const FB_ACTION_ITEM_TYPE_POINTER_UP = @"pointerUp";
+static NSString *const FB_ACTION_ITEM_KEY_ORIGIN = @"origin";
+static NSString *const FB_ORIGIN_TYPE_VIEWPORT = @"viewport";
+static NSString *const FB_ORIGIN_TYPE_POINTER = @"pointer";
+static NSString *const FB_ACTION_ITEM_KEY_X = @"x";
+static NSString *const FB_ACTION_ITEM_KEY_Y = @"y";
 
 static NSString *const FB_ACTION_TYPE_POINTER = @"pointer";
 static NSString *const FB_ACTION_TYPE_KEY = @"key";
@@ -38,30 +47,16 @@ static NSString *const FB_ACTION_TYPE_NONE = @"none";
 
 static NSString *const FB_PARAMETERS_KEY_POINTER_TYPE = @"pointerType";
 static NSString *const FB_POINTER_TYPE_MOUSE = @"mouse";
-static NSString *const FB_POINTER_TYPE_PEN = @"pen";
 static NSString *const FB_POINTER_TYPE_TOUCH = @"touch";
-
-static NSString *const FB_ACTION_ITEM_KEY_ORIGIN = @"origin";
-static NSString *const FB_ORIGIN_TYPE_VIEWPORT = @"viewport";
-static NSString *const FB_ORIGIN_TYPE_POINTER = @"pointer";
-
-static NSString *const FB_ACTION_ITEM_KEY_TYPE = @"type";
-static NSString *const FB_ACTION_ITEM_TYPE_POINTER_MOVE = @"pointerMove";
-static NSString *const FB_ACTION_ITEM_TYPE_POINTER_DOWN = @"pointerDown";
-static NSString *const FB_ACTION_ITEM_TYPE_POINTER_UP = @"pointerUp";
+static NSString *const FB_KEY_PARAMETERS = @"parameters";
 static NSString *const FB_ACTION_ITEM_TYPE_POINTER_CANCEL = @"pointerCancel";
+
+static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
+
 static NSString *const FB_ACTION_ITEM_TYPE_KEY_UP = @"keyUp";
 static NSString *const FB_ACTION_ITEM_TYPE_KEY_DOWN = @"keyDown";
 
-static NSString *const FB_ACTION_ITEM_KEY_X = @"x";
-static NSString *const FB_ACTION_ITEM_KEY_Y = @"y";
-static NSString *const FB_ACTION_ITEM_KEY_BUTTON = @"button";
-static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
-
-static NSString *const FB_KEY_PARAMETERS = @"parameters";
-
-
-#if !TARGET_OS_TV && !TARGET_OS_WATCH
+/** A pointer action with a position and contact state inherited from the previous tick. */
 @interface FBW3CGestureItem : FBBaseGestureItem
 
 @property (nullable, readonly, nonatomic) FBW3CGestureItem *previousItem;
@@ -70,29 +65,37 @@ static NSString *const FB_KEY_PARAMETERS = @"parameters";
 @property (readonly, nonatomic) BOOL pointerPressed;
 @property (nonatomic) FBGestureCoordinateContext *coordinateContext;
 
+/** Resolve the action at the given tick offset in milliseconds. Return nil on a positioning error. */
+- (nullable instancetype)initWithActionItem:(NSDictionary<NSString *, id> *)actionItem
+                                application:(XCUIApplication *)application
+                               previousItem:(nullable FBW3CGestureItem *)previousItem
+                          coordinateContext:(FBGestureCoordinateContext *)coordinateContext
+                                     offset:(double)offset
+                                      error:(NSError *_Nullable *_Nullable)error;
+
+/** Resolve the current target. A pause before the first move can have no position and no error. */
+- (nullable XCUICoordinate *)positionWithError:(NSError **)error;
+
 @end
 
 @interface FBPointerDownItem : FBW3CGestureItem
 @property (nullable, readonly, nonatomic) NSNumber *pressure;
+/** Whether the pressure changes the active contact instead of starting a regular touch. */
 @property (readonly, nonatomic) BOOL isForcePress;
 @end
 
 @interface FBPointerMoveItem : FBW3CGestureItem
-
+/** Duration of the shared tick in milliseconds, including waits from other sources. */
+@property (nonatomic) double tickDuration;
 @end
 
 @interface FBPointerUpItem : FBW3CGestureItem
-
 @end
 
 @interface FBPointerPauseItem : FBW3CGestureItem
-
 @end
 
-
 @interface FBW3CKeyItem : FBBaseActionItem
-
-@property (nullable, readonly, nonatomic) FBW3CKeyItem *previousItem;
 
 @end
 
@@ -114,7 +117,7 @@ static NSString *const FB_KEY_PARAMETERS = @"parameters";
 
 @end
 
-
+NS_ASSUME_NONNULL_END
 
 @implementation FBW3CGestureItem
 
@@ -136,14 +139,9 @@ static NSString *const FB_KEY_PARAMETERS = @"parameters";
     _pointerPressed = [self isKindOfClass:FBPointerDownItem.class]
       || (previousItem.pointerPressed && ![self isKindOfClass:FBPointerUpItem.class]);
     _coordinateContext = coordinateContext;
-    NSNumber *durationObj = FBOptDuration(actionItem, @0, error);
-    if (nil == durationObj) {
-      return nil;
-    }
-    self.duration = durationObj.doubleValue;
     XCUICoordinate *position = [self positionWithError:error];
-    // A pause may legally have no position yet (nil position, no error set)
-    if (nil == position && error && nil != *error) {
+    // Only a pause can precede the first position, even if the caller ignores errors.
+    if (!position && ![self isKindOfClass:FBPointerPauseItem.class]) {
       return nil;
     }
     self.atPosition = position;
@@ -236,12 +234,11 @@ static NSString *const FB_KEY_PARAMETERS = @"parameters";
   return FB_ACTION_ITEM_TYPE_POINTER_DOWN;
 }
 
-// Some clients, like selenium-webdriver, always send a pressure of zero.
-// It ends a force press only if the pointer is already pressed.
+// A first down starts a contact at its own tick even when it carries
+// pressure. Only a subsequent down can change or release that pressure.
 - (BOOL)isForcePress
 {
-  return nil != self.pressure
-    && (self.pressure.doubleValue > 0 || self.previousItem.pointerPressed);
+  return self.pressure != nil && self.previousItem.pointerPressed;
 }
 
 - (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
@@ -249,35 +246,12 @@ static NSString *const FB_KEY_PARAMETERS = @"parameters";
                                  currentItemIndex:(NSUInteger)currentItemIndex
                                             error:(NSError **)error
 {
-  if (self.isForcePress && nil != eventPath && currentItemIndex >= 1) {
-    FBW3CGestureItem *preceedingItem = [allItems objectAtIndex:currentItemIndex - 1];
-    // Only skip creating a new touch if the preceding pointerMove is the one that
-    // implicitly opened this touch, i.e. nothing but (possibly zero-duration) pauses
-    // came before it. Pauses never create an event path themselves.
-    BOOL isPreceedingMoveTheFirstRealItem = YES;
-    for (NSInteger index = (NSInteger)currentItemIndex - 2; index >= 0; index--) {
-      if (![[allItems objectAtIndex:index] isKindOfClass:FBPointerPauseItem.class]) {
-        isPreceedingMoveTheFirstRealItem = NO;
-        break;
-      }
-    }
-    if ([preceedingItem isKindOfClass:FBPointerMoveItem.class] && isPreceedingMoveTheFirstRealItem) {
-      return @[];
-    }
-  }
   if (!self.isForcePress) {
     XCPointerEventPath *result = [[XCPointerEventPath alloc] initForTouchAtPoint:self.screenPoint
                                                                           offset:FBMillisToSeconds(self.offset)];
     return @[result];
   }
 
-  if (nil == eventPath) {
-    NSString *description = [NSString stringWithFormat:@"'%@' action with pressure must be preceeded with at least one '%@' action without this option", self.class.actionName, self.class.actionName];
-    if (error) {
-      *error = [[FBErrorBuilder.builder withDescription:description] build];
-    }
-    return nil;
-  }
   if (![XCUIDevice sharedDevice].supportsPressureInteraction) {
     if (error) {
       *error = [[FBErrorBuilder.builder withDescription:@"This device does not support force press interactions"] build];
@@ -309,7 +283,7 @@ static NSString *const FB_KEY_PARAMETERS = @"parameters";
     }
     return nil;
   }
-  
+
   XCUIElement *element = isOriginAnElement ? (XCUIElement *)origin : nil;
   NSNumber *x = [self.actionItem objectForKey:FB_ACTION_ITEM_KEY_X];
   NSNumber *y = [self.actionItem objectForKey:FB_ACTION_ITEM_KEY_Y];
@@ -321,18 +295,18 @@ static NSString *const FB_KEY_PARAMETERS = @"parameters";
     }
     return nil;
   }
-  
+
   if (nil != element) {
     if (nil == x && nil == y) {
       return [self hitpointWithElement:element positionOffset:nil error:error];
     }
     return [self hitpointWithElement:element positionOffset:[NSValue valueWithCGPoint:CGPointMake(x.doubleValue, y.doubleValue)] error:error];
   }
-  
+
   if ([origin isKindOfClass:NSString.class] && [origin isEqualToString:FB_ORIGIN_TYPE_VIEWPORT]) {
     return [self hitpointWithElement:nil positionOffset:[NSValue valueWithCGPoint:CGPointMake(x.doubleValue, y.doubleValue)] error:error];
   }
-  
+
   // origin == FB_ORIGIN_TYPE_POINTER
   if (nil == self.previousItem || nil == self.previousItem.atPosition) {
     NSString *errorDescription = [NSString stringWithFormat:@"There is no previous item for '%@' action item, however %@ is set to '%@'", self.actionItem, FB_ACTION_ITEM_KEY_ORIGIN, FB_ORIGIN_TYPE_POINTER];
@@ -352,14 +326,14 @@ static NSString *const FB_KEY_PARAMETERS = @"parameters";
   return FB_ACTION_ITEM_TYPE_POINTER_MOVE;
 }
 
-// A force press cannot start a touch, so the move must do it
-- (BOOL)isFollowedByRegularPointerDownInItems:(NSArray *)allItems
-                             currentItemIndex:(NSUInteger)currentItemIndex
+// Preserve implicit touches for legacy sequences that omit pointerDown.
+- (BOOL)isFollowedByPointerDownInItems:(NSArray *)allItems
+                      currentItemIndex:(NSUInteger)currentItemIndex
 {
   for (NSUInteger index = currentItemIndex + 1; index < allItems.count; index++) {
     FBW3CGestureItem *item = allItems[index];
     if ([item isKindOfClass:FBPointerDownItem.class]) {
-      return !((FBPointerDownItem *)item).isForcePress;
+      return YES;
     }
     if ([item isKindOfClass:FBPointerUpItem.class]) {
       return NO;
@@ -376,8 +350,7 @@ static NSString *const FB_KEY_PARAMETERS = @"parameters";
   if (nil == eventPath) {
     // An earlier move that has not opened the touch has already found the pointerDown
     if (nil != self.previousItem.atPosition
-        || [self isFollowedByRegularPointerDownInItems:allItems
-                                      currentItemIndex:currentItemIndex]) {
+        || [self isFollowedByPointerDownInItems:allItems currentItemIndex:currentItemIndex]) {
       return @[];
     }
     return @[[[XCPointerEventPath alloc] initForTouchAtPoint:self.screenPoint
@@ -388,8 +361,25 @@ static NSString *const FB_KEY_PARAMETERS = @"parameters";
   if (self.pointerLifted) {
     return @[];
   }
-  [eventPath moveToPoint:self.screenPoint
-                atOffset:FBMillisToSeconds(self.offset + self.duration)];
+  // Pin the previous position through idle time. Otherwise XCTest interpolates
+  // the next move across the preceding pause. Leave distinct timestamps for an
+  // instantaneous move at the end of a hold, without extending the tick.
+  double start = self.offset;
+  if (start > 0 && self.duration < DBL_EPSILON && self.tickDuration < DBL_EPSILON) {
+    start -= 1;
+  }
+  if (FBMillisToSeconds(start) > eventPath.maximumOffset) {
+    [eventPath moveToPoint:self.previousItem.screenPoint atOffset:FBMillisToSeconds(start)];
+  }
+  CGPoint target = self.screenPoint;
+  [eventPath moveToPoint:target atOffset:FBMillisToSeconds(self.offset + self.duration)];
+  if (self.duration < self.tickDuration) {
+    // An up at the end of the tick can stretch an earlier move across the
+    // whole tick. Repeat the destination to hold it. When down and move
+    // coincide, pin it again 1 ms later so XCTest keeps the instant move.
+    double hold = self.duration < DBL_EPSILON ? 1 : self.tickDuration;
+    [eventPath moveToPoint:target atOffset:FBMillisToSeconds(self.offset + hold)];
+  }
   return @[];
 }
 
@@ -449,7 +439,6 @@ static NSString *const FB_KEY_PARAMETERS = @"parameters";
 
 - (nullable instancetype)initWithActionItem:(NSDictionary<NSString *, id> *)actionItem
                                 application:(XCUIApplication *)application
-                               previousItem:(nullable FBW3CKeyItem *)previousItem
                                      offset:(double)offset
                                       error:(NSError **)error
 {
@@ -458,31 +447,21 @@ static NSString *const FB_KEY_PARAMETERS = @"parameters";
     self.actionItem = actionItem;
     self.application = application;
     self.offset = offset;
-    _previousItem = previousItem;
   }
   return self;
 }
 
 @end
 
-
-// Zero-duration pauses do not separate keys into groups
-static BOOL FBIsZeroPause(FBW3CKeyItem *item)
-{
-  return [item isKindOfClass:FBKeyPauseItem.class] && fabs(((FBKeyPauseItem *)item).duration) < DBL_EPSILON;
-}
-
 @implementation FBKeyUpItem : FBW3CKeyItem
 
 - (nullable instancetype)initWithActionItem:(NSDictionary<NSString *, id> *)actionItem
                                 application:(XCUIApplication *)application
-                               previousItem:(nullable FBW3CKeyItem *)previousItem
                                      offset:(double)offset
                                       error:(NSError **)error
 {
   self = [super initWithActionItem:actionItem
                        application:application
-                      previousItem:previousItem
                             offset:offset
                              error:error];
   if (self) {
@@ -500,104 +479,17 @@ static BOOL FBIsZeroPause(FBW3CKeyItem *item)
   return FB_ACTION_ITEM_TYPE_KEY_UP;
 }
 
-- (BOOL)hasDownPairInItems:(NSArray *)allItems
-          currentItemIndex:(NSUInteger)currentItemIndex
-{
-  NSInteger balance = 1;
-  for (NSInteger index = currentItemIndex - 1; index >= 0; index--) {
-    FBW3CKeyItem *item = [allItems objectAtIndex:index];
-    BOOL isKeyDown = [item isKindOfClass:FBKeyDownItem.class];
-    BOOL isKeyUp = !isKeyDown && [item isKindOfClass:FBKeyUpItem.class];
-    if (!isKeyUp && !isKeyDown) {
-      if (FBIsZeroPause(item)) {
-        continue;
-      }
-      break;
-    }
-
-    NSString *value = [item performSelector:@selector(value)];
-    if (isKeyDown && [value isEqualToString:self.value]) {
-      balance--;
-    }
-    if (isKeyUp && [value isEqualToString:self.value]) {
-      balance++;
-    }
-  }
-  return 0 == balance;
-}
-
-- (NSString *)collectTextWithItems:(NSArray *)allItems
-                  currentItemIndex:(NSUInteger)currentItemIndex
-{
-  NSMutableArray *result = [NSMutableArray array];
-  for (NSInteger index = currentItemIndex; index >= 0; index--) {
-    FBW3CKeyItem *item = [allItems objectAtIndex:index];
-    BOOL isKeyDown = [item isKindOfClass:FBKeyDownItem.class];
-    BOOL isKeyUp = !isKeyDown && [item isKindOfClass:FBKeyUpItem.class];
-    if (!isKeyUp && !isKeyDown) {
-      if (FBIsZeroPause(item)) {
-        continue;
-      }
-      break;
-    }
-
-    NSString *value = [item performSelector:@selector(value)];
-    if (isKeyUp) {
-      [result addObject:FBMapIfSpecialCharacter(value)];
-    }
-  }
-  return [result.reverseObjectEnumerator.allObjects componentsJoinedByString:@""];
-}
-
-- (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
-                                         allItems:(NSArray *)allItems
-                                 currentItemIndex:(NSUInteger)currentItemIndex
-                                            error:(NSError **)error
-{
-  if (![self hasDownPairInItems:allItems currentItemIndex:currentItemIndex]) {
-    NSString *description = [NSString stringWithFormat:@"Key Up action '%@' is not balanced with a preceding Key Down one in '%@'", self.value, self.actionItem];
-    if (error) {
-      *error = [[FBErrorBuilder.builder withDescription:description] build];
-    }
-    return nil;
-  }
-
-  // Zero-duration pauses are transparent, only a pause with a duration ends the group
-  FBW3CKeyItem *nextItem = nil;
-  for (NSUInteger index = currentItemIndex + 1; index < allItems.count; index++) {
-    if (!FBIsZeroPause([allItems objectAtIndex:index])) {
-      nextItem = [allItems objectAtIndex:index];
-      break;
-    }
-  }
-  BOOL isLastKeyUpInGroup = nil == nextItem || [nextItem isKindOfClass:FBKeyPauseItem.class];
-  if (!isLastKeyUpInGroup) {
-    return @[];
-  }
-
-  NSString *text = [self collectTextWithItems:allItems currentItemIndex:currentItemIndex];
-  NSTimeInterval offset = FBMillisToSeconds(self.offset);
-  XCPointerEventPath *resultPath = [[XCPointerEventPath alloc] initForTextInput];
-  [resultPath typeText:text
-              atOffset:offset
-           typingSpeed:FBConfiguration.sharedInstance.maxTypingFrequency
-          shouldRedact:YES];
-  return @[resultPath];
-}
-
 @end
 
 @implementation FBKeyDownItem : FBW3CKeyItem
 
 - (nullable instancetype)initWithActionItem:(NSDictionary<NSString *, id> *)actionItem
                                 application:(XCUIApplication *)application
-                               previousItem:(nullable FBW3CKeyItem *)previousItem
                                      offset:(double)offset
                                       error:(NSError **)error
 {
   self = [super initWithActionItem:actionItem
                        application:application
-                      previousItem:previousItem
                             offset:offset
                              error:error];
   if (self) {
@@ -615,61 +507,17 @@ static BOOL FBIsZeroPause(FBW3CKeyItem *item)
   return FB_ACTION_ITEM_TYPE_KEY_DOWN;
 }
 
-- (BOOL)hasUpPairInItems:(NSArray *)allItems
-        currentItemIndex:(NSUInteger)currentItemIndex
-{
-  NSInteger balance = 1;
-  for (NSUInteger index = currentItemIndex + 1; index < allItems.count; index++) {
-    FBW3CKeyItem *item = [allItems objectAtIndex:index];
-    BOOL isKeyDown = [item isKindOfClass:FBKeyDownItem.class];
-    BOOL isKeyUp = !isKeyDown && [item isKindOfClass:FBKeyUpItem.class];
-    if (!isKeyUp && !isKeyDown) {
-      if (FBIsZeroPause(item)) {
-        continue;
-      }
-      break;
-    }
-
-    NSString *value = [item performSelector:@selector(value)];
-    if (isKeyUp && [value isEqualToString:self.value]) {
-      balance--;
-    }
-    if (isKeyDown && [value isEqualToString:self.value]) {
-      balance++;
-    }
-  }
-  return 0 == balance;
-}
-
-- (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
-                                         allItems:(NSArray *)allItems
-                                 currentItemIndex:(NSUInteger)currentItemIndex
-                                            error:(NSError **)error
-{
-  if (![self hasUpPairInItems:allItems currentItemIndex:currentItemIndex]) {
-    NSString *description = [NSString stringWithFormat:@"Key Down action '%@' must have a closing Key Up successor in '%@'", self.value, self.actionItem];
-    if (error) {
-      *error = [[FBErrorBuilder.builder withDescription:description] build];
-    }
-    return nil;
-  }
-
-  return @[];
-}
-
 @end
 
 @implementation FBKeyPauseItem
 
 - (nullable instancetype)initWithActionItem:(NSDictionary<NSString *, id> *)actionItem
                                 application:(XCUIApplication *)application
-                               previousItem:(nullable FBW3CKeyItem *)previousItem
                                      offset:(double)offset
                                       error:(NSError **)error
 {
   self = [super initWithActionItem:actionItem
                        application:application
-                      previousItem:previousItem
                             offset:offset
                              error:error];
   if (self) {
@@ -687,33 +535,23 @@ static BOOL FBIsZeroPause(FBW3CKeyItem *item)
   return FB_ACTION_ITEM_TYPE_PAUSE;
 }
 
-- (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
-                                         allItems:(NSArray *)allItems
-                                 currentItemIndex:(NSUInteger)currentItemIndex
-                                            error:(NSError **)error
-{
-  return @[];
-}
-
 @end
 
-
 @interface FBW3CGestureItemsChain : FBBaseActionItemsChain
-
 @end
 
 @implementation FBW3CGestureItemsChain
 
 - (void)addItem:(FBBaseActionItem *)item
 {
-  self.durationOffset += ((FBBaseGestureItem *)item).duration;
   [self.items addObject:item];
 }
 
 @end
 
-
 @interface FBW3CKeyItemsChain : FBBaseActionItemsChain
+
+@property (nonatomic) BOOL hasRepeatedKeyDown;
 
 @end
 
@@ -727,13 +565,56 @@ static BOOL FBIsZeroPause(FBW3CKeyItem *item)
   [self.items addObject:item];
 }
 
-@end
+// The chain is already validated. XCTest types text at release time, so
+// group only key releases with the same shared offset.
+- (NSArray<XCPointerEventPath *> *)asEventPathsWithError:(NSError **)error
+{
+  // One text release cannot represent several downs.
+  if (self.hasRepeatedKeyDown) {
+    FBInvalidActionArgument(@"Cannot combine repeated keyDown actions with another active input source", error);
+    return nil;
+  }
 
+  NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray array];
+  NSMutableString *text = [NSMutableString string];
+  double offset = 0;
+  for (FBW3CKeyItem *item in self.items) {
+    // A modifier may be released by NULL without a matching keyUp.
+    if ([item isKindOfClass:FBKeyDownItem.class] && FBRequiresKeyRecord(((FBKeyDownItem *)item).value)) {
+      FBInvalidActionArgument(@"Cannot combine keys requiring separate records with another active input source", error);
+      return nil;
+    }
+    if (![item isKindOfClass:FBKeyUpItem.class]) {
+      continue;
+    }
+    if (text.length && item.offset > offset) {
+      [paths addObject:[self textPath:text atOffset:offset]];
+      text = [NSMutableString string];
+    }
+    offset = item.offset;
+    [text appendString:FBMapIfSpecialCharacter(((FBKeyUpItem *)item).value)];
+  }
+  if (text.length) {
+    [paths addObject:[self textPath:text atOffset:offset]];
+  }
+  return paths;
+}
+
+- (XCPointerEventPath *)textPath:(NSString *)text atOffset:(double)offset
+{
+  XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTextInput];
+  [path typeText:text
+        atOffset:FBMillisToSeconds(offset)
+     typingSpeed:FBConfiguration.sharedInstance.maxTypingFrequency
+    shouldRedact:YES];
+  return path;
+}
+
+@end
 
 @implementation FBKeyAction
 
 @end
-
 
 @interface FBKeyActionStep : NSObject
 
@@ -750,7 +631,6 @@ static BOOL FBIsZeroPause(FBW3CKeyItem *item)
 
 @end
 
-
 // The flags of the pressed modifier keys (the NULL key has no flags)
 static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
 {
@@ -763,29 +643,101 @@ static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
 
 // XCUIKeyModifierShift
 #define FBKeyModifierShift 2
-#define MAX_KEY_ACTIONS_PAUSES_MS 300000
+
+// Limit waits outside XCTest for both keyboard and touch input.
+#define MAX_ACTIONS_PAUSES_MS 300000
+
+@interface FBW3CActionsSynthesizer ()
+
+/** Tick starts and the end of the last tick in ms. Absent for standalone keyboard planning. */
+@property (nonatomic, copy, nullable) NSArray<NSNumber *> *tickOffsets;
+@end
 
 @implementation FBW3CActionsSynthesizer
 
-- (NSArray<NSDictionary<NSString *, id> *> *)preprocessedActionItemsWith:(NSArray<NSDictionary<NSString *, id> *> *)actionItems
+#pragma mark - Shared tick clock and input sources
+
+// Validate even cancelled input. Walk backwards so adjacent pointerCancel
+// actions cancel each other, preserving WDA's existing pairing order.
+static NSDictionary *FBValidatedSource(NSDictionary *source, NSError **error)
 {
+  BOOL isPointer = [source[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_POINTER];
+  BOOL isNone = [source[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_NONE];
+  NSArray *items = source[FB_KEY_ACTIONS];
+  NSMutableArray *normalized = nil;
+  BOOL cancelPrevious = NO;
+  for (NSUInteger i = items.count; i > 0; i--) {
+    NSDictionary *item = items[i - 1];
+    if (![item isKindOfClass:NSDictionary.class]) {
+      FBInvalidActionArgument(@"Each action item must be an object", error);
+      return nil;
+    }
+    NSString *type = item[FB_KEY_TYPE];
+    BOOL isPause = [type isEqual:FB_ACTION_ITEM_TYPE_PAUSE];
+    BOOL isMove = [type isEqual:FB_ACTION_ITEM_TYPE_POINTER_MOVE];
+    if (isNone && !isPause) {
+      FBInvalidActionArgument(@"A 'none' input source only supports pauses", error);
+      return nil;
+    }
+    if ((isMove || [type isEqual:FB_ACTION_ITEM_TYPE_POINTER_DOWN] || [type isEqual:FB_ACTION_ITEM_TYPE_POINTER_UP])
+        && !FBValidatePointerProperties(item, isMove, error)) {
+      return nil;
+    }
+    if ((isMove || isPause) && !FBOptDuration(item, @0, error)) {
+      return nil;
+    }
+    if (cancelPrevious || (isPointer && [type isEqual:FB_ACTION_ITEM_TYPE_POINTER_CANCEL])) {
+      // Keep both tick indices, but let only the other sources set their durations.
+      normalized = normalized ?: items.mutableCopy;
+      normalized[i - 1] = @{FB_KEY_TYPE: FB_ACTION_ITEM_TYPE_PAUSE, @"duration": @0};
+      cancelPrevious = !cancelPrevious;
+    }
+  }
+  if (!normalized) {
+    return source;
+  }
+  NSMutableDictionary *result = source.mutableCopy;
+  result[FB_KEY_ACTIONS] = normalized;
+  return result;
+}
+
+// Timing and path construction use the same validated, normalized items.
+static NSArray<NSNumber *> *FBTickOffsets(NSArray<NSDictionary *> *sources)
+{
+  NSMutableArray<NSNumber *> *durations = [NSMutableArray array];
+  for (NSDictionary *source in sources) {
+    NSArray *items = source[FB_KEY_ACTIONS];
+    for (NSUInteger i = 0; i < items.count; i++) {
+      NSDictionary *item = items[i];
+      NSString *type = item[FB_KEY_TYPE];
+      if (durations.count == i) {
+        [durations addObject:@0];
+      }
+      if ([type isEqual:FB_ACTION_ITEM_TYPE_POINTER_MOVE] || [type isEqual:FB_ACTION_ITEM_TYPE_PAUSE]) {
+        NSNumber *duration = item[@"duration"];
+        if (duration.doubleValue > durations[i].doubleValue) {
+          durations[i] = duration;
+        }
+      }
+    }
+  }
+  double offset = 0;
+  for (NSUInteger i = 0; i < durations.count; i++) {
+    double duration = durations[i].doubleValue;
+    durations[i] = @(offset);
+    offset += duration;
+  }
+  [durations addObject:@(offset)];
+  return durations;
+}
+
+- (NSArray<NSDictionary<NSString *, id> *> *)itemsByResolvingOriginsIn:(NSArray<NSDictionary<NSString *, id> *> *)actionItems
+{
+  if (!self.elementCache) {
+    return actionItems;
+  }
   NSMutableArray<NSDictionary<NSString *, id> *> *result = [NSMutableArray array];
-  BOOL shouldCancelNextItem = NO;
-  for (NSDictionary<NSString *, id> *actionItem in [actionItems reverseObjectEnumerator]) {
-    if (shouldCancelNextItem) {
-      shouldCancelNextItem = NO;
-      continue;
-    }
-    NSString *actionItemType = [actionItem objectForKey:FB_ACTION_ITEM_KEY_TYPE];
-    if (actionItemType != nil && [actionItemType isEqualToString:FB_ACTION_ITEM_TYPE_POINTER_CANCEL]) {
-      shouldCancelNextItem = YES;
-      continue;
-    }
-    
-    if (nil == self.elementCache) {
-      [result addObject:actionItem];
-      continue;
-    }
+  for (NSDictionary<NSString *, id> *actionItem in actionItems) {
     id origin = [actionItem objectForKey:FB_ACTION_ITEM_KEY_ORIGIN];
     if (nil == origin || [@[FB_ORIGIN_TYPE_POINTER, FB_ORIGIN_TYPE_VIEWPORT] containsObject:origin]) {
       [result addObject:actionItem];
@@ -815,10 +767,13 @@ static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
     [processedItem setObject:instance forKey:FB_ACTION_ITEM_KEY_ORIGIN];
     [result addObject:processedItem.copy];
   }
-  return [[result reverseObjectEnumerator] allObjects];
+  return result;
 }
 
-- (nullable FBW3CKeyItemsChain *)keyItemsChainWithKeyAction:(NSDictionary<NSString *, id> *)actionDescription forActionId:(NSString *)actionId error:(NSError **)error
+- (nullable FBW3CKeyItemsChain *)keyItemsChainWithKeyAction:(NSDictionary<NSString *, id> *)actionDescription
+                                                forActionId:(NSString *)actionId
+                                                tickOffsets:(nullable NSArray<NSNumber *> *)tickOffsets
+                                                      error:(NSError **)error
 {
   static NSDictionary<NSString *, Class> *keyItemsMapping;
   static NSArray<NSString *> *supportedActionItemTypes;
@@ -838,7 +793,7 @@ static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
 
   NSArray<NSDictionary<NSString *, id> *> *actionItems = [actionDescription objectForKey:FB_KEY_ACTIONS];
   if (nil == actionItems || 0 == actionItems.count) {
-   NSString *description = [NSString stringWithFormat:@"It is mandatory to have at least one item defined for each action. Action with id '%@' contains none", actionId];
+    NSString *description = [NSString stringWithFormat:@"It is mandatory to have at least one item defined for each action. Action with id '%@' contains none", actionId];
     if (error) {
       *error = [[FBErrorBuilder.builder withDescription:description] build];
     }
@@ -846,30 +801,26 @@ static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
   }
 
   FBW3CKeyItemsChain *chain = [[FBW3CKeyItemsChain alloc] init];
-  NSArray<NSDictionary<NSString *, id> *> *processedItems = [self preprocessedActionItemsWith:actionItems];
-  for (NSDictionary<NSString *, id> *actionItem in processedItems) {
-    id actionItemType = [actionItem objectForKey:FB_ACTION_ITEM_KEY_TYPE];
+  for (NSDictionary<NSString *, id> *actionItem in actionItems) {
+    id actionItemType = [actionItem objectForKey:FB_KEY_TYPE];
     if (![actionItemType isKindOfClass:NSString.class]) {
-      NSString *description = [NSString stringWithFormat:@"The %@ property is mandatory to set for '%@' action item", FB_ACTION_ITEM_KEY_TYPE, actionItem];
-      if (error) {
-        *error = [[FBErrorBuilder.builder withDescription:description] build];
-      }
+      NSString *description = [NSString stringWithFormat:@"The %@ property is mandatory to set for '%@' action item", FB_KEY_TYPE, actionItem];
+      FBInvalidActionArgument(description, error);
       return nil;
     }
 
     Class keyItemClass = [keyItemsMapping objectForKey:actionItemType];
     if (nil == keyItemClass) {
       NSString *description = [NSString stringWithFormat:@"'%@' action item type '%@' is not supported. Only the following action item types are supported: %@", actionId, actionItemType, supportedActionItemTypes];
-      if (error) {
-        *error = [[FBErrorBuilder.builder withDescription:description] build];
-      }
+      FBInvalidActionArgument(description, error);
       return nil;
     }
 
+    NSUInteger index = chain.items.count;
+    double offset = tickOffsets ? tickOffsets[index].doubleValue : chain.durationOffset;
     FBW3CKeyItem *keyItem = [[keyItemClass alloc] initWithActionItem:actionItem
                                                          application:self.application
-                                                        previousItem:[chain.items lastObject]
-                                                              offset:chain.durationOffset
+                                                              offset:offset
                                                                error:error];
     if (nil == keyItem) {
       return nil;
@@ -881,16 +832,35 @@ static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
   return [self verifyKeyItemsInChain:chain forActionId:actionId error:error] ? chain : nil;
 }
 
-- (nullable NSArray<XCPointerEventPath *> *)eventPathsWithKeyAction:(NSDictionary<NSString *, id> *)actionDescription forActionId:(NSString *)actionId error:(NSError **)error
+- (nullable NSArray<XCPointerEventPath *> *)eventPathsWithKeyAction:(NSDictionary<NSString *, id> *)actionDescription
+                                                       forActionId:(NSString *)actionId
+                                                             error:(NSError **)error
 {
-  FBW3CKeyItemsChain *chain = [self keyItemsChainWithKeyAction:actionDescription forActionId:actionId error:error];
+  FBW3CKeyItemsChain *chain = [self keyItemsChainWithKeyAction:actionDescription
+                                                  forActionId:actionId
+                                                  tickOffsets:self.tickOffsets
+                                                        error:error];
   return nil == chain ? nil : [chain asEventPathsWithError:error];
 }
 
-- (nullable NSArray<XCPointerEventPath *> *)eventPathsWithGestureAction:(NSDictionary<NSString *, id> *)actionDescription
-                                                         forActionId:(NSString *)actionId
-                                                   coordinateContext:(FBGestureCoordinateContext *)coordinateContext
-                                                               error:(NSError **)error
+static BOOL FBValidateTouchSource(NSDictionary *actionDescription, NSString *actionId, NSError **error)
+{
+  id parameters = [actionDescription objectForKey:FB_KEY_PARAMETERS];
+  id pointerType = FB_POINTER_TYPE_MOUSE;
+  if ([parameters isKindOfClass:NSDictionary.class]) {
+    pointerType = [parameters objectForKey:FB_PARAMETERS_KEY_POINTER_TYPE] ?: FB_POINTER_TYPE_MOUSE;
+  }
+  if (![pointerType isKindOfClass:NSString.class] || ![pointerType isEqualToString:FB_POINTER_TYPE_TOUCH]) {
+    NSString *description = [NSString stringWithFormat:@"Only pointer type '%@' is supported. '%@' is given instead for action with id '%@'", FB_POINTER_TYPE_TOUCH, pointerType, actionId];
+    if (error) {
+      *error = [[FBErrorBuilder.builder withDescription:description] build];
+    }
+    return NO;
+  }
+  return YES;
+}
+
+static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NSError **error)
 {
   static NSDictionary<NSString *, Class> *gestureItemsMapping;
   static NSArray<NSString *> *supportedActionItemTypes;
@@ -909,56 +879,81 @@ static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
                                  FB_ACTION_ITEM_TYPE_POINTER_DOWN,
                                  FB_ACTION_ITEM_TYPE_POINTER_MOVE];
   });
-
-  id parameters = [actionDescription objectForKey:FB_KEY_PARAMETERS];
-  id pointerType = FB_POINTER_TYPE_MOUSE;
-  if ([parameters isKindOfClass:NSDictionary.class]) {
-    pointerType = [parameters objectForKey:FB_PARAMETERS_KEY_POINTER_TYPE] ?: FB_POINTER_TYPE_MOUSE;
-  }
-  if (![pointerType isKindOfClass:NSString.class] || ![pointerType isEqualToString:FB_POINTER_TYPE_TOUCH]) {
-    NSString *description = [NSString stringWithFormat:@"Only pointer type '%@' is supported. '%@' is given instead for action with id '%@'", FB_POINTER_TYPE_TOUCH, pointerType, actionId];
+  id actionItemType = [actionItem objectForKey:FB_KEY_TYPE];
+  if (![actionItemType isKindOfClass:NSString.class]) {
+    NSString *description = [NSString stringWithFormat:@"The %@ property is mandatory to set for '%@' action item", FB_KEY_TYPE, actionItem];
     if (error) {
       *error = [[FBErrorBuilder.builder withDescription:description] build];
     }
     return nil;
   }
 
-  NSArray<NSDictionary<NSString *, id> *> *actionItems = [actionDescription objectForKey:FB_KEY_ACTIONS];
-  if (nil == actionItems || 0 == actionItems.count) {
-    NSString *description = [NSString stringWithFormat:@"It is mandatory to have at least one gesture item defined for each action. Action with id '%@' contains none", actionId];
+  Class gestureItemClass = [gestureItemsMapping objectForKey:actionItemType];
+  if (nil == gestureItemClass) {
+    NSString *description = [NSString stringWithFormat:@"'%@' action item type '%@' is not supported. Only the following action item types are supported: %@", actionId, actionItemType, supportedActionItemTypes];
     if (error) {
       *error = [[FBErrorBuilder.builder withDescription:description] build];
     }
     return nil;
   }
 
+  return gestureItemClass;
+}
+
+- (nullable FBW3CGestureItem *)gestureItemForAction:(NSDictionary *)actionItem
+                                       forActionId:(NSString *)actionId
+                                          previous:(nullable FBW3CGestureItem *)previous
+                                            atTick:(NSUInteger)index
+                                 coordinateContext:(FBGestureCoordinateContext *)coordinateContext
+                                             error:(NSError **)error
+{
+  Class gestureItemClass = FBPointerItemClass(actionItem, actionId, error);
+  if (!gestureItemClass) {
+    return nil;
+  }
+  double start = self.tickOffsets[index].doubleValue;
+  FBW3CGestureItem *gestureItem = [[gestureItemClass alloc] initWithActionItem:actionItem
+                                                                 application:self.application
+                                                                previousItem:previous
+                                                           coordinateContext:coordinateContext
+                                                                      offset:start
+                                                                       error:error];
+  if (nil == gestureItem) {
+    return nil;
+  }
+
+  if ([gestureItem isKindOfClass:FBPointerMoveItem.class]) {
+    FBPointerMoveItem *move = (FBPointerMoveItem *)gestureItem;
+    move.tickDuration = self.tickOffsets[index + 1].doubleValue - start;
+    // Only an omitted duration inherits the tick. An explicit zero stays instantaneous.
+    NSNumber *duration = actionItem[@"duration"];
+    move.duration = duration ? duration.doubleValue : move.tickDuration;
+  }
+  return gestureItem;
+}
+
+- (nullable NSArray<XCPointerEventPath *> *)eventPathsWithGestureAction:(NSDictionary<NSString *, id> *)actionDescription
+                                                         forActionId:(NSString *)actionId
+                                                   coordinateContext:(FBGestureCoordinateContext *)coordinateContext
+                                                               error:(NSError **)error
+{
+  if (!FBValidateTouchSource(actionDescription, actionId, error)) {
+    return nil;
+  }
+  // validatedActionsWithError: has already excluded empty sources.
+  NSArray *items = [self itemsByResolvingOriginsIn:actionDescription[FB_KEY_ACTIONS]];
   FBW3CGestureItemsChain *chain = [[FBW3CGestureItemsChain alloc] init];
-  NSArray<NSDictionary<NSString *, id> *> *processedItems = [self preprocessedActionItemsWith:actionItems];
-  for (NSDictionary<NSString *, id> *actionItem in processedItems) {
-    id actionItemType = [actionItem objectForKey:FB_ACTION_ITEM_KEY_TYPE];
-    if (![actionItemType isKindOfClass:NSString.class]) {
-      NSString *description = [NSString stringWithFormat:@"The %@ property is mandatory to set for '%@' action item", FB_ACTION_ITEM_KEY_TYPE, actionItem];
-      if (error) {
-        *error = [[FBErrorBuilder.builder withDescription:description] build];
-      }
+  for (NSDictionary *action in items) {
+    FBW3CGestureItem *item = [self gestureItemForAction:action
+                                           forActionId:actionId
+                                              previous:chain.items.lastObject
+                                                atTick:chain.items.count
+                                     coordinateContext:coordinateContext
+                                                 error:error];
+    if (!item) {
       return nil;
     }
-
-    Class gestureItemClass = [gestureItemsMapping objectForKey:actionItemType];
-    if (nil == gestureItemClass) {
-      NSString *description = [NSString stringWithFormat:@"'%@' action item type '%@' is not supported. Only the following action item types are supported: %@", actionId, actionItemType, supportedActionItemTypes];
-      if (error) {
-        *error = [[FBErrorBuilder.builder withDescription:description] build];
-      }
-      return nil;
-    }
-
-    FBW3CGestureItem *gestureItem = [[gestureItemClass alloc] initWithActionItem:actionItem application:self.application previousItem:[chain.items lastObject] coordinateContext:coordinateContext offset:chain.durationOffset error:error];
-    if (nil == gestureItem) {
-      return nil;
-    }
-
-    [chain addItem:gestureItem];
+    [chain addItem:item];
   }
 
   return [chain asEventPathsWithError:error];
@@ -973,7 +968,7 @@ static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
   if (![actionType isKindOfClass:NSString.class] ||
       !([actionType isEqualToString:FB_ACTION_TYPE_POINTER]
         || ([XCPointerEvent.class fb_areKeyEventsSupported] && [actionType isEqualToString:FB_ACTION_TYPE_KEY]))) {
-    NSString *description = [NSString stringWithFormat:@"Only actions of '%@' types are supported. '%@' is given instead for action with id '%@'", @[FB_ACTION_TYPE_POINTER, FB_ACTION_TYPE_KEY], actionType, actionId];
+    NSString *description = [NSString stringWithFormat:@"Only actions of '%@' types are supported. '%@' is given instead for action with id '%@'", @[FB_ACTION_TYPE_POINTER, FB_ACTION_TYPE_KEY, FB_ACTION_TYPE_NONE], actionType, actionId];
     if (error) {
       *error = [[FBErrorBuilder.builder withDescription:description] build];
     }
@@ -992,14 +987,49 @@ static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
   // Invalid sources (ids, duplicates) fall back to the regular path, which reports them.
   // Sources without actions are dropped there and do not affect the routing
   NSArray<NSDictionary<NSString *, id> *> *validated = [self validatedActionsWithError:nil];
-  if (1 != validated.count) {
-    return nil;
+  NSDictionary *keyboard = nil;
+  BOOL hasSharedWait = NO;
+  for (NSDictionary *source in validated) {
+    if ([source[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_KEY] && nil == keyboard) {
+      keyboard = source;
+      continue;
+    }
+    // Selenium adds an idle touch source to keyboard sequences. It must not
+    // disable the single-keyboard planner for modifiers and special keys.
+    if (![source[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_NONE]
+        && !([source[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_POINTER]
+             && [source[FB_KEY_PARAMETERS] isKindOfClass:NSDictionary.class]
+             && [source[FB_KEY_PARAMETERS][FB_PARAMETERS_KEY_POINTER_TYPE] isEqual:FB_POINTER_TYPE_TOUCH])) {
+      return nil;
+    }
+    for (NSDictionary *item in source[FB_KEY_ACTIONS]) {
+      if (![item[FB_KEY_TYPE] isEqual:FB_ACTION_ITEM_TYPE_PAUSE]) {
+        return nil;
+      }
+      hasSharedWait |= [item[@"duration"] doubleValue] > 0;
+    }
   }
-  NSDictionary<NSString *, id> *action = validated.firstObject;
-  id actionType = [action objectForKey:FB_KEY_TYPE];
-  return [actionType isKindOfClass:NSString.class] && [actionType isEqualToString:FB_ACTION_TYPE_KEY]
-    ? action
-    : nil;
+  if (nil == keyboard || !hasSharedWait) {
+    return keyboard;
+  }
+
+  // The modifier planner dispatches separate records. Fold idle sources into
+  // its delays, including ticks after the end of the keyboard sequence.
+  NSArray<NSNumber *> *offsets = FBTickOffsets(validated);
+  NSArray *items = keyboard[FB_KEY_ACTIONS];
+  NSMutableArray *timed = [NSMutableArray array];
+  for (NSUInteger i = 0; i + 1 < offsets.count; i++) {
+    if (i < items.count && ![items[i][FB_KEY_TYPE] isEqual:FB_ACTION_ITEM_TYPE_PAUSE]) {
+      [timed addObject:items[i]];
+    }
+    double delay = offsets[i + 1].doubleValue - offsets[i].doubleValue;
+    if (delay > 0) {
+      [timed addObject:@{FB_KEY_TYPE: FB_ACTION_ITEM_TYPE_PAUSE, @"duration": @(delay)}];
+    }
+  }
+  NSMutableDictionary *result = keyboard.mutableCopy;
+  result[FB_KEY_ACTIONS] = timed;
+  return result.copy;
 }
 
 - (BOOL)requiresKeyRecords
@@ -1047,9 +1077,9 @@ static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
   for (FBW3CKeyItem *item in chain.items) {
     if ([item isKindOfClass:FBKeyPauseItem.class]) {
       totalPausesMs += ((FBKeyPauseItem *)item).duration;
-      if (totalPausesMs > MAX_KEY_ACTIONS_PAUSES_MS) {
+      if (totalPausesMs > MAX_ACTIONS_PAUSES_MS) {
         NSString *description = [NSString stringWithFormat:@"The total duration of pauses in '%@' must not exceed %@ seconds",
-                                 actionId, @(MAX_KEY_ACTIONS_PAUSES_MS / 1000)];
+                                 actionId, @(MAX_ACTIONS_PAUSES_MS / 1000)];
         FBInvalidActionArgument(description, error);
         return NO;
       }
@@ -1059,6 +1089,8 @@ static NSUInteger FBHeldModifierFlags(NSSet<NSString *> *pressedKeys)
       if (nil == pressedByValue[downItem.value]) {
         pressedByValue[downItem.value] = downItem;
         [pressedItems addObject:downItem];
+      } else {
+        chain.hasRepeatedKeyDown = YES;
       }
       NSNumber *downModifier = FBToMetaModifier(downItem.value);
       if (nil != downModifier && 0 == downModifier.unsignedIntegerValue) {
@@ -1162,7 +1194,11 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
     [[FBErrorBuilder.builder withDescription:description] buildError:error];
     return nil;
   }
-  FBW3CKeyItemsChain *chain = [self keyItemsChainWithKeyAction:action forActionId:actionId error:error];
+  // Shared waits are already separate items here, so the original tick indices no longer apply.
+  FBW3CKeyItemsChain *chain = [self keyItemsChainWithKeyAction:action
+                                                  forActionId:actionId
+                                                  tickOffsets:nil
+                                                        error:error];
   if (nil == chain) {
     return nil;
   }
@@ -1382,30 +1418,21 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
       FBInvalidActionArgument(@"The actions property must be an array", error);
       return nil;
     }
-    for (id item in actionItems) {
-      if (![item isKindOfClass:NSDictionary.class]) {
-        FBInvalidActionArgument(@"Each action item must be an object", error);
-        return nil;
-      }
-      NSString *type = item[FB_KEY_TYPE];
-      BOOL isMove = [type isEqual:FB_ACTION_ITEM_TYPE_POINTER_MOVE];
-      if ((isMove || [type isEqual:FB_ACTION_ITEM_TYPE_POINTER_DOWN] || [type isEqual:FB_ACTION_ITEM_TYPE_POINTER_UP])
-          && !FBValidatePointerProperties(item, isMove, error)) {
-        return nil;
-      }
-      if ((isMove || [type isEqual:FB_ACTION_ITEM_TYPE_PAUSE]) && !FBOptDuration(item, @0, error)) {
-        return nil;
-      }
-    }
     if (0 == actionItems.count) {
       [FBLogger logFmt:@"Action items in the action id '%@' had an empty array. Skipping the action.", actionId];
       continue;
     }
 
-    [validatedActions addObject:action];
+    NSDictionary *validated = FBValidatedSource(action, error);
+    if (!validated) {
+      return nil;
+    }
+    [validatedActions addObject:validated];
   }
   return validatedActions.copy;
 }
+
+#pragma mark - Record preparation and dispatch
 
 - (BOOL)actionsRequireDisplay:(NSArray<NSDictionary<NSString *, id> *> *)actions
 {
@@ -1414,7 +1441,7 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
       continue;
     }
     for (NSDictionary *item in action[FB_KEY_ACTIONS]) {
-      if (![item[FB_ACTION_ITEM_KEY_TYPE] isEqual:FB_ACTION_ITEM_TYPE_PAUSE]) {
+      if (![item[FB_KEY_TYPE] isEqual:FB_ACTION_ITEM_TYPE_PAUSE]) {
         return YES;
       }
     }
@@ -1439,8 +1466,13 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
     }
     return nil;
   }
+  return [self mainScreenEventRecord];
+}
+
+- (XCSynthesizedEventRecord *)mainScreenEventRecord
+{
   return [[XCSynthesizedEventRecord alloc] initWithName:@"W3C Touch Action"
-                                interfaceOrientation:self.application.interfaceOrientation];
+                                 interfaceOrientation:self.application.interfaceOrientation];
 }
 
 - (nullable XCSynthesizedEventRecord *)synthesizeWithError:(NSError **)error
@@ -1449,6 +1481,9 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
   if (nil == actions) {
     return nil;
   }
+  NSArray<NSNumber *> *offsets = FBTickOffsets(actions);
+  self.tickOffsets = offsets;
+  _trailingPause = 0;
   // A fresh context owns routing and anchors for every pointer source in this command.
   FBGestureCoordinateContext *coordinateContext = [FBGestureCoordinateContext
     contextWithDisplayRequired:[self actionsRequireDisplay:actions] error:error];
@@ -1459,18 +1494,50 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
   if (nil == eventRecord) {
     return nil;
   }
+  NSTimeInterval lastEvent = 0;
+  BOOL hasText = NO;
+  BOOL hasPointer = NO;
+  NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray array];
   for (NSDictionary<NSString *, id> *actionDescription in actions) {
+    if ([actionDescription[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_NONE]) {
+      continue;
+    }
     NSString *actionId = actionDescription[FB_KEY_ID];
     NSArray<XCPointerEventPath *> *eventPaths = [self eventPathsWithActionDescription:actionDescription forActionId:actionId coordinateContext:coordinateContext error:error];
     if (nil == eventPaths) {
       return nil;
     }
-    for (XCPointerEventPath *eventPath in eventPaths) {
-      // XCTest may register the later of two overlapping touches twice, even with correct offsets:
-      // https://github.com/appium/appium-ios/pull/360#issuecomment-8133404667
-      [eventRecord addPointerEventPath:eventPath];
+    // Text paths include XCTest's typing time in maximumOffset. The final
+    // key release, like a finger lift, starts the trailing pause.
+    if ([actionDescription[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_KEY]) {
+      hasText |= eventPaths.count > 0;
+      XCPointerEvent *release = eventPaths.lastObject.pointerEvents.firstObject;
+      lastEvent = MAX(lastEvent, release.offset);
+    } else {
+      hasPointer |= eventPaths.count > 0;
+      for (XCPointerEventPath *path in eventPaths) {
+        lastEvent = MAX(lastEvent, path.maximumOffset);
+      }
     }
+    // XCTest can report success after delivering only one input. A source
+    // that only contributes pauses has no paths and remains a valid clock.
+    if (hasText && hasPointer) {
+      FBInvalidActionArgument(@"Send keyboard input and pointer gestures in separate requests", error);
+      return nil;
+    }
+    [paths addObjectsFromArray:eventPaths];
   }
+  for (XCPointerEventPath *path in paths) {
+    [eventRecord addPointerEventPath:path];
+  }
+  // Compare whole milliseconds so rounding XCTest offsets cannot reject a wait at the limit.
+  double trailingMs = offsets.lastObject.doubleValue - round(lastEvent * 1000.0);
+  if (trailingMs > MAX_ACTIONS_PAUSES_MS) {
+    FBInvalidActionArgument([NSString stringWithFormat:@"Trailing pauses must not exceed %@ seconds",
+                             @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
+    return nil;
+  }
+  _trailingPause = FBMillisToSeconds(MAX(0, trailingMs));
   return eventRecord;
 }
 

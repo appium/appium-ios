@@ -14,6 +14,7 @@
 #import "XCUIApplication+FBTouchAction.h"
 #import "XCUIElement+FBWebDriverAttributes.h"
 #import "FBRuntimeUtils.h"
+#import "FBW3CActionsHelpers.h"
 #import "FBXCodeCompatibility.h"
 
 
@@ -79,6 +80,56 @@ static NSDictionary<NSString *, id> *FBKeyUp(NSString *value) { return @{@"type"
   BOOL result = [self.testedApplication fb_performW3CActions:actions elementCache:nil error:&error];
   XCTAssertTrue(result, @"%@", error);
   XCTAssertNil(error);
+}
+
+- (void)testRejectedMixedKeysDoNotTapOrType
+{
+  if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
+    XCTSkip(@"Key events are not supported on this platform");
+  }
+  XCUIElement *field = self.testedApplication.textFields[@"aIdentifier"];
+  [field tap];
+  XCUIElement *toggle = self.testedApplication.switches.element;
+  CGRect frame = toggle.frame;
+  NSString *initialValue = toggle.wdValue;
+  NSDictionary *finger = @{
+    @"type": @"pointer", @"id": @"finger", @"parameters": @{@"pointerType": @"touch"},
+    @"actions": @[
+      @{@"type": @"pointerMove", @"x": @(CGRectGetMidX(frame)), @"y": @(CGRectGetMidY(frame))},
+      @{@"type": @"pointerDown"},
+      // A zero-duration tap can leave the switch unchanged even if it was dispatched.
+      @{@"type": @"pause", @"duration": @100},
+      @{@"type": @"pointerUp"},
+    ],
+  };
+  NSArray *repeat = @[FBKeyDown(@"a"), FBKeyDown(@"a"), FBKeyUp(@"a")];
+  NSString *shift = @"\uE008";
+  NSArray *modified = @[FBKeyDown(shift), @{@"type": @"pause", @"duration": @100},
+                        FBKeyDown(@"a"), FBKeyUp(@"a"), FBKeyUp(shift)];
+  NSArray *plain = @[FBKeyDown(@"a"), FBKeyUp(@"a")];
+  // Wait 500 ms after the tap ends. Even with a gap, XCTest can deliver only one source.
+  NSDictionary *idleTick = @{@"type": @"pause"};
+  NSArray *afterTap = @[idleTick, idleTick, idleTick, idleTick, @{@"type": @"pause", @"duration": @500},
+                        FBKeyDown(@"a"), FBKeyUp(@"a")];
+  for (NSArray *items in @[plain, repeat, modified, afterTap]) {
+    NSDictionary *keys = @{@"type": @"key", @"id": @"keyboard", @"actions": items};
+    for (NSArray *actions in @[@[finger, keys], @[keys, finger]]) {
+      NSError *error = nil;
+      XCTAssertFalse([self.testedApplication fb_performW3CActions:actions elementCache:nil error:&error]);
+      XCTAssertEqualObjects(error.domain, FBW3CInvalidArgumentDomain);
+      XCTAssertEqualObjects(toggle.wdValue, initialValue);
+      XCTAssertNil(field.wdValue);
+    }
+  }
+  [self performKeyActions:repeat];
+  XCTAssertEqualObjects(field.wdValue, @"aa");
+
+  NSDictionary *idle = @{@"type": @"pointer", @"id": @"finger", @"parameters": @{@"pointerType": @"touch"},
+                         @"actions": @[@{@"type": @"pause", @"duration": @0}]};
+  NSDictionary *keyboard = @{@"type": @"key", @"id": @"keyboard", @"actions": modified};
+  NSError *error = nil;
+  XCTAssertTrue([self.testedApplication fb_performW3CActions:(@[idle, keyboard]) elementCache:nil error:&error], @"%@", error);
+  XCTAssertEqualObjects(field.wdValue, @"aaA");
 }
 
 - (void)testHeldShiftModifier

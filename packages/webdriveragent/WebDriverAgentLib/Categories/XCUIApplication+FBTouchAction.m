@@ -90,9 +90,17 @@ static BOOL FBIsFinitePoint(CGPoint point)
   }
   XCSynthesizedEventRecord *eventRecord = [synthesizer synthesizeWithError:error];
   if (nil == eventRecord) {
-    return [self.class handleEventSynthesWithError:*error];
+    return error && [self.class handleEventSynthesWithError:*error];
   }
-  return [self fb_synthesizeEvent:eventRecord error:error];
+  if (eventRecord.eventPaths.count > 0 && ![self fb_synthesizeEvent:eventRecord error:error]) {
+    return NO;
+  }
+  // Dispatch latency can precede the first touch. It must not consume
+  // any of the validated pause following the last event.
+  if (synthesizer.trailingPause > 0) {
+    [NSThread sleepForTimeInterval:synthesizer.trailingPause];
+  }
+  return YES;
 }
 
 - (BOOL)fb_performW3CActions:(NSArray *)actions
