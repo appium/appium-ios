@@ -22,9 +22,13 @@ supply pauses without adding a finger.
 
 A keyboard can repeat a key before releasing it. For example, two
 `keyDown` actions for `a` followed by one `keyUp` type `aa`. If another
-input source is active, WDA rejects the request before dispatch because
-XCTest cannot reliably replay both inputs together. A touch source that
-only pauses can still supply timing for the keyboard.
+input source is active, WDA rejects repeats and keys that need separate
+XCTest records (such as Shift and the arrow keys) before dispatch.
+A touch source that only pauses can still supply timing for the keyboard.
+
+WDA treats a `pointerCancel` and the preceding pointer item as two
+zero-duration pauses. Both ticks stay in the sequence. A cancelled move
+does not extend the tick for other fingers.
 
 This request schedules a 100 ms press, a 100 ms gap after the lift and
 another tap at the same position. In the third tick, the finger pauses
