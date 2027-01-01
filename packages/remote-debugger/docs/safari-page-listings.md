@@ -102,7 +102,47 @@ titles and window names. Decisions took 0–8 ms from the first Inspector listin
 (median 0 ms), including 0–1 ms after the driver received the notification.
 Explicit selection of the background by ID and window handle still worked.
 
-## Replay of the earlier listings
+## iPhone SE 2 with two extension backgrounds
+
+On iOS 27.2 with Safari 27.2 over USB, the first listing had the fixture tab
+and two resolved extension URLs. We left the extension settings unchanged.
+After one background disappeared we reconnected Inspector, then switched
+away from Safari and back. The remaining extension was already resolved.
+The only new candidate was a blank page with an unseen override.
+
+| Time from first blank listing | Observation in the first run |
+| --- | --- |
+| 0 ms | The driver received the unconfirmed hint and kept the parent. |
+| 501 ms | The deadline expired and the driver requested the blank page. |
+| 1,464 ms | The same page ID acquired an extension URL and a connection identifier. |
+| 4,064 ms | Selection finished and the driver processed the saved listing and reselected the parent. |
+
+The URL was known 2,600 ms before the correction. The [driver](https://github.com/appium/appium-xcuitest-driver/blob/d2884e02502ea15255e15585fd24267028e60030/lib/commands/context.ts#L420-L437)
+awaits selection before processing the [saved listing](https://github.com/appium/appium-xcuitest-driver/blob/d2884e02502ea15255e15585fd24267028e60030/lib/commands/context.ts#L253-L262).
+[Remote Debugger](../lib/rpc/rpc-client.ts) spent about 3,562 ms selecting the
+target. The log recorded 2,215 ms for the `Debugger.enable` round trip during
+initialization. This timing does not explain why the URL itself was late.
+Inspector selection alone does not establish a visible tab switch.
+
+On a second reconnect we saw the same override, again with no match in the
+new connection. The URL arrived after **215 ms**. The driver stayed on the parent.
+There was no connection identifier on the extension at URL resolution.
+The two runs demonstrate both sides of the deadline. They do not establish
+how frequently either outcome occurs.
+
+We repeated the same 17 ordinary tab and popup trials. All selected the
+child and returned to the parent. Thirteen children first appeared blank.
+Every child had an empty override. Sixteen decisions took 0–2 ms and one
+took 95 ms (median 1 ms). The 95 ms decision preceded the next listing.
+Selecting an extension explicitly by context ID or window handle also worked.
+
+In replay with a virtual clock and stubbed selection, both previous drafts
+selected both unseen backgrounds immediately. The updated pair selected only
+the background that was still blank at 500 ms. Updating just one component
+preserved the earlier behavior. All pairs selected the 17 ordinary children
+on the first listing. Replay checks the decision path, not wall-clock latency.
+
+## Replay of the earlier iPad listings
 
 We replayed the two unseen extension timelines, the known extension and all
 17 ordinary cases with a virtual clock and a stubbed page selection call. With
