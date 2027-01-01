@@ -86,8 +86,7 @@ static FBW3CKeyItem *FBParseKeyItem(NSDictionary *action, NSString *actionId, NS
 // group only key releases with the same shared offset.
 - (NSArray<XCPointerEventPath *> *)asEventPathsWithError:(NSError **)error
 {
-  // One release cannot represent several downs. XCTest may also silently
-  // drop touch or text when both are sent in the same record.
+  // One text release cannot represent several downs.
   if (self.hasRepeatedKeyDown) {
     FBInvalidActionArgument(@"Cannot combine repeated keyDown actions with another active input source", error);
     return nil;

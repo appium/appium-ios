@@ -30,7 +30,6 @@ static NSString *const FB_ACTION_ITEM_KEY_Y = @"y";
 @property (readonly, nonatomic) CGPoint screenPoint;
 @property (readonly, nonatomic) BOOL pointerLifted;
 @property (readonly, nonatomic) BOOL pointerPressed;
-@property (nonatomic) FBGestureCoordinateContext *coordinateContext;
 
 /** Resolve the action at the given tick offset in milliseconds. Return nil on a positioning error. */
 - (nullable instancetype)initWithActionItem:(NSDictionary<NSString *, id> *)actionItem
