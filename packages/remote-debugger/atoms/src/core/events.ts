@@ -1,3 +1,5 @@
+import {isTextual} from './dom.js';
+
 /** Arguments used to construct a mouse or pointer event. */
 export interface MouseArgs {
   clientX: number;
@@ -24,8 +26,15 @@ export interface KeyboardArgs {
   metaKey: boolean;
 }
 
+/** Arguments used to construct the `input` event of a text edit. */
+export interface InputArgs {
+  /** Standard `InputEvent.inputType`, e.g. 'insertText'. */
+  inputType: string;
+  data: string | null;
+}
+
 /** The union of argument types accepted when firing an event via `fire`. */
-export type EventArgs = MouseArgs | KeyboardArgs;
+export type EventArgs = MouseArgs | KeyboardArgs | InputArgs;
 
 type EventTarget_ = Element | Window;
 
@@ -46,7 +55,7 @@ export class EventFactory {
   }
 
   create(target: EventTarget_, _args?: EventArgs): Event {
-    const doc = 'ownerDocument' in target ? target.ownerDocument : target.document;
+    const doc = getDocument(target);
     const event = doc.createEvent('HTMLEvents');
     event.initEvent(this.type, this.bubbles, this.cancelable);
     return event;
@@ -60,10 +69,9 @@ export class EventFactory {
 class MouseEventFactory extends EventFactory {
   override create(target: EventTarget_, opt_args?: EventArgs): Event {
     const args = opt_args as MouseArgs;
-    const doc = 'ownerDocument' in target ? target.ownerDocument : target.document;
-    // not `window.MouseEvent`, which pages can replace
-    const {constructor} = Object.getPrototypeOf(doc.createEvent('MouseEvents'));
-    return new (constructor as typeof MouseEvent)(this.type, {
+    const doc = getDocument(target);
+    const NativeMouseEvent = getNativeConstructor<typeof MouseEvent>(doc, 'MouseEvents');
+    return new NativeMouseEvent(this.type, {
       bubbles: this.bubbles,
       cancelable: this.cancelable,
       composed: true,
@@ -87,7 +95,7 @@ class MouseEventFactory extends EventFactory {
 class PointerEventFactory extends EventFactory {
   override create(target: EventTarget_, opt_args?: EventArgs): Event {
     const args = opt_args as MouseArgs;
-    const doc = 'ownerDocument' in target ? target.ownerDocument : target.document;
+    const doc = getDocument(target);
     const view = doc.defaultView as Window & typeof globalThis;
     return new view.PointerEvent(this.type, {
       bubbles: this.bubbles,
@@ -112,29 +120,51 @@ class PointerEventFactory extends EventFactory {
   }
 }
 
+class InputEventFactory extends EventFactory {
+  override create(target: EventTarget_, opt_args?: EventArgs): Event {
+    const args = opt_args as InputArgs | undefined;
+    const doc = getDocument(target);
+    const view = doc.defaultView as (Window & typeof globalThis) | null;
+    const NativeEvent = getNativeConstructor<typeof Event>(doc, 'HTMLEvents');
+    const NativeUIEvent = getNativeConstructor<typeof UIEvent>(doc, 'UIEvent');
+    const init = {bubbles: this.bubbles, cancelable: this.cancelable, composed: true};
+    // only text controls get an `InputEvent`; no `createEvent` makes one, so check the global
+    if (!args || !isTextual(target as Element) || !(view?.InputEvent?.prototype instanceof NativeUIEvent)) {
+      return new NativeEvent(this.type, init);
+    }
+    return new view.InputEvent(this.type, {...init, view, inputType: args.inputType, data: args.data});
+  }
+}
+
 class KeyboardEventFactory extends EventFactory {
   override create(target: EventTarget_, opt_args?: EventArgs): Event {
     const args = opt_args as KeyboardArgs;
-    const doc = 'ownerDocument' in target ? target.ownerDocument : target.document;
-    const event = doc.createEvent('Events') as Event & {
-      altKey?: boolean;
-      ctrlKey?: boolean;
-      metaKey?: boolean;
-      shiftKey?: boolean;
-      keyCode?: number;
-      charCode?: number;
-      key?: string;
-      code?: string;
+    const doc = getDocument(target);
+    const NativeKeyboardEvent = getNativeConstructor<typeof KeyboardEvent>(doc, 'KeyboardEvent');
+    const keyCode = args.charCode || args.keyCode;
+    const event = new NativeKeyboardEvent(this.type, {
+      bubbles: this.bubbles,
+      cancelable: this.cancelable,
+      composed: true,
+      view: doc.defaultView,
+      altKey: args.altKey,
+      ctrlKey: args.ctrlKey,
+      metaKey: args.metaKey,
+      shiftKey: args.shiftKey,
+    });
+    // not given to the constructor: WebKit acts on them, e.g. submits a form or closes a dialog
+    const fields = {
+      key: args.key,
+      code: args.code,
+      keyCode,
+      charCode: this.type === 'keypress' ? keyCode : 0,
+      which: keyCode,
+      location: getKeyLocation(args.code),
     };
-    event.initEvent(this.type, this.bubbles, this.cancelable);
-    event.altKey = args.altKey;
-    event.ctrlKey = args.ctrlKey;
-    event.metaKey = args.metaKey;
-    event.shiftKey = args.shiftKey;
-    event.keyCode = args.charCode || args.keyCode;
-    event.charCode = this.type === 'keypress' ? event.keyCode : 0;
-    event.key = args.key;
-    event.code = args.code;
+    for (const [name, value] of Object.entries(fields)) {
+      // enumerable and configurable, like the properties they hide
+      Object.defineProperty(event, name, {value, enumerable: true, configurable: true});
+    }
     return event;
   }
 }
@@ -154,10 +184,11 @@ export type EventTypeValue = EventFactory;
 
 /** The named events this module can fire, each mapped to the `EventFactory` that creates it. */
 export const EventType = {
+  BEFOREINPUT: new InputEventFactory('beforeinput', true, true),
   BLUR: new EventFactory('blur', false, false),
   CHANGE: new EventFactory('change', true, false),
   FOCUS: new EventFactory('focus', false, false),
-  INPUT: new EventFactory('input', true, false),
+  INPUT: new InputEventFactory('input', true, false),
   SUBMIT: new EventFactory('submit', true, true),
   TEXTINPUT: new EventFactory('textInput', true, true),
 
@@ -189,4 +220,21 @@ export const EventType = {
  */
 export function fire(target: EventTarget_, type: EventFactory, opt_args?: EventArgs): boolean {
   return target.dispatchEvent(type.create(target, opt_args));
+}
+
+function getDocument(target: EventTarget_): Document {
+  return 'ownerDocument' in target ? target.ownerDocument : target.document;
+}
+
+/** The constructor of what `createEvent` makes: unlike the `window` globals, pages can't replace it. */
+function getNativeConstructor<T>(doc: Document, eventInterface: string): T {
+  return Object.getPrototypeOf(doc.createEvent(eventInterface)).constructor as T;
+}
+
+/** `KeyboardEvent.location` of a physical key: a left modifier, a numpad key or any other. */
+function getKeyLocation(code: string): number {
+  if (code.startsWith('Numpad')) {
+    return 3;
+  }
+  return /^(Shift|Control|Alt|Meta)Left$/.test(code) ? 1 : 0;
 }
