@@ -443,7 +443,15 @@ export class Keyboard extends Device {
     const element = this.getElement();
     const newPos = selection.getStart(element) + 1;
     if (selection.supportsSelection(element)) {
-      selection.setText(element, character);
+      // a cancelled edit is followed by no `textInput` or `input`
+      const endpoints = String(selection.getEndPoints(element));
+      if (!selection.setText(element, character)) {
+        // the page may have applied the edit itself, and moved the selection
+        if (String(selection.getEndPoints(element)) !== endpoints) {
+          this.updateCurrentPos(selection.getStart(element));
+        }
+        return;
+      }
       selection.setStart(element, newPos);
     } else if (replaceUnselectableValue) {
       setElementValue(element, character);
@@ -451,7 +459,7 @@ export class Keyboard extends Device {
       setElementValue(element, (element as HTMLInputElement).value + character);
     }
     this.fireHtmlEvent(events.EventType.TEXTINPUT);
-    this.fireHtmlEvent(events.EventType.INPUT);
+    this.fireHtmlEvent(events.EventType.INPUT, {inputType: 'insertText', data: character});
     this.updateCurrentPos(newPos);
   }
 
@@ -467,7 +475,7 @@ export class Keyboard extends Device {
       } else {
         setElementValue(this.getElement(), (this.getElement() as HTMLTextAreaElement).value + NEW_LINE);
       }
-      this.fireHtmlEvent(events.EventType.INPUT);
+      this.fireHtmlEvent(events.EventType.INPUT, {inputType: 'insertLineBreak', data: null});
       this.updateCurrentPos(newPos);
     }
   }
@@ -477,7 +485,8 @@ export class Keyboard extends Device {
     // move left/right from the current cursor.
     selection.checkCanUpdateSelection(this.getElement());
     let endpoints = selection.getEndPoints(this.getElement());
-    if (endpoints[0] === endpoints[1]) {
+    const [start, end] = endpoints;
+    if (start === end) {
       if (key === Keys.BACKSPACE) {
         selection.setStart(this.getElement(), endpoints[1] - 1);
         selection.setEnd(this.getElement(), endpoints[1]);
@@ -490,10 +499,19 @@ export class Keyboard extends Device {
     // change.
     endpoints = selection.getEndPoints(this.getElement());
     const textChanged = !(endpoints[0] === selection.getLength(this.getElement()) || endpoints[1] === 0);
-    selection.setText(this.getElement(), '');
+    const inputType = key === Keys.BACKSPACE ? 'deleteContentBackward' : 'deleteContentForward';
+    const applied = selection.setText(this.getElement(), '', inputType);
 
-    if (textChanged) {
-      this.fireHtmlEvent(events.EventType.INPUT);
+    // a cancelled deletion where the page didn't move the selection itself
+    if (!applied && String(selection.getEndPoints(this.getElement())) === String(endpoints)) {
+      if (start !== end) {
+        return; // keeps `currentPos`, and so the direction of the selection
+      }
+      selection.setCursorPosition(this.getElement(), start); // drops the widened range
+    }
+
+    if (textChanged && applied) {
+      this.fireHtmlEvent(events.EventType.INPUT, {inputType, data: null});
     }
 
     endpoints = selection.getEndPoints(this.getElement());
