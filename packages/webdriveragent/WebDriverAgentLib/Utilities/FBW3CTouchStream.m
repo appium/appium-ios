@@ -55,6 +55,13 @@ static Class<FBTouchStream> FBTouchStreamClass(void)
   return Nil;
 }
 
+// Single-contact holds and Pencil strokes use different selectors from chords.
+static BOOL FBSupportsSingleContact(Class cls)
+{
+  return [cls instancesRespondToSelector:@selector(touchDown:)]
+    && [cls instancesRespondToSelector:@selector(liftUp:)];
+}
+
 static XCSynthesizedEventRecord *FBTouchStreamRecord(XCUIScreen *screen,
                                                      void (^compose)(id<FBTouchStream>, CGAffineTransform),
                                                      BOOL (^prepare)(id<FBTouchStream>))
@@ -215,9 +222,7 @@ static BOOL FBPreserveTouchIDs(id<FBTouchStream> stream, NSArray<FBTouchStep *> 
 
 - (nullable XCSynthesizedEventRecord *)recordForHold:(NSArray<XCPointerEventPath *> *)paths
 {
-  Class cls = FBTouchStreamClass();
-  if (paths.count < 2 || ![cls instancesRespondToSelector:@selector(touchDown:)]
-      || ![cls instancesRespondToSelector:@selector(liftUp:)]) {
+  if (paths.count < 2 || !FBSupportsSingleContact(FBTouchStreamClass())) {
     return nil;
   }
   return FBTouchStreamRecord(self.screen, ^(id<FBTouchStream> composer, CGAffineTransform transform) {
@@ -244,6 +249,7 @@ static BOOL FBPreserveTouchIDs(id<FBTouchStream> stream, NSArray<FBTouchStep *> 
 {
   Class cls = FBTouchStreamClass();
   if (UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad || !samples.count
+      || !FBSupportsSingleContact(cls)
       || ![cls instancesRespondToSelector:@selector(moveToPoints:touchCount:duration:)]
       || ![cls instancesRespondToSelector:@selector(events)]) {
     return nil;

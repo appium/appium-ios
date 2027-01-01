@@ -266,7 +266,8 @@ loads Apple's private `Recap.framework` dynamically and checks the following
 APIs. Their presence can vary across OS and XCTest builds.
 
 - `RCPSyntheticEventStream` provides `eventStreamWithEventActions:`,
-  `screenSize`, `advanceTime:`, `touchDown:`, `liftUp:` and `dataRepresentation`.
+  `screenSize`, `advanceTime:` and `dataRepresentation`. The held-finger path
+  and pen strokes also require `touchDown:` and `liftUp:`.
 - Grouped touches use `touchDownAtPoints:touchCount:` and
   `liftUpAtPoints:touchCount:`. The stationary sample uses
   `moveToPoints:touchCount:duration:` when present.

@@ -151,16 +151,17 @@ static CFTypeRef FBSingleContact(const FBPenHID *hid, CFTypeRef event, CFIndex t
   // Multiply whole milliseconds first. Converting 4150 ms to seconds before
   // multiplying by 60 gives 249.00000000000003 and rounds up an extra sample.
   double duration = phase == FBPenMove ? item.duration : 0;
-  double count = MAX(1, ceil(duration * FBPenSamplesPerSecond / 1000.0));
-  if (count > (double)(FBMaxPenSamples - samples.count)) {
+  double required = MAX(1, ceil(duration * FBPenSamplesPerSecond / 1000.0));
+  if (required > (double)(FBMaxPenSamples - samples.count)) {
     FBInvalidActionArgument([NSString stringWithFormat:@"Pen actions exceed the limit of %@ contact samples",
                              @(FBMaxPenSamples)], error);
     return NO;
   }
-  for (NSUInteger i = 1; i <= (NSUInteger)count; i++) {
-    double fraction = (double)i / count;
+  NSUInteger count = (NSUInteger)required;
+  for (NSUInteger i = 1; i <= count; i++) {
+    double fraction = (double)i / (double)count;
     CGPoint point = target;
-    if (i < (NSUInteger)count) {
+    if (i < count) {
       point.x = (1 - fraction) * previous.point.x + fraction * target.x;
       point.y = (1 - fraction) * previous.point.y + fraction * target.y;
     }

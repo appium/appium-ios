@@ -890,6 +890,28 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
   }
 }
 
+// A pen cannot use the touch fallback. Finish validation and composition
+// before retaining the player used to dispatch this specific record.
+- (nullable XCSynthesizedEventRecord *)penRecordForContext:(FBGestureCoordinateContext *)context
+                                                    error:(NSError **)error
+{
+  double durationMs = self.tickOffsets.lastObject.doubleValue;
+  if (durationMs > MAX_ACTIONS_PAUSES_MS) {
+    FBInvalidActionArgument(@"Pen actions must not exceed 300 seconds", error);
+    return nil;
+  }
+  FBW3CTouchStream *player = [FBW3CTouchStream streamForContext:context];
+  XCSynthesizedEventRecord *record = [player recordForPenSamples:self.penSamples];
+  if (!record) {
+    FBUnsupportedAction(@"Pen input requires an iPad main display with compatible Recap and stylus APIs", error);
+    return nil;
+  }
+  _trailingPause = MAX(0, FBMillisToSeconds(durationMs) - self.penSamples.lastObject.offset);
+  self.penSamples = nil;
+  self.penStream = player;
+  return record;
+}
+
 - (nullable XCSynthesizedEventRecord *)synthesizeWithError:(NSError **)error
 {
   self.penSamples = nil;
@@ -943,23 +965,12 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
     }
     [paths addObjectsFromArray:eventPaths];
   }
-  NSArray *penSamples = self.penSamples;
-  if (penSamples) {
+  if (self.penSamples) {
     if (paths.count) {
       FBUnsupportedAction(@"Pen strokes cannot be combined with other active input sources", error);
       return nil;
     }
-    if (offsets.lastObject.doubleValue > MAX_ACTIONS_PAUSES_MS) {
-      FBInvalidActionArgument(@"Pen actions must not exceed 300 seconds", error);
-      return nil;
-    }
-    _trailingPause = MAX(0, FBMillisToSeconds(offsets.lastObject.doubleValue) - self.penSamples.lastObject.offset);
-    self.penStream = [FBW3CTouchStream streamForContext:coordinateContext];
-    XCSynthesizedEventRecord *record = [self.penStream recordForPenSamples:penSamples];
-    if (!record) {
-      FBUnsupportedAction(@"Pen input requires an iPad main display with compatible Recap and stylus APIs", error);
-    }
-    return record;
+    return [self penRecordForContext:coordinateContext error:error];
   }
   NSArray<NSArray<FBW3CTap *> *> *groups = FBGroupTaps(self.taps);
   [self prepareHoverDelayForPaths:paths];
