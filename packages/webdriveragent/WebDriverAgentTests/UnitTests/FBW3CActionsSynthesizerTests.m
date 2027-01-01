@@ -509,6 +509,54 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   ]];
 }
 
+- (void)testCancelledMoveDoesNotExtendTheSharedTick
+{
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *move = @{@"type": @"pointerMove", @"x": @30, @"y": @20, @"duration": @500};
+  NSDictionary *cancel = @{@"type": @"pointerCancel"};
+  NSDictionary *a = FBTouchSequence(@"a", @[FBMove(10, 20), down, move, cancel, up]);
+  NSDictionary *b = FBTouchSequence(@"b", @[FBMove(90, 20), down, @{@"type": @"pause", @"duration": @100}, up]);
+  [self verifySequences:@[a] synthesizeTouches:@[@[@[@10, @20, @0], @[@10, @20, @0]]]];
+  NSArray *left = @[@[@10, @20, @0], @[@10, @20, @100]];
+  NSArray *right = @[@[@90, @20, @0], @[@90, @20, @100]];
+  [self verifySequences:@[a, b] synthesizeTouches:@[left, right]];
+  [self verifySequences:@[b, a] synthesizeTouches:@[right, left]];
+}
+
+- (void)testAdjacentCancelsPreserveThePrecedingPause
+{
+  NSDictionary *cancel = @{@"type": @"pointerCancel"};
+  NSDictionary *finger = FBTouchSequence(@"finger", @[
+    FBMove(10, 20), @{@"type": @"pointerDown"}, @{@"type": @"pause", @"duration": @70},
+    cancel, cancel, @{@"type": @"pointerUp"},
+  ]);
+  [self verifySequences:@[finger] synthesizeTouches:@[@[@[@10, @20, @0], @[@10, @20, @70]]]];
+}
+
+- (void)testKeysRequiringSeparateRecordsFailWithActiveTouch
+{
+  if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
+    XCTSkip(@"Key events are not supported on this platform");
+  }
+  NSDictionary *finger = FBTouchSequence(@"finger", @[
+    FBMove(10, 20), @{@"type": @"pointerDown"}, @{@"type": @"pointerUp"},
+  ]);
+  NSDictionary *shift = FBKeySequence(@[
+    @{@"type": @"keyDown", @"value": @"\uE008"}, @{@"type": @"pause", @"duration": @100},
+    @{@"type": @"keyDown", @"value": @"a"}, @{@"type": @"keyUp", @"value": @"a"},
+    @{@"type": @"keyUp", @"value": @"\uE008"},
+  ]);
+  NSDictionary *arrow = FBKeySequence(@[
+    @{@"type": @"keyDown", @"value": @"\uE012"}, @{@"type": @"keyUp", @"value": @"\uE012"},
+  ]);
+  for (NSArray *actions in @[@[shift, finger], @[finger, shift], @[arrow, finger], @[finger, arrow]]) {
+    NSError *error = nil;
+    XCTAssertNil([self synthesizeActions:actions error:&error]);
+    XCTAssertEqualObjects(error.domain, FBW3CInvalidArgumentDomain);
+  }
+}
+
 - (void)testRepeatedKeyDownWithActiveTouchFailsBeforeDispatch
 {
   if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
@@ -947,6 +995,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     NSDictionary *move = @{@"type": @"pointerMove", @"x": @1, @"y": @1, @"duration": bad};
     [self verifyRejectedGestures:@[
       @{@"gesture": @[FBTouchSequence(@"a", @[move, down, up])], @"error": @"Duration"},
+      @{@"gesture": @[FBTouchSequence(@"a", @[move, @{@"type": @"pointerCancel"}])], @"error": @"Duration"},
       @{@"gesture": @[@{@"type": @"none", @"id": @"clock", @"actions": @[pause]}], @"error": @"Duration"},
       @{@"gesture": @[FBTouchSequence(@"a", @[FBMove(1, 1), down, pause, up])], @"error": @"Duration"},
     ]];
