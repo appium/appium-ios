@@ -47,8 +47,8 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
       || (previousItem.pointerPressed && ![self isKindOfClass:FBPointerUpItem.class]);
     _coordinateContext = coordinateContext;
     XCUICoordinate *position = [self positionWithError:error];
-    // A pause may legally have no position yet (nil position, no error set)
-    if (nil == position && error && nil != *error) {
+    // Only a pause can precede the first position, even if the caller ignores errors.
+    if (!position && ![self isKindOfClass:FBPointerPauseItem.class]) {
       return nil;
     }
     self.atPosition = position;
@@ -63,7 +63,7 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
 
 - (nullable XCUICoordinate *)positionWithError:(NSError **)error
 {
-  if (nil == self.previousItem || nil == self.previousItem.atPosition) {
+  if (!self.previousItem.atPosition) {
     NSString *errorDescription = [NSString stringWithFormat:@"The '%@' action item must be preceded by %@ item", self.actionItem, FB_ACTION_ITEM_TYPE_POINTER_MOVE];
     if (error) {
       *error = [[FBErrorBuilder.builder withDescription:errorDescription] build];
@@ -112,7 +112,6 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
   }
 
   // W3C standard requires that relative element coordinates start at the center of the element's rectangle
-  // TODO: Shall we throw an exception if hitPoint is out of the element frame?
   CGVector offset = CGVectorMake(positionOffset.CGPointValue.x, positionOffset.CGPointValue.y);
   return FBCoordinateWithAnchorOffset((XCUIElement *)element, CGVectorMake(0.5, 0.5), offset, error);
 }
@@ -201,8 +200,8 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
   XCUIElement *element = isOriginAnElement ? (XCUIElement *)origin : nil;
   NSNumber *x = [self.actionItem objectForKey:FB_ACTION_ITEM_KEY_X];
   NSNumber *y = [self.actionItem objectForKey:FB_ACTION_ITEM_KEY_Y];
-  if ((nil != x && nil == y) || (nil != y && nil == x) ||
-      ([origin isKindOfClass:NSString.class] && [origin isEqualToString:FB_ORIGIN_TYPE_VIEWPORT] && (nil == x || nil == y))) {
+  BOOL isViewport = !element && [origin isEqual:FB_ORIGIN_TYPE_VIEWPORT];
+  if ((x == nil) != (y == nil) || (isViewport && !x)) {
     NSString *errorDescription = [NSString stringWithFormat:@"Both 'x' and 'y' options should be set for '%@' action item", self.actionItem];
     if (error) {
       *error = [[FBErrorBuilder.builder withDescription:errorDescription] build];
@@ -210,19 +209,13 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
     return nil;
   }
 
-  if (nil != element) {
-    if (nil == x && nil == y) {
-      return [self hitpointWithElement:element positionOffset:nil error:error];
-    }
-    return [self hitpointWithElement:element positionOffset:[NSValue valueWithCGPoint:CGPointMake(x.doubleValue, y.doubleValue)] error:error];
-  }
-
-  if ([origin isKindOfClass:NSString.class] && [origin isEqualToString:FB_ORIGIN_TYPE_VIEWPORT]) {
-    return [self hitpointWithElement:nil positionOffset:[NSValue valueWithCGPoint:CGPointMake(x.doubleValue, y.doubleValue)] error:error];
+  if (element || isViewport) {
+    NSValue *offset = x ? [NSValue valueWithCGPoint:CGPointMake(x.doubleValue, y.doubleValue)] : nil;
+    return [self hitpointWithElement:element positionOffset:offset error:error];
   }
 
   // origin == FB_ORIGIN_TYPE_POINTER
-  if (nil == self.previousItem || nil == self.previousItem.atPosition) {
+  if (!self.previousItem.atPosition) {
     NSString *errorDescription = [NSString stringWithFormat:@"There is no previous item for '%@' action item, however %@ is set to '%@'", self.actionItem, FB_ACTION_ITEM_KEY_ORIGIN, FB_ORIGIN_TYPE_POINTER];
     if (error) {
       *error = [[FBErrorBuilder.builder withDescription:errorDescription] build];
@@ -230,9 +223,9 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
     return nil;
   }
   XCUICoordinate *recentPosition = self.previousItem.atPosition;
-  CGVector offsetRelativeToRecentPosition = (nil == x && nil == y) ? CGVectorMake(0, 0) : CGVectorMake(x.doubleValue, y.doubleValue);
+  CGVector offset = x ? CGVectorMake(x.doubleValue, y.doubleValue) : CGVectorMake(0, 0);
   // Pointer-relative moves keep the coordinate space of their preceding position.
-  return [recentPosition coordinateWithOffset:offsetRelativeToRecentPosition];
+  return [recentPosition coordinateWithOffset:offset];
 }
 
 + (NSString *)actionName
@@ -308,8 +301,7 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
 
 - (nullable XCUICoordinate *)positionWithError:(NSError **)error
 {
-  // A pause has no position of its own; proxy whatever real move preceded
-  // it, or nil (not a fabricated point) if none has run yet
+  // A leading pause has no position. Later pauses keep the last position.
   return self.previousItem.atPosition;
 }
 
@@ -348,6 +340,7 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
 }
 
 @end
+
 @implementation FBW3CGestureItemsChain
 
 - (void)addItem:(FBBaseActionItem *)item

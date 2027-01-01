@@ -400,6 +400,20 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   XCTAssertEqualWithAccuracy(move.offset, 0.29, 0.001);
 }
 
+- (void)testMissingPositionIsRejectedEvenWithoutAnErrorReceiver
+{
+  NSDictionary *pause = @{@"type": @"pause"};
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *relative = @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @1, @"y": @1};
+  for (NSArray *items in @[@[pause, down, up], @[relative, down, up]]) {
+    NSArray *actions = @[FBTouchSequence(@"finger", items)];
+    XCTAssertNil([self synthesizeActions:actions error:nil]);
+  }
+  NSArray *valid = @[FBTouchSequence(@"finger", @[pause, FBMove(10, 20), down, up])];
+  XCTAssertNotNil([self synthesizeActions:valid error:nil]);
+}
+
 - (void)testFirstTouchStartsAtPointerDown
 {
   NSDictionary *down = @{@"type": @"pointerDown"};
