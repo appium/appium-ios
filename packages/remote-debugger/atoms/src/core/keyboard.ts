@@ -313,8 +313,10 @@ export class Keyboard extends Device {
   private pressed: Key[] = [];
 
   private readonly actions: TypingState | undefined;
-  /** Moved to another element which no key but modifiers was pressed in yet. */
+  /** Moved on from an element which was typed into, and no key but modifiers was pressed since. */
   private focusMoved = false;
+  /** Whether a key other than a modifier was pressed in the current element. */
+  private typed = false;
 
   /**
    * @param options.actions Set for W3C actions, which type as a physical keyboard does: only into
@@ -337,7 +339,8 @@ export class Keyboard extends Device {
     this.setElement(element);
     this.editable = this.canEdit(element);
     this.updateCurrentPos(this.getCaret(element));
-    this.focusMoved = true;
+    this.focusMoved ||= this.typed;
+    this.typed = false;
   }
 
   /** Takes the current target as the one the caller meant, rather than one the page moved to. */
@@ -382,6 +385,7 @@ export class Keyboard extends Device {
     const followedFocus = this.followActiveElement() || this.focusMoved;
     if (!MODIFIERS.includes(key)) {
       this.focusMoved = false;
+      this.typed = true;
     }
 
     const performDefault = this.fireKeyEventInternal(events.EventType.KEYDOWN, key);
@@ -636,9 +640,9 @@ export class Keyboard extends Device {
       return;
     }
     // an invalid value reads as empty, which would lose a sign or a decimal point typed before digits
-    const partial = PARTIAL_NUMBER.test(text);
-    setElementValue(element, partial ? text.replace(INCOMPLETE_NUMBER_END, '') : text);
-    this.actions.draft = partial ? {element, text, value: element.value} : null;
+    setElementValue(element, PARTIAL_NUMBER.test(text) ? text.replace(INCOMPLETE_NUMBER_END, '') : text);
+    // also text which is no number, else the next characters would start over
+    this.actions.draft = {element, text, value: element.value};
   }
 
   private updateOnLeftOrRight(key: Key): void {

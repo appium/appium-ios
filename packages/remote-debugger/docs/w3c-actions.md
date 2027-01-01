@@ -83,8 +83,9 @@ Keys:
 - ENTER submits a form without validating it or clicking its default button.
 - `email` and `number` inputs have no caret: Backspace deletes from the end, while Delete, arrows,
   Home and End do nothing.
-- A `number` input only holds the complete part of what was typed, e.g. `1` after `1.`. An incomplete
-  value, such as `-`, is kept even if the page clears the field.
+- A `number` input only holds the complete part of what was typed, e.g. `1` after `1.`, and is empty
+  while the text is no number, such as `-` or `1,000`. Such text is remembered until
+  `releaseActions`, even if the page or Element Clear empties the field.
 - Right-hand modifiers and numpad navigation keys (U+E050 to U+E05D) report the `code` and `location`
   of their left or main keys, and U+E001, U+E002, U+E005 and U+E040 the `key` `Unidentified`.
 - Backspace after a character outside the Basic Multilingual Plane, such as most emoji, deletes only

@@ -589,6 +589,16 @@ describe('perform_actions and release_actions atoms', function () {
     assert.strictEqual(await page.inputValue('#input'), '-1.5');
   });
 
+  it('should not start over after text which is no number', async function () {
+    await setNumberInput();
+    await perform([typed('1,000')]);
+    assert.strictEqual(await page.inputValue('#input'), '');
+    await perform([typed('\uE003\uE003\uE003\uE003')]);
+    assert.strictEqual(await page.inputValue('#input'), '1');
+    await perform([typed('2-\uE003')]);
+    assert.strictEqual(await page.inputValue('#input'), '12');
+  });
+
   it('should write into textual fields only', async function () {
     await page.$eval('#input', (el) => Object.assign(el as HTMLInputElement, {type: 'range', value: '80'}).focus());
     await perform([typed(' 1\uE003')]);
@@ -665,6 +675,20 @@ describe('perform_actions and release_actions atoms', function () {
     });
     await perform([typed('x\uE0033')]);
     assert.strictEqual(await page.inputValue('#second'), '13');
+  });
+
+  it('should append to a field which the page focused before anything was typed', async function () {
+    await setNumberInput('12');
+    const {x, y} = await center('#target');
+    await page.$eval('#input', (el) => {
+      (el as HTMLInputElement).blur();
+      document.getElementById('target')!.addEventListener('mouseover', () => setTimeout(() => el.focus(), 50));
+    });
+    await perform([
+      pointer('mouse', [moveTo(x, y), {type: 'pause', duration: 200}]),
+      keys(['pause', ''], ['pause', ''], ['keyDown', '3']),
+    ]);
+    assert.strictEqual(await page.inputValue('#input'), '123');
   });
 
   it('should append to a field which a click focused', async function () {
