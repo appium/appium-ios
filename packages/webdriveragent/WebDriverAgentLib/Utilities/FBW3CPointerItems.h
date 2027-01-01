@@ -61,9 +61,6 @@ static NSString *const FB_ACTION_ITEM_KEY_Y = @"y";
 @interface FBPointerPauseItem : FBW3CGestureItem
 @end
 
-@interface FBW3CGestureItemsChain : FBBaseActionItemsChain
-@end
-
 NS_ASSUME_NONNULL_END
 
 #endif
