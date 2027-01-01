@@ -18,6 +18,7 @@
 #import "FBScreenRecordingPromise.h"
 #import "FBScreenRecordingRequest.h"
 #import "XCTestDriver.h"
+#import "XCTMessagingRole_ForcePressureSupportQuerying-Protocol.h"
 #import "XCTRunnerDaemonSession.h"
 #import "XCUIApplication.h"
 #import "XCUIDevice.h"
@@ -103,6 +104,32 @@ static void swizzledLaunchApp(id self, SEL _cmd, NSString *path, NSString *bundl
   return ((XCTRunnerDaemonSession *)[XCTRunnerDaemonSession sharedSession]).daemonProxy;
 }
 
+#if !TARGET_OS_TV && !TARGET_OS_WATCH
++ (nullable id)eventSynthesisProxy
+{
+  id proxy = self.testRunnerProxy;
+  return [proxy respondsToSelector:@selector(_XCT_synthesizeEvent:implicitConfirmationInterval:completion:)] ? proxy : nil;
+}
+
++ (BOOL)synthesizeEventWithRecord:(XCSynthesizedEventRecord *)record
+                            proxy:(id)proxy
+             confirmationInterval:(NSTimeInterval)interval
+                            error:(NSError **)error
+{
+  __block NSError *failure = nil;
+  [FBRunLoopSpinner spinUntilSignaled:^(void (^done)(void)) {
+    [proxy _XCT_synthesizeEvent:record implicitConfirmationInterval:interval completion:^(NSError *err) {
+      failure = err;
+      done();
+    }];
+  }];
+  if (failure && error) {
+    *error = failure;
+  }
+  return failure == nil;
+}
+#endif
+
 + (BOOL)synthesizeEventWithRecord:(XCSynthesizedEventRecord *)record error:(NSError *__autoreleasing*)error
 {
   return [self synthesizeEventWithRecord:record wakeOnCompletion:NO error:error];
@@ -112,10 +139,17 @@ static void swizzledLaunchApp(id self, SEL _cmd, NSString *path, NSString *bundl
                  wakeOnCompletion:(BOOL)wakeOnCompletion
                             error:(NSError *__autoreleasing*)error
 {
+  id<XCUIEventSynthesizing> synthesizer = XCUIDevice.sharedDevice.eventSynthesizer;
+  if (!synthesizer) {
+    return [[FBErrorBuilder.builder withDescription:@"XCTest event synthesis is unavailable"] buildError:error];
+  }
   __block NSError *innerError = nil;
   void (^synthesize)(void (^)(void)) = ^(void (^completion)(void)) {
-    [XCUIDevice.sharedDevice.eventSynthesizer synthesizeEvent:record completion:^(BOOL result, NSError *invokeError) {
+    [synthesizer synthesizeEvent:record completion:^(BOOL success, NSError *invokeError) {
       innerError = invokeError;
+      if (!success && !innerError) {
+        innerError = [[FBErrorBuilder.builder withDescription:@"XCTest failed to synthesize the event"] build];
+      }
       completion();
     }];
   };
