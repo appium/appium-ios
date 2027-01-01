@@ -81,7 +81,7 @@ static NSDictionary<NSString *, id> *FBKeyUp(NSString *value) { return @{@"type"
   XCTAssertNil(error);
 }
 
-- (void)testRejectedKeyRepeatDoesNotTapOrType
+- (void)testRejectedMixedKeysDoNotTapOrType
 {
   if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
     XCTSkip(@"Key events are not supported on this platform");
@@ -99,16 +99,28 @@ static NSDictionary<NSString *, id> *FBKeyUp(NSString *value) { return @{@"type"
     ],
   };
   NSArray *repeat = @[FBKeyDown(@"a"), FBKeyDown(@"a"), FBKeyUp(@"a")];
-  NSDictionary *keys = @{@"type": @"key", @"id": @"keyboard", @"actions": repeat};
-  for (NSArray *actions in @[@[finger, keys], @[keys, finger]]) {
-    NSError *error = nil;
-    XCTAssertFalse([self.testedApplication fb_performW3CActions:actions elementCache:nil error:&error]);
-    XCTAssertTrue([error.localizedDescription containsString:@"repeated keyDown"]);
-    XCTAssertEqualObjects(toggle.wdValue, initialValue);
-    XCTAssertNil(field.wdValue);
+  NSString *shift = @"\uE008";
+  NSArray *modified = @[FBKeyDown(shift), @{@"type": @"pause", @"duration": @100},
+                        FBKeyDown(@"a"), FBKeyUp(@"a"), FBKeyUp(shift)];
+  for (NSArray *items in @[repeat, modified]) {
+    NSDictionary *keys = @{@"type": @"key", @"id": @"keyboard", @"actions": items};
+    for (NSArray *actions in @[@[finger, keys], @[keys, finger]]) {
+      NSError *error = nil;
+      XCTAssertFalse([self.testedApplication fb_performW3CActions:actions elementCache:nil error:&error]);
+      XCTAssertNotNil(error);
+      XCTAssertEqualObjects(toggle.wdValue, initialValue);
+      XCTAssertNil(field.wdValue);
+    }
   }
   [self performKeyActions:repeat];
   XCTAssertEqualObjects(field.wdValue, @"aa");
+
+  NSDictionary *idle = @{@"type": @"pointer", @"id": @"finger", @"parameters": @{@"pointerType": @"touch"},
+                         @"actions": @[@{@"type": @"pause", @"duration": @0}]};
+  NSDictionary *keyboard = @{@"type": @"key", @"id": @"keyboard", @"actions": modified};
+  NSError *error = nil;
+  XCTAssertTrue([self.testedApplication fb_performW3CActions:(@[idle, keyboard]) elementCache:nil error:&error], @"%@", error);
+  XCTAssertEqualObjects(field.wdValue, @"aaA");
 }
 
 - (void)testHeldShiftModifier
