@@ -316,8 +316,4 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
 
 @end
 
-@implementation FBW3CGestureItemsChain
-
-@end
-
 #endif
