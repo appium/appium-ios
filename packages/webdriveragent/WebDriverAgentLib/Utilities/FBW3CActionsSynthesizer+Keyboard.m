@@ -198,17 +198,6 @@ static NSUInteger FBUpdateModifiers(NSMutableSet<NSString *> *modifiers, FBW3CKe
   return [self verifyKeyItemsInChain:chain forActionId:actionId error:error] ? chain : nil;
 }
 
-- (nullable NSArray<XCPointerEventPath *> *)eventPathsWithKeyAction:(NSDictionary<NSString *, id> *)actionDescription
-                                                       forActionId:(NSString *)actionId
-                                                             error:(NSError **)error
-{
-  FBW3CKeyItemsChain *chain = [self keyItemsChainWithKeyAction:actionDescription
-                                                  forActionId:actionId
-                                                  tickOffsets:self.tickOffsets
-                                                        error:error];
-  return [chain asEventPathsWithError:error];
-}
-
 - (BOOL)requiresKeyRecords
 {
   if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
@@ -527,6 +516,21 @@ static BOOL FBAppendKeyPress(NSString *value, NSString *actionId, NSUInteger fla
       }
     }
   }
+}
+
+@end
+
+@implementation FBW3CActionsSynthesizer (KeyboardPaths)
+
+- (nullable NSArray<XCPointerEventPath *> *)eventPathsWithKeyAction:(NSDictionary<NSString *, id> *)actionDescription
+                                                       forActionId:(NSString *)actionId
+                                                             error:(NSError **)error
+{
+  FBW3CKeyItemsChain *chain = [self keyItemsChainWithKeyAction:actionDescription
+                                                  forActionId:actionId
+                                                  tickOffsets:self.tickOffsets
+                                                        error:error];
+  return [chain asEventPathsWithError:error];
 }
 
 @end
