@@ -11,6 +11,7 @@
 #import <objc/runtime.h>
 
 #import "FBConfiguration.h"
+#import "FBExceptions.h"
 #import "FBW3CActionDoubles.h"
 #import "FBScreen.h"
 #import "FBGestureCoordinateContext.h"
@@ -75,16 +76,26 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 
 @end
 
+@interface XCUIApplication (FBRepeatedTapTests)
+- (BOOL)fb_performActionsWithSynthesizer:(FBW3CActionsSynthesizer *)synthesizer error:(NSError **)error;
+@end
+
 @interface FBTapElementDouble : FBW3CElementDouble
+@property (nonatomic) BOOL removed;
 @property (nonatomic) NSUInteger snapshots;
 @end
 
 @implementation FBTapElementDouble
 
+- (BOOL)exists
+{
+  return !self.removed;
+}
+
 - (id)snapshotWithError:(id *)error
 {
   self.snapshots++;
-  return self;
+  return self.removed ? nil : self;
 }
 
 @end
@@ -1157,8 +1168,9 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     target.stubFrame = points.count == 1 ? CGRectMake(80, 50, 60, 20) : CGRectZero;
     return YES;
   }];
-  XCTAssertFalse([synth performRepeatedTapsWithError:&error]);
-  XCTAssertTrue([error.localizedDescription containsString:@"not visible"]);
+  XCUIApplication *app = [XCUIApplication alloc];
+  XCTAssertThrowsSpecificNamed([app fb_performActionsWithSynthesizer:synth error:&error],
+                               NSException, FBElementNotVisibleException);
   XCTAssertEqualObjects(points, (@[[NSValue valueWithCGPoint:CGPointMake(40, 60)],
                                   [NSValue valueWithCGPoint:CGPointMake(110, 60)]]));
   XCTAssertEqual(target.snapshots, 3u);
@@ -1186,6 +1198,67 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   }];
   XCTAssertTrue([synth performRepeatedTapsWithError:&error], @"%@", error);
   XCTAssertEqualObjects(counts, (@[@10, @10, @1]));
+}
+
+- (void)testRemovedTapOriginStopsPlaybackWithStaleElement
+{
+  [self disableTouchStream];
+  __block FBTapElementDouble *target;
+  __block NSUInteger dispatched = 0;
+  [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, BOOL wakeOnCompletion, NSError **outError) {
+    dispatched++;
+    target.removed = YES;
+    return YES;
+  }];
+
+  // Cover the center snapshot shortcut and the general offset lookup.
+  for (NSNumber *x in @[@0, @5]) {
+    target = (FBTapElementDouble *)[FBTapElementDouble doubleWithType:XCUIElementTypeButton
+                                                               frame:CGRectMake(20, 30, 40, 60)];
+    NSDictionary *move = @{@"type": @"pointerMove", @"origin": target, @"x": x, @"y": @0};
+    NSDictionary *down = @{@"type": @"pointerDown"};
+    NSDictionary *up = @{@"type": @"pointerUp"};
+    NSDictionary *source = FBTouchSequence(@"tap", @[FBMove(10, 20), down, up, move, down, up]);
+    FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[source]
+                                                                      forApplication:(XCUIApplication *)self.application
+                                                                        elementCache:nil error:nil];
+    XCTAssertNotNil([synth synthesizeWithError:nil]);
+    dispatched = 0;
+    XCTAssertThrowsSpecificNamed([synth performRepeatedTapsWithError:nil], NSException, FBStaleElementException);
+    XCTAssertEqual(dispatched, 1u);
+  }
+}
+
+- (void)testSlowDispatchDoesNotConsumeTheWaitBeforeAnElementTap
+{
+  [self disableTouchStream];
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  FBTapElementDouble *target = (FBTapElementDouble *)[FBTapElementDouble doubleWithType:XCUIElementTypeButton
+                                                                                  frame:CGRectMake(20, 30, 40, 60)];
+  NSDictionary *move = @{@"type": @"pointerMove", @"origin": target, @"x": @0, @"y": @0};
+  NSDictionary *source = FBTouchSequence(@"tap", @[FBMove(10, 20), down, up, @{@"type": @"pause", @"duration": @40},
+                                                    move, down, up]);
+  __block NSUInteger dispatched = 0;
+  __block NSTimeInterval completed = 0;
+  [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, BOOL wakeOnCompletion, NSError **outError) {
+    if (++dispatched == 1) {
+      // Simulate a first dispatch that takes longer than the requested gap.
+      [NSThread sleepForTimeInterval:0.06];
+      completed = NSProcessInfo.processInfo.systemUptime;
+      return YES;
+    }
+    XCTAssertGreaterThanOrEqual(NSProcessInfo.processInfo.systemUptime - completed, 0.039);
+    return NO;
+  }];
+  FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[source]
+                                                                    forApplication:(XCUIApplication *)self.application
+                                                                      elementCache:nil error:nil];
+  XCUIApplication *app = [XCUIApplication alloc];
+  XCTAssertFalse([app fb_performActionsWithSynthesizer:synth error:nil]);
+  XCTAssertEqual(dispatched, 2u);
 }
 
 - (void)testRepeatedTapsStopOnFirstDispatchFailure
