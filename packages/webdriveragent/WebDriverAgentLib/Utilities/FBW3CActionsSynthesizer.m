@@ -901,12 +901,13 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
     return nil;
   }
   FBW3CTouchStream *player = [FBW3CTouchStream streamForContext:context];
-  XCSynthesizedEventRecord *record = [player recordForPenSamples:self.penSamples];
+  NSArray<FBW3CPenSample *> *samples = self.penSamples;
+  XCSynthesizedEventRecord *record = [player recordForPenSamples:samples];
   if (!record) {
     FBUnsupportedAction(@"Pen input requires an iPad main display with compatible Recap and stylus APIs", error);
     return nil;
   }
-  _trailingPause = MAX(0, FBMillisToSeconds(durationMs) - self.penSamples.lastObject.offset);
+  _trailingPause = MAX(0, FBMillisToSeconds(durationMs) - samples.lastObject.offset);
   self.penSamples = nil;
   self.penStream = player;
   return record;
