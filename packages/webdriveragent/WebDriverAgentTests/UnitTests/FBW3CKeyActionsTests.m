@@ -209,6 +209,16 @@ static NSArray<NSDictionary<NSString *, id> *> *KeyActions(NSArray<NSDictionary<
   XCTAssertFalse([self synthesizerWithActions:mixed].requiresKeyRecords);
 }
 
+- (void)testPauseValueDoesNotSelectKeyboardPlanner
+{
+  if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
+    XCTSkip(@"Key events are not supported on this platform");
+  }
+  NSDictionary *pause = @{@"type": @"pause", @"duration": @100, @"value": K(0xE012)};
+  NSArray *actions = KeyActions(Flat(@[Press(@"a"), pause, Press(@"b")]));
+  XCTAssertFalse([self synthesizerWithActions:actions].requiresKeyRecords);
+}
+
 - (void)testIdleSourcesDoNotDisableKeyRecords
 {
   if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
