@@ -107,8 +107,8 @@ export class Device {
   }
 
   /** Fires an HTML event given the state of the device. */
-  fireHtmlEvent(type: events.EventTypeValue): boolean {
-    return events.fire(this.el, type);
+  fireHtmlEvent(type: events.EventTypeValue, args?: events.InputArgs): boolean {
+    return events.fire(this.el, type, args);
   }
 
   /** Fires a keyboard event given the state of the device and the given arguments. */

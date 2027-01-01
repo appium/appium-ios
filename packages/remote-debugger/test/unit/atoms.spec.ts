@@ -205,7 +205,7 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
       assert.strictEqual((await runInjectAtom(quirks, 'find_elements', ['id', 'Foo'])).length, 1);
     });
 
-    it('works on a page which replaces CSS, Event, MouseEvent and Array.from', async function () {
+    it('works on a page which replaces CSS, Array.from and the event constructors', async function () {
       await page.evaluate(() => {
         const div = document.getElementById('somediv')!;
         div.className = 'q"u';
@@ -213,6 +213,7 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
         const script = document.createElement('script');
         // like Prototype.js, whose `Array.from` ignores the map function
         script.textContent = `var CSS = {}; function Event() {} function MouseEvent() {}
+          function KeyboardEvent() {} function InputEvent() {}
           Array.from = (items) => Array.prototype.slice.call(items);`;
         document.body.appendChild(script);
       });
@@ -440,6 +441,188 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
         ['7', 'Digit7'],
         ['Backspace', 'Backspace'],
       ]);
+    });
+
+    /** A host with an open shadow root of `html`, and the element of `id` in it. */
+    async function findInShadowRoot(html: string, id: string): Promise<unknown> {
+      await page.$eval('#somediv', (host, content) => (host.attachShadow({mode: 'open'}).innerHTML = content), html);
+      const root = await runInjectAtom(page, 'execute_script', [
+        'return document.getElementById("somediv").shadowRoot;',
+        [],
+        true,
+      ]);
+      return await runInjectAtom(page, 'find_element_fragment', ['id', id, root]);
+    }
+
+    it('type fires KeyboardEvent and InputEvent instances which leave a shadow root', async function () {
+      await page.evaluate(() => {
+        const keys: unknown[] = ((window as any).__keys = []);
+        const inputs: unknown[] = ((window as any).__inputs = []);
+        for (const type of ['keydown', 'keypress', 'keyup']) {
+          document.addEventListener(type, (e: any) =>
+            keys.push([e.type, e instanceof KeyboardEvent, e.key, e.keyCode, e.charCode]),
+          );
+        }
+        document.addEventListener('input', (e: any) => inputs.push([e instanceof InputEvent, e.inputType, e.data]));
+      });
+      const el = await findInShadowRoot('<textarea id="inner"></textarea>', 'inner');
+      const [backspace, enter, home, del] = [0xe003, 0xe007, 0xe011, 0xe017].map((c) => String.fromCharCode(c));
+
+      await runInjectAtom(page, 'type', [el, 'a']);
+      assert.deepStrictEqual(await page.evaluate('window.__keys'), [
+        ['keydown', true, 'a', 65, 0],
+        ['keypress', true, 'a', 97, 97],
+        ['keyup', true, 'a', 65, 0],
+      ]);
+
+      await runInjectAtom(page, 'type', [el, `${backspace}b${home}${del}${enter}`]);
+      await runInjectAtom(page, 'type', [el, 'c']);
+      await runInjectAtom(page, 'clear', [el]);
+      assert.deepStrictEqual(await page.evaluate('window.__inputs'), [
+        [true, 'insertText', 'a'],
+        [true, 'deleteContentBackward', null],
+        [true, 'insertText', 'b'],
+        [true, 'deleteContentForward', null],
+        [true, 'insertLineBreak', null],
+        [true, 'insertText', 'c'],
+        [true, 'deleteContentBackward', null],
+      ]);
+    });
+
+    it('type sets the location of left modifiers and numpad keys', async function () {
+      await page.evaluate(() => {
+        const locations: unknown[] = ((window as any).__locations = []);
+        document.addEventListener('keydown', (e) => locations.push([e.code, e.location]));
+      });
+      const el = await runInjectAtom(page, 'find_element_fragment', ['id', 'textinput']);
+      const keys = [0xe008, 0xe01a, 0xe012].map((c) => String.fromCharCode(c)).join('');
+      await runInjectAtom(page, 'type', [el, keys]);
+      assert.deepStrictEqual(await page.evaluate('window.__locations'), [
+        ['ShiftLeft', 1],
+        ['Numpad0', 3],
+        ['ArrowLeft', 0],
+      ]);
+    });
+
+    it('type fires a plain input event on a date input, which leaves a shadow root', async function () {
+      await page.evaluate(() => {
+        const inputs: boolean[] = ((window as any).__inputs = []);
+        document.addEventListener('input', (e) => inputs.push(e instanceof InputEvent));
+      });
+      const el = await findInShadowRoot('<input id="date" type="date">', 'date');
+      await runInjectAtom(page, 'type', [el, '2020-01-02']);
+      assert.deepStrictEqual(await page.evaluate('window.__inputs'), [false]);
+    });
+
+    it('clear fires input on a contenteditable only if there is content to remove', async function () {
+      await page.$eval('#somediv', (div) => {
+        div.innerHTML = '<img>';
+        div.setAttribute('contenteditable', 'true');
+        const inputs: unknown[] = ((window as any).__inputs = []);
+        div.addEventListener('input', (e: any) => inputs.push([e instanceof InputEvent, e.inputType, e.data]));
+      });
+      const el = await runInjectAtom(page, 'find_element_fragment', ['id', 'somediv']);
+      await runInjectAtom(page, 'clear', [el]);
+      await runInjectAtom(page, 'clear', [el]);
+      assert.deepStrictEqual(await page.evaluate('window.__inputs'), [[true, 'deleteContentBackward', null]]);
+    });
+
+    describe('type into a contenteditable', function () {
+      /** `onBeforeInput` runs in the page, for every event which gets recorded. */
+      async function typeAndRecord(keys: string, onBeforeInput?: (e: any, div: any) => void): Promise<unknown> {
+        await page.$eval(
+          '#somediv',
+          (div, source) => {
+            const handler = source ? window.eval(`(${source})`) : undefined;
+            div.textContent = 'ab';
+            div.setAttribute('contenteditable', 'true');
+            const events: unknown[] = ((window as any).__events = []);
+            for (const type of ['beforeinput', 'textInput', 'input']) {
+              div.addEventListener(type, (e: any) => {
+                events.push([e.type, e.inputType]);
+                handler?.(e, div);
+              });
+            }
+          },
+          onBeforeInput?.toString(),
+        );
+        const el = await runInjectAtom(page, 'find_element_fragment', ['id', 'somediv']);
+        await runInjectAtom(page, 'type', [el, keys]);
+        return await page.evaluate('window.__events');
+      }
+
+      const text = () => page.textContent('#somediv');
+      const selected = () => page.evaluate(() => String(getSelection()));
+      const [backspace, shift, home, left, right, del] = [0xe003, 0xe008, 0xe011, 0xe012, 0xe014, 0xe017].map((c) =>
+        String.fromCharCode(c),
+      );
+      const cancel = (e: any) => e.preventDefault();
+
+      it('names a forward deletion the same before and after it', async function () {
+        const events = (await typeAndRecord(`${home}${del}`)) as [string, string?][];
+        assert.deepStrictEqual(
+          events.filter(([type]) => type !== 'textInput'),
+          [
+            ['beforeinput', 'deleteContentForward'],
+            ['input', 'deleteContentForward'],
+          ],
+        );
+      });
+
+      it('fires nothing more if beforeinput is cancelled', async function () {
+        const events = await typeAndRecord(`z${home}${del}`, cancel);
+        assert.deepStrictEqual(events, [
+          ['beforeinput', 'insertText'],
+          ['beforeinput', 'deleteContentForward'],
+        ]);
+        assert.strictEqual(await text(), 'ab');
+      });
+
+      it('keeps the caret position when the page applies a cancelled edit itself', async function () {
+        await typeAndRecord(`c${shift}${left}`, (e, div) => {
+          e.preventDefault();
+          div.textContent += e.data;
+          getSelection()!.collapse(div.firstChild, div.textContent.length);
+        });
+        assert.strictEqual(await selected(), 'c');
+      });
+
+      it('keeps the direction of a selection when an insertion is cancelled', async function () {
+        // releasing all modifiers is the second SHIFT
+        await typeAndRecord(`${home}${shift}${right}x${right}${shift}`, cancel);
+        assert.strictEqual(await selected(), 'ab');
+      });
+
+      for (const [label, key] of [
+        ['Backspace', backspace],
+        ['Delete', del],
+      ]) {
+        it(`keeps the direction of a selection when ${label} is cancelled`, async function () {
+          const shiftLeft = `${shift}${left}${shift}`;
+          await typeAndRecord(`${shiftLeft}${key}${shiftLeft}`, cancel);
+          assert.strictEqual(await selected(), 'ab');
+        });
+      }
+
+      for (const [label, keys, expected] of [
+        ['Backspace', `${backspace}x`, 'abx'],
+        ['Delete', `${home}${del}x`, 'xab'],
+      ]) {
+        it(`leaves no range selected after a cancelled ${label}`, async function () {
+          await typeAndRecord(keys, (e) => {
+            if (e.inputType?.startsWith('delete')) {
+              e.preventDefault();
+            }
+          });
+          assert.strictEqual(await text(), expected);
+        });
+      }
+
+      it('works on a page which replaces InputEvent', async function () {
+        await addScript('function InputEvent() {}');
+        await typeAndRecord('z');
+        assert.strictEqual(await text(), 'abz');
+      });
     });
 
     it('type resolves a WebDriver special key (Backspace) via the PUA Key map', async function () {
