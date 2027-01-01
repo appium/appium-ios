@@ -93,7 +93,7 @@ describe('Safari remote debugger atoms', function () {
       const enter = String.fromCharCode(0xe007);
 
       await type('field', enter);
-      assert.deepStrictEqual(await run('return window.seen.splice(0);'), [[true, 13, 13], 'submit']);
+      assert.deepStrictEqual(await run('return window.seen.splice(0);'), [[true, 13, 13], 'click', 'submit']);
       await type('go', enter);
       assert.deepStrictEqual(await run('return window.seen.splice(0);'), [[true, 13, 13]]);
       await type('pick', 'b');
@@ -103,6 +103,24 @@ describe('Safari remote debugger atoms', function () {
       assert.strictEqual(await run('return document.getElementById("modal").open;'), true);
     },
   );
+
+  it('should not submit an invalid form on Enter', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
+    await fixture.selectTestPage();
+    const rd = fixture.rd();
+    const run = async (script: string) => await rd.executeAtom('execute_script', [script, []]);
+    await run(`document.body.insertAdjacentHTML('beforeend',
+      '<form id="signup"><input id="first"><input id="second" required><input type="submit"></form>');
+      window.seen = [];
+      document.getElementById('signup').addEventListener('submit', (e) => { e.preventDefault(); window.seen.push('submit'); });`);
+    const first = await rd.executeAtom('find_element_fragment', ['id', 'first']);
+    const enter = String.fromCharCode(0xe007);
+
+    await rd.executeAtom('type', [first, [enter]]);
+    assert.deepStrictEqual(await run('return window.seen;'), []);
+    await run('document.getElementById("second").value = "b";');
+    await rd.executeAtom('type', [first, [enter]]);
+    assert.deepStrictEqual(await run('return window.seen;'), ['submit']);
+  });
 
   it(
     'should not replace text after a page cancels a deletion',

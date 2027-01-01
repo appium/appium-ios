@@ -1,5 +1,5 @@
 import {ArrayMap} from './array-map.js';
-import {Device, Modifier, findAncestorForm, isFormSubmitElement} from './device.js';
+import {Device, Modifier, isFormSubmitElement} from './device.js';
 import {getActiveElement, isEditable, isElement, setElementValue} from './dom.js';
 import {BotError, ErrorCode} from './error.js';
 import * as events from './events.js';
@@ -274,6 +274,11 @@ const KEY_TO_DOM_INFO = new ArrayMap<Key, DomKeyInfo>([
 /** The value used for newlines in this browser/OS combination. */
 const NEW_LINE = '\n';
 
+/** Input types which Enter activates in a browser, without submitting their form. */
+const ENTER_ACTIVATED_TYPES = ['button', 'color', 'file', 'reset'];
+/** A form without a submit button submits on Enter only from its only input of one of these types. */
+const IMPLICIT_SUBMISSION_TYPES = ['email', 'number', 'password', 'search', 'tel', 'text', 'url'];
+
 /** A keyboard that provides atomic typing actions. */
 export class Keyboard extends Device {
   private editable: boolean;
@@ -335,24 +340,49 @@ export class Keyboard extends Device {
   }
 
   /**
-   * Maybe submits a form if the ENTER key is released: firing the keypress/keyrelease events for
-   * ENTER doesn't itself submit the form.
+   * Maybe submits a form as ENTER does in a browser, which the events of the atoms don't do.
+   * https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
    */
   private maybeSubmitForm(key: Key): void {
-    if (key !== Keys.ENTER) {
+    // WebKit ignores ENTER with these modifiers
+    if (key !== Keys.ENTER || [Keys.ALT, Keys.CONTROL, Keys.META].some((modifier) => this.isPressed(modifier))) {
       return;
     }
-    if (!isElement(this.getElement(), 'INPUT')) {
+    const input = this.getElement() as HTMLInputElement;
+    if (!isElement(input, 'INPUT') || ENTER_ACTIVATED_TYPES.includes(input.type)) {
       return;
     }
+    const {form} = input;
+    // not queried through the form, as its controls can mask its properties
+    const root = input.getRootNode() as ParentNode;
+    const ownedByForm = (selector: string) =>
+      [...root.querySelectorAll<HTMLInputElement>(selector)].filter((el) => el.form === form);
+    // a focused submit button is activated itself, else the default one, even if that is disabled
+    // (not `:default`, which in WebKit skips a disabled button)
+    const findButton = () =>
+      isFormSubmitElement(input)
+        ? input
+        : form
+          ? (ownedByForm('button, input').find(isFormSubmitElement) as HTMLElement | undefined)
+          : undefined;
 
-    const form = findAncestorForm(this.getElement());
-    if (form) {
-      const inputs = form.getElementsByTagName('input');
-      const hasSubmit = [...inputs].some((e) => isFormSubmitElement(e));
-      if (hasSubmit || inputs.length === 1) {
-        this.submitForm(form);
+    const button = findButton();
+    if (button) {
+      if (button.matches(':disabled')) {
+        // the page may only enable or replace it after this task, which a real ENTER would come after
+        setTimeout(() => findButton()?.click());
+      } else {
+        button.click();
       }
+      return;
+    }
+    if (!form) {
+      return;
+    }
+    const fields = ownedByForm('input').filter((el) => IMPLICIT_SUBMISSION_TYPES.includes(el.type));
+    if (fields.length === 1 && fields[0] === input) {
+      // not the method of the form, which the page or its controls can replace
+      HTMLFormElement.prototype.requestSubmit.call(form);
     }
   }
 
