@@ -23,10 +23,12 @@ supply pauses without adding a finger.
 A keyboard can repeat a key before releasing it. For example, two
 `keyDown` actions for `a` followed by one `keyUp` type `aa`.
 
-Send text and pointer gestures in separate requests. XCTest can report
-success while dropping the tap or the text, even for a single letter.
-WDA rejects a request that produces both text and pointer paths before
-dispatch. Repeats and keys requiring separate XCTest records (such as
+Send text and pointer gestures in separate requests, even when their
+ticks do not overlap. For example, tap a field in one request and type
+in the next. Adding a pause between them in a single request does not
+prevent XCTest from silently dropping one input. WDA returns
+`invalid argument` before dispatch if a request produces both text
+and pointer paths. Repeats and keys requiring separate XCTest records (such as
 Shift and arrow keys) also require an independent keyboard sequence.
 A source that only pauses can still supply timing for another source.
 
