@@ -39,6 +39,13 @@ static NSString *const FB_ACTION_ITEM_TYPE_POINTER_CANCEL = @"pointerCancel";
 
 #pragma mark - Stationary contacts
 
+// Validation has already checked the coordinate pair. A relative move
+// without offsets leaves both axes unchanged.
+static CGPoint FBMoveOffset(NSDictionary *move)
+{
+  return CGPointMake([move[FB_ACTION_ITEM_KEY_X] doubleValue], [move[FB_ACTION_ITEM_KEY_Y] doubleValue]);
+}
+
 // A viewport position is in WebDriver points. XCTest screen points can be
 // in portrait coordinates even when the application is in landscape.
 @interface FBW3CTapPosition : NSObject
@@ -59,19 +66,20 @@ static NSString *const FB_ACTION_ITEM_TYPE_POINTER_CANCEL = @"pointerCancel";
 
 - (nullable NSValue *)screenPointForOrientation:(UIInterfaceOrientation)orientation error:(NSError **)error
 {
-  if (nil == self.viewportOrigin) {
+  if (!self.viewportOrigin) {
     return [NSValue valueWithCGPoint:self.point];
   }
-  if ([self needsLookupForOrientation:orientation]) {
-    XCUICoordinate *coordinate = [self.viewportOrigin hitpointWithElement:nil
-                                                          positionOffset:[NSValue valueWithCGPoint:self.point]
-                                                                   error:error];
-    if (nil == coordinate) {
-      return nil;
-    }
-    self.screenPoint = [NSValue valueWithCGPoint:coordinate.screenPoint];
-    self.orientation = orientation;
+  if (![self needsLookupForOrientation:orientation]) {
+    return self.screenPoint;
   }
+  XCUICoordinate *coordinate = [self.viewportOrigin hitpointWithElement:nil
+                                                        positionOffset:[NSValue valueWithCGPoint:self.point]
+                                                                 error:error];
+  if (nil == coordinate) {
+    return nil;
+  }
+  self.screenPoint = [NSValue valueWithCGPoint:coordinate.screenPoint];
+  self.orientation = orientation;
   return self.screenPoint;
 }
 
@@ -119,14 +127,14 @@ static BOOL FBCollectTaps(NSArray<FBW3CGestureItem *> *items, NSString *source, 
 {
   NSUInteger first = taps.count;
   FBW3CTap *tap = nil;
-  NSMutableArray *moves = [NSMutableArray array];
+  NSMutableArray<FBPointerMoveItem *> *moves = [NSMutableArray array];
   for (NSUInteger i = 0; i < items.count; i++) {
     FBW3CGestureItem *item = items[i];
     if ([item isKindOfClass:FBPointerMoveItem.class]) {
       if (nil != tap) {
         return NO;
       }
-      [moves addObject:item];
+      [moves addObject:(FBPointerMoveItem *)item];
     } else if ([item isKindOfClass:FBPointerDownItem.class]) {
       if (nil != tap || ((FBPointerDownItem *)item).isForcePress) {
         return NO;
@@ -156,11 +164,11 @@ static BOOL FBCollectTaps(NSArray<FBW3CGestureItem *> *items, NSString *source, 
 
 static NSArray<NSArray<FBW3CTap *> *> *FBGroupTaps(NSArray<FBW3CTap *> *taps)
 {
-  NSArray *ordered = [taps sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(FBW3CTap *a, FBW3CTap *b) {
+  NSArray<FBW3CTap *> *ordered = [taps sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(FBW3CTap *a, FBW3CTap *b) {
     return [@(a.down) compare:@(b.down)];
   }];
-  NSMutableArray *groups = [NSMutableArray array];
-  NSMutableArray *group = nil;
+  NSMutableArray<NSArray<FBW3CTap *> *> *groups = [NSMutableArray array];
+  NSMutableArray<FBW3CTap *> *group = nil;
   NSUInteger lastUp = 0;
   for (FBW3CTap *tap in ordered) {
     // Never split between contacts that overlap or share a tick.
@@ -172,6 +180,21 @@ static NSArray<NSArray<FBW3CTap *> *> *FBGroupTaps(NSArray<FBW3CTap *> *taps)
     lastUp = MAX(lastUp, tap.up);
   }
   return groups;
+}
+
+// Only time with no fingers down is spent outside XCTest. Include leading
+// and trailing waits and count overlapping contacts just once.
+static double FBIdleTimeBetweenTapRecords(NSArray<NSArray<FBW3CTap *> *> *groups, NSArray<NSNumber *> *offsets)
+{
+  double idleMs = 0;
+  NSUInteger lastUp = 0;
+  for (NSArray<FBW3CTap *> *group in groups) {
+    idleMs += offsets[group.firstObject.down].doubleValue - offsets[lastUp].doubleValue;
+    for (FBW3CTap *tap in group) {
+      lastUp = MAX(lastUp, tap.up);
+    }
+  }
+  return idleMs + (offsets.lastObject.doubleValue - offsets[lastUp].doubleValue);
 }
 
 // Return the held path followed by the later presses in time order.
@@ -208,6 +231,17 @@ static NSArray<XCPointerEventPath *> *FBPathsForPressesDuringHold(NSArray<XCPoin
   return ordered;
 }
 
+static NSArray<XCPointerEventPath *> *FBOrderedHoldPaths(NSArray<XCPointerEventPath *> *hold)
+{
+  if (hold.count == 2) {
+    return hold;
+  }
+  NSMutableArray *ordered = hold.mutableCopy;
+  [ordered removeObjectAtIndex:0];
+  [ordered insertObject:hold[0] atIndex:2];
+  return ordered;
+}
+
 // Keep the original paths for validation, timing and older runtimes.
 // Return the chronological paths only for a supported two-finger hold.
 static NSArray<XCPointerEventPath *> *FBAddEventPaths(XCSynthesizedEventRecord *record,
@@ -236,13 +270,7 @@ static NSArray<XCPointerEventPath *> *FBAddEventPaths(XCSynthesizedEventRecord *
     // one later press and slot 3 for several. Do not reorder instant
     // taps on this fallback path, which can send a touch to (0, 0).
     if (hold && !hasInstantTap) {
-      paths = hold;
-      if (hold.count > 2) {
-        NSMutableArray *ordered = hold.mutableCopy;
-        [ordered removeObjectAtIndex:0];
-        [ordered insertObject:hold[0] atIndex:2];
-        paths = ordered;
-      }
+      paths = FBOrderedHoldPaths(hold);
     }
   }
   for (XCPointerEventPath *path in paths) {
@@ -267,12 +295,7 @@ static NSArray<FBTouchStep *> *FBIndexedTouchSteps(NSArray<FBTouchStep *> *steps
 {
   NSMutableArray<NSValue *> *active = [NSMutableArray array];
   BOOL releasing = NO;
-  NSTimeInterval previous = 0;
   for (FBTouchStep *step in steps) {
-    if (step.offset < previous || step.offset > FBMillisToSeconds(FBMaxTapStreamMs)) {
-      return nil;
-    }
-    previous = step.offset;
     if (!step.lift) {
       // Once a group starts lifting, adding a finger before the last
       // lift could reuse an ID that is still active.
@@ -330,22 +353,21 @@ static NSArray<FBTouchStep *> *FBTouchSteps(NSArray<XCPointerEventPath *> *paths
       [step.points addObject:point];
     }
   }
-  NSArray *ticks = [steps.allKeys sortedArrayUsingSelector:@selector(compare:)];
+  // Validate the timeline once before choosing either release order.
+  NSArray<NSNumber *> *ticks = [steps.allKeys sortedArrayUsingSelector:@selector(compare:)];
   NSMutableArray<FBTouchStep *> *result = [NSMutableArray arrayWithCapacity:ticks.count];
   for (NSNumber *tick in ticks) {
     FBTouchStep *step = steps[tick];
+    if (step.offset < result.lastObject.offset || step.offset > FBMillisToSeconds(FBMaxTapStreamMs)) {
+      return nil;
+    }
     [result addObject:step];
   }
   NSMutableArray<NSValue *> *active = [NSMutableArray array];
   // Recap releases the last registered fingers, even if given other
   // coordinates. Walk backwards from the lifts to register simultaneous
   // presses longest first. Crossings need explicit indexes instead.
-  NSTimeInterval next = FBMillisToSeconds(FBMaxTapStreamMs);
   for (FBTouchStep *step in result.reverseObjectEnumerator) {
-    if (step.offset > next) {
-      return nil;
-    }
-    next = step.offset;
     if (step.lift) {
       for (NSValue *point in step.points) {
         if (active.count >= FBMaxStreamFingers || [active containsObject:point]) {
@@ -374,7 +396,7 @@ static NSArray<FBTouchStep *> *FBTouchSteps(NSArray<XCPointerEventPath *> *paths
 // split off from a longer sequence. Nested holds have their own composer.
 static NSArray<FBTouchStep *> *FBStationaryTouchSteps(NSArray<XCPointerEventPath *> *paths, NSArray<FBW3CTap *> *taps)
 {
-  if (!taps.count || taps.count > 10 || paths.count != taps.count) {
+  if (taps.count > 10) {
     return nil;
   }
   NSMutableSet *sources = [NSMutableSet set];
@@ -881,15 +903,7 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
   }
   _trailingPause = FBMillisToSeconds(MAX(0, trailingMs));
   if (groups.count > 1) {
-    double idleMs = offsets.lastObject.doubleValue;
-    for (NSArray<FBW3CTap *> *group in groups) {
-      NSUInteger lastUp = 0;
-      for (FBW3CTap *tap in group) {
-        lastUp = MAX(lastUp, tap.up);
-      }
-      idleMs -= offsets[lastUp].doubleValue - offsets[group.firstObject.down].doubleValue;
-    }
-    if (idleMs > MAX_ACTIONS_PAUSES_MS) {
+    if (FBIdleTimeBetweenTapRecords(groups, offsets) > MAX_ACTIONS_PAUSES_MS) {
       FBInvalidActionArgument([NSString stringWithFormat:@"Total waits between tap records must not exceed %@ seconds",
                                @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
       return nil;
@@ -1055,12 +1069,13 @@ static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup,
   }
   FBW3CTapPosition *position = [FBW3CTapPosition new];
   position.viewportOrigin = previous.viewportOrigin;
-  CGPoint point = nil == previous ? CGPointZero : previous.point;
+  CGPoint point = previous ? previous.point : CGPointZero;
   for (FBPointerMoveItem *move in tap.moves) {
     id origin = move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN];
     if ([origin isEqual:FB_ORIGIN_TYPE_POINTER]) {
-      point.x += [move.actionItem[FB_ACTION_ITEM_KEY_X] doubleValue];
-      point.y += [move.actionItem[FB_ACTION_ITEM_KEY_Y] doubleValue];
+      CGPoint delta = FBMoveOffset(move.actionItem);
+      point.x += delta.x;
+      point.y += delta.y;
     } else if ([origin isKindOfClass:XCUIElement.class]) {
       // The element may move again between the move tick and the press.
       FBWaitUntil(base + FBMillisToSeconds(MIN(move.offset, start)));
@@ -1075,20 +1090,17 @@ static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup,
       point = coordinate.screenPoint;
     } else {
       position.viewportOrigin = move;
-      point = CGPointMake([move.actionItem[FB_ACTION_ITEM_KEY_X] doubleValue],
-                          [move.actionItem[FB_ACTION_ITEM_KEY_Y] doubleValue]);
+      point = FBMoveOffset(move.actionItem);
     }
   }
   position.point = point;
   // Use the idle part of a gap for the window lookup. Dispatch checks
   // orientation again in case it changes during the remaining wait.
-  if (position.viewportOrigin != nil && base + FBMillisToSeconds(start) > NSProcessInfo.processInfo.systemUptime) {
-    [self updateTapOrientation:self.application.interfaceOrientation];
-    if (nil == [position screenPointForOrientation:self.tapOrientation error:error]) {
-      return nil;
-    }
+  if (!position.viewportOrigin || base + FBMillisToSeconds(start) <= NSProcessInfo.processInfo.systemUptime) {
+    return position;
   }
-  return position;
+  [self updateTapOrientation:self.application.interfaceOrientation];
+  return [position screenPointForOrientation:self.tapOrientation error:error] ? position : nil;
 }
 
 - (nullable XCSynthesizedEventRecord *)tapRecordAtIndex:(NSUInteger)index
