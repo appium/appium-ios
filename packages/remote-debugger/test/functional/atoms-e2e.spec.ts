@@ -149,6 +149,31 @@ describe('Safari remote debugger atoms', function () {
     assert.strictEqual(await run('return document.getElementById("short").textContent;'), 'x');
   });
 
+  it(
+    'should keep the selection direction and surrogate pairs in edit events',
+    {timeout: SELECT_TEST_PAGE_TIMEOUT_MS},
+    async function () {
+      await fixture.selectTestPage();
+      const rd = fixture.rd();
+      const run = async (script: string) => await rd.executeAtom('execute_script', [script, []]);
+      await run(`document.body.insertAdjacentHTML('beforeend',
+        '<div id="backward" contenteditable>abcd</div><input id="emoji">');
+      const editor = document.getElementById('backward');
+      editor.focus();
+      getSelection().setBaseAndExtent(editor.firstChild, 3, editor.firstChild, 1);
+      editor.addEventListener('beforeinput', (e) => e.preventDefault());
+      window.data = [];
+      document.getElementById('emoji').addEventListener('input', (e) => window.data.push(e.data));`);
+      const editor = await rd.executeAtom('find_element_fragment', ['id', 'backward']);
+      await rd.executeAtom('type', [editor, [String.fromCharCode(0xe003)]]);
+      assert.deepStrictEqual(await run('return [getSelection().anchorOffset, getSelection().focusOffset];'), [3, 1]);
+
+      const input = await rd.executeAtom('find_element_fragment', ['id', 'emoji']);
+      await rd.executeAtom('type', [input, ['😀']]);
+      assert.deepStrictEqual(await run('return window.data;'), ['😀']);
+    },
+  );
+
   it('should keep element ids through garbage collection', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
     await fixture.selectTestPage();
     const rd = fixture.rd();

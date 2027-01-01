@@ -142,15 +142,17 @@ export const Keys = {
  * given character but has a (likely incorrect) keycode of zero.
  */
 export function keyFromChar(ch: string): {key: Key; shift: boolean} {
-  if (ch.length !== 1) {
+  // one code point, which is two UTF-16 units for e.g. an emoji
+  const codePoint = ch.codePointAt(0);
+  if (codePoint === undefined || ch !== String.fromCodePoint(codePoint)) {
     throw new BotError(ErrorCode.UNKNOWN_ERROR, `Argument not a single character: ${ch}`);
   }
   let keyShiftPair = CHAR_TO_KEY.get(ch);
   if (!keyShiftPair) {
-    // We don't know the true keycode of non-US keyboard characters, but ch.toUpperCase().charCodeAt(0)
+    // We don't know the true keycode of non-US keyboard characters, but ch.toUpperCase().codePointAt(0)
     // should occasionally be right, and at least yield a positive number.
     const upperCase = ch.toUpperCase();
-    const keyCode = upperCase.charCodeAt(0);
+    const keyCode = upperCase.codePointAt(0) as number;
     const key = newKey(keyCode, ch.toLowerCase(), upperCase);
     keyShiftPair = {key, shift: ch !== key.character};
   }
@@ -473,7 +475,7 @@ export class Keyboard extends Device {
   private updateOnCharacter(key: Key, replaceUnselectableValue: boolean): void {
     const character = this.getChar(key);
     const element = this.getElement();
-    const newPos = selection.getStart(element) + 1;
+    const newPos = selection.getStart(element) + character.length;
     if (selection.supportsSelection(element)) {
       // a cancelled edit is followed by no `textInput` or `input`
       const endpoints = String(selection.getEndPoints(element));
@@ -657,7 +659,7 @@ export class Keyboard extends Device {
       metaKey: this.isPressed(Keys.META),
       shiftKey: this.isPressed(Keys.SHIFT),
       keyCode: key.code,
-      charCode: key.character && type === events.EventType.KEYPRESS ? this.getChar(key).charCodeAt(0) : 0,
+      charCode: key.character && type === events.EventType.KEYPRESS ? (this.getChar(key).codePointAt(0) as number) : 0,
       key: key.character ? this.getChar(key) : (domInfo?.key ?? 'Unidentified'),
       code: domInfo?.code ?? '',
     };
