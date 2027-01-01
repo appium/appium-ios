@@ -155,7 +155,6 @@
   UILabel *_history;
   NSUInteger _delay;
   NSUInteger _revision;
-  NSUInteger _mouseHovers;
   NSMutableArray<NSDictionary *> *_mouseHoverPoints;
   NSUInteger _clicks;
   NSUInteger _longClicks;
@@ -387,7 +386,6 @@
 - (void)mouseHovered:(UIHoverGestureRecognizer *)recognizer
 {
   if (recognizer.state == UIGestureRecognizerStateBegan || recognizer.state == UIGestureRecognizerStateChanged) {
-    _mouseHovers++;
     CGPoint point = [recognizer locationInView:nil];
     // Keep a bounded history separate from the touch and button events.
     if (_mouseHoverPoints.count == 64) {
@@ -399,7 +397,6 @@
 
 - (void)reset
 {
-  _mouseHovers = 0;
   [_mouseHoverPoints removeAllObjects];
   [_recorder clear];
   _doubleTap.enabled = NO;
@@ -430,7 +427,7 @@
     @"revision": @(++_revision), @"eventCount": @(_recorder.count), @"events": events,
     @"activePointers": @(_recorder.active.count), @"lastDurationMs": @(_recorder.duration),
     @"doubleTaps": @(_doubleTaps), @"clicks": @(_clicks), @"longClicks": @(_longClicks),
-    @"mouseHoverPoints": _mouseHoverPoints, @"mouseHovers": @(_mouseHovers),
+    @"mouseHoverPoints": _mouseHoverPoints,
     @"lastClicked": _lastClicked ?: @"",
   };
   _summary.text = [NSString stringWithFormat:@"Events %@ · Clicks %@ · Long %@\nDouble %@ · Last %@ ms",

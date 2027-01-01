@@ -542,22 +542,15 @@ static NSString *FBPointerType(NSDictionary *source, NSError **error)
 
 static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NSError **error)
 {
-  static NSDictionary<NSString *, Class> *gestureItemsMapping;
-  static NSArray<NSString *> *supportedActionItemTypes;
+  static NSDictionary<NSString *, Class> *classes;
   static dispatch_once_t onceToken;
   dispatch_once(&onceToken, ^{
-    NSMutableDictionary<NSString *, Class> *itemsMapping = [NSMutableDictionary dictionary];
-    for (Class cls in @[FBPointerDownItem.class,
-                        FBPointerMoveItem.class,
-                        FBPointerPauseItem.class,
-                        FBPointerUpItem.class]) {
-      [itemsMapping setObject:cls forKey:[cls actionName]];
-    }
-    gestureItemsMapping = itemsMapping.copy;
-    supportedActionItemTypes = @[FB_ACTION_ITEM_TYPE_PAUSE,
-                                 FB_ACTION_ITEM_TYPE_POINTER_UP,
-                                 FB_ACTION_ITEM_TYPE_POINTER_DOWN,
-                                 FB_ACTION_ITEM_TYPE_POINTER_MOVE];
+    classes = @{
+      FB_ACTION_ITEM_TYPE_POINTER_DOWN: FBPointerDownItem.class,
+      FB_ACTION_ITEM_TYPE_POINTER_MOVE: FBPointerMoveItem.class,
+      FB_ACTION_ITEM_TYPE_POINTER_UP: FBPointerUpItem.class,
+      FB_ACTION_ITEM_TYPE_PAUSE: FBPointerPauseItem.class,
+    };
   });
   id actionItemType = [actionItem objectForKey:FB_KEY_TYPE];
   if (![actionItemType isKindOfClass:NSString.class]) {
@@ -568,9 +561,9 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
     return nil;
   }
 
-  Class gestureItemClass = [gestureItemsMapping objectForKey:actionItemType];
+  Class gestureItemClass = classes[actionItemType];
   if (nil == gestureItemClass) {
-    NSString *description = [NSString stringWithFormat:@"'%@' action item type '%@' is not supported. Only the following action item types are supported: %@", actionId, actionItemType, supportedActionItemTypes];
+    NSString *description = [NSString stringWithFormat:@"'%@' action item type '%@' is not supported. Only the following action item types are supported: %@", actionId, actionItemType, [classes.allKeys sortedArrayUsingSelector:@selector(compare:)]];
     if (error) {
       *error = [[FBErrorBuilder.builder withDescription:description] build];
     }
@@ -647,7 +640,7 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
     if (isMouse && [item isKindOfClass:FBPointerDownItem.class]) {
       self.hasMouseButton = YES;
     }
-    [chain addItem:item];
+    [chain.items addObject:item];
   }
 
   if (isMouse) {

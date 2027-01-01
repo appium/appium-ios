@@ -26,7 +26,9 @@
 
 static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
 
-@implementation FBW3CGestureItem
+@implementation FBW3CGestureItem {
+  FBGestureCoordinateContext *_coordinateContext;
+}
 
 - (nullable instancetype)initWithActionItem:(NSDictionary<NSString *, id> *)actionItem
                                 application:(XCUIApplication *)application
@@ -77,21 +79,21 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
                                   positionOffset:(nullable NSValue *)positionOffset
                                            error:(NSError **)error
 {
-  if (self.coordinateContext.usesWindowCoordinates) {
+  if (_coordinateContext.usesWindowCoordinates) {
     CGPoint point = nil == positionOffset ? CGPointZero : positionOffset.CGPointValue;
     CGVector offset = CGVectorMake(point.x, point.y);
     if (nil == element) {
-      return [self.coordinateContext coordinateWithApplication:self.application offset:offset error:error];
+      return [_coordinateContext coordinateWithApplication:self.application offset:offset error:error];
     }
     if (element.elementType == XCUIElementTypeApplication) {
       XCUIElement *application = element;
-      return [self.coordinateContext coordinateWithApplicationOrigin:application offset:offset error:error];
+      return [_coordinateContext coordinateWithApplicationOrigin:application offset:offset error:error];
     }
     // Resolve display affinity before combining element and viewport origins.
     (void)element.frame;
-    if (element.screen.displayID != self.coordinateContext.screen.displayID) {
+    if (element.screen.displayID != _coordinateContext.screen.displayID) {
       [[[FBErrorBuilder builder] withDescriptionFormat:
-        @"The element origin is not on the selected display %lld", self.coordinateContext.screen.displayID] buildError:error];
+        @"The element origin is not on the selected display %lld", _coordinateContext.screen.displayID] buildError:error];
       return nil;
     }
   }
@@ -135,11 +137,6 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
   return self;
 }
 
-+ (NSString *)actionName
-{
-  return FB_ACTION_ITEM_TYPE_POINTER_DOWN;
-}
-
 // A first down starts a contact at its own tick even when it carries
 // pressure. Only a subsequent down can change or release that pressure.
 - (BOOL)isForcePress
@@ -160,7 +157,7 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
   }
 
   if (nil == eventPath) {
-    NSString *description = [NSString stringWithFormat:@"'%@' action with pressure must be preceeded with at least one '%@' action without this option", self.class.actionName, self.class.actionName];
+    NSString *description = [NSString stringWithFormat:@"'%@' action with pressure must be preceded with at least one '%@' action without this option", FB_ACTION_ITEM_TYPE_POINTER_DOWN, FB_ACTION_ITEM_TYPE_POINTER_DOWN];
     if (error) {
       *error = [[FBErrorBuilder.builder withDescription:description] build];
     }
@@ -229,11 +226,6 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
   return [recentPosition coordinateWithOffset:offset];
 }
 
-+ (NSString *)actionName
-{
-  return FB_ACTION_ITEM_TYPE_POINTER_MOVE;
-}
-
 // Preserve implicit touches for legacy sequences that omit pointerDown.
 - (BOOL)isFollowedByPointerDownInItems:(NSArray *)allItems
                       currentItemIndex:(NSUInteger)currentItemIndex
@@ -295,11 +287,6 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
 
 @implementation FBPointerPauseItem
 
-+ (NSString *)actionName
-{
-  return FB_ACTION_ITEM_TYPE_PAUSE;
-}
-
 - (nullable XCUICoordinate *)positionWithError:(NSError **)error
 {
   // A leading pause has no position. Later pauses keep the last position.
@@ -317,11 +304,6 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
 @end
 
 @implementation FBPointerUpItem
-
-+ (NSString *)actionName
-{
-  return FB_ACTION_ITEM_TYPE_POINTER_UP;
-}
 
 - (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
                                          allItems:(NSArray *)allItems
@@ -475,11 +457,6 @@ static void FBAppendMouseMove(XCPointerEventPath *path, FBW3CGestureItem *item, 
     return nil;
   }
   return path ? @[path] : @[];
-}
-
-- (void)addItem:(FBBaseActionItem *)item
-{
-  [self.items addObject:item];
 }
 
 @end
