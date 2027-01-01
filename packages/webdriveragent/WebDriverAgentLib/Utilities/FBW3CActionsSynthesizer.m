@@ -1302,8 +1302,9 @@ static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup,
 // into a negative delay at a batch boundary.
 - (nullable XCSynthesizedEventRecord *)continuousRecordForPlayer:(FBW3CTouchStream *)player
 {
-  if (self.joinedHoldSteps) {
-    return [player recordForSteps:self.joinedHoldSteps];
+  NSArray<FBTouchStep *> *holdSteps = self.joinedHoldSteps;
+  if (holdSteps) {
+    return [player recordForSteps:holdSteps];
   }
   UIInterfaceOrientation orientation = self.application.interfaceOrientation;
   [self updateTapOrientation:orientation];
