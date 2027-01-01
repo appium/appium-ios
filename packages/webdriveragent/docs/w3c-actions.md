@@ -20,10 +20,14 @@ inherits the tick. An explicit zero moves immediately. A `none` source can
 supply pauses without adding a finger.
 
 A keyboard can repeat a key before releasing it. For example, two
-`keyDown` actions for `a` followed by one `keyUp` type `aa`. If another
-input source is active, WDA rejects repeats and keys that need separate
-XCTest records (such as Shift and the arrow keys) before dispatch.
-A touch source that only pauses can still supply timing for the keyboard.
+`keyDown` actions for `a` followed by one `keyUp` type `aa`.
+
+Send text and pointer gestures in separate requests. XCTest can report
+success while dropping the tap or the text, even for a single letter.
+WDA rejects a request that produces both text and pointer paths before
+dispatch. Repeats and keys requiring separate XCTest records (such as
+Shift and arrow keys) also require an independent keyboard sequence.
+A source that only pauses can still supply timing for another source.
 
 WDA treats a `pointerCancel` and the preceding pointer item as two
 zero-duration pauses. Both ticks stay in the sequence. A cancelled move
@@ -76,6 +80,12 @@ for zero milliseconds, but the clock source delays the lift by 100 ms.
 | Tangential pressure | −1 through 1. |
 | Tilt X and Y, twist | Integer degrees. Tilt ranges from −90 to 90 and twist from 0 to 359. |
 | Altitude and azimuth | Radians. Altitude ranges from 0 to π/2 and azimuth from 0 to 2π. |
+
+For touch input, WDA validates `pressure` on the first `pointerDown` but
+starts an ordinary contact at that tick, even after a pause. Only a later
+`pointerDown` with `pressure` while that finger is still down requests a
+force change. This requires XCTest pressure support. Zero releases the
+force without lifting the finger.
 
 WDA validates pointer properties before sending touches. Validation does
 not emulate pen hardware or enable pressure interaction on unsupported

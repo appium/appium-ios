@@ -87,6 +87,9 @@ static BOOL FBCollectTaps(NSArray<FBW3CGestureItem *> *items, NSString *source, 
 
 static NSArray<NSArray<FBW3CTap *> *> *FBGroupTaps(NSArray<FBW3CTap *> *taps)
 {
+  if (taps.count < 2) {
+    return taps.count ? @[taps] : @[];
+  }
   NSArray<FBW3CTap *> *ordered = [taps sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(FBW3CTap *a, FBW3CTap *b) {
     return [@(a.down) compare:@(b.down)];
   }];
@@ -262,22 +265,15 @@ static BOOL FBValidateTouchSource(NSDictionary *actionDescription, NSString *act
 
 static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NSError **error)
 {
-  static NSDictionary<NSString *, Class> *gestureItemsMapping;
-  static NSArray<NSString *> *supportedActionItemTypes;
+  static NSDictionary<NSString *, Class> *classes;
   static dispatch_once_t onceToken;
   dispatch_once(&onceToken, ^{
-    NSMutableDictionary<NSString *, Class> *itemsMapping = [NSMutableDictionary dictionary];
-    for (Class cls in @[FBPointerDownItem.class,
-                        FBPointerMoveItem.class,
-                        FBPointerPauseItem.class,
-                        FBPointerUpItem.class]) {
-      [itemsMapping setObject:cls forKey:[cls actionName]];
-    }
-    gestureItemsMapping = itemsMapping.copy;
-    supportedActionItemTypes = @[FB_ACTION_ITEM_TYPE_PAUSE,
-                                 FB_ACTION_ITEM_TYPE_POINTER_UP,
-                                 FB_ACTION_ITEM_TYPE_POINTER_DOWN,
-                                 FB_ACTION_ITEM_TYPE_POINTER_MOVE];
+    classes = @{
+      FB_ACTION_ITEM_TYPE_POINTER_DOWN: FBPointerDownItem.class,
+      FB_ACTION_ITEM_TYPE_POINTER_MOVE: FBPointerMoveItem.class,
+      FB_ACTION_ITEM_TYPE_POINTER_UP: FBPointerUpItem.class,
+      FB_ACTION_ITEM_TYPE_PAUSE: FBPointerPauseItem.class,
+    };
   });
   id actionItemType = [actionItem objectForKey:FB_KEY_TYPE];
   if (![actionItemType isKindOfClass:NSString.class]) {
@@ -288,9 +284,9 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
     return nil;
   }
 
-  Class gestureItemClass = [gestureItemsMapping objectForKey:actionItemType];
+  Class gestureItemClass = classes[actionItemType];
   if (nil == gestureItemClass) {
-    NSString *description = [NSString stringWithFormat:@"'%@' action item type '%@' is not supported. Only the following action item types are supported: %@", actionId, actionItemType, supportedActionItemTypes];
+    NSString *description = [NSString stringWithFormat:@"'%@' action item type '%@' is not supported. Only the following action item types are supported: %@", actionId, actionItemType, [classes.allKeys sortedArrayUsingSelector:@selector(compare:)]];
     if (error) {
       *error = [[FBErrorBuilder.builder withDescription:description] build];
     }
@@ -353,7 +349,7 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
     if (!item) {
       return nil;
     }
-    [chain addItem:item];
+    [chain.items addObject:item];
   }
 
   if (self.taps && !FBCollectTaps(chain.items, actionId, self.taps)) {
@@ -382,8 +378,7 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
     return [self eventPathsWithGestureAction:actionDescription forActionId:actionId coordinateContext:coordinateContext error:error];
   }
 
-  // Keyboard state and touch paths must stay in the same record.
-  self.taps = nil;
+  // A pause-only keyboard contributes to the clock without disabling tap planning.
   return [self eventPathsWithKeyAction:actionDescription forActionId:actionId error:error];
 }
 
@@ -554,6 +549,8 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
     return nil;
   }
   NSTimeInterval lastEvent = 0;
+  BOOL hasText = NO;
+  BOOL hasPointer = NO;
   NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray array];
   for (NSDictionary<NSString *, id> *actionDescription in actions) {
     if ([actionDescription[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_NONE]) {
@@ -567,12 +564,20 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
     // Text paths include XCTest's typing time in maximumOffset. The final
     // key release, like a finger lift, starts the trailing pause.
     if ([actionDescription[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_KEY]) {
+      hasText |= eventPaths.count > 0;
       XCPointerEvent *release = eventPaths.lastObject.pointerEvents.firstObject;
       lastEvent = MAX(lastEvent, release.offset);
     } else {
+      hasPointer |= eventPaths.count > 0;
       for (XCPointerEventPath *path in eventPaths) {
         lastEvent = MAX(lastEvent, path.maximumOffset);
       }
+    }
+    // XCTest can report success after delivering only one input. A source
+    // that only contributes pauses has no paths and remains a valid clock.
+    if (hasText && hasPointer) {
+      FBInvalidActionArgument(@"Send keyboard input and pointer gestures in separate requests", error);
+      return nil;
     }
     [paths addObjectsFromArray:eventPaths];
   }
