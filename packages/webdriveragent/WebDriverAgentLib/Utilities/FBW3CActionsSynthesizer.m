@@ -252,13 +252,6 @@ NS_ASSUME_NONNULL_END
     return @[result];
   }
 
-  if (nil == eventPath) {
-    NSString *description = [NSString stringWithFormat:@"'%@' action with pressure must be preceeded with at least one '%@' action without this option", self.class.actionName, self.class.actionName];
-    if (error) {
-      *error = [[FBErrorBuilder.builder withDescription:description] build];
-    }
-    return nil;
-  }
   if (![XCUIDevice sharedDevice].supportsPressureInteraction) {
     if (error) {
       *error = [[FBErrorBuilder.builder withDescription:@"This device does not support force press interactions"] build];
@@ -576,8 +569,7 @@ NS_ASSUME_NONNULL_END
 // group only key releases with the same shared offset.
 - (NSArray<XCPointerEventPath *> *)asEventPathsWithError:(NSError **)error
 {
-  // One release cannot represent several downs. XCTest may also silently
-  // drop touch or text when both are sent in the same record.
+  // One text release cannot represent several downs.
   if (self.hasRepeatedKeyDown) {
     FBInvalidActionArgument(@"Cannot combine repeated keyDown actions with another active input source", error);
     return nil;
@@ -1503,6 +1495,8 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
     return nil;
   }
   NSTimeInterval lastEvent = 0;
+  BOOL hasText = NO;
+  BOOL hasPointer = NO;
   NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray array];
   for (NSDictionary<NSString *, id> *actionDescription in actions) {
     if ([actionDescription[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_NONE]) {
@@ -1516,12 +1510,20 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
     // Text paths include XCTest's typing time in maximumOffset. The final
     // key release, like a finger lift, starts the trailing pause.
     if ([actionDescription[FB_KEY_TYPE] isEqual:FB_ACTION_TYPE_KEY]) {
+      hasText |= eventPaths.count > 0;
       XCPointerEvent *release = eventPaths.lastObject.pointerEvents.firstObject;
       lastEvent = MAX(lastEvent, release.offset);
     } else {
+      hasPointer |= eventPaths.count > 0;
       for (XCPointerEventPath *path in eventPaths) {
         lastEvent = MAX(lastEvent, path.maximumOffset);
       }
+    }
+    // XCTest can report success after delivering only one input. A source
+    // that only contributes pauses has no paths and remains a valid clock.
+    if (hasText && hasPointer) {
+      FBInvalidActionArgument(@"Send keyboard input and pointer gestures in separate requests", error);
+      return nil;
     }
     [paths addObjectsFromArray:eventPaths];
   }

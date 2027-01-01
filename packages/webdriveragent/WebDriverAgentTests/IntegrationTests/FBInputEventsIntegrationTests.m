@@ -143,6 +143,8 @@
   NSError *error = nil;
   XCTAssertFalse([self.testedApplication fb_performW3CActions:@[finger] elementCache:nil error:&error]);
   XCTAssertTrue([error.localizedDescription containsString:@"Pressure"]);
+  XCTAssertFalse([self.testedApplication fb_performW3CActions:@[finger] elementCache:nil error:nil]);
+  XCTAssertFalse([self.testedApplication fb_performW3CActions:@[] elementCache:nil error:nil]);
   [buttons[@"input_read"] tap];
   XCTAssertEqualObjects(self.report[@"eventCount"], @0);
 }

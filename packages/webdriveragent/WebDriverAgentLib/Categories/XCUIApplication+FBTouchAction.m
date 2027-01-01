@@ -90,7 +90,7 @@ static BOOL FBIsFinitePoint(CGPoint point)
   }
   XCSynthesizedEventRecord *eventRecord = [synthesizer synthesizeWithError:error];
   if (nil == eventRecord) {
-    return [self.class handleEventSynthesWithError:*error];
+    return error && [self.class handleEventSynthesWithError:*error];
   }
   if (eventRecord.eventPaths.count > 0 && ![self fb_synthesizeEvent:eventRecord error:error]) {
     return NO;

@@ -116,7 +116,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable instancetype)initWithActions:(NSArray *)actions
                           forApplication:(XCUIApplication *)application
                             elementCache:(nullable FBElementCache *)elementCache
-                                   error:(NSError **)error;
+                                   error:(NSError *_Nullable *_Nullable)error;
 
 /**
  Synthesizes XCTest-compatible event record to be performed in the UI. This method is supposed to be overriden by subclasses.
