@@ -92,12 +92,30 @@ not emulate pen hardware or enable pressure interaction on unsupported
 devices. WDA limits trailing waits, total idle time around repeated tap
 groups and total pauses per key source to 300,000 ms each.
 
+## Repeated taps
+
+WDA validates every action before dispatch. It can resolve later element
+moves again at their move ticks only when the entire pointer sequence
+consists of complete, stationary taps or holds. A drag, a force change or a
+move after a source's final lift disables this behavior for the whole request.
+In that case WDA uses the coordinates resolved before playback.
+
+When a later tap needs a fresh lookup, an earlier tap may already have
+changed the UI. If the target disappeared, WDA reports a stale element
+reference and stops without replaying earlier taps.
+
+Up to ten instantaneous taps with the same timestamp and one or two
+synchronized fingers can share an XCTest record unless a later move needs
+a fresh element lookup. WDA spaces their presses and lifts 1 ms apart.
+
+For separate records, WDA waits the full requested gap after XCTest reports
+completion. This adds dispatch latency and can prevent double-tap recognition.
+
 ### Displays and rotation
 
 WDA validates the sequence before the first press. For repeated groups it
 checks orientation before dispatch, preserves viewport positions and applies
-pointer offsets in viewport points. A later element move looks up the target
-again at its move tick. If the interface rotates during a viewport lookup,
+pointer offsets in viewport points. If the interface rotates during a viewport lookup,
 WDA retries the unsent record once. A second change stops the command.
 During playback WDA cannot retarget a recorded touch. UIKit can change the
 reported coordinates or cancel a touch when the screen rotates.
