@@ -23,9 +23,10 @@ export type Action =
   | {type: 'pause'; duration: number}
   | {type: 'keyDown' | 'keyUp'; value: string}
   | {type: 'pointerDown' | 'pointerUp'; button: number; properties: PointerProperties}
-  | {type: 'pointerMove'; x: number; y: number; duration: number; origin: Origin; properties: PointerProperties}
+  // without a `duration` they take as long as their tick
+  | {type: 'pointerMove'; x: number; y: number; duration?: number; origin: Origin; properties: PointerProperties}
   | {type: 'pointerCancel'}
-  | {type: 'scroll'; x: number; y: number; deltaX: number; deltaY: number; duration: number; origin: Origin};
+  | {type: 'scroll'; x: number; y: number; deltaX: number; deltaY: number; duration?: number; origin: Origin};
 
 export type SourceType = 'none' | 'key' | 'pointer' | 'wheel';
 
@@ -44,17 +45,18 @@ const ACTION_TYPES: Record<SourceType, string[]> = {
   wheel: ['pause', 'scroll'],
 };
 
-const POINTER_PROPERTIES = [
-  'width',
-  'height',
-  'pressure',
-  'tangentialPressure',
-  'tiltX',
-  'tiltY',
-  'twist',
-  'altitudeAngle',
-  'azimuthAngle',
-] as const;
+/** The ranges of the W3C pointer properties, and whether they are integers. */
+const POINTER_PROPERTIES: Record<keyof PointerProperties, [min: number, max: number, integer?: boolean]> = {
+  width: [0, Infinity],
+  height: [0, Infinity],
+  pressure: [0, 1],
+  tangentialPressure: [-1, 1],
+  tiltX: [-90, 90, true],
+  tiltY: [-90, 90, true],
+  twist: [0, 359, true],
+  altitudeAngle: [0, Math.PI / 2],
+  azimuthAngle: [0, 2 * Math.PI],
+};
 
 /**
  * Parses the whole payload before anything is dispatched.
@@ -89,7 +91,7 @@ export function parseActions(payload: unknown): SourceAction[][] {
 
 /** How long a tick lasts: the longest duration of its actions. */
 export function getTickDuration(tick: SourceAction[]): number {
-  return Math.max(0, ...tick.map(({action}) => ('duration' in action ? action.duration : 0)));
+  return Math.max(0, ...tick.map(({action}) => ('duration' in action ? (action.duration ?? 0) : 0)));
 }
 
 function parsePointerType(parameters: unknown): PointerType {
@@ -106,7 +108,7 @@ function parseAction(item: unknown, sourceType: SourceType): Action {
   check(ACTION_TYPES[sourceType].includes(type), `Unknown action type '${type}' of a '${sourceType}' input source`);
   switch (type) {
     case 'pause':
-      return {type, duration: parseDuration(raw)};
+      return {type, duration: parseDuration(raw) ?? 0};
     case 'keyDown':
     case 'keyUp': {
       const {value} = raw;
@@ -148,17 +150,23 @@ function parseNumber(raw: Record<string, unknown>, name: string): number {
   return raw[name] as number;
 }
 
-function parseDuration(raw: Record<string, unknown>): number {
-  const duration = raw.duration === undefined ? 0 : parseNumber(raw, 'duration');
+function parseDuration(raw: Record<string, unknown>): number | undefined {
+  if (raw.duration === undefined) {
+    return undefined;
+  }
+  const duration = parseNumber(raw, 'duration');
   check(duration >= 0, 'duration must not be negative');
   return duration;
 }
 
 function parsePointerProperties(raw: Record<string, unknown>): PointerProperties {
   const properties: PointerProperties = {};
-  for (const name of POINTER_PROPERTIES) {
+  for (const [name, [min, max, integer]] of Object.entries(POINTER_PROPERTIES)) {
     if (raw[name] !== undefined) {
-      properties[name] = parseNumber(raw, name);
+      const value = parseNumber(raw, name);
+      check(value >= min && value <= max, `${name} must be from ${min} to ${max}`);
+      check(!integer || Number.isInteger(value), `${name} must be an integer`);
+      properties[name as keyof PointerProperties] = value;
     }
   }
   return properties;

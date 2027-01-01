@@ -160,7 +160,11 @@ function setContentEditableText(element: Element, text: string, deleteType: stri
   range.setStart(startPos.node, startPos.offset);
   range.setEnd(endPos.node, endPos.offset);
   range.deleteContents();
-  if (text.length > 0) {
+  const {startContainer, startOffset} = range;
+  if (text.length > 0 && startContainer.nodeType === Node.TEXT_NODE) {
+    // extends the node, as a node per typed character makes typing quadratic and worse
+    (startContainer as Text).insertData(startOffset, text);
+  } else if (text.length > 0) {
     range.insertNode(doc.createTextNode(text));
   }
 

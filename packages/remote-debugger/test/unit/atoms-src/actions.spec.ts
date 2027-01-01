@@ -8,7 +8,9 @@ import {getScriptForAtom} from '../../../lib/atoms.js';
 import {convertJavascriptEvaluationResult} from '../../../lib/utils/javascript.js';
 import {openPage} from '../helpers/webkit.js';
 
-const FIXTURE_HTML = `<!doctype html><html><body style="margin:0">
+// unscaled, as a scaled page rounds scroll offsets on Linux
+const FIXTURE_HTML = `<!doctype html><html><head><meta name="viewport" content="width=device-width"></head>
+<body style="margin:0">
   <style>
     .box { width: 100px; height: 40px; display: block }
     #scroller { width: 200px; height: 100px; overflow: auto }
@@ -562,6 +564,216 @@ describe('perform_actions and release_actions atoms', function () {
       pointer('pen', [moveTo(x + 20, y), {type: 'pause'}, DOWN], 'stylus'),
     ]);
     assert.deepStrictEqual(await recorded(), [true, true]);
+  });
+
+  const setNumberInput = async (value = '') =>
+    await page.$eval(
+      '#input',
+      (el, initial) => Object.assign(el as HTMLInputElement, {type: 'number', value: initial}).focus(),
+      value,
+    );
+
+  for (const number of ['-5', '1.5', '-0.25', '1e-3']) {
+    it(`should type the number ${number}`, async function () {
+      await setNumberInput();
+      await perform([typed(number)]);
+      assert.strictEqual(await page.inputValue('#input'), number);
+    });
+  }
+
+  it('should keep an incomplete number between calls and deletions', async function () {
+    await setNumberInput();
+    await perform([typed('-')]);
+    await perform([typed('15.')]);
+    await perform([typed('\uE003\uE003.5')]);
+    assert.strictEqual(await page.inputValue('#input'), '-1.5');
+  });
+
+  it('should write into textual fields only', async function () {
+    await page.$eval('#input', (el) => Object.assign(el as HTMLInputElement, {type: 'range', value: '80'}).focus());
+    await perform([typed(' 1\uE003')]);
+    assert.strictEqual(await page.inputValue('#input'), '80');
+    await page.$eval('#input', (el) => Object.assign(el as HTMLInputElement, {value: '', type: 'file'}).focus());
+    await perform([typed('a')]);
+  });
+
+  it('should type into one text node of an editor', async function () {
+    await page.$eval('#target', (el) => {
+      el.setAttribute('contenteditable', 'true');
+      el.textContent = '';
+      (el as HTMLElement).focus();
+    });
+    await perform([typed('abc')]);
+    assert.deepStrictEqual(await page.$eval('#target', (el) => [el.childNodes.length, el.textContent]), [1, 'abc']);
+  });
+
+  it('should scroll a wrapper of slotted content', async function () {
+    await page.$eval('#host', (host) => {
+      (host as HTMLElement).style.height = '100px';
+      host.innerHTML = '<div style="height:1000px">slotted</div>';
+      const root = host.attachShadow({mode: 'open'});
+      root.innerHTML = '<div style="height:100px;overflow:auto"><slot></slot></div>';
+      root.firstElementChild!.addEventListener('mouseenter', () => ((window as any).__events = ['entered']));
+    });
+    const {x, y} = await center('#host');
+    await perform([scroll({x, y, deltaX: 0, deltaY: 40})]);
+    await perform([pointer('mouse', [moveTo(x, y)])]);
+    const scrolled = await page.$eval('#host', (host) => [host.shadowRoot!.firstElementChild!.scrollTop, scrollY]);
+    assert.deepStrictEqual([scrolled, await recorded()], [[40, 0], ['entered']]);
+  });
+
+  const addSnapping = async () =>
+    await page.$eval('#scroller', (el) => {
+      (el as HTMLElement).style.scrollSnapType = 'y mandatory';
+      el.innerHTML = '<div style="height:100px;scroll-snap-align:start"></div>'.repeat(4);
+    });
+  const snapping = async () =>
+    await page.$eval('#scroller', (el) => [el.scrollTop, (el as HTMLElement).style.scrollSnapType, scrollY]);
+
+  it('should swipe a scroll snap container to a snap point', async function () {
+    await addSnapping();
+    await perform(await swipeUp(70));
+    assert.deepStrictEqual(await snapping(), [100, 'y mandatory', 0]);
+  });
+
+  it('should scroll a scroll snap container by a slow wheel', async function () {
+    await addSnapping();
+    const {x, y} = await center('#scroller');
+    await perform([scroll({x, y, deltaX: 0, deltaY: 180, duration: 100})]);
+    assert.deepStrictEqual(await snapping(), [200, 'y mandatory', 0]);
+  });
+
+  it('should replace the content of a number field which the page advances to', async function () {
+    await page.$eval('#input', (el) => {
+      const first = el as HTMLInputElement;
+      first.type = 'number';
+      const second = first.parentElement!.insertBefore(document.createElement('input'), first.nextSibling);
+      Object.assign(second, {type: 'number', id: 'second', value: '12'});
+      first.addEventListener('input', () => second.focus());
+      first.focus();
+    });
+    await perform([typed('34')]);
+    assert.deepStrictEqual([await page.inputValue('#input'), await page.inputValue('#second')], ['3', '4']);
+  });
+
+  it('should replace only with the first key after the page moved the focus', async function () {
+    await page.$eval('#input', (el) => {
+      const second = el.parentElement!.insertBefore(document.createElement('input'), el.nextSibling);
+      Object.assign(second, {type: 'number', id: 'second', value: '12'});
+      el.addEventListener('input', () => second.focus());
+      (el as HTMLInputElement).focus();
+    });
+    await perform([typed('x\uE0033')]);
+    assert.strictEqual(await page.inputValue('#second'), '13');
+  });
+
+  it('should append to a field which a click focused', async function () {
+    await page.$eval('#input', (el) => {
+      Object.assign(el as HTMLInputElement, {type: 'number', value: '12'});
+      const button = document.getElementById('target')!;
+      button.addEventListener('mousedown', (e) => e.preventDefault());
+      button.addEventListener('click', () => (el as HTMLInputElement).focus());
+    });
+    // the sources of a payload run in parallel, so the key waits for the tap
+    const pause = {type: 'pause'};
+    const key = (type: string) => ({type, value: '3'});
+    await perform([
+      tapAt(await center('#target')),
+      {type: 'key', id: 'keyboard', actions: [pause, pause, pause, key('keyDown'), key('keyUp')]},
+    ]);
+    await perform([tapAt(await center('#target'))]);
+    await perform([typed('4')]);
+    assert.strictEqual(await page.inputValue('#input'), '1234');
+  });
+
+  it('should extend a selection with SHIFT from the caret', async function () {
+    await page.$eval('#input', (el) => {
+      const input = el as HTMLInputElement;
+      input.value = 'abc';
+      input.focus();
+      input.setSelectionRange(3, 3);
+    });
+    const selected = async () =>
+      await page.$eval('#input', (el) => [
+        (el as HTMLInputElement).selectionStart,
+        (el as HTMLInputElement).selectionEnd,
+      ]);
+    await perform([keys(['keyDown', '\uE008'], ['keyDown', '\uE012'], ['keyUp', '\uE012'])]);
+    assert.deepStrictEqual(await selected(), [2, 3]);
+    await perform([keys(['keyDown', '\uE012'], ['keyUp', '\uE012'], ['keyUp', '\uE008'])]);
+    assert.deepStrictEqual(await selected(), [1, 3]);
+  });
+
+  it('should move the focus into a frame and out of it by presses', async function () {
+    await page.$eval('#frame', (frame) => {
+      const doc = (frame as HTMLIFrameElement).contentDocument!;
+      doc.body.innerHTML = '<p style="margin:0;height:20px">text</p><input style="height:20px">';
+    });
+    const frame = await page.$eval('#frame', (el) => {
+      const rect = el.getBoundingClientRect();
+      return {x: Math.round(rect.left) + 20, y: Math.round(rect.top) + 15};
+    });
+    const inner = async () => await page.frameLocator('#frame').locator('input').inputValue();
+    await perform([tapAt(await center('#input'))]);
+    await perform([tapAt(frame)]);
+    await perform([typed('x')]);
+    assert.strictEqual(await page.inputValue('#input'), '');
+
+    await perform([tapAt({x: frame.x, y: frame.y + 20})]);
+    await perform([typed('y')]);
+    await perform([tapAt(await center('#target'))]);
+    await perform([typed('z')]);
+    assert.strictEqual(await inner(), 'y');
+  });
+
+  it('should let the page catch up after a click', async function () {
+    await page.$eval('#target', (el) => {
+      el.addEventListener('click', () =>
+        queueMicrotask(() => {
+          el.textContent = '';
+          const item = el.appendChild(document.createElement('button'));
+          item.style.cssText = 'width:100%;height:40px';
+          item.addEventListener('click', () => ((window as any).__events = ['item']));
+        }),
+      );
+    });
+    const {x, y} = await center('#target');
+    await perform([pointer('mouse', [moveTo(x, y), DOWN, UP, DOWN, UP])]);
+    assert.deepStrictEqual(await recorded(), ['item']);
+  });
+
+  it('should move for the whole tick without a duration', async function () {
+    const points = await page.evaluateHandle(() => {
+      const xs: number[] = [];
+      document.addEventListener('mousemove', (e) => xs.push(e.clientX));
+      return xs;
+    });
+    await perform([
+      pointer('mouse', [moveTo(10, 10), moveTo(110, 10)]),
+      {type: 'none', id: 'timer', actions: [{type: 'pause'}, {type: 'pause', duration: 200}]},
+    ]);
+    const xs = await points.jsonValue();
+    assert.ok(xs.length > 3, `${xs}`);
+    assert.strictEqual(xs.at(-1), 110);
+  });
+
+  it('should reject pointer properties out of their range', async function () {
+    for (const property of [{pressure: 5}, {tiltX: 91}, {twist: 1.5}, {width: -1}]) {
+      await assert.rejects(perform([pointer('pen', [{...DOWN, ...property}])]), errors.InvalidArgumentError);
+    }
+  });
+
+  it('should click with pointer events', async function () {
+    await page.$eval('#target', (el) => {
+      const seen: string[] = ((window as any).__events = []);
+      for (const type of ['click', 'contextmenu']) {
+        el.addEventListener(type, (e) => seen.push(`${type} ${(e as PointerEvent).pointerType}`));
+      }
+    });
+    const point = await center('#target');
+    await perform([tapAt(point)]);
+    await perform([pointer('mouse', [moveTo(point.x, point.y), {...DOWN, button: 2}, {...UP, button: 2}])]);
+    assert.deepStrictEqual(await recorded(), ['click touch', 'contextmenu mouse']);
   });
 
   it('should scroll a list inside a wrapper with no touch-action', async function () {

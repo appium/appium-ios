@@ -1,5 +1,7 @@
 /** The W3C input state, kept on the page between `performActions` calls until `releaseActions`. */
+import type {TypingState} from '../../core/keyboard.js';
 import type {PointerType} from './parse.js';
+import type {Unsnapped} from './scroll.js';
 
 /** The touch contact or mouse press of a pointer. */
 export interface Press {
@@ -19,6 +21,8 @@ export interface Press {
   touchPrevented: boolean;
   /** Other contacts were down during this one, so it is no tap. */
   multiTouch: boolean;
+  /** Scroll containers to snap again once the contact is gone. */
+  unsnapped: Unsnapped[];
 }
 
 export interface Pointer {
@@ -44,6 +48,7 @@ export type Pressed = {id: string} & ({value: string} | {button: number});
 export interface InputState {
   /** The values of the keys which are down. */
   pressedKeys: string[];
+  typing: TypingState;
   pointers: Record<string, Pointer>;
   pressed: Pressed[];
   nextPointerId: number;
@@ -60,6 +65,7 @@ export function getState(): InputState {
   const holder = getStateHolder();
   return (holder[STATE_KEY] ??= {
     pressedKeys: [],
+    typing: {draft: null, caret: null},
     pointers: Object.create(null),
     pressed: [],
     // 1 is the mouse

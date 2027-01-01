@@ -52,7 +52,7 @@ export function firePointerEvent(
   );
 }
 
-/** Fires a mouse event, or `click`, `auxclick`, `dblclick` and `contextmenu`. */
+/** Fires a mouse event, or `dblclick`. */
 export function fireMouseEvent(
   state: InputState,
   pointer: Pointer | null,
@@ -72,6 +72,31 @@ export function fireMouseEvent(
       button: options.button ?? 0,
       buttons,
       detail: options.detail ?? 0,
+    }),
+  );
+}
+
+/** `click`, `auxclick` and `contextmenu`, which are pointer events in WebKit since Safari 18.4. */
+export function fireClickEvent(
+  state: InputState,
+  {pointerId, pointerType}: Pointer,
+  type: string,
+  target: Element,
+  point: Point,
+  options: EventOptions = {},
+): boolean {
+  if (isOrphaned(target)) {
+    return true;
+  }
+  const view = getView(target);
+  return target.dispatchEvent(
+    new view.PointerEvent(type, {
+      ...getInit(state, target, type, point, options),
+      button: options.button ?? 0,
+      buttons: type === 'contextmenu' ? 2 : 0,
+      detail: options.detail ?? 0,
+      pointerId,
+      pointerType,
     }),
   );
 }

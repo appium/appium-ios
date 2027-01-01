@@ -4,8 +4,8 @@ import {parseActions} from '../actions/parse.js';
 import {performTicks, release, type Wait} from '../actions/perform.js';
 
 /**
- * Performs W3C actions. Returns the response at once if no time has to pass, as a click may leave
- * the page before a promise gets awaited, else a promise of the response.
+ * Performs W3C actions. Returns the response at once if there is nothing to wait for, as a click may
+ * leave the page before a promise gets awaited, else a promise of the response.
  */
 export function performActions(actions: unknown): string | Promise<string> {
   let steps: Generator<Wait, void>;
@@ -29,7 +29,7 @@ export function releaseActions(): string {
   }
 }
 
-/** Waits between the steps, until the end or until the page goes. */
+/** Waits between the steps and ticks, until the end or until the page goes. */
 async function finish(steps: Generator<Wait, void>, first: Wait): Promise<string> {
   let onLeave!: () => void;
   const left = new Promise<true>((resolve) => (onLeave = () => resolve(true)));

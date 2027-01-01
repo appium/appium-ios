@@ -121,6 +121,32 @@ describe('Safari remote debugger atoms', function () {
     },
   );
 
+  it('should let a tap open a window', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
+    await fixture.selectTestPage();
+    const rd = fixture.rd();
+    await rd.navToUrl(fixture.freshUrl());
+    await rd.executeAtom('execute_script', [
+      `const button = document.body.appendChild(document.createElement('button'));
+      button.style.cssText = 'position: fixed; left: 0; top: 0; width: 100px; height: 100px';
+      button.addEventListener('click', () => (window.opened = !!window.open('about:blank')));`,
+      [],
+    ]);
+    // the defaults of the common clients: a move which takes time, then a pause before the release
+    const finger = {
+      type: 'pointer',
+      id: 'finger',
+      parameters: {pointerType: 'touch'},
+      actions: [
+        {type: 'pointerMove', duration: 250, x: 50, y: 50},
+        {type: 'pointerDown', button: 0},
+        {type: 'pause', duration: 100},
+        {type: 'pointerUp', button: 0},
+      ],
+    };
+    await rd.executeAtom('perform_actions', [[finger]], [], {emulateUserGesture: true});
+    assert.strictEqual(await rd.executeAtom('execute_script', ['return window.opened;', []]), true);
+  });
+
   it('should keep element ids through garbage collection', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
     await fixture.selectTestPage();
     const rd = fixture.rd();

@@ -5,8 +5,18 @@ const SCROLLABLE_OVERFLOW = ['auto', 'scroll', 'overlay'];
 
 type Axis = 'x' | 'y';
 
-/** Scrolls the nearest scrollable ancestors of `target`, chaining what is left to the outer ones. */
-export function scrollFrom(target: Element, deltaX: number, deltaY: number): void {
+/** A scroll container whose snapping is off during a gesture, with its inline style. */
+export interface Unsnapped {
+  element: HTMLElement;
+  value: string;
+  priority: string;
+}
+
+/**
+ * Scrolls the nearest scrollable ancestors of `target`, chaining what is left to the outer ones.
+ * Their snapping gets suspended: pass `unsnapped` to `restoreSnapping` when the gesture ends.
+ */
+export function scrollFrom(target: Element, deltaX: number, deltaY: number, unsnapped: Unsnapped[]): void {
   const left = {x: deltaX, y: deltaY};
   const doc = target.ownerDocument;
   const view = doc.defaultView;
@@ -23,6 +33,7 @@ export function scrollFrom(target: Element, deltaX: number, deltaY: number): voi
       if (!left[axis] || !isScrollable(element, style, axis)) {
         continue;
       }
+      unsnap(element as HTMLElement, unsnapped);
       left[axis] -= scrollElement(element, axis, left[axis]);
       if ((axis === 'x' ? style.overscrollBehaviorX : style.overscrollBehaviorY) !== 'auto') {
         left[axis] = 0;
@@ -36,13 +47,31 @@ export function scrollFrom(target: Element, deltaX: number, deltaY: number): voi
   const {overflowX, overflowY} = view.getComputedStyle(viewport);
   const hidden = (overflow: string) => overflow === 'hidden' || overflow === 'clip';
   const before = {x: view.scrollX, y: view.scrollY};
+  if (left.x || left.y) {
+    unsnap(doc.documentElement, unsnapped);
+  }
   view.scrollBy({left: hidden(overflowX) ? 0 : left.x, top: hidden(overflowY) ? 0 : left.y, behavior: 'instant'});
   left.x -= view.scrollX - before.x;
   left.y -= view.scrollY - before.y;
 
   // null for the top window and for a cross-origin parent
   if ((left.x || left.y) && view.frameElement) {
-    scrollFrom(view.frameElement, left.x, left.y);
+    scrollFrom(view.frameElement, left.x, left.y, unsnapped);
+  }
+}
+
+/** Turns snapping back on, which brings what was scrolled to a snap point. */
+export function restoreSnapping(unsnapped: Unsnapped[]): void {
+  for (const {element, value, priority} of unsnapped.splice(0)) {
+    if (value) {
+      element.style.setProperty('scroll-snap-type', value, priority);
+    } else {
+      element.style.removeProperty('scroll-snap-type');
+    }
+    // WebKit only snaps when the position changes; an axis which does not snap ends up where it was
+    const {scrollLeft: left, scrollTop: top} = element;
+    element.scrollTo({left: left - 1, top: top - 1, behavior: 'instant'});
+    element.scrollTo({left, top, behavior: 'instant'});
   }
 }
 
@@ -77,6 +106,20 @@ function isScrollable(element: Element, style: CSSStyleDeclaration, axis: Axis):
   return axis === 'x'
     ? SCROLLABLE_OVERFLOW.includes(style.overflowX) && element.scrollWidth > element.clientWidth
     : SCROLLABLE_OVERFLOW.includes(style.overflowY) && element.scrollHeight > element.clientHeight;
+}
+
+/** Else every small step of a gesture snaps back. */
+function unsnap(element: HTMLElement, unsnapped: Unsnapped[]): void {
+  const snapType = element.ownerDocument.defaultView?.getComputedStyle(element).scrollSnapType;
+  if (!snapType || snapType === 'none' || unsnapped.some((other) => other.element === element)) {
+    return;
+  }
+  unsnapped.push({
+    element,
+    value: element.style.getPropertyValue('scroll-snap-type'),
+    priority: element.style.getPropertyPriority('scroll-snap-type'),
+  });
+  element.style.setProperty('scroll-snap-type', 'none', 'important');
 }
 
 /** @return How far it scrolled. */

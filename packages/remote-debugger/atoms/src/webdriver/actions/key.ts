@@ -33,14 +33,9 @@ const UNIDENTIFIED_KEY = new Key(0);
 /** The keyboard of this call, with the keys which earlier calls left down. */
 let keyboard: Keyboard | undefined;
 
-function getKeyboard({pressedKeys}: InputState): Keyboard {
-  if (!keyboard) {
-    keyboard = new Keyboard({shortcutsDoNotType: true});
-    for (const value of pressedKeys) {
-      keyboard.restorePressed(toKey(value));
-    }
-  }
-  return keyboard;
+/** Drops the keyboard after a press, so a focus the pointer moved is not taken as the page's doing. */
+export function forgetTarget(): void {
+  keyboard = undefined;
 }
 
 /** The modifier flags of an event. */
@@ -79,6 +74,18 @@ export function keyUp(state: InputState, value: string): void {
     // also other values of the same key, e.g. RETURN and ENTER
     state.pressedKeys = state.pressedKeys.filter((pressed) => toKey(pressed) !== key);
   }
+}
+
+function getKeyboard({pressedKeys, typing}: InputState): Keyboard {
+  if (!keyboard) {
+    keyboard = new Keyboard({actions: typing});
+    for (const value of pressedKeys) {
+      keyboard.restorePressed(toKey(value));
+    }
+    followFocus(keyboard);
+    keyboard.acceptTarget();
+  }
+  return keyboard;
 }
 
 function toKey(value: string): Key {

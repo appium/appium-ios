@@ -230,6 +230,19 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
       assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [input, 'value']), 'ab');
     });
 
+    it('type leaves the value of range, date and color inputs on Backspace', async function () {
+      for (const [type, value] of [
+        ['range', '80'],
+        ['date', '2027-01-02'],
+        ['color', '#ff0000'],
+      ]) {
+        await page.setContent(`<input id="field" type="${type}" value="${value}">`);
+        const input = await runInjectAtom(page, 'find_element_fragment', ['id', 'field']);
+        await runInjectAtom(page, 'type', [input, ['\uE003']]);
+        assert.strictEqual(await page.inputValue('#field'), value, type);
+      }
+    });
+
     it('searches a form whose controls shadow its query methods', async function () {
       await page.evaluate(() => {
         const input = document.getElementById('submitbtn')!;

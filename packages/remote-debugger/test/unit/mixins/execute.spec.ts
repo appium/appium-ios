@@ -273,6 +273,7 @@ describe('execute', function () {
 
       for (const [name, actions, expected] of [
         ['a pointer press', source('pointer', {type: 'pointerDown', button: 0}), true],
+        ['a pointer release', source('pointer', {type: 'pointerUp', button: 0}), true],
         ['typed text', source('key', {type: 'keyDown', value: 'a'}), true],
         ['the Enter key', source('key', {type: 'keyDown', value: '\uE007'}), true],
         ['a modifier shortcut', source('key', {type: 'keyDown', value: '\uE03D'}), false],

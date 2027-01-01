@@ -56,6 +56,24 @@ export function resolvePoint(
   return point;
 }
 
+/** Whether the element is in a document of a frame which was removed or navigated. */
+export function isOrphaned(element: Element): boolean {
+  return !element.ownerDocument.defaultView;
+}
+
+/** The element and its ancestors in the flat tree, innermost first: also slots and shadow hosts. */
+export function getComposedPath(element: Element | null): Element[] {
+  const path: Element[] = [];
+  let node: Node | null = element;
+  while (node) {
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      path.push(node as Element);
+    }
+    node = (node as Element).assignedSlot ?? node.parentNode ?? (node as ShadowRoot).host ?? null;
+  }
+  return path;
+}
+
 /** https://w3c.github.io/webdriver/#dfn-in-view-center-point */
 function getInViewCenterPoint(element: Element): {x: number; y: number} {
   const rect = element.getClientRects()[0];
@@ -69,22 +87,4 @@ function getInViewCenterPoint(element: Element): {x: number; y: number} {
     }
   }
   throw new BotError(ErrorCode.MOVE_TARGET_OUT_OF_BOUNDS, 'The origin element is out of view');
-}
-
-/** Whether the element is in a document of a frame which was removed or navigated. */
-export function isOrphaned(element: Element): boolean {
-  return !element.ownerDocument.defaultView;
-}
-
-/** The element and its ancestors, through shadow roots, innermost first. */
-export function getComposedPath(element: Element | null): Element[] {
-  const path: Element[] = [];
-  let node: Node | null = element;
-  while (node) {
-    if (node.nodeType === Node.ELEMENT_NODE) {
-      path.push(node as Element);
-    }
-    node = node.parentNode ?? (node as ShadowRoot).host ?? null;
-  }
-  return path;
 }

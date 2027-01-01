@@ -26,8 +26,9 @@ origins. Coordinates are relative to the viewport of the current browsing contex
 - `pointerMove` takes the `viewport`, `pointer` or element origin, `scroll` the `viewport` or element
   origin.
 - The optional pointer properties, such as `pressure` or `tiltX`, are set on the pointer events.
+  Values outside their W3C ranges are an `invalid argument`.
 - `keyDown`/`keyUp` take one character, including the WebDriver special keys. Keys go to the focused
-  element, also in shadow roots and same-origin frames.
+  element, also in shadow roots and same-origin frames. Only text fields and editors are written into.
 - Pressed keys and buttons and pointer positions are kept between calls, until `release_actions`
   (which releases what is still pressed) or a navigation.
 
@@ -37,12 +38,14 @@ The events are synthetic, so the atoms also do what Safari would do for real inp
 
 - Hit testing, also in open shadow roots and same-origin frames.
 - Pointer, mouse, touch, wheel, keyboard and input events.
-- Focus, and clicks with their activation behaviour (links, checkboxes, submit buttons).
+- Focus, also into and out of frames, and clicks with their activation behaviour (links, checkboxes,
+  submit buttons).
   `dblclick`, `contextmenu` and `auxclick` are fired too.
 - Typing and deleting in the focused field, and form submission by ENTER.
 - A tap for a touch which barely moves. A longer drag cancels the pointer and scrolls, unless the
   page prevents it or `touch-action` forbids it.
-- Scrolling by `wheel`, chained to outer scroll containers.
+- Scrolling by `wheel`, chained to outer scroll containers. Scroll snapping is off during a swipe or
+  a wheel, and applies to the nearest snap point when it ends.
 
 ## Limitations
 
@@ -53,9 +56,11 @@ General:
 - `:hover` and `:active` styles do not apply.
 - The content of cross-origin frames and of closed shadow roots is not reached: the frame or the
   shadow host gets the events.
-- User activation may expire during a long sequence. On an iOS 27.3 simulator it was still there
-  after a 2 s pointer move, but not after a 7 s one.
+- A click which comes more than about a second into a sequence may not open a window. On an iOS 27.3
+  simulator `window.open` worked after a pause of 900 ms, but not after a pointer move of 1.5 s.
 - If the page is left while there is input to dispatch, the call fails with `unknown error`.
+- The page does not get a turn of the event loop after every tick: only after one with a duration, a
+  pointer release, and the release of ENTER, SPACE or of a key before pointer or wheel input.
 
 Pointer and wheel:
 
@@ -78,5 +83,9 @@ Keys:
 - ENTER submits a form without validating it or clicking its default button.
 - `email` and `number` inputs have no caret: Backspace deletes from the end, while Delete, arrows,
   Home and End do nothing.
+- A `number` input only holds the complete part of what was typed, e.g. `1` after `1.`. An incomplete
+  value, such as `-`, is kept even if the page clears the field.
+- Right-hand modifiers and numpad navigation keys (U+E050 to U+E05D) report the `code` and `location`
+  of their left or main keys, and U+E001, U+E002, U+E005 and U+E040 the `key` `Unidentified`.
 - Backspace after a character outside the Basic Multilingual Plane, such as most emoji, deletes only
   half of it.

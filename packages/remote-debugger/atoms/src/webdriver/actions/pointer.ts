@@ -2,10 +2,10 @@
 import {getActiveElement, isContentEditable, isEditable, isFocusable} from '../../core/dom.js';
 import {BotError, ErrorCode} from '../../core/error.js';
 import * as selection from '../../core/selection.js';
-import {fireMouseEvent, firePointerEvent, fireTouchEvent, type TouchPoint} from './events.js';
+import {fireClickEvent, fireMouseEvent, firePointerEvent, fireTouchEvent, type TouchPoint} from './events.js';
 import {getComposedPath, hitTest, isOrphaned, type Hit} from './geometry.js';
 import type {PointerProperties, PointerType} from './parse.js';
-import {allowsPan, scrollFrom} from './scroll.js';
+import {allowsPan, restoreSnapping, scrollFrom} from './scroll.js';
 import type {InputState, Pointer, Press} from './state.js';
 
 /** How far a touch may move and still be a tap. */
@@ -88,6 +88,7 @@ export function down(state: InputState, pointer: Pointer, button: number, proper
       pointerPrevented: false,
       touchPrevented: false,
       multiTouch: false,
+      unsnapped: [],
     };
     if (pointer.pointerType !== 'mouse') {
       const others = getOtherContacts(state, pointer);
@@ -114,7 +115,7 @@ export function down(state: InputState, pointer: Pointer, button: number, proper
       }
     }
     if (button === 2) {
-      fireMouseEvent(state, pointer, 'contextmenu', hit.target, hit, {button});
+      fireClickEvent(state, pointer, 'contextmenu', hit.target, hit, {button});
     }
   } else if (first) {
     hoverPointer(state, pointer, hit);
@@ -148,7 +149,7 @@ export function up(state: InputState, pointer: Pointer, button: number, properti
     const ancestors = getComposedPath(downTarget);
     const clicked = getComposedPath(hit.target).find((element) => ancestors.includes(element));
     if (clicked) {
-      click(state, clicked, hit, button);
+      click(state, pointer, clicked, hit, button);
     }
     return;
   }
@@ -163,8 +164,9 @@ export function up(state: InputState, pointer: Pointer, button: number, properti
   }
   const touchEndPrevented = !fireTouch(state, pointer, press, 'touchend', !press.panning);
   if (!press.moved && !press.multiTouch && !press.touchPrevented && !touchEndPrevented) {
-    tap(state, press, hitTest(pointer.x, pointer.y), button);
+    tap(state, pointer, press, hitTest(pointer.x, pointer.y), button);
   }
+  restoreSnapping(press.unsnapped);
 }
 
 /** Cancels the press, as when the system takes the touch over. */
@@ -184,6 +186,7 @@ export function cancel(state: InputState, pointer: Pointer): void {
   if (pointer.pointerType !== 'mouse') {
     fireTouch(state, pointer, press, 'touchcancel');
   }
+  restoreSnapping(press.unsnapped);
 }
 
 /** A moving contact: pointer and touch events, or a pan which scrolls. */
@@ -214,14 +217,14 @@ function drag(state: InputState, pointer: Pointer, press: Press, properties: Poi
     // content follows the finger; whole pixels, as fractions get lost
     const deltaX = allowsPan(press.target, 'x') ? Math.round(press.lastX) - Math.round(pointer.x) : 0;
     const deltaY = allowsPan(press.target, 'y') ? Math.round(press.lastY) - Math.round(pointer.y) : 0;
-    scrollFrom(press.target, deltaX, deltaY);
+    scrollFrom(press.target, deltaX, deltaY, press.unsnapped);
     press.lastX = pointer.x;
     press.lastY = pointer.y;
   }
 }
 
 /** The mouse events which follow a tap. */
-function tap(state: InputState, press: Press, hit: Hit, button: number): void {
+function tap(state: InputState, pointer: Pointer, press: Press, hit: Hit, button: number): void {
   boundary(state.mouseOver, hit.target, (type, target, relatedTarget) =>
     fireMouseEvent(state, null, `mouse${type}`, target, hit, {relatedTarget}),
   );
@@ -235,16 +238,16 @@ function tap(state: InputState, press: Press, hit: Hit, button: number): void {
       fireMouseEvent(state, null, 'mouseup', hit.target, hit, {button, detail: 1});
     }
   }
-  click(state, hit.target, hit, button);
+  click(state, pointer, hit.target, hit, button);
 }
 
 /** Dispatching `click` also runs the activation behaviour: links, checkboxes, submit buttons. */
-function click(state: InputState, target: Element, hit: Hit, button: number): void {
+function click(state: InputState, pointer: Pointer, target: Element, hit: Hit, button: number): void {
   if (isDisabled(target)) {
     return;
   }
   if (button !== 0) {
-    fireMouseEvent(state, null, 'auxclick', target, hit, {button, detail: 1});
+    fireClickEvent(state, pointer, 'auxclick', target, hit, {button, detail: 1});
     return;
   }
   const time = performance.now();
@@ -255,7 +258,7 @@ function click(state: InputState, target: Element, hit: Hit, button: number): vo
     Math.hypot(hit.x - last.x, hit.y - last.y) <= TAP_SLOP_PX;
   const count = repeated ? last.count + 1 : 1;
   state.lastClick = {target, time, x: hit.x, y: hit.y, count};
-  fireMouseEvent(state, null, 'click', target, hit, {button, detail: count});
+  fireClickEvent(state, pointer, 'click', target, hit, {button, detail: count});
   if (count === 2) {
     fireMouseEvent(state, null, 'dblclick', target, hit, {button, detail: count});
   }
@@ -265,6 +268,11 @@ function click(state: InputState, target: Element, hit: Hit, button: number): vo
 function focus(target: Element): void {
   if (isOrphaned(target)) {
     return;
+  }
+  // a press in a frame moves the focus to that frame
+  const view = target.ownerDocument.defaultView as Window;
+  if (view.frameElement && view.parent.document.activeElement !== view.frameElement) {
+    view.focus();
   }
   const path = getComposedPath(target);
   const focusable = path.find((el) => el.hasAttribute('tabindex') || (isFocusable(el) && !isInEditor(el)));
