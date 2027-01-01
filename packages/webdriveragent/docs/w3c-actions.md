@@ -21,10 +21,14 @@ inherits the tick. An explicit zero moves immediately. A `none` source can
 supply pauses without adding a finger.
 
 A keyboard can repeat a key before releasing it. For example, two
-`keyDown` actions for `a` followed by one `keyUp` type `aa`. If another
-input source is active, WDA rejects repeats and keys that need separate
-XCTest records (such as Shift and the arrow keys) before dispatch.
-A touch source that only pauses can still supply timing for the keyboard.
+`keyDown` actions for `a` followed by one `keyUp` type `aa`.
+
+Send text and pointer gestures in separate requests. XCTest can report
+success while dropping the tap or the text, even for a single letter.
+WDA rejects a request that produces both text and pointer paths before
+dispatch. Repeats and keys requiring separate XCTest records (such as
+Shift and arrow keys) also require an independent keyboard sequence.
+A source that only pauses can still supply timing for another source.
 
 WDA treats a `pointerCancel` and the preceding pointer item as two
 zero-duration pauses. Both ticks stay in the sequence. A cancelled move
@@ -144,6 +148,12 @@ origin. For example, this sequence drags 80 points to the right.
 | Tilt X and Y, twist | Integer degrees. Tilt ranges from −90 to 90 and twist from 0 to 359. |
 | Altitude and azimuth | Radians. Altitude ranges from 0 to π/2 and azimuth from 0 to 2π. |
 
+For touch input, WDA validates `pressure` on the first `pointerDown` but
+starts an ordinary contact at that tick, even after a pause. Only a later
+`pointerDown` with `pressure` while that finger is still down requests a
+force change. This requires XCTest pressure support. Zero releases the
+force without lifting the finger.
+
 WDA validates pointer properties before sending touches. Validation does
 not emulate pen hardware or enable pressure interaction on unsupported
 devices. WDA limits trailing waits, total idle time around repeated tap
@@ -167,10 +177,17 @@ taps. A group starts with the first press and ends with the last lift.
 | One finger held while a second taps | 1–10 taps strictly inside one hold ending within 300,000 ms of record start. Leave at least 1 ms after the first press, between taps and before the final lift. A tap itself may last 0 ms. |
 
 WDA can join multiple planning batches on one Recap timeline within a
-single Actions command. Each contact must have one explicit viewport move.
-All fingers in each group must press together and lift together after
-1–250 ms. The initial wait and each gap must be at most 250 ms. Each batch
-ends with all fingers up. WDA preserves the original tick offsets across
+single Actions command. Each contact must have one viewport move (the
+default when `origin` is omitted). The initial wait and each gap between
+groups must be at most 250 ms. Two cases can share a timeline.
+
+- For short taps, all fingers in a group press together and lift together
+  after 1–250 ms. Each batch ends with all fingers up.
+- For repeated groups with a multi-finger hold longer than 250 ms, each
+  contact must have a positive duration. WDA can join up to 512 contacts
+  over 90,000 ms when releases do not require indexed lifts.
+
+WDA preserves the original tick offsets across
 boundaries and checks the orientation before sending the complete stream.
 Use a stable layout. Longer recordings take more memory and preparation
 time, and WDA cannot retarget them during playback.
@@ -178,7 +195,8 @@ time, and WDA cannot retarget them during playback.
 These are WDA scheduling limits. A sequence that exceeds a batching limit
 can still run as separate records. WDA tries Recap independently for each
 eligible group if composing the batch fails. Drags, force presses, implicit
-touches and mixed keyboard and pointer sequences use ordinary XCTest paths.
+touches and keyboard input use ordinary XCTest paths. Send active keyboard
+and pointer input in separate commands.
 Held touches do not persist across requests.
 
 ### Timing and fallback
