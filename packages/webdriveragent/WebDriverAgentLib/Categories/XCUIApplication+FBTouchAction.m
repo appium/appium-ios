@@ -90,7 +90,7 @@ static BOOL FBIsFinitePoint(CGPoint point)
   }
   XCSynthesizedEventRecord *eventRecord = [synthesizer synthesizeWithError:error];
   if (nil == eventRecord) {
-    return [self.class handleEventSynthesWithError:*error];
+    return error && [self.class handleEventSynthesWithError:*error];
   }
   if (synthesizer.hasRepeatedTaps) {
     return [synthesizer performRepeatedTapsWithError:error];

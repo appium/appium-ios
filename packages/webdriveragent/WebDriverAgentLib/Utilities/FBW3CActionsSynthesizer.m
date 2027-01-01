@@ -56,14 +56,14 @@ static NSString *const FB_ACTION_ITEM_TYPE_POINTER_CANCEL = @"pointerCancel";
 static BOOL FBCollectTaps(NSArray<FBW3CGestureItem *> *items, NSString *source, NSMutableArray<FBW3CTap *> *taps)
 {
   FBW3CTap *tap = nil;
-  NSMutableArray *moves = [NSMutableArray array];
+  NSMutableArray<FBPointerMoveItem *> *moves = [NSMutableArray array];
   for (NSUInteger i = 0; i < items.count; i++) {
     FBW3CGestureItem *item = items[i];
     if ([item isKindOfClass:FBPointerMoveItem.class]) {
       if (nil != tap) {
         return NO;
       }
-      [moves addObject:item];
+      [moves addObject:(FBPointerMoveItem *)item];
     } else if ([item isKindOfClass:FBPointerDownItem.class]) {
       if (nil != tap || ((FBPointerDownItem *)item).isForcePress) {
         return NO;
@@ -87,11 +87,11 @@ static BOOL FBCollectTaps(NSArray<FBW3CGestureItem *> *items, NSString *source, 
 
 static NSArray<NSArray<FBW3CTap *> *> *FBGroupTaps(NSArray<FBW3CTap *> *taps)
 {
-  NSArray *ordered = [taps sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(FBW3CTap *a, FBW3CTap *b) {
+  NSArray<FBW3CTap *> *ordered = [taps sortedArrayWithOptions:NSSortStable usingComparator:^NSComparisonResult(FBW3CTap *a, FBW3CTap *b) {
     return [@(a.down) compare:@(b.down)];
   }];
-  NSMutableArray *groups = [NSMutableArray array];
-  NSMutableArray *group = nil;
+  NSMutableArray<NSArray<FBW3CTap *> *> *groups = [NSMutableArray array];
+  NSMutableArray<FBW3CTap *> *group = nil;
   NSUInteger lastUp = 0;
   for (FBW3CTap *tap in ordered) {
     // Never split between contacts that overlap or share a tick.
@@ -103,6 +103,21 @@ static NSArray<NSArray<FBW3CTap *> *> *FBGroupTaps(NSArray<FBW3CTap *> *taps)
     lastUp = MAX(lastUp, tap.up);
   }
   return groups;
+}
+
+// Only time with no fingers down is spent outside XCTest. Include leading
+// and trailing waits and count overlapping contacts just once.
+static double FBIdleTimeBetweenTapRecords(NSArray<NSArray<FBW3CTap *> *> *groups, NSArray<NSNumber *> *offsets)
+{
+  double idleMs = 0;
+  NSUInteger lastUp = 0;
+  for (NSArray<FBW3CTap *> *group in groups) {
+    idleMs += offsets[group.firstObject.down].doubleValue - offsets[lastUp].doubleValue;
+    for (FBW3CTap *tap in group) {
+      lastUp = MAX(lastUp, tap.up);
+    }
+  }
+  return idleMs + (offsets.lastObject.doubleValue - offsets[lastUp].doubleValue);
 }
 
 @interface FBW3CActionsSynthesizer ()
@@ -574,15 +589,7 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
   }
   _trailingPause = FBMillisToSeconds(MAX(0, trailingMs));
   if (groups.count > 1) {
-    double idleMs = offsets.lastObject.doubleValue;
-    for (NSArray<FBW3CTap *> *group in groups) {
-      NSUInteger lastUp = 0;
-      for (FBW3CTap *tap in group) {
-        lastUp = MAX(lastUp, tap.up);
-      }
-      idleMs -= offsets[lastUp].doubleValue - offsets[group.firstObject.down].doubleValue;
-    }
-    if (idleMs > MAX_ACTIONS_PAUSES_MS) {
+    if (FBIdleTimeBetweenTapRecords(groups, offsets) > MAX_ACTIONS_PAUSES_MS) {
       FBInvalidActionArgument([NSString stringWithFormat:@"Total waits between tap records must not exceed %@ seconds",
                                @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
       return nil;
