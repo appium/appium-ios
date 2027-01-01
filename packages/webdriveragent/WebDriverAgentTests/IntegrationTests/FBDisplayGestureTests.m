@@ -537,6 +537,8 @@ static NSString *const FBHostedAppBundleID = @"io.appium.test.DuoHostedApp";
   FBPointerMoveItem *item = [[FBPointerMoveItem alloc] initWithActionItem:move application:self.testedApplication
                                                             previousItem:nil coordinateContext:context offset:0 error:nil];
   XCTAssertNotNil(item);
+  UIDeviceOrientation original = XCUIDevice.sharedDevice.orientation;
+  [self addTeardownBlock:^{ [XCUIDevice.sharedDevice fb_setDeviceInterfaceOrientation:original]; }];
   FBBaseGestureItem *legacy = [FBBaseGestureItem new];
   legacy.application = self.testedApplication;
   for (NSNumber *orientation in @[@(UIDeviceOrientationPortrait), @(UIDeviceOrientationLandscapeLeft), @(UIDeviceOrientationLandscapeRight)]) {
