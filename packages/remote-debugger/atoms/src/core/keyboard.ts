@@ -357,23 +357,17 @@ export class Keyboard extends Device {
     const root = input.getRootNode() as ParentNode;
     const ownedByForm = (selector: string) =>
       [...root.querySelectorAll<HTMLInputElement>(selector)].filter((el) => el.form === form);
-    // a focused submit button is activated itself, else the default one, even if that is disabled
+    // a focused submit button is activated itself, else the default one
     // (not `:default`, which in WebKit skips a disabled button)
-    const findButton = () =>
-      isFormSubmitElement(input)
-        ? input
-        : form
-          ? (ownedByForm('button, input').find(isFormSubmitElement) as HTMLElement | undefined)
-          : undefined;
-
-    const button = findButton();
+    const button = isFormSubmitElement(input)
+      ? input
+      : form
+        ? (ownedByForm('button, input').find(isFormSubmitElement) as HTMLElement | undefined)
+        : undefined;
     if (button) {
-      if (button.matches(':disabled')) {
-        // the page may only enable or replace it after this task, which a real ENTER would come after
-        setTimeout(() => findButton()?.click());
-      } else {
-        button.click();
-      }
+      // does nothing on a disabled button, which blocks the submission. Not retried later, as the
+      // page could have removed it or submitted the form itself by then.
+      button.click();
       return;
     }
     if (!form) {

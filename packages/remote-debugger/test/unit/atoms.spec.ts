@@ -916,33 +916,31 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
         assert.deepStrictEqual(await page.evaluate('window.__events'), ['submit']);
       });
 
-      it('type on Enter clicks a default button which the page replaces in a microtask', async function () {
-        await addForm('<input id="a"><button disabled>go</button>');
-        await page.$eval('#a', (input) => {
-          input.addEventListener('input', () =>
-            queueMicrotask(() => (document.querySelector('#f button')!.outerHTML = '<button id="new">go</button>')),
-          );
-        });
-        await run('type', `x${enter}`);
-        await page.waitForFunction('window.__events.includes("submit:new")', undefined, {timeout: 5000});
-      });
-
-      for (const [when, schedule] of [
-        ['in a microtask', 'queueMicrotask'],
-        ['in a later task', 'setTimeout'],
-      ]) {
-        it(`type on Enter clicks a default button which the page enables ${when}`, async function () {
-          await addForm('<input id="a"><button id="go" disabled>go</button>');
+      for (const [change, removes, expected] of [
+        ['removes the disabled default button', true, []],
+        ['enables and clicks the default button', false, ['click:save', 'submit:save']],
+      ] as const) {
+        it(`type on Enter does not click later if the page ${change}`, async function () {
+          await addForm('<input id="a"><button id="save" disabled>save</button><button id="del">delete</button>');
           await page.$eval(
             '#a',
-            (input, name) => {
-              const button = document.querySelector<HTMLButtonElement>('#go')!;
-              input.addEventListener('input', () => (window as any)[name](() => (button.disabled = false)));
+            (input, remove) => {
+              const save = document.querySelector('#save') as HTMLButtonElement;
+              input.addEventListener('keyup', () => {
+                if (remove) {
+                  save.remove();
+                } else {
+                  save.disabled = false;
+                  save.click();
+                }
+              });
             },
-            schedule,
+            removes,
           );
-          await run('type', `x${enter}`);
-          await page.waitForFunction('window.__events.includes("submit:go")', undefined, {timeout: 5000});
+          await run('type', enter);
+          // lets any deferred work of the atom run
+          await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)));
+          assert.deepStrictEqual(await page.evaluate('window.__events'), expected);
         });
       }
 
