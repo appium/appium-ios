@@ -15,6 +15,8 @@
 #import "FBLogger.h"
 #import "FBMacros.h"
 #import "FBXCElementSnapshotWrapper.h"
+#import "FBXCAXClientProxy.h"
+#import "XCUIDevice+FBHinge.h"
 #import "XCUIElement+FBAccessibility.h"
 #import "XCUIElement+FBIsVisible.h"
 #import "XCUIElement+FBUID.h"
@@ -29,13 +31,29 @@
 
 #define BROKEN_RECT CGRectMake(-1, -1, 0, 0)
 
+typedef NS_ENUM(NSUInteger, FBAttributeSnapshotKind) {
+  FBAttributeSnapshotStandard,
+  FBAttributeSnapshotCustom,
+  FBAttributeSnapshotNative,
+  FBAttributeSnapshotDisplay,
+};
+
+static BOOL FBNeedsDisplayCorrection(void)
+{
+#if !TARGET_OS_TV && !TARGET_OS_WATCH
+  return FBConfiguration.sharedInstance.currentDisplayId != nil || XCUIDevice.sharedDevice.fb_supportsHingeAngleReading;
+#else
+  return NO;
+#endif
+}
+
 @implementation XCUIElement (WebDriverAttributesForwarding)
 
-- (id<FBXCElementSnapshot>)fb_snapshotForAttributeName:(NSString *)name
+- (FBAttributeSnapshotKind)fb_snapshotKindForAttributeName:(NSString *)name
 {
   // https://github.com/appium/appium-xcuitest-driver/pull/2565
   if ([name isEqualToString:FBStringify(XCUIElement, isWDHittable)]) {
-    return [self fb_nativeSnapshot];
+    return FBAttributeSnapshotNative;
   }
   // Application snapshots: https://github.com/appium/appium-xcuitest-driver/issues/2552
   BOOL isValueRequest = [name isEqualToString:FBStringify(XCUIElement, wdValue)];
@@ -54,9 +72,103 @@
   needsDisplaySnapshot |= [name isEqualToString:FBStringify(XCUIElement, isWDVisible)];
 #endif
   if (needsDisplaySnapshot) {
-    return FBSnapshotForDisplayGeometry(self, isCustomSnapshot);
+    return FBAttributeSnapshotDisplay;
   }
-  return isCustomSnapshot ? [self fb_customSnapshot] : [self fb_standardSnapshot];
+  return isCustomSnapshot ? FBAttributeSnapshotCustom : FBAttributeSnapshotStandard;
+}
+
+- (id<FBXCElementSnapshot>)fb_snapshotForAttributeKind:(FBAttributeSnapshotKind)kind
+{
+  if (kind == FBAttributeSnapshotNative) {
+    return [self fb_nativeSnapshot];
+  }
+  if (kind == FBAttributeSnapshotDisplay) {
+    return FBSnapshotForDisplayGeometry(self, FBConfiguration.sharedInstance.enforceCustomSnapshots);
+  }
+  return kind == FBAttributeSnapshotCustom ? [self fb_customSnapshot] : [self fb_standardSnapshot];
+}
+
+- (id<FBXCElementSnapshot>)fb_snapshotForAttributeName:(NSString *)name
+{
+  return [self fb_snapshotForAttributeKind:[self fb_snapshotKindForAttributeName:name]];
+}
+
+- (nullable id<FBXCElementSnapshot>)fb_shallowSnapshotForGetters:(NSSet<NSString *> *)getters
+{
+#if !TARGET_OS_TV && !TARGET_OS_WATCH
+  // Only direct attributes. A detached snapshot has no ancestors or descendants
+  // and cannot supply display-specific geometry or an identifier's label fallback.
+  if (FBConfiguration.sharedInstance.enforceCustomSnapshots
+      || ![getters isSubsetOfSet:[NSSet setWithObjects:FBStringify(XCUIElement, wdRect),
+                                  FBStringify(XCUIElement, wdName),
+                                  FBStringify(XCUIElement, isWDNativeAccessibilityElement), nil]]
+      || FBNeedsDisplayCorrection()) {
+    return nil;
+  }
+  id<FBXCAccessibilityElement> ax = self.fb_boundAccessibilityElement;
+  if (nil == ax || nil == FB_XCAXAIsElementAttributeName || nil == FB_XCAXAIsElementAttribute) {
+    return nil;
+  }
+  NSString *uid = [FBElementUtils uidWithAccessibilityElement:ax];
+  if (nil == uid) {
+    return nil;
+  }
+  NSArray *attributes = @[@"XC_kAXXCAttributeFrame", @"XC_kAXXCAttributeIdentifier", FB_XCAXAIsElementAttributeName];
+  id<FBXCElementSnapshot> snapshot = [FBXCAXClientProxy.sharedClient snapshotForElement:ax
+                                                                            attributes:attributes
+                                                                               inDepth:NO
+                                                                                 error:nil];
+  if (nil != snapshot && !CGRectIsEmpty(snapshot.frame)
+      && snapshot.identifier.length > 0
+      && [snapshot.additionalAttributes[FB_XCAXAIsElementAttribute] isKindOfClass:NSNumber.class]
+      && [[FBXCElementSnapshotWrapper wdUIDWithSnapshot:snapshot] isEqualToString:uid]) {
+    return snapshot;
+  }
+#endif
+  return nil;
+}
+
+- (NSDictionary<NSString *, id> *)fb_valuesForWDAttributeNames:(NSArray<NSString *> *)names
+{
+  NSMutableDictionary<NSString *, NSString *> *mapping = [NSMutableDictionary dictionary];
+  for (NSString *name in names) {
+    mapping[name] = [FBElementUtils wdAttributeNameForAttributeName:name];
+  }
+  id<FBXCElementSnapshot> shallow = [self fb_shallowSnapshotForGetters:[NSSet setWithArray:mapping.allValues]];
+  FBXCElementSnapshotWrapper *direct = shallow ? [FBXCElementSnapshotWrapper ensureWrapped:shallow] : nil;
+  // Do not promote the entire batch to a custom snapshot. On windowed iPadOS
+  // that can shift rect by the window origin when adding e.g. value or index.
+  NSMutableDictionary<NSNumber *, FBXCElementSnapshotWrapper *> *snapshots = [NSMutableDictionary dictionary];
+  NSMutableDictionary *result = [NSMutableDictionary dictionary];
+  for (NSString *name in mapping) {
+    NSString *getter = mapping[name];
+    FBXCElementSnapshotWrapper *source = direct;
+    if (nil == source) {
+      FBAttributeSnapshotKind kind = [self fb_snapshotKindForAttributeName:getter];
+      if (kind == FBAttributeSnapshotDisplay && !FBNeedsDisplayCorrection()) {
+        kind = FBConfiguration.sharedInstance.enforceCustomSnapshots ? FBAttributeSnapshotCustom : FBAttributeSnapshotStandard;
+      }
+      source = snapshots[@(kind)];
+      if (nil == source) {
+        source = [FBXCElementSnapshotWrapper ensureWrapped:[self fb_snapshotForAttributeKind:kind]];
+        snapshots[@(kind)] = source;
+      }
+    }
+    id value = [source valueForKey:getter];
+    // A failed AX lookup defaults to NO in the single-attribute API. Avoid
+    // reporting that as an observed false value in the batch.
+    if ([getter isEqualToString:FBStringify(XCUIElement, isWDNativeAccessibilityElement)]
+        && nil == source.additionalAttributes[FB_XCAXAIsElementAttribute]) {
+      value = nil;
+    }
+    // KVC boxes CGRect as NSValue, which cannot be serialized as JSON.
+    if ([getter isEqualToString:FBStringify(XCUIElement, wdFrame)]
+        || [getter isEqualToString:FBStringify(XCUIElement, wdNativeFrame)]) {
+      value = NSStringFromCGRect([value CGRectValue]);
+    }
+    result[name] = value ?: NSNull.null;
+  }
+  return result.copy;
 }
 
 - (id)fb_valueForWDAttributeName:(NSString *)name

@@ -65,6 +65,8 @@ typedef XCUICoordinate * _Nullable (^FBGestureCoordinateResolver)(CGVector offse
     [[FBRoute GET:@"/element/:uuid/enabled"] respondWithTarget:self action:@selector(handleGetEnabled:)],
     [[FBRoute GET:@"/element/:uuid/rect"] respondWithTarget:self action:@selector(handleGetRect:)],
     [[FBRoute GET:@"/element/:uuid/attribute/:name"] respondWithTarget:self action:@selector(handleGetAttribute:)],
+    [[FBRoute POST:@"/wda/element/:uuid/attributes"] respondWithTarget:self action:@selector(handleGetAttributes:)],
+    [[FBRoute POST:@"/wda/elements/attributes"] respondWithTarget:self action:@selector(handleGetMultipleElementAttributes:)],
     [[FBRoute GET:@"/element/:uuid/text"] respondWithTarget:self action:@selector(handleGetText:)],
     [[FBRoute GET:@"/element/:uuid/displayed"] respondWithTarget:self action:@selector(handleGetDisplayed:)],
     [[FBRoute GET:@"/element/:uuid/selected"] respondWithTarget:self action:@selector(handleGetSelected:)],
@@ -153,6 +155,66 @@ typedef XCUICoordinate * _Nullable (^FBGestureCoordinateResolver)(CGVector offse
   XCUIElement *element = [elementCache elementForUUID:(NSString *)request.parameters[@"uuid"]];
   id attributeValue = [element fb_valueForWDAttributeName:attributeName];
   return FBResponseWithObject(attributeValue ?: [NSNull null]);
+}
+
+static NSString *FBAttributeValidationError(NSArray *names)
+{
+  if (![names isKindOfClass:NSArray.class] || names.count == 0) {
+    return @"'attributes' must be a non-empty array of attribute names";
+  }
+  NSDictionary *mapping = FBElementUtils.wdAttributeNamesMapping;
+  for (id name in names) {
+    if (![name isKindOfClass:NSString.class] || nil == mapping[name]) {
+      return [NSString stringWithFormat:@"Invalid element attribute: %@", name];
+    }
+  }
+  return nil;
+}
+
++ (id<FBResponsePayload>)handleGetAttributes:(FBRouteRequest *)request
+{
+  NSArray *names = request.arguments[@"attributes"];
+  NSString *error = FBAttributeValidationError(names);
+  if (nil != error) {
+    return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:error traceback:nil]);
+  }
+  XCUIElement *element = [request.session.elementCache elementForUUID:(NSString *)request.parameters[@"uuid"]];
+  return FBResponseWithObject([element fb_valuesForWDAttributeNames:names]);
+}
+
++ (id<FBResponsePayload>)handleGetMultipleElementAttributes:(FBRouteRequest *)request
+{
+  NSArray *items = request.arguments[@"elements"];
+  if (![items isKindOfClass:NSArray.class] || items.count == 0) {
+    return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:@"'elements' must be a non-empty array"
+                                                                     traceback:nil]);
+  }
+  // Validate the entire request before touching the cache or taking any snapshots.
+  NSMutableSet<NSString *> *ids = [NSMutableSet setWithCapacity:items.count];
+  for (NSDictionary *item in items) {
+    NSString *uid = [item isKindOfClass:NSDictionary.class] ? item[@"id"] : nil;
+    if (![uid isKindOfClass:NSString.class]
+        || [uid stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length == 0
+        || [ids containsObject:uid]) {
+      return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:@"Each element must have a unique non-empty string 'id'"
+                                                                       traceback:nil]);
+    }
+    [ids addObject:uid];
+    NSString *error = FBAttributeValidationError(item[@"attributes"]);
+    if (nil != error) {
+      return FBResponseWithStatus([FBCommandStatus invalidArgumentErrorWithMessage:error traceback:nil]);
+    }
+  }
+
+  FBElementCache *cache = request.session.elementCache;
+  NSMutableDictionary *values = [NSMutableDictionary dictionaryWithCapacity:items.count];
+  for (NSDictionary *item in items) {
+    NSString *uid = item[@"id"];
+    XCUIElement *element = [cache elementForUUID:uid];
+    NSArray<NSString *> *names = item[@"attributes"];
+    values[uid] = [element fb_valuesForWDAttributeNames:names];
+  }
+  return FBResponseWithObject(values);
 }
 
 + (id<FBResponsePayload>)handleGetText:(FBRouteRequest *)request

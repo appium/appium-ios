@@ -10,12 +10,24 @@
 
 #import "FBIntegrationTestCase.h"
 #import "FBFindElementCommands.h"
+#import "FBElementCache.h"
+#import "FBElementCommands.h"
+#import "FBExceptions.h"
+#import "FBResponsePayload.h"
+#import "FBRouteRequest-Private.h"
+#import "FBSession.h"
+#import "RouteResponse.h"
 #import "FBTestMacros.h"
 #import "FBXCodeCompatibility.h"
 #import "XCUIElement+FBAccessibility.h"
 #import "XCUIElement+FBCustomActions.h"
 #import "XCUIElement+FBIsVisible.h"
 #import "XCUIElement+FBWebDriverAttributes.h"
+
+@interface FBElementCommands (FBAttributeTesting)
++ (id<FBResponsePayload>)handleGetAttributes:(FBRouteRequest *)request;
++ (id<FBResponsePayload>)handleGetMultipleElementAttributes:(FBRouteRequest *)request;
+@end
 
 @interface FBElementAttributeTests : FBIntegrationTestCase
 @end
@@ -30,6 +42,103 @@
     [self launchApplication];
     [self goToAttributesPage];
   });
+}
+
+- (void)testBatchAttributes
+{
+  FBSession *session = [FBSession initWithApplication:nil];
+  @try {
+    XCUIElement *button = self.testedApplication.buttons[@"Button"];
+    NSString *uid = [session.elementCache storeElement:button];
+    NSArray *attributes = @[@"name", @"wdName", @"name", @"rect", @"nativeAccessibilityElement",
+                            @"enabled", @"accessibilityContainer", @"placeholderValue", @"hittable", @"value"];
+    FBRouteRequest *request = [FBRouteRequest routeRequestWithURL:[NSURL URLWithString:@"/wda/element/id/attributes"]
+                                                       parameters:@{@"uuid": uid}
+                                                        arguments:@{@"attributes": attributes}];
+    request.session = session;
+    RouteResponse *response = [RouteResponse new];
+    [[FBElementCommands handleGetAttributes:request] dispatchWithResponse:response];
+    NSDictionary *json = [NSJSONSerialization JSONObjectWithData:response.responseData options:0 error:nil];
+    NSDictionary *values = json[@"value"];
+    XCTAssertEqual(values.count, [NSSet setWithArray:attributes].count);
+    for (NSString *name in attributes) {
+      XCTAssertEqualObjects(values[name], [button fb_valueForWDAttributeName:name] ?: NSNull.null, @"%@", name);
+    }
+  } @finally {
+    [session kill];
+  }
+}
+
+- (void)testBatchValidatesAllNamesBeforeResolvingElement
+{
+  for (id invalid in @[@[], @"name", @[@"rect", @42], @[@"name", @"unknown"], @[@""]]) {
+    FBRouteRequest *request = [FBRouteRequest routeRequestWithURL:[NSURL URLWithString:@"/wda/element/id/attributes"]
+                                                       parameters:@{@"uuid": @"id"}
+                                                        arguments:@{@"attributes": invalid}];
+    RouteResponse *response = [RouteResponse new];
+    [[FBElementCommands handleGetAttributes:request] dispatchWithResponse:response];
+    NSDictionary *json = [NSJSONSerialization JSONObjectWithData:response.responseData options:0 error:nil];
+    XCTAssertEqualObjects(json[@"value"][@"error"], @"invalid argument");
+  }
+}
+
+- (NSDictionary *)readAttributesForElements:(id)items session:(FBSession *)session
+{
+  FBRouteRequest *request = [FBRouteRequest routeRequestWithURL:[NSURL URLWithString:@"/wda/elements/attributes"]
+                                                     parameters:@{}
+                                                      arguments:@{@"elements": items}];
+  request.session = session;
+  RouteResponse *response = [RouteResponse new];
+  [[FBElementCommands handleGetMultipleElementAttributes:request] dispatchWithResponse:response];
+  NSDictionary *json = [NSJSONSerialization JSONObjectWithData:response.responseData options:0 error:nil];
+  return json[@"value"];
+}
+
+- (void)testMultipleElementAttributes
+{
+  FBSession *session = [FBSession initWithApplication:nil];
+  @try {
+    XCUIElement *button = self.testedApplication.buttons[@"Button"];
+    XCUIElement *toggle = self.testedApplication.switches.allElementsBoundByAccessibilityElement.firstObject;
+    NSString *first = [session.elementCache storeElement:button];
+    NSString *second = [session.elementCache storeElement:toggle];
+    NSDictionary *item = @{@"id": first, @"attributes": @[@"rect"]};
+    NSArray *items = @[item, @{@"id": second, @"attributes": @[@"name", @"wdRect", @"nativeAccessibilityElement"]}];
+    NSDictionary *values = [self readAttributesForElements:items session:session];
+    XCTAssertEqual(values.count, 2u);
+    XCTAssertEqualObjects(values[first], (@{@"rect": button.wdRect}));
+    XCTAssertEqualObjects(values[second], (@{@"name": NSNull.null, @"wdRect": toggle.wdRect,
+                                             @"nativeAccessibilityElement": @(toggle.isWDNativeAccessibilityElement)}));
+    NSArray *stale = @[item, @{@"id": @"missing", @"attributes": @[@"name"]}];
+    XCTAssertThrowsSpecificNamed([self readAttributesForElements:stale session:session], NSException, FBStaleElementException);
+  } @finally {
+    [session kill];
+  }
+}
+
+- (void)testMultipleElementAttributesValidatesBeforeLookup
+{
+  NSDictionary *item = @{@"id": @"missing", @"attributes": @[@"rect"]};
+  for (id invalid in @[@[], NSNull.null, @"bad", @[item, item], @[item, NSNull.null],
+                       @[@{@"id": @1}], @[@{@"id": @" ", @"attributes": @[@"name"]}],
+                       @[item, @{@"id": @"second", @"attributes": @[@"unknown"]}]]) {
+    NSDictionary *value = [self readAttributesForElements:invalid session:nil];
+    XCTAssertEqualObjects(value[@"error"], @"invalid argument");
+  }
+}
+
+- (void)testBatchFallsBackForBoundElementWithoutIdentifier
+{
+  XCUIElement *element = self.testedApplication.switches.allElementsBoundByAccessibilityElement.firstObject;
+  XCTAssertNotNil(element);
+  NSArray *names = @[@"rect", @"name", @"nativeAccessibilityElement"];
+  NSDictionary *values = [element fb_valuesForWDAttributeNames:names];
+  XCTAssertEqualObjects(values[@"rect"], element.wdRect);
+  XCTAssertEqualObjects(values[@"name"], NSNull.null);
+  XCTAssertEqualObjects(values[@"nativeAccessibilityElement"], @(element.isWDNativeAccessibilityElement));
+  NSDictionary *mixed = [element fb_valuesForWDAttributeNames:[names arrayByAddingObject:@"value"]];
+  XCTAssertEqualObjects(mixed[@"rect"], values[@"rect"]);
+  XCTAssertEqualObjects(mixed[@"value"], element.wdValue);
 }
 
 - (void)testElementAccessibilityAttributes

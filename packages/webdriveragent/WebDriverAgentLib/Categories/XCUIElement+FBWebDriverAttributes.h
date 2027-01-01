@@ -14,6 +14,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface XCUIElement (WebDriverAttributes) <FBElement>
 
+/** Read validated attribute names together, preserving aliases and representing nil as NSNull. */
+- (NSDictionary<NSString *, id> *)fb_valuesForWDAttributeNames:(NSArray<NSString *> *)names;
+
 @end
 
 
