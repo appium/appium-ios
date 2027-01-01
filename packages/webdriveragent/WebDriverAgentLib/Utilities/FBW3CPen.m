@@ -2,69 +2,16 @@
 
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
 
-#import <dlfcn.h>
-
 #import "FBMacros.h"
 #import "FBW3CActionsHelpers.h"
+#import "FBW3CDigitizer.h"
 #import "FBW3CPointerItems.h"
 
 // Bound the expanded recording even when a client supplies a very large duration.
 static const NSUInteger FBMaxPenSamples = 4096;
 static const double FBPenSamplesPerSecond = 60;
 
-// Only the fields used in Recap's single-contact digitizer events.
-// See WebKit's IOKitSPIIOS.h and Tools/WebKitTestRunner/ios/HIDEventGenerator.mm.
-enum {
-  FBDigitizer = 11,
-  FBStylus = 0,
-  FBFinger = 2,
-  FBTransducerTouch = 0x20000,
-  FBDigitizerX = FBDigitizer << 16,
-  FBDigitizerY = FBDigitizerX + 1,
-  FBDigitizerType = FBDigitizerX + 4,
-  FBDigitizerIndex = FBDigitizerX + 5,
-  FBDigitizerIdentity = FBDigitizerX + 6,
-  FBDigitizerMask = FBDigitizerX + 7,
-  FBDigitizerRange = FBDigitizerX + 8,
-  FBDigitizerTouch = FBDigitizerX + 9,
-};
-
-typedef struct {
-  CFArrayRef (*children)(CFTypeRef);
-  uint32_t (*eventType)(CFTypeRef);
-  CFIndex (*integer)(CFTypeRef, uint32_t);
-  double (*scalar)(CFTypeRef, uint32_t);
-  uint64_t (*timestamp)(CFTypeRef);
-  void (*removeEvent)(CFTypeRef, CFTypeRef, uint32_t);
-  void (*appendEvent)(CFTypeRef, CFTypeRef, uint32_t);
-  CFTypeRef (*createStylus)(CFAllocatorRef, uint64_t timestamp, uint32_t index, uint32_t identity,
-                            uint32_t mask, uint32_t buttons, double x, double y, double z,
-                            double pressure, double barrelPressure, double twist, double altitude,
-                            double azimuth, boolean_t inRange, boolean_t touching, uint32_t options);
-} FBPenHID;
-
-static const FBPenHID *FBPenHIDFunctions(void)
-{
-  static FBPenHID hid;
-  static dispatch_once_t onceToken;
-  dispatch_once(&onceToken, ^{
-    hid.children = (__typeof__(hid.children))dlsym(RTLD_DEFAULT, "IOHIDEventGetChildren");
-    hid.eventType = (__typeof__(hid.eventType))dlsym(RTLD_DEFAULT, "IOHIDEventGetType");
-    hid.integer = (__typeof__(hid.integer))dlsym(RTLD_DEFAULT, "IOHIDEventGetIntegerValue");
-    hid.scalar = (__typeof__(hid.scalar))dlsym(RTLD_DEFAULT, "IOHIDEventGetFloatValue");
-    hid.timestamp = (__typeof__(hid.timestamp))dlsym(RTLD_DEFAULT, "IOHIDEventGetTimeStamp");
-    hid.removeEvent = (__typeof__(hid.removeEvent))dlsym(RTLD_DEFAULT, "IOHIDEventRemoveEvent");
-    hid.appendEvent = (__typeof__(hid.appendEvent))dlsym(RTLD_DEFAULT, "IOHIDEventAppendEvent");
-    hid.createStylus = (__typeof__(hid.createStylus))dlsym(RTLD_DEFAULT, "IOHIDEventCreateDigitizerStylusEventWithPolarOrientation");
-  });
-  if (!hid.children || !hid.eventType || !hid.integer || !hid.scalar || !hid.timestamp
-      || !hid.removeEvent || !hid.appendEvent || !hid.createStylus) {
-    return NULL;
-  }
-  return &hid;
-}
-
-static CFTypeRef FBSingleContact(const FBPenHID *hid, CFTypeRef event, CFIndex type, BOOL touching)
+static CFTypeRef FBSingleContact(const FBW3CDigitizer *hid, CFTypeRef event, CFIndex type, BOOL touching)
 {
   CFArrayRef points = hid->children(event);
   if (!points || CFArrayGetCount(points) != 1) {
@@ -241,8 +188,9 @@ static double FBStylusAzimuth(double angle, UIInterfaceOrientation orientation)
 // Replace only the finger child. Recap owns the parent, timing and normalized position.
 - (BOOL)applyToDigitizerEvent:(CFTypeRef)event orientation:(UIInterfaceOrientation)orientation
 {
-  const FBPenHID *hid = FBPenHIDFunctions();
-  if (!hid || !event || hid->eventType(event) != FBDigitizer) {
+  const FBW3CDigitizer *hid = FBW3CDigitizerFunctions();
+  if (!hid || !hid->scalar || !hid->timestamp || !hid->removeEvent || !hid->appendEvent
+      || !hid->createStylus || !event || hid->eventType(event) != FBDigitizer) {
     return NO;
   }
   BOOL touching = self.phase != FBPenUp;

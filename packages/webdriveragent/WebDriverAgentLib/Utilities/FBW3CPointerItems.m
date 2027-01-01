@@ -156,13 +156,6 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
     return @[result];
   }
 
-  if (nil == eventPath) {
-    NSString *description = [NSString stringWithFormat:@"'%@' action with pressure must be preceded with at least one '%@' action without this option", FB_ACTION_ITEM_TYPE_POINTER_DOWN, FB_ACTION_ITEM_TYPE_POINTER_DOWN];
-    if (error) {
-      *error = [[FBErrorBuilder.builder withDescription:description] build];
-    }
-    return nil;
-  }
   if (![XCUIDevice sharedDevice].supportsPressureInteraction) {
     if (error) {
       *error = [[FBErrorBuilder.builder withDescription:@"This device does not support force press interactions"] build];

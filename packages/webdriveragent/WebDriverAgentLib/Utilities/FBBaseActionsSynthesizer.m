@@ -127,8 +127,10 @@
 {
   self = [super init];
   if (self) {
-    if ((nil == actions || 0 == actions.count) && error) {
-      *error = [[FBErrorBuilder.builder withDescription:@"Actions list cannot be empty"] build];
+    if (!actions.count) {
+      if (error) {
+        *error = [[FBErrorBuilder.builder withDescription:@"Actions list cannot be empty"] build];
+      }
       return nil;
     }
     _actions = actions;
