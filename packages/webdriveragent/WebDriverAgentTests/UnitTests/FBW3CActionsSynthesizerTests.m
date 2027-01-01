@@ -839,6 +839,19 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   ]];
 }
 
+- (void)testRepeatedTapWaitBudgetExcludesTimeWithAFingerDown
+{
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *wait = @{@"type": @"pause", @"duration": @100000};
+  NSArray *items = @[wait, FBMove(10, 20), down, wait, up, wait, down, up, wait];
+  NSError *error = nil;
+  XCTAssertNotNil([self synthesizeActions:@[FBTouchSequence(@"a", items)] error:&error], @"%@", error);
+  NSArray *overLimit = [items arrayByAddingObject:@{@"type": @"pause", @"duration": @1}];
+  XCTAssertNil([self synthesizeActions:@[FBTouchSequence(@"a", overLimit)] error:&error]);
+  XCTAssertTrue([error.localizedDescription containsString:@"waits"], @"%@", error);
+}
+
 - (void)testInstantTapsShareARecordUntilTheClockAdvances
 {
   // Exercise separate records on runtimes without stream playback.
