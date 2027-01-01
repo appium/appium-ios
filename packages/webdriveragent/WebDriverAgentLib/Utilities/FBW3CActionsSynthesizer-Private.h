@@ -32,7 +32,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface FBW3CActionsSynthesizer (KeyboardPaths)
 
-/** Build ordinary keyboard paths for a record that may also contain touches. */
+/** Build ordinary text paths at their shared tick offsets. */
 - (nullable NSArray<XCPointerEventPath *> *)eventPathsWithKeyAction:(NSDictionary<NSString *, id> *)actionDescription
                                                        forActionId:(NSString *)actionId
                                                              error:(NSError *_Nullable *_Nullable)error;
