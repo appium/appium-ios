@@ -411,7 +411,7 @@ static Class FBPointerItemClass(NSDictionary *actionItem, NSString *actionId, NS
   }
   // validatedActionsWithError: has already excluded empty sources.
   NSArray *items = [self itemsByResolvingOriginsIn:actionDescription[FB_KEY_ACTIONS]];
-  FBW3CGestureItemsChain *chain = [[FBW3CGestureItemsChain alloc] init];
+  FBBaseActionItemsChain *chain = [FBBaseActionItemsChain new];
   for (NSDictionary *action in items) {
     FBW3CGestureItem *item = [self gestureItemForAction:action
                                            forActionId:actionId
