@@ -93,6 +93,18 @@ not emulate pen hardware or enable pressure interaction on unsupported
 devices. WDA limits trailing waits, total idle time around repeated tap
 groups and total pauses per key source to 300,000 ms each.
 
+## Repeated taps
+
+WDA validates every action before dispatch. It can resolve later element
+moves again at their move ticks only when the entire pointer sequence
+consists of complete, stationary taps or holds. A drag, a force change or a
+move after a source's final lift disables this behavior for the whole request.
+In that case WDA uses the coordinates resolved before playback.
+
+When a later tap needs a fresh lookup, an earlier tap may already have
+changed the UI. If the target disappeared, WDA reports a stale element
+reference and stops without replaying earlier taps.
+
 ## How WDA chooses a touch path
 
 On iOS and iPadOS 17.0 or later WDA prefers a Recap stream for explicit
@@ -148,10 +160,10 @@ or three fingers starting together, WDA orders fallback paths by release
 time to keep held contacts in place. Ordinary paths can still swap IDs,
 move a held finger or introduce an extra touch.
 
-A requested delay has no guaranteed delivery precision. Separate records
-wait for XCTest completion, which on an iPhone SE (2nd generation) running
-iOS 27.2 took about 200 ms after lift. A requested 100 ms gap can therefore
-exceed 200 ms. Gesture recognition near the long-press threshold also varies.
+Separate records wait the full requested gap after XCTest reports completion.
+On an iPhone SE (2nd generation) running iOS 27.2, completion took about
+200 ms after lift. A 100 ms gap can therefore take 300 ms or more and may
+prevent double-tap recognition. Gesture recognition near the long-press threshold also varies.
 For synchronized holds longer than 250 ms, WDA requests a stationary sample
 30 ms before lift when Recap supports it.
 
@@ -165,8 +177,7 @@ and [hinge angle](hinge-angle.md).
 
 WDA validates the sequence before the first press. For repeated groups it
 checks orientation before dispatch, preserves viewport positions and applies
-pointer offsets in viewport points. A later element move looks up the target
-again at its move tick. If the interface rotates during a viewport lookup,
+pointer offsets in viewport points. If the interface rotates during a viewport lookup,
 WDA retries the unsent record once. A second change stops the command.
 During playback WDA cannot retarget a recorded touch. UIKit can change the
 reported coordinates or cancel a touch when the screen rotates.

@@ -538,6 +538,8 @@
     NSArray *items = @[move, down, up, zero, down, wait, up, wait, right, down, up];
     NSDictionary *report = [self recordSequence:items withClock:@[zero, zero, zero, wait]];
     NSArray *events = [self contactsInReport:report];
+    // The first two taps must activate UIKit's double-tap recognizer.
+    XCTAssertEqualObjects(report[@"doubleTaps"], @1);
     XCTAssertEqualObjects(report[@"clicks"], @3);
     XCTAssertEqualObjects([events valueForKey:@"action"], (@[@"ACTION_DOWN", @"ACTION_UP", @"ACTION_DOWN",
                                                               @"ACTION_UP", @"ACTION_DOWN", @"ACTION_UP"]));
