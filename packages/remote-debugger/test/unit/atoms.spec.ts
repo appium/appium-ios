@@ -514,6 +514,19 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
       assert.deepStrictEqual(await page.evaluate('window.__inputs'), [false]);
     });
 
+    it('clear fires input on a contenteditable only if there is content to remove', async function () {
+      await page.$eval('#somediv', (div) => {
+        div.innerHTML = '<img>';
+        div.setAttribute('contenteditable', 'true');
+        const inputs: unknown[] = ((window as any).__inputs = []);
+        div.addEventListener('input', (e: any) => inputs.push([e instanceof InputEvent, e.inputType, e.data]));
+      });
+      const el = await runInjectAtom(page, 'find_element_fragment', ['id', 'somediv']);
+      await runInjectAtom(page, 'clear', [el]);
+      await runInjectAtom(page, 'clear', [el]);
+      assert.deepStrictEqual(await page.evaluate('window.__inputs'), [[true, 'deleteContentBackward', null]]);
+    });
+
     describe('type into a contenteditable', function () {
       /** `onBeforeInput` runs in the page, for every event which gets recorded. */
       async function typeAndRecord(keys: string, onBeforeInput?: (e: any, div: any) => void): Promise<unknown> {

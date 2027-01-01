@@ -52,7 +52,12 @@ export function clear(element: Element): void {
     setElementValue(element, '');
   } else if (isContentEditable(element)) {
     legacyFocusOnElement(element);
+    // not `textContent`, as e.g. an image is content without any text
+    const hadContent = element.hasChildNodes();
     element.textContent = '';
+    if (hadContent) {
+      fire(element, EventType.INPUT, {inputType: 'deleteContentBackward', data: null});
+    }
     const body = document.body;
     if (body) {
       legacyFocusOnElement(body);
