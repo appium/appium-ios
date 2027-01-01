@@ -93,7 +93,10 @@ static BOOL FBIsFinitePoint(CGPoint point)
     return error && [self.class handleEventSynthesWithError:*error];
   }
   if (synthesizer.hasRepeatedTaps) {
-    return [synthesizer performRepeatedTapsWithError:error];
+    if (![synthesizer performRepeatedTapsWithError:error]) {
+      return error && [self.class handleEventSynthesWithError:*error];
+    }
+    return YES;
   }
   if (eventRecord.eventPaths.count > 0 && ![self fb_synthesizeEvent:eventRecord error:error]) {
     return NO;

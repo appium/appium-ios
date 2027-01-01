@@ -94,4 +94,15 @@ groups and total pauses per key source to 300,000 ms each.
 
 ## Repeated taps
 
-WDA checks all actions before dispatch and resolves later element moves again at their move tick.
+WDA validates every action before dispatch. It can resolve later element
+moves again at their move ticks only when the entire pointer sequence
+consists of complete, stationary taps or holds. A drag, a force change or a
+move after a source's final lift disables this behavior for the whole request.
+In that case WDA uses the coordinates resolved before playback.
+
+When a later tap needs a fresh lookup, an earlier tap may already have
+changed the UI. If the target disappeared, WDA reports a stale element
+reference and stops without replaying earlier taps.
+
+For separate records, WDA waits the full requested gap after XCTest reports
+completion. This adds dispatch latency and can prevent double-tap recognition.
