@@ -59,7 +59,7 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
 
 @interface FBW3CActionsSynthesizer (Keyboard)
 
-/** Whether a single active keyboard needs separate records for modifiers or special keys. */
+/** Whether a single active keyboard needs separate records for modifiers, special keys or repeated key downs. */
 @property (readonly, nonatomic) BOOL requiresKeyRecords;
 
 /**

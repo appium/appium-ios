@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.9.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.8.3...appium-webdriveragent@17.9.0) (2027-01-01)
+
+### Features
+
+* **wda:** synchronize W3C action ticks across input sources ([#391](https://github.com/appium/appium-ios/issues/391)) ([64b732b](https://github.com/appium/appium-ios/commit/64b732b61d71416a8680729d6c0e38bc86ebd2c6))
+
+
 ## [17.8.3](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.8.2...appium-webdriveragent@17.8.3) (2026-12-31)
 
 ### Bug Fixes
