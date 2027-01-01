@@ -111,8 +111,7 @@ static void FBResolveValidationPoints(NSArray<FBW3CGestureItem *> *items,
     if (![move[FB_ACTION_ITEM_KEY_ORIGIN] isEqual:FB_ORIGIN_TYPE_VIEWPORT]) {
       continue;
     }
-    CGPoint point = CGPointMake([move[FB_ACTION_ITEM_KEY_X] doubleValue], [move[FB_ACTION_ITEM_KEY_Y] doubleValue]);
-    NSValue *key = [NSValue valueWithCGPoint:point];
+    NSValue *key = [NSValue valueWithCGPoint:FBMoveOffset(move)];
     FBPointerDownItem *down = (FBPointerDownItem *)items[press.down];
     if (!points[key]) {
       points[key] = [NSValue valueWithCGPoint:down.screenPoint];
@@ -1207,23 +1206,24 @@ static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup,
 
 // Each eligible tap has one absolute move. Share its screen lookup only
 // within this attempt. The fallback resolves each tap again at dispatch.
-- (BOOL)prepareViewportPositions
+- (void)prepareViewportPositions
 {
   NSMutableDictionary<NSValue *, FBW3CTapPosition *> *positions = [NSMutableDictionary dictionary];
   for (NSArray<FBW3CTap *> *group in self.tapGroups) {
     for (FBW3CTap *tap in group) {
-      FBW3CTapPosition *position = [self positionForTap:tap previous:nil base:0 groupStart:0 error:NULL];
+      FBPointerMoveItem *move = tap.moves.firstObject;
+      CGPoint point = FBMoveOffset(move.actionItem);
+      NSValue *key = [NSValue valueWithCGPoint:point];
+      FBW3CTapPosition *position = positions[key];
       if (!position) {
-        return NO;
-      }
-      NSValue *key = [NSValue valueWithCGPoint:position.point];
-      if (!positions[key]) {
+        position = [FBW3CTapPosition new];
+        position.viewportOrigin = move;
+        position.point = point;
         positions[key] = position;
       }
-      tap.position = positions[key];
+      tap.position = position;
     }
   }
-  return YES;
 }
 
 // Keep each batch's normal path validation, but use the original tick
@@ -1233,9 +1233,7 @@ static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup,
 {
   UIInterfaceOrientation orientation = self.application.interfaceOrientation;
   [self updateTapOrientation:orientation];
-  if (![self prepareViewportPositions]) {
-    return nil;
-  }
+  [self prepareViewportPositions];
   NSMutableArray<FBTouchStep *> *timeline = [NSMutableArray array];
   for (NSUInteger index = 0; index < self.tapGroups.count;) {
     @autoreleasepool {
@@ -1261,21 +1259,15 @@ static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup,
 
 - (BOOL)performRepeatedTapsWithError:(NSError **)error
 {
-  if ([self canJoinViewportBatches]) {
-    FBW3CTouchStream *player = self.touchStream;
-    XCSynthesizedEventRecord *stream = player ? [self continuousRecordForPlayer:player] : nil;
-    if (stream && self.application.interfaceOrientation == self.tapOrientation) {
-      // Fall back only before dispatch. XCTest may have delivered a partial stream.
-      if (![player dispatchRecord:stream error:error]) {
-        return NO;
-      }
-      if (self.trailingPause > 0) {
-        [NSThread sleepForTimeInterval:self.trailingPause];
-      }
-      return YES;
-    }
+  FBW3CTouchStream *player = [self canJoinViewportBatches] ? self.touchStream : nil;
+  XCSynthesizedEventRecord *stream = player ? [self continuousRecordForPlayer:player] : nil;
+  // Decide before dispatch. Retrying a failed stream could duplicate a tap.
+  BOOL useStream = stream && self.application.interfaceOrientation == self.tapOrientation;
+  BOOL sent = useStream ? [player dispatchRecord:stream error:error] : [self performSeparateTapRecordsWithError:error];
+  if (sent && self.trailingPause > 0) {
+    [NSThread sleepForTimeInterval:self.trailingPause];
   }
-  return [self performSeparateTapRecordsWithError:error];
+  return sent;
 }
 
 - (BOOL)performSeparateTapRecordsWithError:(NSError **)error
@@ -1336,9 +1328,6 @@ static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup,
     // Even if XCTest returns early, only sleep for the validated idle time.
     NSTimeInterval end = FBMillisToSeconds(start) + (count > 1 && !stream ? 0 : record.maximumOffset);
     base = MIN(base, NSProcessInfo.processInfo.systemUptime - end);
-  }
-  if (self.trailingPause > 0) {
-    [NSThread sleepForTimeInterval:self.trailingPause];
   }
   return YES;
 }
