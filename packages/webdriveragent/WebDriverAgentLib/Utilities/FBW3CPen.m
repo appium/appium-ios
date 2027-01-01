@@ -230,6 +230,8 @@ static double FBStylusAzimuth(double angle, UIInterfaceOrientation orientation)
     case UIInterfaceOrientationPortraitUpsideDown:
       angle += M_PI;
       break;
+    case UIInterfaceOrientationUnknown:
+    case UIInterfaceOrientationPortrait:
     default:
       break;
   }
