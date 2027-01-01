@@ -50,6 +50,8 @@ export interface Page {
   title: string;
   id: PageIdKey;
   isKey: boolean;
+  /** A blank Safari page matches a previously confirmed extension's Inspector name. */
+  matchesKnownExtensionName?: boolean;
   bundleId?: string;
 }
 

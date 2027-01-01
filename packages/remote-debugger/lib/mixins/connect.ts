@@ -321,7 +321,8 @@ async function searchForApp(
         );
 
         // save the page array for this app
-        getAppDict(this)[appIdKey].pageArray = pageArrayFromDict(pageDict);
+        const app = getAppDict(this)[appIdKey];
+        app.pageArray = pageArrayFromDict(pageDict, app);
 
         // if we are looking for a particular url, make sure we
         // have the right page. Ignore empty or undefined urls.
