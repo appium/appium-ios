@@ -89,7 +89,6 @@
   self = [super init];
   if (self) {
     _items = [NSMutableArray array];
-    _durationOffset = 0.0;
   }
   return self;
 }
@@ -108,25 +107,20 @@
     return nil;
   }
   
+  // Every item sees the same chain, including moves that look ahead for a down.
+  NSArray<FBBaseActionItem *> *items = self.items.copy;
   NSMutableArray<XCPointerEventPath *> *result = [NSMutableArray array];
-  XCPointerEventPath *previousEventPath = nil;
-  XCPointerEventPath *currentEventPath = nil;
-  NSUInteger index = 0;
-  for (FBBaseActionItem *item in self.items.copy) {
-    NSArray<XCPointerEventPath *> *currentEventPaths = [item addToEventPath:currentEventPath
-                                                                   allItems:self.items.copy
-                                                           currentItemIndex:index++
-                                                                      error:error];
-    if (currentEventPaths == nil) {
+  for (NSUInteger index = 0; index < items.count; index++) {
+    XCPointerEventPath *current = result.lastObject;
+    NSArray<XCPointerEventPath *> *paths = [items[index] addToEventPath:current
+                                                               allItems:items
+                                                       currentItemIndex:index
+                                                                  error:error];
+    if (!paths) {
       return nil;
     }
-
-    currentEventPath = currentEventPaths.lastObject;
-    if (nil == currentEventPath) {
-      currentEventPath = previousEventPath;
-    } else if (currentEventPath != previousEventPath) {
-      [result addObjectsFromArray:currentEventPaths];
-      previousEventPath = currentEventPath;
+    if (paths.count && paths.lastObject != current) {
+      [result addObjectsFromArray:paths];
     }
   }
   return result.copy;
