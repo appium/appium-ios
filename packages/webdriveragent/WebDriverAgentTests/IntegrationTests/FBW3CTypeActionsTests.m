@@ -14,6 +14,7 @@
 #import "XCUIApplication+FBTouchAction.h"
 #import "XCUIElement+FBWebDriverAttributes.h"
 #import "FBRuntimeUtils.h"
+#import "FBW3CActionsHelpers.h"
 #import "FBXCodeCompatibility.h"
 
 
@@ -103,12 +104,16 @@ static NSDictionary<NSString *, id> *FBKeyUp(NSString *value) { return @{@"type"
   NSArray *modified = @[FBKeyDown(shift), @{@"type": @"pause", @"duration": @100},
                         FBKeyDown(@"a"), FBKeyUp(@"a"), FBKeyUp(shift)];
   NSArray *plain = @[FBKeyDown(@"a"), FBKeyUp(@"a")];
-  for (NSArray *items in @[plain, repeat, modified]) {
+  // Wait 500 ms after the tap ends. Even with a gap, XCTest can deliver only one source.
+  NSDictionary *idleTick = @{@"type": @"pause"};
+  NSArray *afterTap = @[idleTick, idleTick, idleTick, @{@"type": @"pause", @"duration": @500},
+                        FBKeyDown(@"a"), FBKeyUp(@"a")];
+  for (NSArray *items in @[plain, repeat, modified, afterTap]) {
     NSDictionary *keys = @{@"type": @"key", @"id": @"keyboard", @"actions": items};
     for (NSArray *actions in @[@[finger, keys], @[keys, finger]]) {
       NSError *error = nil;
       XCTAssertFalse([self.testedApplication fb_performW3CActions:actions elementCache:nil error:&error]);
-      XCTAssertNotNil(error);
+      XCTAssertEqualObjects(error.domain, FBW3CInvalidArgumentDomain);
       XCTAssertEqualObjects(toggle.wdValue, initialValue);
       XCTAssertNil(field.wdValue);
     }

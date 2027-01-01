@@ -23,6 +23,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # A re-run keeps the original merge commit, which can be older than the release tags
+      - name: Merge the current base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: git -c user.name=ci -c user.email=ci@example.invalid merge --no-edit "origin/$BASE_REF"
+
       - name: Setup Node and install deps (no build)
         uses: ./.github/actions/setup-release-planning
 
