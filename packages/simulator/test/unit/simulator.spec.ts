@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
+import {PassThrough} from 'node:stream';
 import {describe, it, beforeEach, afterEach, mock} from 'node:test';
 
 import {SimDeviceState} from '@appium/coresim';
@@ -14,8 +15,7 @@ const UDID = devices.find((d) => d.sdk === '10.0')!.udid;
 
 /** A fake `SpawnedProcess`-shaped object that immediately reports a clean exit. */
 function fakeSpawnedProcess(): any {
-  const proc = new EventEmitter() as any;
-  proc.stderr = new EventEmitter();
+  const proc = Object.assign(new EventEmitter(), {stdout: new PassThrough(), stderr: new PassThrough()});
   setImmediate(() => proc.emit('exit', 0, null));
   return proc;
 }
