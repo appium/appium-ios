@@ -867,6 +867,8 @@ describe('perform_actions and release_actions atoms', function () {
       );
       const end = key === 'Enter' ? '\n' : ' ';
       await perform([typed(`hi${end}yo${end}`)]);
+      // nothing follows the last key, so the call returns before the page has sent
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
       assert.deepStrictEqual(await recorded(), ['hi', 'yo']);
     });
   }
