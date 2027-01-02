@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {mkdir, mkdtemp, rm, symlink} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {describe, it, mock} from 'node:test';
@@ -14,6 +15,7 @@ import {
   removeApp,
   terminateApp,
 } from '../../src/commands/app.js';
+import type {AppLaunchOptions, NativeSimctl} from '../../src/index.js';
 
 describe('coresim app commands', () => {
   const udid = 'AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE';
@@ -49,6 +51,81 @@ describe('coresim app commands', () => {
     assert.deepEqual(device.uninstallApp.mock.calls[0].arguments, ['com.example.app', {}]);
     assert.deepEqual(device.launchApp.mock.calls[0].arguments, ['com.example.app', {arguments: ['--test']}]);
     assert.deepEqual(device.terminateApp.mock.calls[0].arguments, ['com.example.app']);
+  });
+
+  it('denies launch output paths that write to the host', async () => {
+    const dataPath = await mkdtemp(path.join(os.tmpdir(), 'coresim-data-'));
+    try {
+      await mkdir(path.join(dataPath, 'tmp'));
+      await symlink(os.tmpdir(), path.join(dataPath, 'tmp', 'link'));
+      await symlink(path.join(os.tmpdir(), 'absent'), path.join(dataPath, 'tmp', 'dangling'));
+      const device = {dataPath: () => dataPath, launchApp: mock.fn(async () => 1)};
+      const sim = {_findDevice: async () => device} as any;
+      const launch = (options: AppLaunchOptions) => launchApp.call(sim, udid, 'com.example.app', options);
+
+      const denied = [
+        'tmp/app.log',
+        '/tmp/../../app.log',
+        '/tmp/link/app.log',
+        '/tmp/dangling',
+        `${dataPath}/tmp/link/app.log`,
+        `${dataPath}-sibling`,
+      ];
+      for (const output of denied) {
+        await assert.rejects(launch({stdout: output}), /'stdout' /, output);
+        await assert.rejects(launch({stderr: output}), /'stderr' /, output);
+      }
+      await assert.rejects(launch({stdout: 1 as any}), /must be an absolute path/);
+      assert.equal(device.launchApp.mock.callCount(), 0);
+
+      await launch({stdout: '/tmp/app.log', stderr: `${dataPath}/tmp/err.log`});
+      assert.deepEqual(
+        device.launchApp.mock.calls.map((call) => (call.arguments as unknown[])[1]),
+        [{stdout: '/tmp/app.log', stderr: `${dataPath}/tmp/err.log`}],
+      );
+    } finally {
+      await rm(dataPath, {recursive: true, force: true});
+    }
+  });
+
+  it('forwards the launch output paths it has validated', async () => {
+    let reads = 0;
+    const options: AppLaunchOptions = {
+      get stdout() {
+        return ++reads === 1 ? '/tmp/app.log' : 'tmp/app.log';
+      },
+      stderr: '/tmp/err.log',
+    };
+    const dataPath = path.join(os.tmpdir(), 'coresim-absent-data');
+    const device = {dataPath: () => dataPath, launchApp: mock.fn(async () => 1)};
+    const sim = {
+      _findDevice: async () => {
+        options.stderr = 'tmp/err.log';
+        return device;
+      },
+    } as any;
+
+    await launchApp.call(sim, udid, 'com.example.app', options);
+
+    assert.equal(reads, 1);
+    assert.deepEqual((device.launchApp.mock.calls[0].arguments as unknown[])[1], {
+      stdout: '/tmp/app.log',
+      stderr: '/tmp/err.log',
+    });
+  });
+
+  it('type-checks launchApp options', () => {
+    // Never called: `tsc` is the assertion.
+    const _typeCheck = async (sim: NativeSimctl, untyped: Record<string, unknown>) => {
+      const opts: AppLaunchOptions = {arguments: ['--test']};
+      await sim.launchApp(udid, 'com.example.app', opts);
+      await sim.launchApp(udid, 'com.example.app', {arguments: ['--test'] as const, environment: process.env});
+      await sim.launchApp(udid, 'com.example.app', untyped);
+      const unrelated = {foo: 1};
+      await sim.launchApp(udid, 'com.example.app', unrelated);
+      // @ts-expect-error wait_for_debugger must be a boolean
+      await sim.launchApp(udid, 'com.example.app', {wait_for_debugger: 'yes'});
+    };
   });
 
   describe('getAppContainer', () => {

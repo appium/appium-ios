@@ -288,6 +288,31 @@ export interface SpawnOptions {
   environment?: Record<string, string>;
 }
 
+/**
+ * Options for `NativeSimctl.launchApp`, passed through to CoreSimulator's
+ * `launchApplicationWithID:options:error:`. Only `stdout` and `stderr` are validated, as absolute
+ * simulator paths; the rest is passed through unchanged. Only keys confirmed empirically are typed here.
+ * Do not pass architecture names in `binpref`: they crash the device's `CoreSimulatorBridge`.
+ */
+export interface AppLaunchOptions {
+  /** Command line arguments of the app. */
+  arguments?: readonly string[];
+  /** Environment variables of the app's process. Undefined values are skipped. */
+  environment?: Record<string, string | undefined>;
+  /** Terminate a running copy of the app first. Otherwise its pid is returned and it stays as is. */
+  terminate_running_process?: boolean;
+  /** Launch without bringing the app to the foreground. */
+  activate_suspended?: boolean;
+  /** Start the app suspended, until a debugger resumes it. */
+  wait_for_debugger?: boolean;
+  /** File for standard output, as an absolute simulator path like `/tmp/app.log`. */
+  stdout?: string;
+  /** Same as `stdout`, for the standard error. */
+  stderr?: string;
+  /** Other keys are passed through too. */
+  [key: string]: unknown;
+}
+
 /** One running process/launchd job inside a device, as reported by `NativeSimctl.listProcesses`. */
 export interface SimProcessInfo {
   /** The process's real host OS pid (the simulator shares the host kernel). */
@@ -444,7 +469,7 @@ export interface NativeDeviceHandle {
   getenv(name: string): Promise<string>;
   installApp(path: string, options?: Record<string, unknown>): Promise<void>;
   uninstallApp(bundleId: string, options?: Record<string, unknown>): Promise<void>;
-  launchApp(bundleId: string, options?: Record<string, unknown>): Promise<number>;
+  launchApp(bundleId: string, options?: AppLaunchOptions): Promise<number>;
   terminateApp(bundleId: string): Promise<void>;
   propertiesOfApplication(bundleId: string): Promise<Record<string, unknown>>;
   installedApps(): Promise<Record<string, unknown>>;

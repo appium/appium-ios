@@ -1,13 +1,16 @@
+import {lstat} from 'node:fs/promises';
+import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 import type {NativeSimctl} from '../native-simctl.js';
+import type {AppLaunchOptions} from '../types.js';
 import {runCatchingAsync} from '../utils/index.js';
 
 declare module '../native-simctl.js' {
   interface NativeSimctl {
     installApp(udid: string, appPath: string, options?: Record<string, unknown>): Promise<void>;
     removeApp(udid: string, bundleId: string, options?: Record<string, unknown>): Promise<void>;
-    launchApp(udid: string, bundleId: string, options?: Record<string, unknown>): Promise<number>;
+    launchApp(udid: string, bundleId: string, options?: AppLaunchOptions): Promise<number>;
     terminateApp(udid: string, bundleId: string): Promise<void>;
     isAppInstalled(udid: string, bundleId: string): Promise<boolean>;
     appInfo(udid: string, bundleId: string): Promise<Record<string, unknown>>;
@@ -64,16 +67,27 @@ export async function removeApp(
  *
  * @param udid — UDID of the target device
  * @param bundleId — bundle identifier of the app to launch
- * @param options — passed through to `launchApplicationWithID:options:error:`
+ * @param options — {@link AppLaunchOptions} passed through to CoreSimulator
  * @returns the launched process's pid
+ * @throws if `stdout`/`stderr` would write to the host
  */
 export async function launchApp(
   this: NativeSimctl,
   udid: string,
   bundleId: string,
-  options: Record<string, unknown> = {},
+  options: AppLaunchOptions = {},
 ): Promise<number> {
-  return runCatchingAsync(async () => (await this._findDevice(udid)).launchApp(bundleId, options));
+  // Copied before any await, so that the checked values are the forwarded ones.
+  const launchOptions = {...options};
+  return runCatchingAsync(async () => {
+    const device = await this._findDevice(udid);
+    for (const key of ['stdout', 'stderr'] as const) {
+      if (launchOptions[key] !== undefined) {
+        await assertDevicePath(device.dataPath(), key, launchOptions[key]);
+      }
+    }
+    return device.launchApp(bundleId, launchOptions);
+  });
 }
 
 /**
@@ -187,4 +201,32 @@ export async function getAppContainer(
     }
     return path;
   });
+}
+
+// CoreSimulator appends the path to `dataPath`, unless it already starts with that string.
+async function assertDevicePath(dataPath: string, key: string, value: unknown): Promise<void> {
+  const fail = (reason: string) => {
+    throw new Error(`'${key}' ${reason}`);
+  };
+  if (typeof value !== 'string' || !path.isAbsolute(value)) {
+    return fail('must be an absolute path');
+  }
+  const hasPrefix = value.startsWith(dataPath);
+  const relative = hasPrefix ? value.slice(dataPath.length) : value;
+  const segments = relative.split('/');
+  if (segments.includes('..') || (hasPrefix && relative && !relative.startsWith('/'))) {
+    return fail(`'${value}' leads outside the device's data directory`);
+  }
+  let current = dataPath;
+  for (const segment of segments) {
+    current = path.join(current, segment);
+    const stats = await lstat(current).catch((e: NodeJS.ErrnoException) => {
+      if (e.code !== 'ENOENT') {
+        throw e;
+      }
+    });
+    if (stats?.isSymbolicLink()) {
+      return fail(`'${value}' goes through a symlink`);
+    }
+  }
 }
