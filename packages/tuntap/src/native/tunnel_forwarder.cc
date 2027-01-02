@@ -10,6 +10,10 @@
 #include <unistd.h>
 
 #include <arpa/inet.h>
+#ifdef __linux__
+#include <netinet/tcp.h>
+#include <sys/socket.h>
+#endif
 #else
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -26,6 +30,9 @@ namespace {
 constexpr const char* kCdTunnelMagic = "CDTunnel";
 constexpr size_t kCdTunnelHeaderSize = 10;
 constexpr size_t kMaxIngressBuffer = size_t{256} * 1024;
+#ifdef __linux__
+constexpr unsigned int kUnacknowledgedTimeoutMs = 30000;
+#endif
 
 using Clock = std::chrono::steady_clock;
 using TimePoint = Clock::time_point;
@@ -302,6 +309,24 @@ void DebugSslError(const char* tag, int ssl_error) {
                    reason == nullptr ? "(none)" : reason, socket_error);
 }
 
+// Linux sends no keepalive probes while a socket has unacknowledged data. If the device is gone by
+// then, the connection only fails once the kernel gives up on retransmissions, after about 15 minutes.
+// The timeout also applies when a zero receive window prevents queued data from being sent.
+// It overrides the keepalive failure threshold and has no effect on Unix sockets to usbmuxd.
+void LimitUnacknowledgedTime([[maybe_unused]] int tcp_fd) {
+#ifdef __linux__
+  if (setsockopt(tcp_fd, IPPROTO_TCP, TCP_USER_TIMEOUT, &kUnacknowledgedTimeoutMs, sizeof(kUnacknowledgedTimeoutMs)) ==
+      0) {
+    return;
+  }
+  const int socket_error = errno;
+  // Unix sockets always fail with this error
+  if (socket_error != EOPNOTSUPP) {
+    tuntap::FwdDebug("forwarder-user-timeout-error", "socket_error=%d", socket_error);
+  }
+#endif
+}
+
 }  // namespace
 
 TunnelForwarder::~TunnelForwarder() { Stop(); }
@@ -327,6 +352,7 @@ bool TunnelForwarder::Connect(int tcp_fd, const std::string& cert_pem, const std
                               const std::string& device_cert_pem, std::string& error) {
   Stop();
   std::scoped_lock op_lock(session_op_mutex_);
+  LimitUnacknowledgedTime(tcp_fd);
   return ssl_.Connect(tcp_fd, cert_pem, key_pem, device_cert_pem, kTunnelHandshakeTimeoutMs, error);
 }
 
@@ -334,6 +360,7 @@ bool TunnelForwarder::ConnectPsk(int tcp_fd, const uint8_t* psk, size_t psk_len,
                                  std::string& error) {
   Stop();
   std::scoped_lock op_lock(session_op_mutex_);
+  LimitUnacknowledgedTime(tcp_fd);
   return ssl_.ConnectPsk(tcp_fd, psk, psk_len, identity, kTunnelHandshakeTimeoutMs, error);
 }
 
