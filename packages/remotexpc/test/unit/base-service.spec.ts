@@ -3,6 +3,7 @@ import {describe, it} from 'node:test';
 
 import {LockdownStartServiceError} from '../../src/lib/lockdown/index.js';
 import type {PlistDictionary} from '../../src/lib/types.js';
+import type {ServiceConnection} from '../../src/service-connection.js';
 import {BaseService} from '../../src/services/ios/base-service.js';
 import {type FakeShimDaemon, startFakeShimDaemon} from '../helpers/fake-shim-daemon.js';
 
@@ -14,8 +15,19 @@ const PONG: PlistDictionary = {Reply: 'Pong'};
  * BaseService that resolves its service to the fake daemon instead of a tunnel.
  */
 class TestService extends BaseService {
+  /** The last connection opened, also when its handshake failed. */
+  connection?: ServiceConnection;
+
   constructor(private readonly port: number) {
     super(UDID);
+  }
+
+  override async startLockdownWithoutCheckin(
+    serviceName: string,
+    options?: Record<string, any>,
+  ): Promise<ServiceConnection> {
+    this.connection = await super.startLockdownWithoutCheckin(serviceName, options);
+    return this.connection;
   }
 
   protected override async resolveServiceAddress(): Promise<[string, number]> {
@@ -98,6 +110,8 @@ describe('BaseService', function () {
           service.startLockdownService(SERVICE_NAME, {handshakeTimeout: 100}),
           /Timed out waiting for plist response after 100ms/,
         );
+        // Destroyed at once. A socket that is only ended stays open when a late greeting is never read.
+        assert.equal(service.connection?.getSocket().destroyed, true);
         await daemon.settle();
 
         assert.equal(daemon.openConnections(), 0);

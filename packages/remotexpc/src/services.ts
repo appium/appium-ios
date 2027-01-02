@@ -262,6 +262,15 @@ export interface StartXCTestServicesOptions {
   includeInstallationProxy?: boolean;
 }
 
+/** Options for {@link startInstallationProxyService}. */
+export interface StartInstallationProxyServiceOptions extends StartServiceOptions {
+  /**
+   * Request timeout in milliseconds. Defaults to 30 seconds, or to 2 minutes for a lookup that asks
+   * for the disk usage. The first such lookup can take longer on a device with many apps.
+   */
+  timeout?: number;
+}
+
 /**
  * Start the syslog service for the given device UDID.
  * Validates the os_trace_relay shim is present in the tunnel catalog.
@@ -348,7 +357,7 @@ export async function startHouseArrestService(
  */
 export async function startInstallationProxyService(
   udid: string,
-  options?: StartServiceOptions,
+  options?: StartInstallationProxyServiceOptions,
 ): Promise<InstallationProxyService> {
   const transport = await resolveServiceTransport(
     udid,
@@ -356,7 +365,7 @@ export async function startInstallationProxyService(
     options?.transport,
     TUNNEL_RESOLVERS,
   );
-  return new InstallationProxyService(udid, {transport});
+  return new InstallationProxyService(udid, {transport, timeout: options?.timeout});
 }
 
 /**

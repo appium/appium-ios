@@ -5,7 +5,10 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {PlistService} from '../../src/lib/plist/plist-service.js';
 import type {PlistDictionary} from '../../src/lib/types.js';
 
-export type ShimReply = (request: PlistDictionary, index: number) => PlistDictionary | Promise<PlistDictionary>;
+/** One message, or several for a request that reports its progress. */
+export type ShimMessages = PlistDictionary | PlistDictionary[];
+
+export type ShimReply = (request: PlistDictionary, index: number) => ShimMessages | Promise<ShimMessages>;
 
 export interface FakeShimDaemon {
   port: number;
@@ -27,8 +30,8 @@ const START_SERVICE_GREETING: PlistDictionary = {Request: 'StartService'};
 /**
  * Replies to requests on one fake shim connection until it is closed. The RSD handshake is
  * answered with the RSDCheckin echo followed by the unsolicited `greeting` (none when `null`),
- * and every later request is recorded and answered exactly once, in order. `index` counts
- * requests across all connections to the daemon.
+ * and every later request is recorded and answered in order, with all the messages `reply` returns
+ * for it. `index` counts requests across all connections to the daemon.
  */
 async function respond(
   service: PlistService,
@@ -50,7 +53,9 @@ async function respond(
     }
     const index = requests.length;
     requests.push(request);
-    service.sendPlist(await reply(request, index));
+    for (const message of [await reply(request, index)].flat()) {
+      service.sendPlist(message);
+    }
   }
 }
 

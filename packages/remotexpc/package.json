@@ -69,7 +69,7 @@
     "test:dvt": "node --enable-source-maps --test --test-concurrency=1 --test-timeout=60000 \"build/test/integration/dvt-instruments/**/*.spec.js\"",
     "test:hid-indigo": "node --enable-source-maps --test --test-timeout=60000 \"build/test/integration/hid-indigo.spec.js\"",
     "test:house-arrest": "node --enable-source-maps --test --test-timeout=60000 \"build/test/integration/house-arrest.spec.js\"",
-    "test:installation-proxy": "node --enable-source-maps --test --test-timeout=60000 \"build/test/integration/installation-proxy.spec.js\"",
+    "test:installation-proxy": "node --enable-source-maps --test --test-timeout=180000 \"build/test/integration/installation-proxy.spec.js\"",
     "test:lockdown-tunnel": "node --enable-source-maps --test --test-timeout=60000 \"build/test/integration/lockdown-tunnel.spec.js\"",
     "test:mdns-discovery": "node --enable-source-maps --test --test-timeout=60000 \"build/test/integration/mdns-discovery.spec.js\"",
     "test:misagent": "node --enable-source-maps --test --test-timeout=60000 \"build/test/integration/misagent-service.spec.js\"",

@@ -4,6 +4,8 @@ import type {TestContext} from 'node:test';
 
 import * as sinon from 'sinon';
 
+import type {InstallationProxyService} from '../../../src/services/ios/installation-proxy/index.js';
+import {holdFirstReply, startFakeShimDaemon} from '../../helpers/fake-shim-daemon.js';
 import {mockImport} from '../../helpers/mock-module.js';
 
 const TEST_HOST = '127.0.0.1';
@@ -143,6 +145,29 @@ describe('start*Service — registry catalog resolution', function () {
         assert.strictEqual(resolveTunnelService.calledOnceWith(TEST_UDID, serviceName, WAIT_OPTS), true);
       });
     }
+
+    it('startInstallationProxyService passes the timeout on to sized lookups', async function (t) {
+      t.mock.timers.enable({apis: ['setTimeout']});
+      const held = holdFirstReply(() => ({LookupResult: {}, Status: 'Complete'}));
+      const daemon = await startFakeShimDaemon(held.reply);
+      const {services} = await loadServicesWithStubs(t);
+      const service = (await services.startInstallationProxyService(TEST_UDID, {
+        timeout: 300_000,
+      })) as InstallationProxyService;
+      t.mock.method(service as any, 'resolveServiceAddress', async () => [TEST_HOST, daemon.port]);
+      t.after(async () => {
+        service.close();
+        await daemon.close();
+      });
+
+      const timedOut = assert.rejects(
+        service.getApps('User', true),
+        /Timed out waiting for plist response after 300000/,
+      );
+      await held.received;
+      t.mock.timers.tick(300_000);
+      await timedOut;
+    });
 
     it('startCrashReportsService resolves both crash report shims', async function (t) {
       const {services, resolveTunnelServicePorts} = await loadServicesWithStubs(t);
