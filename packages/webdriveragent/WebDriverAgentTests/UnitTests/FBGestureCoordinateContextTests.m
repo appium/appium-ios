@@ -15,6 +15,7 @@
 #import "FBW3CActionDoubles.h"
 #import "FBScreen.h"
 #import "FBW3CActionsSynthesizer.h"
+#import "FBW3CActionsExecutor.h"
 #import "FBXCTestDaemonsProxy.h"
 #import "XCPointerEvent.h"
 #import "XCPointerEventPath.h"
@@ -238,7 +239,7 @@
     app.stubFrame = points.count == 2 ? portrait : landscape;
     return YES;
   }];
-  XCTAssertTrue([synth performRepeatedTapsWithError:&error], @"%@", error);
+  XCTAssertTrue([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] performRepeatedTapsWithError:&error], @"%@", error);
   XCTAssertEqualObjects(points, (@[@[@100, @150], @[@220, @120], @[@120, @180], @[@220, @140]]));
   XCTAssertEqual(anchors, 4u);
 }
@@ -288,10 +289,10 @@
     return YES;
   }];
   if (changes == 1) {
-    XCTAssertTrue([synth performRepeatedTapsWithError:&error], @"%@", error);
+    XCTAssertTrue([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] performRepeatedTapsWithError:&error], @"%@", error);
     XCTAssertEqualObjects(points, (@[@[@250, @100], @[@220, @120]]));
   } else {
-    XCTAssertFalse([synth performRepeatedTapsWithError:&error]);
+    XCTAssertFalse([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] performRepeatedTapsWithError:&error]);
     XCTAssertNotNil(error);
     XCTAssertEqual(points.count, 0u);
   }
@@ -344,7 +345,7 @@
     app.stubFrame = CGRectMake(0, 0, 800, 400);
     return YES;
   }];
-  XCTAssertFalse([synth performRepeatedTapsWithError:&error]);
+  XCTAssertFalse([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] performRepeatedTapsWithError:&error]);
   XCTAssertEqualObjects(error, expected);
   XCTAssertEqual(dispatches, 1u);
 }

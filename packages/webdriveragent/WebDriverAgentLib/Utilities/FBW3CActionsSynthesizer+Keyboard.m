@@ -16,131 +16,9 @@
 #import "FBGestureCoordinateContext.h"
 #import "FBW3CActionsHelpers.h"
 #import "FBXCodeCompatibility.h"
-#import "FBXCTestDaemonsProxy.h"
 #import "XCPointerEvent.h"
 
-static NSString *const FB_ACTION_ITEM_TYPE_KEY_UP = @"keyUp";
-static NSString *const FB_ACTION_ITEM_TYPE_KEY_DOWN = @"keyDown";
-
-typedef NS_ENUM(NSUInteger, FBKeyItemKind) {
-  FBKeyItemDown,
-  FBKeyItemUp,
-  FBKeyItemPause,
-};
-
-// One parsed WebDriver action. Only pauses have a duration.
-@interface FBW3CKeyItem : NSObject
-@property (nonatomic) FBKeyItemKind kind;
-@property (nonatomic) NSDictionary *actionItem;
-// Only keyDown and keyUp carry a validated value.
-@property (nonatomic, copy) NSString *value;
-@property (nonatomic) double offset;
-@property (nonatomic) double duration;
-@end
-
-@implementation FBW3CKeyItem
-@end
-
-static FBW3CKeyItem *FBParseKeyItem(NSDictionary *action, NSString *actionId, NSError **error)
-{
-  id type = action[FB_KEY_TYPE];
-  if (![type isKindOfClass:NSString.class]) {
-    FBInvalidActionArgument([NSString stringWithFormat:@"The %@ property is mandatory to set for '%@' action item",
-                             FB_KEY_TYPE, action], error);
-    return nil;
-  }
-
-  FBW3CKeyItem *item = [FBW3CKeyItem new];
-  item.actionItem = action;
-  if ([type isEqual:FB_ACTION_ITEM_TYPE_PAUSE]) {
-    NSNumber *duration = FBOptDuration(action, @0, error);
-    if (!duration) {
-      return nil;
-    }
-    item.kind = FBKeyItemPause;
-    item.duration = duration.doubleValue;
-    return item;
-  }
-  if ([type isEqual:FB_ACTION_ITEM_TYPE_KEY_DOWN]) {
-    item.kind = FBKeyItemDown;
-  } else if ([type isEqual:FB_ACTION_ITEM_TYPE_KEY_UP]) {
-    item.kind = FBKeyItemUp;
-  } else {
-    NSArray *supported = @[FB_ACTION_ITEM_TYPE_PAUSE, FB_ACTION_ITEM_TYPE_KEY_UP, FB_ACTION_ITEM_TYPE_KEY_DOWN];
-    FBInvalidActionArgument([NSString stringWithFormat:@"'%@' action item type '%@' is not supported. Only the following action item types are supported: %@",
-                             actionId, type, supported], error);
-    return nil;
-  }
-  item.value = FBRequireValue(action, error);
-  return item.value ? item : nil;
-}
-
-@interface FBW3CKeyItemsChain : NSObject
-@property (nonatomic, copy) NSArray<FBW3CKeyItem *> *items;
-@property (nonatomic) BOOL hasRepeatedKeyDown;
-@end
-
-@implementation FBW3CKeyItemsChain
-
-// The chain is already validated. XCTest types text at release time, so
-// group only key releases with the same shared offset.
-- (NSArray<XCPointerEventPath *> *)asEventPathsWithError:(NSError **)error
-{
-  // One text release cannot represent several downs.
-  if (self.hasRepeatedKeyDown) {
-    FBInvalidActionArgument(@"Cannot combine repeated keyDown actions with another active input source", error);
-    return nil;
-  }
-
-  NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray array];
-  NSMutableString *text = [NSMutableString string];
-  double offset = 0;
-  for (FBW3CKeyItem *item in self.items) {
-    // A modifier may be released by NULL without a matching keyUp.
-    if (item.kind == FBKeyItemDown && FBRequiresKeyRecord(item.value)) {
-      FBInvalidActionArgument(@"Cannot combine keys requiring separate records with another active input source", error);
-      return nil;
-    }
-    if (item.kind != FBKeyItemUp) {
-      continue;
-    }
-    if (text.length && item.offset > offset) {
-      [paths addObject:[self textPath:text atOffset:offset]];
-      text = [NSMutableString string];
-    }
-    offset = item.offset;
-    [text appendString:FBMapIfSpecialCharacter(item.value)];
-  }
-  if (text.length) {
-    [paths addObject:[self textPath:text atOffset:offset]];
-  }
-  return paths;
-}
-
-- (XCPointerEventPath *)textPath:(NSString *)text atOffset:(double)offset
-{
-  XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTextInput];
-  [path typeText:text
-        atOffset:FBMillisToSeconds(offset)
-     typingSpeed:FBConfiguration.sharedInstance.maxTypingFrequency
-    shouldRedact:YES];
-  return path;
-}
-
-@end
-
 @implementation FBKeyAction
-
-@end
-
-@interface FBKeyActionStep : NSObject
-
-/*! The record to perform. A delay is performed instead if the record is nil */
-@property (nullable, nonatomic) XCSynthesizedEventRecord *record;
-/*! The delay in seconds */
-@property (nonatomic) NSTimeInterval delay;
-@property (nonatomic) BOOL beginsPersistentState;
-@property (nonatomic) BOOL endsPersistentState;
 
 @end
 
@@ -149,9 +27,9 @@ static FBW3CKeyItem *FBParseKeyItem(NSDictionary *action, NSString *actionId, NS
 @end
 
 // Left and right modifiers share a flag but can be released independently.
-static NSUInteger FBUpdateModifiers(NSMutableSet<NSString *> *modifiers, FBW3CKeyItem *item, NSUInteger flag)
+static NSUInteger FBUpdateModifiers(NSMutableSet<NSString *> *modifiers, FBW3CAction *item, NSUInteger flag)
 {
-  if (item.kind == FBKeyItemUp) {
+  if (item.kind == FBW3CKeyUp) {
     [modifiers removeObject:item.value];
   } else if (flag == 0) {
     // WebDriver NULL releases all modifiers.
@@ -171,117 +49,21 @@ static NSUInteger FBUpdateModifiers(NSMutableSet<NSString *> *modifiers, FBW3CKe
 
 @implementation FBW3CActionsSynthesizer (Keyboard)
 
-- (nullable FBW3CKeyItemsChain *)keyItemsChainWithKeyAction:(NSDictionary<NSString *, id> *)actionDescription
-                                                forActionId:(NSString *)actionId
-                                                tickOffsets:(nullable NSArray<NSNumber *> *)tickOffsets
-                                                      error:(NSError **)error
-{
-  NSArray<NSDictionary *> *actions = actionDescription[FB_KEY_ACTIONS];
-  if (!actions.count) {
-    [[FBErrorBuilder.builder withDescriptionFormat:@"It is mandatory to have at least one item defined for each action. Action with id '%@' contains none", actionId] buildError:error];
-    return nil;
-  }
-
-  NSMutableArray<FBW3CKeyItem *> *items = [NSMutableArray arrayWithCapacity:actions.count];
-  double elapsed = 0;
-  for (NSDictionary *action in actions) {
-    FBW3CKeyItem *item = FBParseKeyItem(action, actionId, error);
-    if (!item) {
-      return nil;
-    }
-    item.offset = tickOffsets ? tickOffsets[items.count].doubleValue : elapsed;
-    elapsed += item.duration;
-    [items addObject:item];
-  }
-  FBW3CKeyItemsChain *chain = [FBW3CKeyItemsChain new];
-  chain.items = items;
-  return [self verifyKeyItemsInChain:chain forActionId:actionId error:error] ? chain : nil;
-}
-
 - (BOOL)requiresKeyRecords
 {
   if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
     return NO;
   }
-  // singleKeyAction has already checked the source and item shapes.
-  NSArray<NSDictionary *> *items = [self singleKeyAction][FB_KEY_ACTIONS];
-  NSMutableSet<NSString *> *pressed = [NSMutableSet set];
-  for (NSDictionary *item in items) {
-    id value = item[@"value"];
-    if (![value isKindOfClass:NSString.class]) {
-      continue;
-    }
-    id type = item[FB_KEY_TYPE];
-    if ([type isEqual:FB_ACTION_ITEM_TYPE_KEY_UP]) {
-      [pressed removeObject:value];
-    } else if ([type isEqual:FB_ACTION_ITEM_TYPE_KEY_DOWN]) {
-      // Only the planner can send special keys and repeated key downs.
-      if (FBRequiresKeyRecord(value) || [pressed containsObject:value]) {
-        return YES;
-      }
-      [pressed addObject:value];
+  FBW3CInputSource *keyboard = [self timelineWithError:nil].singleKeyboard;
+  if (keyboard.hasRepeatedKeyDown) {
+    return YES;
+  }
+  for (FBW3CAction *item in keyboard.items) {
+    if (item.kind == FBW3CKeyDown && FBRequiresKeyRecord(item.value)) {
+      return YES;
     }
   }
   return NO;
-}
-
-- (BOOL)verifyKeyItemsInChain:(FBW3CKeyItemsChain *)chain
-                  forActionId:(NSString *)actionId
-                        error:(NSError **)error
-{
-  NSMutableDictionary<NSString *, FBW3CKeyItem *> *pressed = [NSMutableDictionary dictionary];
-  // A modifier released by NULL may still get its own key up.
-  NSMutableSet<NSString *> *releasedByNull = [NSMutableSet set];
-  double totalPausesMs = 0;
-  for (FBW3CKeyItem *item in chain.items) {
-    if (item.kind == FBKeyItemPause) {
-      totalPausesMs += item.duration;
-      if (totalPausesMs > MAX_ACTIONS_PAUSES_MS) {
-        NSString *description = [NSString stringWithFormat:@"The total duration of pauses in '%@' must not exceed %@ seconds",
-                                 actionId, @(MAX_ACTIONS_PAUSES_MS / 1000)];
-        FBInvalidActionArgument(description, error);
-        return NO;
-      }
-      continue;
-    }
-
-    NSString *value = item.value;
-    if (item.kind == FBKeyItemUp) {
-      if (!pressed[value] && ![releasedByNull containsObject:value]) {
-        return [[FBErrorBuilder.builder withDescriptionFormat:@"Key Up action '%@' is not balanced with a preceding Key Down one in '%@'",
-                 value, item.actionItem] buildError:error];
-      }
-      [pressed removeObjectForKey:value];
-      [releasedByNull removeObject:value];
-      continue;
-    }
-
-    [releasedByNull removeObject:value];
-    if (pressed[value]) {
-      chain.hasRepeatedKeyDown = YES;
-    } else {
-      pressed[value] = item;
-    }
-    if ([FBToMetaModifier(value) isEqual:@0]) {
-      for (NSString *key in pressed.allKeys) {
-        if (FBToMetaModifier(key).unsignedIntegerValue > 0) {
-          [pressed removeObjectForKey:key];
-          [releasedByNull addObject:key];
-        }
-      }
-    }
-  }
-
-  // Report the first unmatched down in input order without maintaining a second collection.
-  if (pressed.count) {
-    for (FBW3CKeyItem *item in chain.items) {
-      if (item.kind == FBKeyItemDown && pressed[item.value] == item) {
-        return [[FBErrorBuilder.builder withDescriptionFormat:@"Key Down action '%@' must have a closing Key Up successor in '%@'",
-                 item.value, item.actionItem] buildError:error];
-      }
-    }
-  }
-  return YES;
 }
 
 + (XCPointerEventPath *)modifiersPathWithFlags:(NSUInteger)flags
@@ -340,6 +122,17 @@ static void FBFlushText(NSMutableString *text, NSMutableArray<FBKeyAction *> *ac
   [text setString:@""];
 }
 
+static void FBAppendDelay(double duration, NSMutableString *pendingText, NSMutableArray<FBKeyAction *> *result)
+{
+  if (duration > 0) {
+    FBFlushText(pendingText, result);
+    FBKeyAction *delay = [FBKeyAction new];
+    delay.kind = FBKeyActionKindDelay;
+    delay.delay = FBMillisToSeconds(duration);
+    [result addObject:delay];
+  }
+}
+
 static BOOL FBAppendKeyPress(NSString *value, NSString *actionId, NSUInteger flags,
                             NSMutableString *pendingText, NSMutableArray<FBKeyAction *> *result,
                             NSError **error)
@@ -380,19 +173,19 @@ static BOOL FBAppendKeyPress(NSString *value, NSString *actionId, NSUInteger fla
 
 - (nullable NSArray<FBKeyAction *> *)keyActionsWithError:(NSError **)error
 {
-  NSDictionary<NSString *, id> *action = [self singleKeyAction];
-  NSString *actionId = [action objectForKey:FB_KEY_ID];
-  if (![actionId isKindOfClass:NSString.class] || 0 == actionId.length) {
-    NSString *description = [NSString stringWithFormat:@"The mandatory action %@ field is missing or empty for '%@'", FB_KEY_ID, action];
-    [[FBErrorBuilder.builder withDescription:description] buildError:error];
+  FBW3CActionTimeline *timeline = [self timelineWithError:error];
+  if (!timeline) {
     return nil;
   }
-  // Shared waits are already separate items here, so the original tick indices no longer apply.
-  FBW3CKeyItemsChain *chain = [self keyItemsChainWithKeyAction:action
-                                                  forActionId:actionId
-                                                  tickOffsets:nil
-                                                        error:error];
-  if (nil == chain) {
+  FBW3CInputSource *keyboard = timeline.singleKeyboard;
+  if (!keyboard) {
+    FBInvalidActionArgument(@"Expected a single keyboard with no other active inputs", error);
+    return nil;
+  }
+  NSString *actionId = keyboard.identifier;
+  if (timeline.tickOffsets.lastObject.doubleValue > MAX_ACTIONS_PAUSES_MS) {
+    FBInvalidActionArgument([NSString stringWithFormat:@"The total duration of pauses in '%@' must not exceed %@ seconds",
+                             actionId, @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
     return nil;
   }
 
@@ -400,22 +193,21 @@ static BOOL FBAppendKeyPress(NSString *value, NSString *actionId, NSUInteger fla
   NSMutableString *pendingText = [NSMutableString string];
   NSMutableSet<NSString *> *modifiers = [NSMutableSet set];
   NSUInteger flags = 0;
-  for (FBW3CKeyItem *item in chain.items) {
-    if (item.kind == FBKeyItemPause) {
-      if (item.duration > 0) {
-        FBFlushText(pendingText, result);
-        FBKeyAction *delay = [FBKeyAction new];
-        delay.kind = FBKeyActionKindDelay;
-        delay.delay = FBMillisToSeconds(item.duration);
-        [result addObject:delay];
-      }
+  // Idle inputs can extend any tick, including ticks after the last key.
+  NSArray<NSNumber *> *offsets = timeline.tickOffsets;
+  for (NSUInteger i = 0; i < offsets.count; i++) {
+    if (i > 0) {
+      FBAppendDelay(offsets[i].doubleValue - offsets[i - 1].doubleValue, pendingText, result);
+    }
+    FBW3CAction *item = i < keyboard.items.count ? keyboard.items[i] : nil;
+    if (!item || item.kind == FBW3CPause) {
       continue;
     }
 
     NSNumber *modifier = FBToMetaModifier(item.value);
     if (!modifier) {
       // Type every down, including repeats, with the modifiers held at that tick.
-      if (item.kind == FBKeyItemDown && !FBAppendKeyPress(item.value, actionId, flags, pendingText, result, error)) {
+      if (item.kind == FBW3CKeyDown && !FBAppendKeyPress(item.value, actionId, flags, pendingText, result, error)) {
         return nil;
       }
       continue;
@@ -434,6 +226,10 @@ static BOOL FBAppendKeyPress(NSString *value, NSString *actionId, NSUInteger fla
   FBFlushText(pendingText, result);
   return result.copy;
 }
+
+@end
+
+@implementation FBW3CActionsSynthesizer (KeyboardPaths)
 
 // XCTest calculates modifier key events for a whole record upfront, so keys typed under a modifier
 // go to their own records. The modifiers survive between the records thanks to the persistent state.
@@ -480,59 +276,63 @@ static BOOL FBAppendKeyPress(NSString *value, NSString *actionId, NSUInteger fla
   return result.copy;
 }
 
-- (BOOL)performKeyActionsWithError:(NSError **)error
+- (nullable XCSynthesizedEventRecord *)modifierReleaseRecord
 {
-  NSArray<FBKeyActionStep *> *steps = [self keyActionStepsWithError:error];
-  if (nil == steps) {
-    return NO;
+  return [self keyRecordWithPath:[self.class modifiersPathWithFlags:0]
+           beginsPersistentState:NO
+             endsPersistentState:YES
+                           error:nil];
+}
+
+// The chain is already validated. XCTest types text at release time, so
+// group only key releases with the same shared offset.
+- (nullable NSArray<XCPointerEventPath *> *)eventPathsForKeyboard:(FBW3CInputSource *)source
+                                                           error:(NSError **)error
+{
+  if (![XCPointerEvent.class fb_areKeyEventsSupported]) {
+    [[FBErrorBuilder.builder withDescription:@"Keyboard actions are not supported by this XCTest version"] buildError:error];
+    return nil;
+  }
+  // One text release cannot represent several downs.
+  if (source.hasRepeatedKeyDown) {
+    FBInvalidActionArgument(@"Cannot combine repeated keyDown actions with another active input source", error);
+    return nil;
   }
 
-  BOOL areModifiersPressed = NO;
-  @try {
-    for (FBKeyActionStep *step in steps) {
-      XCSynthesizedEventRecord *record = step.record;
-      if (nil == record) {
-        [NSThread sleepForTimeInterval:step.delay];
-        continue;
-      }
-      areModifiersPressed |= step.beginsPersistentState;
-      if (![FBXCTestDaemonsProxy synthesizeEventWithRecord:record error:error]) {
-        return NO;
-      }
-      if (step.endsPersistentState) {
-        areModifiersPressed = NO;
-      }
+  NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray array];
+  NSMutableString *text = [NSMutableString string];
+  double offset = 0;
+  for (FBW3CAction *item in source.items) {
+    // A modifier may be released by NULL without a matching keyUp.
+    if (item.kind == FBW3CKeyDown && FBRequiresKeyRecord(item.value)) {
+      FBInvalidActionArgument(@"Cannot combine keys requiring separate records with another active input source", error);
+      return nil;
     }
-    return YES;
-  } @finally {
-    if (areModifiersPressed) {
-      // Do not leave the modifiers pressed if something went wrong
-      XCSynthesizedEventRecord *record = [self keyRecordWithPath:[self.class modifiersPathWithFlags:0]
-                                           beginsPersistentState:NO
-                                             endsPersistentState:YES
-                                                           error:nil];
-      if (nil != record) {
-        [FBXCTestDaemonsProxy synthesizeEventWithRecord:record error:nil];
-      }
+    if (item.kind != FBW3CKeyUp) {
+      continue;
     }
+    if (text.length && item.offset > offset) {
+      [paths addObject:[self textPath:text atOffset:offset]];
+      text = [NSMutableString string];
+    }
+    offset = item.offset;
+    [text appendString:FBMapIfSpecialCharacter(item.value)];
   }
+  if (text.length) {
+    [paths addObject:[self textPath:text atOffset:offset]];
+  }
+  return paths;
+}
+
+- (XCPointerEventPath *)textPath:(NSString *)text atOffset:(double)offset
+{
+  XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTextInput];
+  [path typeText:text
+        atOffset:FBMillisToSeconds(offset)
+     typingSpeed:FBConfiguration.sharedInstance.maxTypingFrequency
+    shouldRedact:YES];
+  return path;
 }
 
 @end
-
-@implementation FBW3CActionsSynthesizer (KeyboardPaths)
-
-- (nullable NSArray<XCPointerEventPath *> *)eventPathsWithKeyAction:(NSDictionary<NSString *, id> *)actionDescription
-                                                       forActionId:(NSString *)actionId
-                                                             error:(NSError **)error
-{
-  FBW3CKeyItemsChain *chain = [self keyItemsChainWithKeyAction:actionDescription
-                                                  forActionId:actionId
-                                                  tickOffsets:self.tickOffsets
-                                                        error:error];
-  return [chain asEventPathsWithError:error];
-}
-
-@end
-
 #endif

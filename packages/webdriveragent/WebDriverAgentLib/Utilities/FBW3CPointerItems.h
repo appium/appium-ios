@@ -15,8 +15,6 @@ NS_ASSUME_NONNULL_BEGIN
 @class FBGestureCoordinateContext;
 
 static NSString *const FB_ACTION_ITEM_TYPE_POINTER_MOVE = @"pointerMove";
-static NSString *const FB_ACTION_ITEM_TYPE_POINTER_DOWN = @"pointerDown";
-static NSString *const FB_ACTION_ITEM_TYPE_POINTER_UP = @"pointerUp";
 static NSString *const FB_ACTION_ITEM_KEY_ORIGIN = @"origin";
 static NSString *const FB_ORIGIN_TYPE_VIEWPORT = @"viewport";
 static NSString *const FB_ORIGIN_TYPE_POINTER = @"pointer";
