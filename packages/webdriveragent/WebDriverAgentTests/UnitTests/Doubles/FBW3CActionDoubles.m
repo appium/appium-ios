@@ -13,6 +13,24 @@
 
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
 
+@implementation FBTapClockExecutor
+
+- (NSTimeInterval)currentTime
+{
+  return self.now;
+}
+
+- (BOOL)waitUntil:(NSTimeInterval)deadline
+{
+  if (deadline <= self.now) {
+    return NO;
+  }
+  self.now = deadline;
+  return YES;
+}
+
+@end
+
 @implementation FBW3CPointCoordinate {
   CGPoint _point;
 }
