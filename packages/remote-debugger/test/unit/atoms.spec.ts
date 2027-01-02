@@ -467,6 +467,12 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
       return await runInjectAtom(page, 'find_element_fragment', ['id', id, root]);
     }
 
+    it('type writes forwards into a contenteditable inside a shadow root', async function () {
+      const el = await findInShadowRoot('<div id="inner" contenteditable>xy</div>', 'inner');
+      await runInjectAtom(page, 'type', [el, 'abc']);
+      assert.strictEqual(await page.locator('#inner').textContent(), 'xyabc');
+    });
+
     it('type fires KeyboardEvent and InputEvent instances which leave a shadow root', async function () {
       await page.evaluate(() => {
         const keys: unknown[] = ((window as any).__keys = []);
@@ -570,6 +576,16 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
         String.fromCharCode(c),
       );
       const cancel = (e: any) => e.preventDefault();
+
+      it('edits text next to non-editable content', async function () {
+        await page.$eval('#somediv', (div) => {
+          div.innerHTML = 'hi <span contenteditable="false">@bob</span>!?';
+          div.setAttribute('contenteditable', 'true');
+        });
+        const el = await runInjectAtom(page, 'find_element_fragment', ['id', 'somediv']);
+        await runInjectAtom(page, 'type', [el, `${backspace}${shift}${left}${shift}q`]);
+        assert.strictEqual(await text(), 'hi @bobq');
+      });
 
       it('names a forward deletion the same before and after it', async function () {
         const events = (await typeAndRecord(`${home}${del}`)) as [string, string?][];

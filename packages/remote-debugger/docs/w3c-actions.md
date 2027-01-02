@@ -56,11 +56,16 @@ General:
 - `:hover` and `:active` styles do not apply.
 - The content of cross-origin frames and of closed shadow roots is not reached: the frame or the
   shadow host gets the events.
+- Before iOS 17, text typed into a `contenteditable` editor inside a shadow root comes out
+  backwards.
+- In such an editor, keys next to `contenteditable="false"` content may not edit it, e.g. BACKSPACE
+  after a mention chip does nothing.
 - A click which comes more than about a second into a sequence may not open a window. On an iOS 27.3
   simulator `window.open` worked after a pause of 900 ms, but not after a pointer move of 1.5 s.
 - If the page is left while there is input to dispatch, the call fails with `unknown error`.
 - The page does not get a turn of the event loop after every tick: only after one with a duration, a
-  pointer release, and the release of ENTER, SPACE or of a key before pointer or wheel input.
+  pointer release, and the release of ENTER or of a key before pointer or wheel input. The release of
+  SPACE also does, except in a text field or editor which did not cancel the key.
 
 Pointer and wheel:
 

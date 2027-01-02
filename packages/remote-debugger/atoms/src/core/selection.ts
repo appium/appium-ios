@@ -175,12 +175,10 @@ function setContentEditableText(element: Element, text: string, deleteType: stri
 
 /** Reads the current selection's start/end offsets as plain-text character offsets from the start of `element`. */
 function getContentEditableOffsets(element: Element): [number, number] {
-  const view = element.ownerDocument.defaultView;
-  const sel = view?.getSelection();
-  if (!sel || sel.rangeCount === 0) {
+  const range = getSelectedRange(element);
+  if (!range) {
     return [0, 0];
   }
-  const range = sel.getRangeAt(0);
   if (!element.contains(range.startContainer) || !element.contains(range.endContainer)) {
     return [0, 0];
   }
@@ -188,6 +186,28 @@ function getContentEditableOffsets(element: Element): [number, number] {
     getTextOffset(element, range.startContainer, range.startOffset),
     getTextOffset(element, range.endContainer, range.endOffset),
   ];
+}
+
+/** The selection, also inside shadow trees, which `getRangeAt` does not look into. */
+function getSelectedRange(element: Element): AbstractRange | undefined {
+  const sel = element.ownerDocument.defaultView?.getSelection();
+  if (!sel) {
+    return;
+  }
+  const shadowRoots: ShadowRoot[] = [];
+  for (let root = element.getRootNode(); 'host' in root; root = (root as ShadowRoot).host.getRootNode()) {
+    shadowRoots.push(root as ShadowRoot);
+  }
+  if (shadowRoots.length && sel.getComposedRanges) {
+    try {
+      return sel.getComposedRanges({shadowRoots})[0];
+    } catch {
+      // Safari 18 takes the roots as arguments instead
+      const getComposedRanges = sel.getComposedRanges as unknown as (...roots: ShadowRoot[]) => StaticRange[];
+      return getComposedRanges.apply(sel, shadowRoots)[0];
+    }
+  }
+  return sel.rangeCount ? sel.getRangeAt(0) : undefined;
 }
 
 /** Converts a (node, offset) DOM position within `root` into a plain-text character offset. */
@@ -203,12 +223,20 @@ function setContentEditableOffsets(element: Element, start: number, end: number)
   const doc = element.ownerDocument;
   const startPos = findNodeAndOffset(element, start);
   const endPos = findNodeAndOffset(element, end);
+  const sel = doc.defaultView?.getSelection();
+  if (!sel) {
+    return;
+  }
+  // `addRange` is ignored inside a shadow tree, and only it may end next to non-editable content
+  if (element.getRootNode() !== doc) {
+    sel.setBaseAndExtent(startPos.node, startPos.offset, endPos.node, endPos.offset);
+    return;
+  }
   const range = doc.createRange();
   range.setStart(startPos.node, startPos.offset);
   range.setEnd(endPos.node, endPos.offset);
-  const sel = doc.defaultView?.getSelection();
-  sel?.removeAllRanges();
-  sel?.addRange(range);
+  sel.removeAllRanges();
+  sel.addRange(range);
 }
 
 /** Finds the (text node, offset) pair `targetOffset` plain-text characters into `root`. */

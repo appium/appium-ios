@@ -282,6 +282,10 @@ function focus(target: Element): void {
   if (focusable === active && !(edited && isContentEditable(edited))) {
     return;
   }
+  // `blur` of a frame does not take the focus back from it
+  if (active?.matches('iframe, frame')) {
+    view.focus();
+  }
   if (active && active !== focusable && active !== target.ownerDocument.body) {
     (active as HTMLElement).blur?.();
   }

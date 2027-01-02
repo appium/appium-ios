@@ -36,7 +36,7 @@ export function firePointerEvent(
     return true;
   }
   const view = getView(target);
-  const buttons = pointer.buttons.reduce((mask, button) => mask | (BUTTON_MASKS[button] ?? 0), 0);
+  const buttons = getButtonMask(pointer.buttons);
   return target.dispatchEvent(
     new view.PointerEvent(type, {
       ...getInit(state, target, type, point, options),
@@ -65,7 +65,7 @@ export function fireMouseEvent(
     return true;
   }
   const view = getView(target);
-  const buttons = (pointer?.buttons ?? []).reduce((mask, button) => mask | (BUTTON_MASKS[button] ?? 0), 0);
+  const buttons = getButtonMask(pointer?.buttons ?? []);
   return target.dispatchEvent(
     new view.MouseEvent(type, {
       ...getInit(state, target, type, point, options),
@@ -79,7 +79,7 @@ export function fireMouseEvent(
 /** `click`, `auxclick` and `contextmenu`, which are pointer events in WebKit since Safari 18.4. */
 export function fireClickEvent(
   state: InputState,
-  {pointerId, pointerType}: Pointer,
+  {pointerId, pointerType, buttons}: Pointer,
   type: string,
   target: Element,
   point: Point,
@@ -93,7 +93,7 @@ export function fireClickEvent(
     new view.PointerEvent(type, {
       ...getInit(state, target, type, point, options),
       button: options.button ?? 0,
-      buttons: type === 'contextmenu' ? 2 : 0,
+      buttons: getButtonMask(buttons),
       detail: options.detail ?? 0,
       pointerId,
       pointerType,
@@ -161,6 +161,11 @@ export function fireWheelEvent(
   return target.dispatchEvent(
     new view.WheelEvent('wheel', {...getInit(state, target, 'wheel', point, {}), deltaX, deltaY, deltaMode: 0}),
   );
+}
+
+/** The `buttons` of an event. */
+function getButtonMask(buttons: number[]): number {
+  return buttons.reduce((mask, button) => mask | (BUTTON_MASKS[button] ?? 0), 0);
 }
 
 function getInit(state: InputState, target: Element, type: string, point: Point, options: EventOptions) {

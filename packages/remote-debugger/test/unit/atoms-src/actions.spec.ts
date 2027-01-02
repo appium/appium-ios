@@ -364,6 +364,9 @@ describe('perform_actions and release_actions atoms', function () {
       [pointer('mouse', [moveTo(x, y), DOWN, {type: 'keyDown', value: 'a'}])],
       [keys(['keyDown', 'ab'])],
       [pointer('mouse', [moveTo(x, y), DOWN, {type: 'pause', duration: -1}])],
+      [pointer('mouse', [moveTo(x, y), DOWN, {type: 'pause', duration: 1.5}])],
+      [scroll({x: 10, y: 10, deltaX: 0, deltaY: 1.5})],
+      [scroll({x: 10.5, y: 10, deltaX: 0, deltaY: 1})],
     ]) {
       await assert.rejects(perform(actions as unknown[]), errors.InvalidArgumentError, JSON.stringify(actions));
     }
@@ -808,5 +811,89 @@ describe('perform_actions and release_actions atoms', function () {
     });
     await perform(await swipeUp(50));
     assert.strictEqual(await scrollTop(), 50);
+  });
+
+  it('should type forwards into an editor inside nested shadow roots', async function () {
+    await page.$eval('#host', (host) => {
+      const outer = host.attachShadow({mode: 'open'}).appendChild(document.createElement('div'));
+      outer.attachShadow({mode: 'open'}).innerHTML = '<div contenteditable style="height:40px">xy</div>';
+    });
+    await perform([tapAt(await center('#host'))]);
+    await perform([typed('abc\uE012d')]);
+    assert.strictEqual(await page.locator('#host [contenteditable]').textContent(), 'xyabdc');
+  });
+
+  it('should not yield between the words of a text', async function () {
+    await page.$eval('#input', (el) => {
+      const area = el.parentElement!.insertBefore(document.createElement('textarea'), el);
+      const seen: number[] = ((window as any).__events = []);
+      let turns = 0;
+      area.addEventListener('keyup', () => setTimeout(() => turns++));
+      area.addEventListener('keydown', () => seen.push(turns));
+      area.focus();
+    });
+    await perform([typed('a b c')]);
+    assert.deepStrictEqual(await recorded(), [0, 0, 0, 0, 0]);
+  });
+
+  for (const [name, html, key, cancels] of [
+    ['a textarea which cancels Enter', '<textarea></textarea>', 'Enter', true],
+    ['an editor which cancels Enter', '<div contenteditable></div>', 'Enter', true],
+    ['a textarea which only listens to Enter', '<textarea></textarea>', 'Enter', false],
+    ['an input which cancels Space', '<input>', ' ', true],
+  ] as const) {
+    it(`should let ${name} send and clear the text first`, async function () {
+      await page.$eval(
+        '#input',
+        (el, [markup, sendKey, cancel]) => {
+          el.insertAdjacentHTML('beforebegin', markup);
+          const field = el.previousElementSibling as HTMLElement & {value?: string};
+          const seen: string[] = ((window as any).__events = []);
+          const prop = 'value' in field ? 'value' : 'textContent';
+          field.addEventListener('keydown', (e) => {
+            if ((e as KeyboardEvent).key === sendKey) {
+              if (cancel) {
+                e.preventDefault();
+              }
+              setTimeout(() => {
+                seen.push(field[prop]!.trim());
+                field[prop] = '';
+              });
+            }
+          });
+          field.focus();
+        },
+        [html, key, cancels] as const,
+      );
+      const end = key === 'Enter' ? '\n' : ' ';
+      await perform([typed(`hi${end}yo${end}`)]);
+      assert.deepStrictEqual(await recorded(), ['hi', 'yo']);
+    });
+  }
+
+  it('should take the focus back from an editor frame', async function () {
+    await page.$eval('#frame', (frame) => {
+      (frame as HTMLIFrameElement).contentDocument!.body.contentEditable = 'true';
+      (frame as HTMLIFrameElement).contentDocument!.body.textContent = '';
+    });
+    const {x, y} = await page.$eval('#frame', (el) => {
+      const rect = el.getBoundingClientRect();
+      return {x: Math.round(rect.left) + 20, y: Math.round(rect.top) + 20};
+    });
+    await perform([tapAt({x, y})]);
+    await perform([typed('in')]);
+    await perform([tapAt(await center('#target'))]);
+    await perform([typed('out')]);
+    assert.strictEqual(await page.frameLocator('#frame').locator('body').textContent(), 'in');
+  });
+
+  it('should report all pressed buttons with a contextmenu', async function () {
+    await page.$eval('#target', (el) => {
+      const seen: number[] = ((window as any).__events = []);
+      el.addEventListener('contextmenu', (e) => seen.push((e as MouseEvent).buttons));
+    });
+    const {x, y} = await center('#target');
+    await perform([pointer('mouse', [moveTo(x, y), DOWN, {...DOWN, button: 2}, {...UP, button: 2}, UP])]);
+    assert.deepStrictEqual(await recorded(), [3]);
   });
 });

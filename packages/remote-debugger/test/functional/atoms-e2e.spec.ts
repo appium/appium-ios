@@ -147,6 +147,21 @@ describe('Safari remote debugger atoms', function () {
     assert.strictEqual(await rd.executeAtom('execute_script', ['return window.opened;', []]), true);
   });
 
+  it('should type forwards into an editor in a shadow root', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
+    await fixture.selectTestPage();
+    const rd = fixture.rd();
+    await rd.navToUrl(fixture.freshUrl());
+    const run = async (script: string) => await rd.executeAtom('execute_script', [script, []]);
+    await run(`const host = document.body.appendChild(document.createElement('div'));
+      host.attachShadow({mode: 'open'}).innerHTML = '<div contenteditable>xy</div>';
+      window.editor = host.shadowRoot.firstChild;`);
+    await rd.executeAtom('type', [await run('return window.editor;'), 'abc']);
+    const key = {type: 'key', id: 'keyboard', actions: [{type: 'keyDown', value: 'd'}]};
+    await rd.executeAtom('perform_actions', [[key]]);
+    await rd.executeAtom('release_actions', []);
+    assert.strictEqual(await run('return window.editor.textContent;'), 'xyabcd');
+  });
+
   it('should keep element ids through garbage collection', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
     await fixture.selectTestPage();
     const rd = fixture.rd();

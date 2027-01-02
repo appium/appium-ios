@@ -1,7 +1,7 @@
 /** The W3C input state, kept on the page between `performActions` calls until `releaseActions`. */
-import type {TypingState} from '../../core/keyboard.js';
 import type {PointerType} from './parse.js';
 import type {Unsnapped} from './scroll.js';
+import type {TypingState} from './typing.js';
 
 /** The touch contact or mouse press of a pointer. */
 export interface Press {

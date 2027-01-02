@@ -1,8 +1,9 @@
 /** W3C key values typed with the virtual keyboard of the atoms. */
-import {getActiveElement} from '../../core/dom.js';
-import {Key, Keyboard, Keys, literalKey, MODIFIERS} from '../../core/keyboard.js';
+import {getActiveElement, isTextual} from '../../core/dom.js';
+import {Key, Keys, literalKey, MODIFIERS} from '../../core/keyboard.js';
 import {JSON_TO_KEY_MAP} from '../element.js';
 import type {InputState} from './state.js';
+import {ActionsKeyboard} from './typing.js';
 
 /** The right-hand and numpad variants, which `JSON_TO_KEY_MAP` lacks. */
 const EXTRA_KEYS: Record<string, Key> = {
@@ -31,7 +32,7 @@ const EXTRA_KEYS: Record<string, Key> = {
 const UNIDENTIFIED_KEY = new Key(0);
 
 /** The keyboard of this call, with the keys which earlier calls left down. */
-let keyboard: Keyboard | undefined;
+let keyboard: ActionsKeyboard | undefined;
 
 /** Drops the keyboard after a press, so a focus the pointer moved is not taken as the page's doing. */
 export function forgetTarget(): void {
@@ -76,9 +77,23 @@ export function keyUp(state: InputState, value: string): void {
   }
 }
 
-function getKeyboard({pressedKeys, typing}: InputState): Keyboard {
+/** Whether releasing `value` may activate something, which a space within a text does not. */
+export function mayActivate(value: string): boolean {
+  // also a newline of a textarea or an editor, which may send and clear the text
+  if (['\uE006', '\uE007', '\n', '\r'].includes(value)) {
+    return true;
+  }
+  if (value !== ' ' && value !== '\uE00D') {
+    return false;
+  }
+  const focused = getFocusedElement();
+  // a page which cancels the key may do the same
+  return !focused || !isTextual(focused) || !keyboard?.spacePassed;
+}
+
+function getKeyboard({pressedKeys, typing}: InputState): ActionsKeyboard {
   if (!keyboard) {
-    keyboard = new Keyboard({actions: typing});
+    keyboard = new ActionsKeyboard(typing);
     for (const value of pressedKeys) {
       keyboard.restorePressed(toKey(value));
     }
@@ -97,7 +112,7 @@ function toKey(value: string): Key {
 }
 
 /** Types where the focus is, as a physical keyboard does. */
-function followFocus(kb: Keyboard): void {
+function followFocus(kb: ActionsKeyboard): void {
   const focused = getFocusedElement();
   if (focused) {
     kb.retarget(focused);

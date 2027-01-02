@@ -133,10 +133,10 @@ function parseAction(item: unknown, sourceType: SourceType): Action {
     case 'scroll':
       return {
         type,
-        x: parseNumber(raw, 'x'),
-        y: parseNumber(raw, 'y'),
-        deltaX: parseNumber(raw, 'deltaX'),
-        deltaY: parseNumber(raw, 'deltaY'),
+        x: parseInteger(raw, 'x'),
+        y: parseInteger(raw, 'y'),
+        deltaX: parseInteger(raw, 'deltaX'),
+        deltaY: parseInteger(raw, 'deltaY'),
         duration: parseDuration(raw),
         origin: parseOrigin(raw.origin, ['viewport']),
       };
@@ -150,11 +150,16 @@ function parseNumber(raw: Record<string, unknown>, name: string): number {
   return raw[name] as number;
 }
 
+function parseInteger(raw: Record<string, unknown>, name: string): number {
+  check(Number.isInteger(raw[name]), `${name} must be an integer`);
+  return raw[name] as number;
+}
+
 function parseDuration(raw: Record<string, unknown>): number | undefined {
   if (raw.duration === undefined) {
     return undefined;
   }
-  const duration = parseNumber(raw, 'duration');
+  const duration = parseInteger(raw, 'duration');
   check(duration >= 0, 'duration must not be negative');
   return duration;
 }

@@ -1,7 +1,7 @@
 /** Dispatches the ticks of a W3C Actions payload in the page. */
 import {fireWheelEvent} from './events.js';
 import {hitTest, resolvePoint} from './geometry.js';
-import {forgetTarget, keyDown, keyUp} from './key.js';
+import {forgetTarget, keyDown, keyUp, mayActivate} from './key.js';
 import {getTickDuration, type Action, type SourceAction} from './parse.js';
 import * as pointers from './pointer.js';
 import {restoreSnapping, scrollFrom, type Unsnapped} from './scroll.js';
@@ -9,8 +9,6 @@ import {clearState, getState, type InputState, type Pointer, type Pressed} from 
 
 /** The delay between the steps of a move or a scroll which takes time. */
 const STEP_MS = 16;
-/** RETURN, ENTER and SPACE. */
-const ACTIVATION_KEYS = ['\uE006', '\uE007', '\n', '\r', '\uE00D', ' '];
 
 /** A move or a scroll which takes time; `animate` gets the part done, up to 1. */
 interface Animation {
@@ -58,22 +56,6 @@ export function* performTicks(ticks: SourceAction[][]): Generator<Wait, void> {
   }
 }
 
-function hasInput(tick: SourceAction[]): boolean {
-  return tick.some(({action}) => action.type !== 'pause');
-}
-
-/**
- * Whether the handlers of a release may defer what the `next` input relies on, e.g. rendering after
- * a click. Not between the characters of a text, as each turn takes a few milliseconds.
- */
-function needsTurn(tick: SourceAction[], next: SourceAction[]): boolean {
-  const pointing = next.some(({sourceType, action}) => sourceType !== 'key' && action.type !== 'pause');
-  return tick.some(
-    ({action}) =>
-      action.type === 'pointerUp' || (action.type === 'keyUp' && (pointing || ACTIVATION_KEYS.includes(action.value))),
-  );
-}
-
 /** Releases what is still pressed, in reverse order, and forgets the input state. */
 export function release(): void {
   const state = getState();
@@ -89,6 +71,21 @@ export function release(): void {
     // also when a listener of the page threw
     clearState();
   }
+}
+
+function hasInput(tick: SourceAction[]): boolean {
+  return tick.some(({action}) => action.type !== 'pause');
+}
+
+/**
+ * Whether the handlers of a release may defer what the `next` input relies on, e.g. rendering after
+ * a click. Not between the characters of a text, as each turn takes a few milliseconds.
+ */
+function needsTurn(tick: SourceAction[], next: SourceAction[]): boolean {
+  const pointing = next.some(({sourceType, action}) => sourceType !== 'key' && action.type !== 'pause');
+  return tick.some(
+    ({action}) => action.type === 'pointerUp' || (action.type === 'keyUp' && (pointing || mayActivate(action.value))),
+  );
 }
 
 /** Dispatches an instant action, or returns the animation of one which moves. */
