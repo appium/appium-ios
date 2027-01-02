@@ -93,7 +93,7 @@ describe('Safari remote debugger atoms', function () {
       const enter = String.fromCharCode(0xe007);
 
       await type('field', enter);
-      assert.deepStrictEqual(await run('return window.seen.splice(0);'), [[true, 13, 13], 'submit']);
+      assert.deepStrictEqual(await run('return window.seen.splice(0);'), [[true, 13, 13], 'click', 'submit']);
       await type('go', enter);
       assert.deepStrictEqual(await run('return window.seen.splice(0);'), [[true, 13, 13]]);
       await type('pick', 'b');
@@ -103,6 +103,24 @@ describe('Safari remote debugger atoms', function () {
       assert.strictEqual(await run('return document.getElementById("modal").open;'), true);
     },
   );
+
+  it('should not submit an invalid form on Enter', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
+    await fixture.selectTestPage();
+    const rd = fixture.rd();
+    const run = async (script: string) => await rd.executeAtom('execute_script', [script, []]);
+    await run(`document.body.insertAdjacentHTML('beforeend',
+      '<form id="signup"><input id="first"><input id="second" required><input type="submit"></form>');
+      window.seen = [];
+      document.getElementById('signup').addEventListener('submit', (e) => { e.preventDefault(); window.seen.push('submit'); });`);
+    const first = await rd.executeAtom('find_element_fragment', ['id', 'first']);
+    const enter = String.fromCharCode(0xe007);
+
+    await rd.executeAtom('type', [first, [enter]]);
+    assert.deepStrictEqual(await run('return window.seen;'), []);
+    await run('document.getElementById("second").value = "b";');
+    await rd.executeAtom('type', [first, [enter]]);
+    assert.deepStrictEqual(await run('return window.seen;'), ['submit']);
+  });
 
   it(
     'should not replace text after a page cancels a deletion',
@@ -118,6 +136,41 @@ describe('Safari remote debugger atoms', function () {
       const editor = await rd.executeAtom('find_element_fragment', ['id', 'editor']);
       await rd.executeAtom('type', [editor, [`${String.fromCharCode(0xe003)}x`]]);
       assert.strictEqual(await run('return document.getElementById("editor").textContent;'), 'abx');
+    },
+  );
+
+  it('should type on after Backspace at the start', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
+    await fixture.selectTestPage();
+    const rd = fixture.rd();
+    const run = async (script: string) => await rd.executeAtom('execute_script', [script, []]);
+    await run(`document.body.insertAdjacentHTML('beforeend', '<div id="short" contenteditable>ab</div>');`);
+    const editor = await rd.executeAtom('find_element_fragment', ['id', 'short']);
+    await rd.executeAtom('type', [editor, [`${String.fromCharCode(0xe003).repeat(3)}x`]]);
+    assert.strictEqual(await run('return document.getElementById("short").textContent;'), 'x');
+  });
+
+  it(
+    'should keep the selection direction and surrogate pairs in edit events',
+    {timeout: SELECT_TEST_PAGE_TIMEOUT_MS},
+    async function () {
+      await fixture.selectTestPage();
+      const rd = fixture.rd();
+      const run = async (script: string) => await rd.executeAtom('execute_script', [script, []]);
+      await run(`document.body.insertAdjacentHTML('beforeend',
+        '<div id="backward" contenteditable>abcd</div><input id="emoji">');
+      const editor = document.getElementById('backward');
+      editor.focus();
+      getSelection().setBaseAndExtent(editor.firstChild, 3, editor.firstChild, 1);
+      editor.addEventListener('beforeinput', (e) => e.preventDefault());
+      window.data = [];
+      document.getElementById('emoji').addEventListener('input', (e) => window.data.push(e.data));`);
+      const editor = await rd.executeAtom('find_element_fragment', ['id', 'backward']);
+      await rd.executeAtom('type', [editor, [String.fromCharCode(0xe003)]]);
+      assert.deepStrictEqual(await run('return [getSelection().anchorOffset, getSelection().focusOffset];'), [3, 1]);
+
+      const input = await rd.executeAtom('find_element_fragment', ['id', 'emoji']);
+      await rd.executeAtom('type', [input, ['😀']]);
+      assert.deepStrictEqual(await run('return window.data;'), ['😀']);
     },
   );
 

@@ -95,6 +95,29 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 
 @end
 
+// Advance the playback clock without sleeping or changing the system clock.
+@interface FBTapClockExecutor : FBW3CActionsExecutor
+@property (nonatomic) NSTimeInterval now;
+@end
+
+@implementation FBTapClockExecutor
+
+- (NSTimeInterval)currentTime
+{
+  return self.now;
+}
+
+- (BOOL)waitUntil:(NSTimeInterval)deadline
+{
+  if (deadline <= self.now) {
+    return NO;
+  }
+  self.now = deadline;
+  return YES;
+}
+
+@end
+
 @interface FBW3CActionsSynthesizerTests : XCTestCase
 @property (nonatomic) FBW3CElementDouble *application;
 @property (nonatomic, nullable) NSNumber *previousDisplayId;
@@ -971,7 +994,9 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   NSDictionary *held = FBTouchSequence(@"second", @[move, down, zero, zero, up]);
   NSDictionary *drag = FBTouchSequence(@"first", @[move, down, FBMove(10, 40), up, down, up]);
   NSDictionary *open = FBTouchSequence(@"first", @[move, down, up, down]);
-  for (NSArray *sources in @[@[twice, held], @[held, twice], @[drag], @[open]]) {
+  NSDictionary *trailingMove = FBTouchSequence(@"first", @[move, down, up, down, up, move]);
+  NSDictionary *sameTick = FBTouchSequence(@"second", @[move, zero, down, up]);
+  for (NSArray *sources in @[@[twice, held], @[held, twice], @[twice, sameTick], @[drag], @[open], @[trailingMove]]) {
     NSError *error = nil;
     FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:sources
                                                                       forApplication:(XCUIApplication *)self.application
@@ -1176,24 +1201,56 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   NSDictionary *move = @{@"type": @"pointerMove", @"origin": target, @"x": @0, @"y": @0};
   NSDictionary *source = FBTouchSequence(@"tap", @[FBMove(10, 20), down, up, @{@"type": @"pause", @"duration": @40},
                                                     move, down, up]);
-  __block NSUInteger dispatched = 0;
-  __block NSTimeInterval completed = 0;
-  [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:) onClass:FBXCTestDaemonsProxy.class
-              withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, BOOL wakeOnCompletion, NSError **outError) {
-    if (++dispatched == 1) {
-      // Simulate a first dispatch that takes longer than the requested gap.
-      [NSThread sleepForTimeInterval:0.06];
-      completed = NSProcessInfo.processInfo.systemUptime;
-      return YES;
-    }
-    XCTAssertGreaterThanOrEqual(NSProcessInfo.processInfo.systemUptime - completed, 0.039);
-    return NO;
-  }];
   FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[source]
                                                                     forApplication:(XCUIApplication *)self.application
                                                                       elementCache:nil error:nil];
-  XCTAssertFalse([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] executeWithError:nil]);
+  FBTapClockExecutor *executor = [[FBTapClockExecutor alloc] initWithSynthesizer:synth];
+  __block NSUInteger dispatched = 0;
+  [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, BOOL wakeOnCompletion, NSError **outError) {
+    if (++dispatched == 1) {
+      executor.now += 0.060;
+      return YES;
+    }
+    return NO;
+  }];
+  XCTAssertFalse([executor executeWithError:nil]);
   XCTAssertEqual(dispatched, 2u);
+  XCTAssertEqualWithAccuracy(executor.now, 0.060 + 0.040, 0.000001);
+}
+
+- (void)testTrailingPauseRunsOnceAndOnlyAfterSuccessfulPlayback
+{
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *wait = @{@"type": @"pause", @"duration": @100};
+  NSDictionary *single = FBTouchSequence(@"tap", @[FBMove(10, 20), down, up, wait]);
+  // A held second contact keeps these taps in separate records.
+  NSDictionary *twice = FBTouchSequence(@"tap", @[FBMove(10, 20), down, up, down, wait, up, wait]);
+  NSDictionary *idle = FBTouchSequence(@"idle", @[wait]);
+  __block BOOL success = YES;
+  __block NSUInteger dispatches = 0;
+  [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:) onClass:FBXCTestDaemonsProxy.class
+              withBlock:^BOOL(id cls, XCSynthesizedEventRecord *record, BOOL wakeOnCompletion, NSError **outError) {
+    dispatches++;
+    return success;
+  }];
+  void (^check)(NSDictionary *, NSUInteger) = ^(NSDictionary *source, NSUInteger expectedDispatches) {
+    FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[source]
+                                                                      forApplication:(XCUIApplication *)self.application
+                                                                        elementCache:nil error:nil];
+    FBTapClockExecutor *executor = [[FBTapClockExecutor alloc] initWithSynthesizer:synth];
+    dispatches = 0;
+    XCTAssertEqual([executor executeWithError:nil], success);
+    XCTAssertEqual(dispatches, expectedDispatches);
+    XCTAssertEqualWithAccuracy(executor.now, success ? 0.100 : 0, 0.000001);
+  };
+  check(idle, 0);
+  check(single, 1);
+  check(twice, 2);
+  success = NO;
+  check(single, 1);
+  check(twice, 1);
 }
 
 - (void)testRepeatedTapsStopOnFirstDispatchFailure
