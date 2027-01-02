@@ -782,8 +782,8 @@
   XCUIDevice *device = XCUIDevice.sharedDevice;
   XCTSkipIf(device.fb_canAttemptSimulatedHingeAngleInjection, @"Requires a rotating display");
   [self launchApplication];
-  UIDeviceOrientation original = device.orientation;
-  [self addTeardownBlock:^{ [device fb_setDeviceInterfaceOrientation:original]; }];
+  __weak typeof(self) weakSelf = self;
+  [self addTeardownBlock:^{ [weakSelf resetOrientation]; }];
   XCUIElementQuery *buttons = self.testedApplication.buttons;
   [buttons[@"input-events"] tap];
   for (NSNumber *orientation in @[@(UIDeviceOrientationLandscapeLeft), @(UIDeviceOrientationLandscapeRight)]) {
