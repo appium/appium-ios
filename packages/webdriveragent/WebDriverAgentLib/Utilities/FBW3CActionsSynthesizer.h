@@ -32,7 +32,7 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
 
 @end
 
-/** Validate W3C sources and schedule their actions on a shared tick clock. */
+/** Transform parsed W3C ticks into XCTest records without sending events. */
 @interface FBW3CActionsSynthesizer : FBBaseActionsSynthesizer
 
 /**
@@ -48,13 +48,6 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
 /*! Whether the validated sequence contains independent groups of taps. */
 @property (readonly, nonatomic) BOOL hasRepeatedTaps;
 
-/**
- Send the groups prepared by `synthesizeWithError:` when `hasRepeatedTaps` is true.
- Resolve later element targets at their move ticks and honor trailing waits.
- Return NO and set `error` on the first failure. Earlier groups may already have run.
- */
-- (BOOL)performRepeatedTapsWithError:(NSError **)error;
-
 @end
 
 @interface FBW3CActionsSynthesizer (Keyboard)
@@ -67,13 +60,6 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
  idle sources. Return nil and set `error` if the key sequence is invalid.
  */
 - (nullable NSArray<FBKeyAction *> *)keyActionsWithError:(NSError **)error;
-
-/**
- Execute the keyboard plan when `requiresKeyRecords` is true. Keep modifiers
- pressed across records and attempt to release them on failure.
- Return NO and set `error` if planning or dispatch fails.
- */
-- (BOOL)performKeyActionsWithError:(NSError **)error;
 
 @end
 #endif
