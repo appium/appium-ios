@@ -108,3 +108,16 @@ reference and stops without replaying earlier taps.
 
 For separate records, WDA waits the full requested gap after XCTest reports
 completion. This adds dispatch latency and can prevent double-tap recognition.
+
+### Displays and rotation
+
+WDA validates the sequence before the first press. For repeated groups it
+checks orientation before dispatch. A move to an element stores its position
+in viewport points. Later taps without a move keep that position across
+rotation, even if the element moves. Pointer offsets use the viewport axes.
+A new element move looks up the element again.
+
+If a lookup overlaps a rotation, WDA discards the screen point and window
+anchor. It retries an unstable, unsent record once before stopping the command.
+During playback WDA cannot retarget a recorded touch. UIKit can change the
+reported coordinates or cancel a touch when the screen rotates.

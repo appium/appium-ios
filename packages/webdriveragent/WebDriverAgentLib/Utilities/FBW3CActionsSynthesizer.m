@@ -27,6 +27,62 @@
 
 #pragma mark - Stationary contacts
 
+// Validation has already checked the coordinate pair. A relative move
+// without offsets leaves both axes unchanged.
+static CGPoint FBMoveOffset(NSDictionary *move)
+{
+  return CGPointMake([move[FB_ACTION_ITEM_KEY_X] doubleValue], [move[FB_ACTION_ITEM_KEY_Y] doubleValue]);
+}
+
+// Map viewport vectors to XCTest's portrait axes. The inverse maps an
+// element hit point back to the viewport after subtracting its origin.
+static CGAffineTransform FBScreenAxes(UIInterfaceOrientation orientation)
+{
+  switch (orientation) {
+    case UIInterfaceOrientationLandscapeLeft:
+      return CGAffineTransformMake(0, -1, 1, 0, 0, 0);
+    case UIInterfaceOrientationLandscapeRight:
+      return CGAffineTransformMake(0, 1, -1, 0, 0, 0);
+    case UIInterfaceOrientationPortraitUpsideDown:
+      return CGAffineTransformMakeScale(-1, -1);
+    case UIInterfaceOrientationUnknown:
+    case UIInterfaceOrientationPortrait:
+    default:
+      return CGAffineTransformIdentity;
+  }
+}
+
+// Keep every pointer in viewport points. Only the cached XCTest point
+// depends on orientation, even when the move was relative to an element.
+@interface FBW3CTapPosition : NSObject
+@property (nonatomic) CGPoint point;
+@property (nonatomic) FBPointerMoveItem *viewportOrigin;
+@property (nonatomic, nullable) NSValue *screenPoint;
+@property (nonatomic) UIInterfaceOrientation orientation;
+- (FBW3CTapPosition *)positionByAddingOffset:(CGPoint)offset;
+@end
+
+@implementation FBW3CTapPosition
+
+- (FBW3CTapPosition *)positionByAddingOffset:(CGPoint)offset
+{
+  if (CGPointEqualToPoint(offset, CGPointZero)) {
+    return self;
+  }
+  FBW3CTapPosition *result = [FBW3CTapPosition new];
+  result.viewportOrigin = self.viewportOrigin;
+  result.point = CGPointMake(self.point.x + offset.x, self.point.y + offset.y);
+  if (self.screenPoint) {
+    CGPoint delta = CGPointApplyAffineTransform(offset, FBScreenAxes(self.orientation));
+    CGPoint screen = self.screenPoint.CGPointValue;
+    result.screenPoint = [NSValue valueWithCGPoint:CGPointMake(screen.x + delta.x, screen.y + delta.y)];
+    result.orientation = self.orientation;
+  }
+  return result;
+}
+
+@end
+
 // A completed contact with no movement while pressed. Keep tick indices
 // because separate taps can have identical millisecond offsets.
 @interface FBW3CTap : NSObject
@@ -34,7 +90,7 @@
 @property (nonatomic) NSUInteger down;
 @property (nonatomic) NSUInteger up;
 @property (nonatomic, copy) NSArray<FBPointerMoveItem *> *moves;
-@property (nonatomic) NSValue *position;
+@property (nonatomic) FBW3CTapPosition *position;
 @end
 
 @implementation FBW3CTap
@@ -123,6 +179,7 @@ static double FBIdleTimeBetweenTapRecords(NSArray<NSArray<FBW3CTap *> *> *groups
 @property (nonatomic, nullable) NSMutableArray<FBW3CTap *> *taps;
 @property (nonatomic, copy) NSArray<NSArray<FBW3CTap *> *> *tapGroups;
 @property (nonatomic) FBGestureCoordinateContext *tapContext;
+@property (nonatomic) UIInterfaceOrientation tapOrientation;
 @end
 
 @implementation FBW3CActionsSynthesizer
@@ -369,6 +426,7 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
   }
   if (groups.count > 1) {
     self.tapGroups = groups;
+    self.tapOrientation = eventRecord.interfaceOrientation;
   }
   return eventRecord;
 }
@@ -400,60 +458,166 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
   return [element coordinateWithNormalizedOffset:CGVectorMake(0.5, 0.5)];
 }
 
-- (nullable NSValue *)positionForTap:(FBW3CTap *)tap
-                           previous:(nullable NSValue *)previous
-                               base:(NSTimeInterval)base
-                         groupStart:(double)start
-                           playback:(id<FBW3CTapPlayback>)playback
-                              error:(NSError **)error
+- (void)updateTapOrientation:(UIInterfaceOrientation)orientation
 {
-  CGPoint point = previous.CGPointValue;
+  if (orientation != self.tapOrientation) {
+    self.tapOrientation = orientation;
+    [self.tapContext invalidateWindowAnchors];
+  }
+}
+
+// A lookup can run the main loop. Discard both caches immediately, even
+// if the interface turns back before the next record is created.
+- (BOOL)tapLookupIsStable
+{
+  if (self.application.interfaceOrientation == self.tapOrientation) {
+    return YES;
+  }
+  [self.tapContext invalidateWindowAnchors];
+  return NO;
+}
+
+// A successful but interrupted lookup leaves the point unresolved. An
+// early lookup can defer to dispatch, while dispatch retries the record.
+- (BOOL)resolveTapPosition:(FBW3CTapPosition *)position error:(NSError **)error
+{
+  if (position.screenPoint && position.orientation == self.tapOrientation) {
+    return YES;
+  }
+  XCUICoordinate *coordinate = [position.viewportOrigin hitpointWithElement:nil
+                                                           positionOffset:[NSValue valueWithCGPoint:position.point]
+                                                                    error:error];
+  if (!coordinate) {
+    return NO;
+  }
+  CGPoint screen = coordinate.screenPoint;
+  position.screenPoint = [self tapLookupIsStable] ? [NSValue valueWithCGPoint:screen] : nil;
+  position.orientation = self.tapOrientation;
+  return YES;
+}
+
+- (nullable FBW3CTapPosition *)positionForElementMove:(FBPointerMoveItem *)move error:(NSError **)error
+{
+  for (NSUInteger attempt = 0; attempt < 2; attempt++) {
+    [self updateTapOrientation:self.application.interfaceOrientation];
+    XCUICoordinate *coordinate = [self tapCoordinateForMove:move error:error];
+    if (!coordinate) {
+      return nil;
+    }
+    CGPoint screen = coordinate.screenPoint;
+    if (![self tapLookupIsStable]) {
+      continue;
+    }
+    // Use the selected window's actual origin, including any screen offset.
+    XCUICoordinate *origin = [move hitpointWithElement:nil
+                                       positionOffset:[NSValue valueWithCGPoint:CGPointZero]
+                                                error:error];
+    if (!origin) {
+      return nil;
+    }
+    CGPoint zero = origin.screenPoint;
+    if (![self tapLookupIsStable]) {
+      continue;
+    }
+    CGPoint delta = CGPointMake(screen.x - zero.x, screen.y - zero.y);
+    FBW3CTapPosition *position = [FBW3CTapPosition new];
+    position.viewportOrigin = move;
+    position.point = CGPointApplyAffineTransform(delta, CGAffineTransformInvert(FBScreenAxes(self.tapOrientation)));
+    position.screenPoint = [NSValue valueWithCGPoint:screen];
+    position.orientation = self.tapOrientation;
+    return position;
+  }
+  [[[FBErrorBuilder builder] withDescription:@"The interface kept rotating while resolving the tap origin"]
+    buildError:error];
+  return nil;
+}
+
+- (nullable FBW3CTapPosition *)positionForTap:(FBW3CTap *)tap
+                                    previous:(nullable FBW3CTapPosition *)previous
+                                        base:(NSTimeInterval)base
+                                  groupStart:(double)start
+                                    playback:(id<FBW3CTapPlayback>)playback
+                                       error:(NSError **)error
+{
+  FBW3CTapPosition *position = previous;
   for (FBPointerMoveItem *move in tap.moves) {
     id origin = move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN];
     if ([origin isEqual:FB_ORIGIN_TYPE_POINTER]) {
-      point.x += [move.actionItem[FB_ACTION_ITEM_KEY_X] doubleValue];
-      point.y += [move.actionItem[FB_ACTION_ITEM_KEY_Y] doubleValue];
-    } else {
-      XCUICoordinate *coordinate;
-      if ([origin isKindOfClass:XCUIElement.class]) {
-        [playback waitUntil:base + FBMillisToSeconds(MIN(move.offset, start))];
-        coordinate = [self tapCoordinateForMove:move error:error];
-      } else {
-        coordinate = [move positionWithError:error];
-      }
-      if (nil == coordinate) {
+      position = [position positionByAddingOffset:FBMoveOffset(move.actionItem)];
+    } else if ([origin isKindOfClass:XCUIElement.class]) {
+      [playback waitUntil:base + FBMillisToSeconds(MIN(move.offset, start))];
+      position = [self positionForElementMove:move error:error];
+      if (!position) {
         return nil;
       }
-      point = coordinate.screenPoint;
+    } else {
+      position = [FBW3CTapPosition new];
+      position.viewportOrigin = move;
+      position.point = FBMoveOffset(move.actionItem);
     }
   }
-  return [NSValue valueWithCGPoint:point];
+  // Use the idle part of a gap for a missing window lookup. Dispatch
+  // checks the cached orientation again before using the point.
+  if (position.screenPoint || base + FBMillisToSeconds(start) <= playback.currentTime) {
+    return position;
+  }
+  [self updateTapOrientation:self.application.interfaceOrientation];
+  return [self resolveTapPosition:position error:error] ? position : nil;
 }
 
 - (nullable XCSynthesizedEventRecord *)tapRecordAtIndex:(NSUInteger)index
+                                              deadline:(NSTimeInterval)deadline
+                                              playback:(id<FBW3CTapPlayback>)playback
                                                  start:(double)start
                                                  error:(NSError **)error
 {
-  XCSynthesizedEventRecord *record = [self eventRecordForContext:self.tapContext error:error];
-  if (nil == record) {
-    return nil;
+  // The command already validated the selected display. Avoid another
+  // main-screen lookup between taps on a single display.
+  BOOL useMainScreen = !self.tapContext.usesWindowCoordinates;
+  for (NSUInteger attempt = 0; attempt < 2; attempt++) {
+    XCSynthesizedEventRecord *record = useMainScreen
+      ? [self mainScreenEventRecord]
+      : [self eventRecordForContext:self.tapContext error:error];
+    if (nil == record) {
+      return nil;
+    }
+    [self updateTapOrientation:record.interfaceOrientation];
+    BOOL rotated = NO;
+    for (FBW3CTap *tap in self.tapGroups[index]) {
+      if (![self resolveTapPosition:tap.position error:error]) {
+        return nil;
+      }
+      NSValue *position = tap.position.screenPoint;
+      if (!position) {
+        rotated = YES;
+        break;
+      }
+      double down = self.timeline.tickOffsets[tap.down].doubleValue - start;
+      double up = self.timeline.tickOffsets[tap.up].doubleValue - start;
+      XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTouchAtPoint:position.CGPointValue
+                                                                         offset:FBMillisToSeconds(down)];
+      [path liftUpAtOffset:FBMillisToSeconds(up)];
+      [record addPointerEventPath:path];
+    }
+    // Build during the pause, then recheck the orientation if we had to wait.
+    if (!rotated && [playback waitUntil:deadline]) {
+      rotated = self.application.interfaceOrientation != record.interfaceOrientation;
+    }
+    // Retry only the unsent record, without replaying relative moves.
+    if (!rotated) {
+      return record;
+    }
   }
-  for (FBW3CTap *tap in self.tapGroups[index]) {
-    double down = self.timeline.tickOffsets[tap.down].doubleValue - start;
-    double up = self.timeline.tickOffsets[tap.up].doubleValue - start;
-    XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTouchAtPoint:tap.position.CGPointValue
-                                                                       offset:FBMillisToSeconds(down)];
-    [path liftUpAtOffset:FBMillisToSeconds(up)];
-    [record addPointerEventPath:path];
-  }
-  return record;
+  [[[FBErrorBuilder builder] withDescription:@"The interface kept rotating while resolving tap coordinates"]
+    buildError:error];
+  return nil;
 }
 
 - (BOOL)enumerateTapRecordsWithPlayback:(id<FBW3CTapPlayback>)playback error:(NSError **)error
 {
   // synthesizeWithError: has already validated every input, including the
   // last element origin. Re-resolve later element moves after prior taps.
-  NSMutableDictionary<NSString *, NSValue *> *positions = [NSMutableDictionary dictionary];
+  NSMutableDictionary<NSString *, FBW3CTapPosition *> *positions = [NSMutableDictionary dictionary];
   NSTimeInterval base = playback.currentTime;
   for (NSUInteger index = 0; index < self.tapGroups.count; index++) {
     double start = self.timeline.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
@@ -464,11 +628,14 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
       }
       positions[tap.source] = tap.position;
     }
-    XCSynthesizedEventRecord *record = [self tapRecordAtIndex:index start:start error:error];
+    XCSynthesizedEventRecord *record = [self tapRecordAtIndex:index
+                                                    deadline:base + FBMillisToSeconds(start)
+                                                    playback:playback
+                                                       start:start
+                                                       error:error];
     if (nil == record) {
       return NO;
     }
-    [playback waitUntil:base + FBMillisToSeconds(start)];
     if (![playback dispatchTapRecord:record error:error]) {
       return NO;
     }

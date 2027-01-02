@@ -25,6 +25,7 @@
 #import "FBElementCache.h"
 #import "FBW3CPointerItems.h"
 #import "FBW3CActionsSynthesizer.h"
+#import "FBW3CActionsExecutor.h"
 #import "FBMathUtils.h"
 #import "XCUIElement+FBWebDriverAttributes.h"
 
@@ -54,7 +55,8 @@ static NSString *const FBHostedAppBundleID = @"io.appium.test.DuoHostedApp";
 // Landscape-native iPad panels
 + (NSArray<NSString *> *)iPadTests
 {
-  return @[@"testNativeCoordinatesInLandscapeLeft", @"testNativeCoordinatesInLandscapeRight", @"testW3CApplicationOriginAcrossOrientations"];
+  return @[@"testNativeCoordinatesInLandscapeLeft", @"testNativeCoordinatesInLandscapeRight",
+           @"testW3CApplicationOriginAcrossOrientations", @"testRepeatedTapsAfterRotationBeforeDispatch"];
 }
 
 // Skipped before the (slow) app launch
@@ -705,6 +707,41 @@ static NSString *const FBHostedAppBundleID = @"io.appium.test.DuoHostedApp";
     XCTAssertTrue([[XCUIDevice sharedDevice] fb_setDeviceInterfaceOrientation:orientation.integerValue]);
     [self verifyW3CApplicationOrigin];
   }
+}
+
+- (void)testRepeatedTapsAfterRotationBeforeDispatch
+{
+  XCTSkipIf(XCUIDevice.sharedDevice.fb_canAttemptSimulatedHingeAngleInjection, @"Requires a rotating display");
+  __weak typeof(self) weakSelf = self;
+  [self addTeardownBlock:^{ [weakSelf resetOrientation]; }];
+  // Keep both points within the shorter screen dimension. Validate in
+  // portrait, then rotate before the first tap without racing a timer.
+  CGFloat width = [[self measurement][@"windowSize"][0] doubleValue];
+  CGPoint start = CGPointMake(floor(width / 2), floor(width * 0.75));
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSArray *actions = @[@{
+    @"type": @"pointer", @"id": @"finger", @"parameters": @{@"pointerType": @"touch"},
+    @"actions": @[
+      [self moveFrom:@"viewport" x:start.x y:start.y duration:0], down, up,
+      @{@"type": @"pause", @"duration": @100},
+      [self moveFrom:@"pointer" x:30 y:-10 duration:0], down, up,
+    ],
+  }];
+  NSError *error = nil;
+  FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:actions
+                                                                    forApplication:self.testedApplication
+                                                                      elementCache:nil error:&error];
+  XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
+  XCTAssertTrue(synth.hasRepeatedTaps);
+  XCTAssertTrue([XCUIDevice.sharedDevice fb_setDeviceInterfaceOrientation:UIDeviceOrientationLandscapeLeft]);
+  XCTAssertTrue([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] performRepeatedTapsWithError:&error], @"%@", error);
+  NSDictionary *result = [self measurement];
+  NSArray<NSNumber *> *frame = result[@"canvasWindowRect"];
+  XCTAssertEqualObjects(result[@"count"], @2);
+  XCTAssertEqualObjects(result[@"phase"], @"ended");
+  XCTAssertEqualWithAccuracy([result[@"last"][0] doubleValue] + frame[0].doubleValue, start.x + 30, 1);
+  XCTAssertEqualWithAccuracy([result[@"last"][1] doubleValue] + frame[1].doubleValue, start.y - 10, 1);
 }
 
 - (void)testW3CApplicationOriginAcrossFoldStates
