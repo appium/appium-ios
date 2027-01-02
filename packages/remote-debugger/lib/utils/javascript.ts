@@ -4,8 +4,7 @@ import {util} from '@appium/support';
 export const RESPONSE_LOG_LENGTH = 100;
 
 /**
- * Converts a value to a best-effort JSON string for logging, removing noisy
- * function properties from cloneable objects when possible.
+ * Converts a value to a best-effort JSON string for logging.
  *
  * Falls back to `String(value)` when JSON serialization returns `undefined`
  * or throws (for example, for functions, symbols, or circular structures).
@@ -15,37 +14,19 @@ export const RESPONSE_LOG_LENGTH = 100;
  * @returns A string representation suitable for logging.
  */
 export function simpleStringify(value: any, multiline: boolean = false): string {
-  const stringify = (val: any): string => {
-    try {
-      return multiline ? (JSON.stringify(val, null, 2) ?? String(val)) : (JSON.stringify(val) ?? String(val));
-    } catch {
-      return String(val);
-    }
-  };
-
-  if (!value) {
-    return stringify(value);
+  try {
+    return (multiline ? JSON.stringify(value, null, 2) : JSON.stringify(value)) ?? String(value);
+  } catch {
+    return String(value);
   }
-
-  let cleanValue = value;
-  if (typeof value === 'object' && value !== null) {
-    try {
-      cleanValue = removeNoisyProperties(structuredClone(value));
-    } catch {
-      // Fall back to the original value when cloning fails (e.g., non-cloneable graph entries).
-      cleanValue = value;
-    }
-  }
-  return stringify(cleanValue);
 }
 
 /**
  * Converts the result from a JavaScript evaluation in the remote debugger
- * into a usable format. Handles errors, serialization, and cleans up noisy
- * function properties.
+ * into a usable format. Handles errors and serialization.
  *
  * @param res - The raw result from the remote debugger's JavaScript evaluation.
- * @returns The cleaned and converted result value.
+ * @returns The converted result value.
  * @throws Error if the result is undefined, has an unexpected type, or contains
  *               an error status code.
  */
@@ -77,16 +58,5 @@ export function convertJavascriptEvaluationResult(res: any): any {
 
   // with either have an object with a `value` property (even if `null`),
   // or a plain object
-  const value = util.isPlainObject(res) && Object.hasOwn(res, 'value') ? res.value : res;
-  return removeNoisyProperties(value);
-}
-
-function removeNoisyProperties<T>(obj: T): T {
-  if (obj && typeof obj === 'object') {
-    const record = obj as Record<string, unknown>;
-    for (const property of ['ceil', 'clone', 'floor', 'round', 'scale', 'toString']) {
-      delete record[property];
-    }
-  }
-  return obj;
+  return util.isPlainObject(res) && Object.hasOwn(res, 'value') ? res.value : res;
 }

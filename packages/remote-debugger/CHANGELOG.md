@@ -3,6 +3,34 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.3.17](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.16...appium-remote-debugger@19.3.17) (2027-01-02)
+
+### Bug Fixes
+
+* **remote-debugger:** keep all keys of the objects returned by scripts ([#422](https://github.com/appium/appium-ios/issues/422)) ([f69d507](https://github.com/appium/appium-ios/commit/f69d5077c5cac449eec4de3bdfcae558b91e9473))
+
+
+## [19.3.16](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.15...appium-remote-debugger@19.3.16) (2027-01-02)
+
+### Bug Fixes
+
+* **remote-debugger:** keep selection direction and surrogate pairs while typing ([#420](https://github.com/appium/appium-ios/issues/420)) ([54140cf](https://github.com/appium/appium-ios/commit/54140cfc5ab01c0db1636da38a9df397194637ed))
+
+
+## [19.3.15](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.14...appium-remote-debugger@19.3.15) (2027-01-02)
+
+### Bug Fixes
+
+* **remote-debugger:** don't fail on Backspace at the start of a contenteditable ([#418](https://github.com/appium/appium-ios/issues/418)) ([abfbffc](https://github.com/appium/appium-ios/commit/abfbffc7bc20a5e0bbc6a944dad85c234d39ad23))
+
+
+## [19.3.14](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.13...appium-remote-debugger@19.3.14) (2027-01-02)
+
+### Bug Fixes
+
+* **remote-debugger:** submit forms on Enter as browsers do ([#417](https://github.com/appium/appium-ios/issues/417)) ([15b2b1e](https://github.com/appium/appium-ios/commit/15b2b1eb1e398e086071c68162d3fac60e192a0b))
+
+
 ## [19.3.13](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.12...appium-remote-debugger@19.3.13) (2027-01-01)
 
 ### Bug Fixes

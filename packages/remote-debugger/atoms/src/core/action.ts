@@ -94,7 +94,8 @@ export function type(element: Element, values: string | Key | Array<string | Key
 
   function typeValue(value: string | Key): void {
     if (typeof value === 'string') {
-      for (const ch of value.split('')) {
+      // by code point, to keep surrogate pairs together
+      for (const ch of value) {
         const keyShiftPair = keyFromChar(ch);
         const shiftIsPressed = kb.isPressed(KeyboardKeys.SHIFT);
         if (keyShiftPair.shift && !shiftIsPressed) {
