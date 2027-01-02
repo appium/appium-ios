@@ -32,7 +32,7 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
 
 @end
 
-/** Validate W3C sources and schedule their actions on a shared tick clock. */
+/** Transform parsed W3C ticks into XCTest records without sending events. */
 @interface FBW3CActionsSynthesizer : FBBaseActionsSynthesizer
 
 /**
@@ -45,23 +45,8 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
 /** Seconds to wait after successful dispatch, or the full wait for a pause-only sequence. */
 @property (readonly, nonatomic) NSTimeInterval trailingPause;
 
-/**
- Send the record returned by `synthesizeWithError:` when `hasRepeatedTaps` is false.
- Eligible finger gestures fall back to XCTest paths if Recap preparation fails.
- Pen gestures require a prepared stylus stream. Return NO and set `error` on
- a playback failure without retrying.
- */
-- (BOOL)dispatchTouchRecord:(XCSynthesizedEventRecord *)record error:(NSError **)error;
-
 /*! Whether the validated sequence contains independent groups of taps. */
 @property (readonly, nonatomic) BOOL hasRepeatedTaps;
-
-/**
- Send the groups prepared by `synthesizeWithError:` when `hasRepeatedTaps` is true.
- Resolve later element targets at their move ticks and honor trailing waits.
- Return NO and set `error` on the first failure. Earlier groups may already have run.
- */
-- (BOOL)performRepeatedTapsWithError:(NSError **)error;
 
 @end
 
@@ -75,13 +60,6 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
  idle sources. Return nil and set `error` if the key sequence is invalid.
  */
 - (nullable NSArray<FBKeyAction *> *)keyActionsWithError:(NSError **)error;
-
-/**
- Execute the keyboard plan when `requiresKeyRecords` is true. Keep modifiers
- pressed across records and attempt to release them on failure.
- Return NO and set `error` if planning or dispatch fails.
- */
-- (BOOL)performKeyActionsWithError:(NSError **)error;
 
 @end
 #endif

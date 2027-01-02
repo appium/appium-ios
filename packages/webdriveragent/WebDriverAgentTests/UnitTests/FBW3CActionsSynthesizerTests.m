@@ -17,6 +17,8 @@
 #import "FBGestureCoordinateContext.h"
 #import "FBW3CTouchStream.h"
 #import "FBW3CActionsSynthesizer.h"
+#import "FBW3CActionsExecutor.h"
+#import "FBW3CActionsParser.h"
 #import "FBW3CActionsHelpers.h"
 #import "FBW3CPen.h"
 #import "FBW3CPointerItems.h"
@@ -104,10 +106,6 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   return YES;
 }
 
-@end
-
-@interface XCUIApplication (FBRepeatedTapTests)
-- (BOOL)fb_performActionsWithSynthesizer:(FBW3CActionsSynthesizer *)synthesizer error:(NSError **)error;
 @end
 
 @interface FBTapElementDouble : FBW3CElementDouble
@@ -483,7 +481,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   XCTAssertNotNil(record, @"%@", error);
   self.application.stubOrientation = UIInterfaceOrientationLandscapeRight;
   pad.stubFrame = CGRectMake(200, 140, 80, 40);
-  XCTAssertTrue([synth dispatchTouchRecord:record error:&error], @"%@", error);
+  XCTAssertTrue([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] dispatchTouchRecord:record error:&error], @"%@", error);
   XCTAssertEqual(proxy.calls, 1U);
   XCTAssertEqual(proxy.record.interfaceOrientation, UIInterfaceOrientationLandscapeRight);
   XCPointerEventPath *path = proxy.record.eventPaths.firstObject;
@@ -568,7 +566,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
                                                                      elementCache:nil error:&error];
   XCSynthesizedEventRecord *record = [synth synthesizeWithError:&error];
   XCTAssertNotNil(record, @"%@", error);
-  XCTAssertFalse([synth dispatchTouchRecord:record error:&error]);
+  XCTAssertFalse([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] dispatchTouchRecord:record error:&error]);
   XCTAssertEqualObjects(error, proxy.failure);
   XCTAssertEqual(proxy.record, record);
   XCTAssertEqual(proxy.calls, 1U);
@@ -622,6 +620,66 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     XCTAssertNil([self synthesizeActions:@[mouse] error:&error]);
     XCTAssertEqualObjects(error.domain, FBW3CUnsupportedOperationDomain);
   }
+}
+
+- (void)testParserClassifiesNativePointerSourcesBeforeSynthesis
+{
+  NSArray *pause = @[@{@"type": @"pause"}];
+  NSArray *sources = @[
+    @{@"id": @"default", @"type": @"pointer", @"actions": pause},
+    @{@"id": @"mouse", @"type": @"pointer", @"parameters": @{@"pointerType": @"mouse"}, @"actions": pause},
+    FBTouchSequence(@"touch", pause),
+    @{@"id": @"pen", @"type": @"pointer", @"parameters": @{@"pointerType": @"pen"}, @"actions": pause},
+  ];
+  NSError *error;
+  FBW3CActionTimeline *timeline = [FBW3CActionTimeline parseActions:sources error:&error];
+  XCTAssertNotNil(timeline, @"%@", error);
+  // Direct WDA requests follow the protocol default. The driver supplies touch explicitly.
+  XCTAssertEqual(timeline.sources[0].kind, FBW3CSourceMouse);
+  XCTAssertEqual(timeline.sources[1].kind, FBW3CSourceMouse);
+  XCTAssertEqual(timeline.sources[2].kind, FBW3CSourceTouch);
+  XCTAssertEqual(timeline.sources[3].kind, FBW3CSourcePen);
+}
+
+- (void)testParserSchedulesUnresolvedMovesAndPreservesExplicitZero
+{
+  NSDictionary *move = @{@"type": @"pointerMove", @"origin": @"element-id", @"x": @0, @"y": @0};
+  NSDictionary *instant = @{@"type": @"pointerMove", @"duration": @0, @"x": @1, @"y": @2};
+  NSDictionary *pause = @{@"type": @"pause", @"duration": @100};
+  NSArray *actions = @[FBTouchSequence(@"finger", @[move, instant]),
+                       @{@"type": @"none", @"id": @"clock", @"actions": @[pause, pause, pause]}];
+  NSError *error;
+  FBW3CActionTimeline *timeline = [FBW3CActionTimeline parseActions:actions error:&error];
+  XCTAssertNotNil(timeline, @"%@", error);
+  XCTAssertEqualObjects(timeline.tickOffsets, (@[@0, @100, @200, @300]));
+  FBW3CInputSource *finger = timeline.sources.firstObject;
+  XCTAssertEqual(finger.kind, FBW3CSourceTouch);
+  XCTAssertEqual(finger.items.firstObject.kind, FBW3CPointerMove);
+  XCTAssertEqualObjects(finger.items.firstObject.actionItem[@"origin"], @"element-id");
+  XCTAssertEqual(finger.items.firstObject.duration, 100);
+  XCTAssertEqual(finger.items.lastObject.offset, 100);
+  XCTAssertEqual(finger.items.lastObject.duration, 0);
+  XCTAssertEqual(finger.items.lastObject.tickDuration, 100);
+}
+
+- (void)testParserKeepsCancelledSlotsAndValidatesTheirProperties
+{
+  NSDictionary *cancel = @{@"type": @"pointerCancel"};
+  NSDictionary *move = @{@"type": @"pointerMove", @"duration": @500, @"x": @1, @"y": @1};
+  NSDictionary *keys = @{@"type": @"key", @"id": @"keyboard", @"actions": @[
+    @{@"type": @"pause", @"duration": @50},
+    @{@"type": @"keyDown", @"value": @"a"}, @{@"type": @"keyUp", @"value": @"a"},
+  ]};
+  NSArray *actions = @[FBTouchSequence(@"finger", @[move, cancel]), keys];
+  FBW3CActionTimeline *timeline = [FBW3CActionTimeline parseActions:actions error:nil];
+  XCTAssertEqualObjects(timeline.tickOffsets, (@[@0, @50, @50, @50]));
+  XCTAssertTrue(timeline.sources.firstObject.isIdle);
+  XCTAssertEqual(timeline.sources.firstObject.items.count, 2u);
+  XCTAssertEqualObjects(timeline.singleKeyboard.items.lastObject.value, @"a");
+  XCTAssertEqual(timeline.singleKeyboard.items.lastObject.offset, 50);
+  NSDictionary *invalid = @{@"type": @"pointerDown", @"pressure": @2};
+  XCTAssertNil([FBW3CActionTimeline parseActions:@[] error:nil]);
+  XCTAssertNil([FBW3CActionTimeline parseActions:@[FBTouchSequence(@"finger", @[invalid, cancel])] error:nil]);
 }
 
 - (void)testErroneousPointerGesturesAreRejected
@@ -1159,7 +1217,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     XCTAssertEqualWithAccuracy(record.maximumOffset, 0.3, 0.00001);
     return YES;
   }];
-  XCTAssertTrue([synth dispatchTouchRecord:original error:&error], @"%@", error);
+  XCTAssertTrue([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] dispatchTouchRecord:original error:&error], @"%@", error);
   XCTAssertEqual(calls, 1u);
 }
 
@@ -1187,7 +1245,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
                                                                           elementCache:nil error:&error];
       XCSynthesizedEventRecord *record = [synth synthesizeWithError:&error];
       XCTAssertNotNil(record, @"%@", error);
-      XCTAssertTrue([synth dispatchTouchRecord:record error:&error], @"%@", error);
+      XCTAssertTrue([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] dispatchTouchRecord:record error:&error], @"%@", error);
       XCTAssertEqual(proxy.calls, items == tap ? 1u : 0u);
       XCTAssertEqualObjects(ordinary, items == drag ? record : nil);
     }
@@ -1223,7 +1281,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
       XCTAssertNotNil(record, @"%@", error);
       XCTAssertEqualWithAccuracy(record.maximumOffset, 0.3, 0.00001);
       proxy.calls = 0;
-      XCTAssertFalse([synth dispatchTouchRecord:record error:&error]);
+      XCTAssertFalse([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] dispatchTouchRecord:record error:&error]);
       XCTAssertEqualObjects(error, proxy.failure);
       XCTAssertEqual(ordinary, 0u);
       XCTAssertEqual(proxy.calls, 1u);
@@ -1594,7 +1652,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     [records addObject:edges];
     return YES;
   }];
-  XCTAssertTrue([synth performRepeatedTapsWithError:&error], @"%@", error);
+  XCTAssertTrue([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] performRepeatedTapsWithError:&error], @"%@", error);
   XCTAssertEqualObjects(records, (@[
     @[@[@10, @0], @[@10, @1], @[@10, @2], @[@10, @3]],
     @[@[@10, @0], @[@10, @1], @[@40, @2], @[@40, @3]],
@@ -1631,7 +1689,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     dispatched++;
     return YES;
   }];
-  XCTAssertTrue([synth performRepeatedTapsWithError:&error], @"%@", error);
+  XCTAssertTrue([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] performRepeatedTapsWithError:&error], @"%@", error);
   XCTAssertEqual(dispatched, 2u);
   XCTAssertEqual(lookups, 0u);
 }
@@ -1663,7 +1721,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
       XCSynthesizedEventRecord *validated = [synth synthesizeWithError:&error];
       XCTAssertNotNil(validated, @"%@", error);
       XCTAssertEqualWithAccuracy(validated.maximumOffset, 0.3, 0.00001);
-      XCTAssertEqual([synth performRepeatedTapsWithError:&error], proxy.failure == nil);
+      XCTAssertEqual([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] performRepeatedTapsWithError:&error], proxy.failure == nil);
       XCTAssertEqualObjects(error, proxy.failure);
       XCTAssertEqual(proxy.calls, 1u);
       XCTAssertEqual(proxy.record.eventPaths.count, 1u);
@@ -1705,7 +1763,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
       XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
       XCTAssertEqual([synth tapGroupCountForRecordAtIndex:0 usingStream:YES], groups);
       proxy.calls = ordinary = 0;
-      XCTAssertFalse([synth performRepeatedTapsWithError:&error]);
+      XCTAssertFalse([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] performRepeatedTapsWithError:&error]);
       XCTAssertEqualObjects(error, proxy.failure);
       XCTAssertEqual(proxy.calls, firstUsesStream ? 1u : 0u);
       XCTAssertEqual(ordinary, firstUsesStream ? 0u : 1u);
@@ -1873,7 +1931,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
                                                                       forApplication:(XCUIApplication *)self.application
                                                                         elementCache:nil error:&error];
     XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
-    XCTAssertFalse([synth performRepeatedTapsWithError:&error]);
+    XCTAssertFalse([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] performRepeatedTapsWithError:&error]);
     XCTAssertEqualObjects(error, proxy.failure);
     XCTAssertEqual(proxy.calls, 1u);
   }
@@ -1941,7 +1999,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
       proxy.calls = ordinary = 0;
       // A failed indexed playback must never replay the ordinary paths.
       proxy.failure = nested.boolValue ? nil : [NSError errorWithDomain:@"test" code:42 userInfo:nil];
-      XCTAssertEqual([synth dispatchTouchRecord:record error:&error], proxy.failure == nil);
+      XCTAssertEqual([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] dispatchTouchRecord:record error:&error], proxy.failure == nil);
       XCTAssertEqualObjects(error, proxy.failure);
       XCTAssertEqual(proxy.calls, 1u);
       XCTAssertEqual(ordinary, 0u);
@@ -1965,7 +2023,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     XCTAssertEqual(record.eventPaths.count, 3u);
     XCTAssertFalse(synth.hasRepeatedTaps);
     proxy.calls = ordinary = 0;
-    XCTAssertTrue([synth dispatchTouchRecord:record error:&error], @"%@", error);
+    XCTAssertTrue([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] dispatchTouchRecord:record error:&error], @"%@", error);
     XCTAssertEqual(proxy.calls, 0u);
     XCTAssertEqual(ordinary, 1u);
   }
@@ -1994,7 +2052,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
                                                                       forApplication:(XCUIApplication *)self.application
                                                                         elementCache:nil error:&error];
     XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
-    XCTAssertTrue([synth performRepeatedTapsWithError:&error], @"%@", error);
+    XCTAssertTrue([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] performRepeatedTapsWithError:&error], @"%@", error);
     XCTAssertEqual(ordinary, 1u);
     XCTAssertEqual(proxy.calls, 1u);
   }
@@ -2033,7 +2091,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
                                                                       forApplication:(XCUIApplication *)self.application
                                                                         elementCache:nil error:&error];
     XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
-    XCTAssertTrue([synth performRepeatedTapsWithError:&error], @"%@", error);
+    XCTAssertTrue([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] performRepeatedTapsWithError:&error], @"%@", error);
     // The short pair was tried once together, then once per group.
     XCTAssertEqual(attempts, 3u);
     XCTAssertEqual(proxy.calls, 0u);
@@ -2065,8 +2123,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     target.stubFrame = points.count == 1 ? CGRectMake(80, 50, 60, 20) : CGRectZero;
     return YES;
   }];
-  XCUIApplication *app = [XCUIApplication alloc];
-  XCTAssertThrowsSpecificNamed([app fb_performActionsWithSynthesizer:synth error:&error],
+  XCTAssertThrowsSpecificNamed([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] executeWithError:&error],
                                NSException, FBElementNotVisibleException);
   XCTAssertEqualObjects(points, (@[[NSValue valueWithCGPoint:CGPointMake(40, 60)],
                                   [NSValue valueWithCGPoint:CGPointMake(110, 60)]]));
@@ -2093,7 +2150,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     [counts addObject:@(record.eventPaths.count)];
     return YES;
   }];
-  XCTAssertTrue([synth performRepeatedTapsWithError:&error], @"%@", error);
+  XCTAssertTrue([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] performRepeatedTapsWithError:&error], @"%@", error);
   XCTAssertEqualObjects(counts, (@[@10, @10, @1]));
 }
 
@@ -2122,7 +2179,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
                                                                         elementCache:nil error:nil];
     XCTAssertNotNil([synth synthesizeWithError:nil]);
     dispatched = 0;
-    XCTAssertThrowsSpecificNamed([synth performRepeatedTapsWithError:nil], NSException, FBStaleElementException);
+    XCTAssertThrowsSpecificNamed([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] performRepeatedTapsWithError:nil], NSException, FBStaleElementException);
     XCTAssertEqual(dispatched, 1u);
   }
 }
@@ -2153,8 +2210,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[source]
                                                                     forApplication:(XCUIApplication *)self.application
                                                                       elementCache:nil error:nil];
-  XCUIApplication *app = [XCUIApplication alloc];
-  XCTAssertFalse([app fb_performActionsWithSynthesizer:synth error:nil]);
+  XCTAssertFalse([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] executeWithError:nil]);
   XCTAssertEqual(dispatched, 2u);
 }
 
@@ -2184,7 +2240,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     }
     return YES;
   }];
-  XCTAssertFalse([synth performRepeatedTapsWithError:&error]);
+  XCTAssertFalse([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] performRepeatedTapsWithError:&error]);
   XCTAssertEqualObjects(error, failure);
   XCTAssertEqual(dispatched, 2u);
 }
