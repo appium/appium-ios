@@ -80,29 +80,6 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 
 @end
 
-// Advance the playback clock without sleeping or changing the system clock.
-@interface FBTapClockExecutor : FBW3CActionsExecutor
-@property (nonatomic) NSTimeInterval now;
-@end
-
-@implementation FBTapClockExecutor
-
-- (NSTimeInterval)currentTime
-{
-  return self.now;
-}
-
-- (BOOL)waitUntil:(NSTimeInterval)deadline
-{
-  if (deadline <= self.now) {
-    return NO;
-  }
-  self.now = deadline;
-  return YES;
-}
-
-@end
-
 @interface FBW3CActionsSynthesizerTests : XCTestCase
 @property (nonatomic) FBW3CElementDouble *application;
 @property (nonatomic, nullable) NSNumber *previousDisplayId;
