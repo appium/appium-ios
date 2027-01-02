@@ -629,12 +629,73 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
         assert.strictEqual(await text(), 'x');
       });
 
+      for (const [label, key] of [
+        ['Backspace', backspace],
+        ['Delete', del],
+        ['a character', 'x'],
+      ]) {
+        it(`keeps the anchor and focus of a selection when ${label} is cancelled`, async function () {
+          await page.$eval('#somediv', (div) => {
+            div.textContent = 'abcd';
+            div.setAttribute('contenteditable', 'true');
+            (div as HTMLElement).focus();
+            getSelection()!.setBaseAndExtent(div.firstChild!, 3, div.firstChild!, 1);
+            div.addEventListener('beforeinput', (e) => {
+              const sel = getSelection()!;
+              (window as any).__seen = [sel.anchorOffset, sel.focusOffset];
+              e.preventDefault();
+            });
+          });
+          const el = await runInjectAtom(page, 'find_element_fragment', ['id', 'somediv']);
+          await runInjectAtom(page, 'type', [el, key]);
+          assert.deepStrictEqual(
+            await page.evaluate('[window.__seen, [getSelection().anchorOffset, getSelection().focusOffset]]'),
+            [
+              [3, 1],
+              [3, 1],
+            ],
+          );
+        });
+      }
+
       it('works on a page which replaces InputEvent', async function () {
         await addScript('function InputEvent() {}');
         await typeAndRecord('z');
         assert.strictEqual(await text(), 'abz');
       });
     });
+
+    for (const [label, keys] of [
+      ['a string', 'a😀b'],
+      ['an array which splits the pair', 'a😀b'.split('')],
+    ] as const) {
+      for (const target of ['input', 'textarea', 'div contenteditable']) {
+        it(`type keeps a surrogate pair together in ${target}, given ${label}`, async function () {
+          await page.$eval(
+            '#somediv',
+            (host, tag) => {
+              host.innerHTML = `<${tag} id="emoji"></${tag.split(' ')[0]}>`;
+              const events: unknown[] = ((window as any).__events = []);
+              for (const type of ['keydown', 'keypress', 'input']) {
+                host.addEventListener(type, (e: any) => events.push([type, e.data ?? e.key, e.charCode]));
+              }
+            },
+            target,
+          );
+          const el = await runInjectAtom(page, 'find_element_fragment', ['id', 'emoji']);
+          await runInjectAtom(page, 'type', [el, keys]);
+          assert.deepStrictEqual(
+            await page.evaluate('window.__events'),
+            ['a', '😀', 'b'].flatMap((ch) => [
+              ['keydown', ch, 0],
+              ['keypress', ch, ch.codePointAt(0)],
+              ['input', ch, undefined],
+            ]),
+          );
+          assert.strictEqual(await page.$eval('#emoji', (e: any) => e.value ?? e.textContent), 'a😀b');
+        });
+      }
+    }
 
     it('type resolves a WebDriver special key (Backspace) via the PUA Key map', async function () {
       const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#textinput']);
