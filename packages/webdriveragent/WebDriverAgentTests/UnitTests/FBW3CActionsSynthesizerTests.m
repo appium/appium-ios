@@ -13,6 +13,7 @@
 #import "FBW3CActionDoubles.h"
 #import "FBScreen.h"
 #import "FBW3CActionsSynthesizer.h"
+#import "FBW3CActionsParser.h"
 #import "FBW3CActionsHelpers.h"
 #import "FBXCodeCompatibility.h"
 #import "XCPointerEvent.h"
@@ -128,6 +129,47 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     XCTAssertTrue([error.localizedDescription containsString:testCase[@"error"]],
                   @"Expected '%@' in '%@' for %@", testCase[@"error"], error.localizedDescription, testCase);
   }
+}
+
+- (void)testParserSchedulesUnresolvedMovesAndPreservesExplicitZero
+{
+  NSDictionary *move = @{@"type": @"pointerMove", @"origin": @"element-id", @"x": @0, @"y": @0};
+  NSDictionary *instant = @{@"type": @"pointerMove", @"duration": @0, @"x": @1, @"y": @2};
+  NSDictionary *pause = @{@"type": @"pause", @"duration": @100};
+  NSArray *actions = @[FBTouchSequence(@"finger", @[move, instant]),
+                       @{@"type": @"none", @"id": @"clock", @"actions": @[pause, pause, pause]}];
+  NSError *error;
+  FBW3CActionTimeline *timeline = [FBW3CActionTimeline parseActions:actions error:&error];
+  XCTAssertNotNil(timeline, @"%@", error);
+  XCTAssertEqualObjects(timeline.tickOffsets, (@[@0, @100, @200, @300]));
+  FBW3CInputSource *finger = timeline.sources.firstObject;
+  XCTAssertEqual(finger.kind, FBW3CSourceTouch);
+  XCTAssertEqual(finger.items.firstObject.kind, FBW3CPointerMove);
+  XCTAssertEqualObjects(finger.items.firstObject.actionItem[@"origin"], @"element-id");
+  XCTAssertEqual(finger.items.firstObject.duration, 100);
+  XCTAssertEqual(finger.items.lastObject.offset, 100);
+  XCTAssertEqual(finger.items.lastObject.duration, 0);
+  XCTAssertEqual(finger.items.lastObject.tickDuration, 100);
+}
+
+- (void)testParserKeepsCancelledSlotsAndValidatesTheirProperties
+{
+  NSDictionary *cancel = @{@"type": @"pointerCancel"};
+  NSDictionary *move = @{@"type": @"pointerMove", @"duration": @500, @"x": @1, @"y": @1};
+  NSDictionary *keys = @{@"type": @"key", @"id": @"keyboard", @"actions": @[
+    @{@"type": @"pause", @"duration": @50},
+    @{@"type": @"keyDown", @"value": @"a"}, @{@"type": @"keyUp", @"value": @"a"},
+  ]};
+  NSArray *actions = @[FBTouchSequence(@"finger", @[move, cancel]), keys];
+  FBW3CActionTimeline *timeline = [FBW3CActionTimeline parseActions:actions error:nil];
+  XCTAssertEqualObjects(timeline.tickOffsets, (@[@0, @50, @50, @50]));
+  XCTAssertTrue(timeline.sources.firstObject.isIdle);
+  XCTAssertEqual(timeline.sources.firstObject.items.count, 2u);
+  XCTAssertEqualObjects(timeline.singleKeyboard.items.lastObject.value, @"a");
+  XCTAssertEqual(timeline.singleKeyboard.items.lastObject.offset, 50);
+  NSDictionary *invalid = @{@"type": @"pointerDown", @"pressure": @2};
+  XCTAssertNil([FBW3CActionTimeline parseActions:@[] error:nil]);
+  XCTAssertNil([FBW3CActionTimeline parseActions:@[FBTouchSequence(@"finger", @[invalid, cancel])] error:nil]);
 }
 
 - (void)testErroneousPointerGesturesAreRejected
