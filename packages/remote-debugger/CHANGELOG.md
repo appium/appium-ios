@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.3.14](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.13...appium-remote-debugger@19.3.14) (2027-01-02)
+
+### Bug Fixes
+
+* **remote-debugger:** submit forms on Enter as browsers do ([#417](https://github.com/appium/appium-ios/issues/417)) ([15b2b1e](https://github.com/appium/appium-ios/commit/15b2b1eb1e398e086071c68162d3fac60e192a0b))
+
+
 ## [19.3.13](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.12...appium-remote-debugger@19.3.13) (2027-01-01)
 
 ### Bug Fixes

@@ -1,5 +1,5 @@
 import {ArrayMap} from './array-map.js';
-import {Device, Modifier, findAncestorForm, isFormSubmitElement} from './device.js';
+import {Device, Modifier, isFormSubmitElement} from './device.js';
 import {getActiveElement, isEditable, isElement, isTextual, setElementValue} from './dom.js';
 import {BotError, ErrorCode} from './error.js';
 import * as events from './events.js';
@@ -297,6 +297,17 @@ const NEW_LINE = '\n';
 /** What `<input type="number">` does not take at the end of a number, e.g. of `-` or `1.`. */
 export const INCOMPLETE_NUMBER_END = /[.e+-]+$/i;
 
+/** Input types which Enter activates in a browser, without submitting their form. */
+const ENTER_ACTIVATED_TYPES = ['button', 'color', 'file', 'reset'];
+/** A form without a submit button submits on Enter only from its only input of one of these types. */
+const IMPLICIT_SUBMISSION_TYPES = ['email', 'number', 'password', 'search', 'tel', 'text', 'url'];
+/** The field types which `minlength` applies to. */
+const MIN_LENGTH_TYPES = ['email', 'password', 'search', 'tel', 'text', 'textarea', 'url'];
+/** The value which typing left in a field, kept on the element for later calls. */
+const TYPED_VALUE = Symbol.for('appium.typedValue');
+
+type TypedField = (HTMLInputElement | HTMLTextAreaElement) & {[TYPED_VALUE]?: string};
+
 /** A keyboard that provides atomic typing actions. */
 export class Keyboard extends Device {
   private editable: boolean;
@@ -358,24 +369,45 @@ export class Keyboard extends Device {
   }
 
   /**
-   * Maybe submits a form if the ENTER key is released: firing the keypress/keyrelease events for
-   * ENTER doesn't itself submit the form.
+   * Maybe submits a form as ENTER does in a browser, which the events of the atoms don't do.
+   * https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
    */
   private maybeSubmitForm(key: Key): void {
-    if (key !== Keys.ENTER) {
+    // WebKit ignores ENTER with these modifiers
+    if (key !== Keys.ENTER || [Keys.ALT, Keys.CONTROL, Keys.META].some((modifier) => this.isPressed(modifier))) {
       return;
     }
-    if (!isElement(this.getElement(), 'INPUT')) {
+    const input = this.getElement() as HTMLInputElement;
+    if (!isElement(input, 'INPUT') || ENTER_ACTIVATED_TYPES.includes(input.type)) {
       return;
     }
-
-    const form = findAncestorForm(this.getElement());
-    if (form) {
-      const inputs = form.getElementsByTagName('input');
-      const hasSubmit = [...inputs].some((e) => isFormSubmitElement(e));
-      if (hasSubmit || inputs.length === 1) {
-        this.submitForm(form);
-      }
+    const {form} = input;
+    // not queried through the form, as its controls can mask its properties
+    const root = input.getRootNode() as ParentNode;
+    const ownedByForm = (selector: string) =>
+      [...root.querySelectorAll<HTMLInputElement>(selector)].filter((el) => el.form === form);
+    // a focused submit button is activated itself, else the default one
+    // (not `:default`, which in WebKit skips a disabled button)
+    const button = isFormSubmitElement(input)
+      ? input
+      : form
+        ? (ownedByForm('button, input').find(isFormSubmitElement) as HTMLElement | undefined)
+        : undefined;
+    if (button) {
+      // does nothing on a disabled button, which blocks the submission. Not retried later, as the
+      // page could have removed it or submitted the form itself by then.
+      submitCheckingMinLength(form ? (ownedByForm('input, textarea') as TypedField[]) : [], () => button.click());
+      return;
+    }
+    if (!form) {
+      return;
+    }
+    const textFields = ownedByForm('input').filter((el) => IMPLICIT_SUBMISSION_TYPES.includes(el.type));
+    if (textFields.length === 1 && textFields[0] === input) {
+      // not the method of the form, which the page or its controls can replace
+      submitCheckingMinLength(ownedByForm('input, textarea') as TypedField[], () =>
+        HTMLFormElement.prototype.requestSubmit.call(form),
+      );
     }
   }
 
@@ -502,6 +534,7 @@ export class Keyboard extends Device {
       const input = element as HTMLInputElement;
       this.setUnselectableValue(input, this.getUnselectableText(input) + character);
     }
+    this.recordTypedValue();
     this.fireHtmlEvent(events.EventType.TEXTINPUT);
     this.fireHtmlEvent(events.EventType.INPUT, {inputType: 'insertText', data: character});
     this.updateCurrentPos(newPos);
@@ -519,6 +552,7 @@ export class Keyboard extends Device {
       } else {
         setElementValue(this.getElement(), (this.getElement() as HTMLTextAreaElement).value + NEW_LINE);
       }
+      this.recordTypedValue();
       this.fireHtmlEvent(events.EventType.INPUT, {inputType: 'insertLineBreak', data: null});
       this.updateCurrentPos(newPos);
     }
@@ -559,6 +593,7 @@ export class Keyboard extends Device {
     }
 
     if (textChanged && applied) {
+      this.recordTypedValue();
       this.fireHtmlEvent(events.EventType.INPUT, {inputType, data: null});
     }
 
@@ -682,6 +717,12 @@ export class Keyboard extends Device {
     }
   }
 
+  /** Call before the events of an edit, as a value which the page then sets is not typed. */
+  private recordTypedValue(): void {
+    const field = this.getElement() as TypedField;
+    field[TYPED_VALUE] = field.value;
+  }
+
   protected updateCurrentPos(pos: number): void {
     this.currentPos = pos;
   }
@@ -715,6 +756,30 @@ export class Keyboard extends Device {
       const length = selection.getLength(element);
       selection.setCursorPosition(element, length);
       this.updateCurrentPos(length);
+    }
+  }
+}
+
+/**
+ * Calls `submit` while the fields which typing left shorter than their `minlength` are invalid.
+ * A browser does that itself only for user input, not for values set by a script.
+ */
+function submitCheckingMinLength(fields: TypedField[], submit: () => void): void {
+  const message = (field: TypedField) => `Use at least ${field.minLength} characters`;
+  const tooShort = fields.filter(
+    (field) =>
+      MIN_LENGTH_TYPES.includes(field.type) &&
+      field[TYPED_VALUE] === field.value &&
+      field.value.length > 0 &&
+      field.value.length < field.minLength &&
+      !field.validity.customError, // keeps the error of the page
+  );
+  tooShort.forEach((field) => field.setCustomValidity(message(field)));
+  submit();
+  for (const field of tooShort) {
+    // unless the page has set its own error meanwhile; the message of a disabled field reads empty
+    if (!field.willValidate || field.validationMessage === message(field)) {
+      field.setCustomValidity('');
     }
   }
 }

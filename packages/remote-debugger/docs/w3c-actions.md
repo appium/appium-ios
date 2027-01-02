@@ -41,7 +41,8 @@ The events are synthetic, so the atoms also do what Safari would do for real inp
 - Focus, also into and out of frames, and clicks with their activation behaviour (links, checkboxes,
   submit buttons).
   `dblclick`, `contextmenu` and `auxclick` are fired too.
-- Typing and deleting in the focused field, and form submission by ENTER.
+- Typing and deleting in the focused field, and form submission by ENTER from an `<input>`, which
+  clicks the default button or validates the form, as with the `type` atom.
 - A tap for a touch which barely moves. A longer drag cancels the pointer and scrolls, unless the
   page prevents it or `touch-action` forbids it.
 - Scrolling by `wheel`, chained to outer scroll containers. Scroll snapping is off during a swipe or
@@ -83,9 +84,9 @@ Pointer and wheel:
 Keys:
 
 - CONTROL and META shortcuts, such as select all or paste, do nothing.
-- TAB does not move the focus, and ENTER/SPACE do not activate buttons and links.
+- TAB does not move the focus, and ENTER/SPACE do not activate buttons and links, except that ENTER
+  clicks a focused `<input>` which submits.
 - Keys do not scroll the page.
-- ENTER submits a form without validating it or clicking its default button.
 - `email` and `number` inputs have no caret: Backspace deletes from the end, while Delete, arrows,
   Home and End do nothing.
 - A `number` input only holds the complete part of what was typed, e.g. `1` after `1.`, and is empty
