@@ -51,6 +51,8 @@ export const ATOM_NAMES = [
   'is_focusable',
   'is_interactable',
   'is_selected',
+  'perform_actions',
+  'release_actions',
   'remove_local_storage_item',
   'remove_session_storage_item',
   'set_local_storage_item',

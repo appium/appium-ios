@@ -15,6 +15,9 @@ import {
   convertJavascriptEvaluationResult,
   runInBackground,
   RESPONSE_LOG_LENGTH,
+  hasPointerPress,
+  getTypedKeys,
+  getTickTotals,
 } from '../utils/index.js';
 import {
   getAppIdKey,
@@ -30,11 +33,38 @@ const RPC_RESPONSE_TIMEOUT_MS = 5000;
 const MAX_PROMISE_TIMEOUT_MS = 60 * 60 * 1000;
 /* Lets the page timer, with its exact message, answer first */
 const NODE_TIMEOUT_MARGIN_MS = 1000;
-/* Runtime.awaitPromise gave no atom response: the page changed */
-const PAGE_CHANGED_MESSAGE = 'The page changed before the promise returned by the script settled';
+/* What actions may take besides their durations, in total and per tick */
+const ACTIONS_MARGIN_MS = 60_000;
+const ACTIONS_TICK_MARGIN_MS = 100;
+/** An atom which may return a promise. */
+interface PromiseAtom {
+  /** What gets waited for, as messages name it. */
+  awaited: string;
+  /** The limit of the wait, if any; `timeoutMs` is the one of the caller. */
+  getTimeoutMs: (args: any[], timeoutMs: number | undefined) => number | undefined;
+  getArgs: (args: any[], timeoutMs: number | undefined) => any[];
+}
 
-/** Options of the execute_script path of executeAtom. */
-interface ExecuteScriptAtomOptions {
+const PROMISE_ATOMS: Partial<Record<AtomName, PromiseAtom>> = {
+  execute_script: {
+    awaited: 'the promise returned by the script',
+    getTimeoutMs: (_args, timeoutMs) => timeoutMs,
+    // stringify, default window, timeout
+    getArgs: ([script, scriptArgs = []], timeoutMs) => [script, scriptArgs, true, undefined, timeoutMs],
+  },
+  perform_actions: {
+    awaited: 'the end of the actions',
+    // W3C has none, but the page timers stop if Safari gets suspended or the page process goes
+    getTimeoutMs: ([sources]) => {
+      const {durationMs, ticks} = getTickTotals(sources);
+      return durationMs + ACTIONS_MARGIN_MS + ticks * ACTIONS_TICK_MARGIN_MS;
+    },
+    getArgs: (args) => args,
+  },
+};
+
+/** Options of the promise-returning atoms of executeAtom. */
+interface PromiseAtomOptions {
   timeoutMs?: number;
   emulateUserGesture?: boolean;
 }
@@ -73,10 +103,15 @@ export async function executeAtom<R = any>(
   this.log.debug(`Executing atom '${atom}' with 'args=${JSON.stringify(args)}; frames=${frames.join(',')}'`);
   const emulateUserGesture =
     options.emulateUserGesture ?? (getEmulateUserGestureForInteractionAtoms(this) && isGestureInteraction(atom, args));
-  const value =
-    atom === 'execute_script'
-      ? await new ScriptPromiseExecutor(this, {timeoutMs: options.timeoutMs, emulateUserGesture}).run(args, frames)
-      : await this.execute<R>(await getScriptForAtom(atom, args, frames), undefined, {emulateUserGesture});
+  const promiseAtom = PROMISE_ATOMS[atom];
+  let value: any;
+  if (promiseAtom) {
+    const timeoutMs = promiseAtom.getTimeoutMs(args, options.timeoutMs);
+    const executor = new PromiseAtomExecutor(this, promiseAtom.awaited, {timeoutMs, emulateUserGesture});
+    value = await executor.run(atom, promiseAtom.getArgs(args, timeoutMs), frames);
+  } else {
+    value = await this.execute<R>(await getScriptForAtom(atom, args, frames), undefined, {emulateUserGesture});
+  }
   this.log.debug(
     `Received result for atom '${atom}' execution: ${util.truncateString(simpleStringify(value), RESPONSE_LOG_LENGTH)}`,
   );
@@ -216,6 +251,10 @@ function isGestureInteraction(atom: AtomName, args: any[]): boolean {
   if (atom === 'click' || atom === 'clear' || atom === 'submit') {
     return true;
   }
+  if (atom === 'perform_actions') {
+    // pressing a pointer counts as a click, keys as typing of the same text
+    return hasPointerPress(args[0]) || isGestureInteraction('type', [undefined, getTypedKeys(args[0])]);
+  }
   if (atom !== 'type') {
     return false;
   }
@@ -233,42 +272,40 @@ function isGestureInteraction(atom: AtomName, args: any[]): boolean {
 }
 
 /**
- * execute_script: one `Runtime.evaluate` of the atom (stringify, no returnByValue): a sync result is
- * a string; a returned promise comes back as an object, awaited by `Runtime.awaitPromise`.
+ * The atoms of `PROMISE_ATOMS`: one `Runtime.evaluate` of the atom (stringify, no returnByValue): a
+ * sync result is a string; a returned promise comes back as an object, awaited by
+ * `Runtime.awaitPromise`.
  */
-class ScriptPromiseExecutor {
+class PromiseAtomExecutor {
   /** The promise exists only on the page that created it. */
   private readonly keys: PageKeys;
 
   /**
    * @param rd - The remote debugger with the selected page.
-   * @param opts - Script timeout and user gesture for this call.
+   * @param awaited - What gets waited for, as messages name it.
+   * @param opts - Timeout and user gesture for this call.
    * @throws When no app or page is selected.
    */
   constructor(
     private readonly rd: RemoteDebugger,
-    private readonly opts: ExecuteScriptAtomOptions,
+    private readonly awaited: string,
+    private readonly opts: PromiseAtomOptions,
   ) {
     this.keys = checkParams({appIdKey: getAppIdKey(rd), pageIdKey: getPageIdKey(rd)}) as PageKeys;
   }
 
   /**
-   * Runs the script and waits for a promise that it returns.
+   * Runs the atom and waits for a promise that it returns.
    *
-   * @param args - `[script, scriptArgs]` of the execute_script atom.
+   * @param atom - Name of the atom.
+   * @param args - Arguments of the atom.
    * @param frames - Frame context array for frame-specific execution.
-   * @returns The value of the script, or of the promise that it returns.
+   * @returns The value of the atom, or of the promise that it returns.
    * @throws {errors.ScriptTimeoutError} When the promise does not settle within `timeoutMs`.
    * @throws {errors.UnknownError} When the page goes before the promise settles.
    */
-  async run(args: any[], frames: string[]): Promise<any> {
-    const [script, scriptArgs = []] = args;
-    // stringify, default window, timeout
-    const atomScript = await getScriptForAtom(
-      'execute_script',
-      [script, scriptArgs, true, undefined, this.opts.timeoutMs],
-      frames,
-    );
+  async run(atom: AtomName, args: any[], frames: string[]): Promise<any> {
+    const atomScript = await getScriptForAtom(atom, args, frames);
     // the gesture is for the script only
     const res = await evaluateOnPage(this.rd, this.keys, atomScript, {
       emulateUserGesture: this.opts.emulateUserGesture ?? false,
@@ -292,8 +329,8 @@ class ScriptPromiseExecutor {
       typeof timeoutMs === 'number' ? Math.min(Math.max(0, timeoutMs), MAX_PROMISE_TIMEOUT_MS) : undefined;
     this.rd.log.debug(
       limitMs === undefined
-        ? 'Waiting for the promise returned by the script with no timeout'
-        : `Waiting up to ${limitMs} ms for the promise returned by the script (Node backup timer: +${NODE_TIMEOUT_MARGIN_MS} ms)`,
+        ? `Waiting for ${this.awaited} with no timeout`
+        : `Waiting up to ${limitMs} ms for ${this.awaited} (Node backup timer: +${NODE_TIMEOUT_MARGIN_MS} ms)`,
     );
     const wait = this.rd.requireRpcClient(true).send('Runtime.awaitPromise', {
       promiseObjectId,
@@ -302,11 +339,13 @@ class ScriptPromiseExecutor {
     });
     const settled = limitMs === undefined ? await wait : await this.waitWithTimeout(wait, limitMs);
     // success: the atom's JSON string; WebKit error: an object (e.g. page gone before the wait)
+    // no atom response: the page changed
+    const pageChanged = `The page changed before ${this.awaited} settled`;
     if (settled?.error) {
-      throw new errors.UnknownError(settled.error.message ?? PAGE_CHANGED_MESSAGE);
+      throw new errors.UnknownError(settled.error.message ?? pageChanged);
     }
     if (typeof settled !== 'string') {
-      throw new errors.UnknownError(PAGE_CHANGED_MESSAGE);
+      throw new errors.UnknownError(pageChanged);
     }
     return convertJavascriptEvaluationResult(settled);
   }
@@ -316,7 +355,7 @@ class ScriptPromiseExecutor {
     return await withTimeout(
       wait,
       limitMs + NODE_TIMEOUT_MARGIN_MS,
-      new errors.ScriptTimeoutError(`Timed out waiting for the promise returned by the script after ${limitMs} ms`),
+      new errors.ScriptTimeoutError(`Timed out waiting for ${this.awaited} after ${limitMs} ms`),
     );
   }
 }

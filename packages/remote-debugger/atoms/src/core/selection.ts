@@ -83,6 +83,19 @@ export function setCursorPosition(textfield: Element, pos: number): void {
 }
 
 /**
+ * Puts the cursor at the end, wherever it is now, as several positions have that offset.
+ * @return The length of the text.
+ */
+export function setCursorAtEnd(element: Element): number {
+  if (isContentEditable(element)) {
+    element.ownerDocument.defaultView?.getSelection()?.removeAllRanges();
+  }
+  const length = getLength(element);
+  setCursorPosition(element, length);
+  return length;
+}
+
+/**
  * Sets the selected text inside a textarea, text input, or content-editable element.
  * @param deleteType The `inputType` of a content-editable deletion.
  * @return Whether the text was set: a `beforeinput` listener may cancel it.
@@ -158,17 +171,26 @@ function setContentEditableText(element: Element, text: string, deleteType: stri
   }
 
   const range = doc.createRange();
-  const startPos = findNodeAndOffset(element, start);
-  const endPos = findNodeAndOffset(element, end);
-  range.setStart(startPos.node, startPos.offset);
+  const [startPos, endPos] = findPositions(element, start, end);
+  // what replaces text goes into its node, e.g. an emptied line, but for Delete the caret stays
+  const from =
+    start < end && deleteType !== 'deleteContentForward' ? findNodeAndOffset(element, start, true) : startPos;
+  range.setStart(from.node, from.offset);
   range.setEnd(endPos.node, endPos.offset);
   range.deleteContents();
-  if (text.length > 0) {
-    range.insertNode(doc.createTextNode(text));
+  // where the edit happened, as the plain-text offset of the caret may stand for another line
+  const caret = {node: range.startContainer, offset: range.startOffset};
+  if (text.length > 0 && caret.node.nodeType === Node.TEXT_NODE) {
+    // extends the node, as a node per typed character makes typing quadratic and worse
+    (caret.node as Text).insertData(caret.offset, text);
+    caret.offset += text.length;
+  } else if (text.length > 0) {
+    caret.node = doc.createTextNode(text);
+    range.insertNode(caret.node);
+    caret.offset = text.length;
   }
 
-  const newOffset = start + text.length;
-  setContentEditableOffsets(element, newOffset, newOffset);
+  select(element, caret, caret);
   return true;
 }
 
@@ -184,14 +206,34 @@ function getContentEditableOffsets(element: Element): [number, number] {
   ];
 }
 
-/** The window selection, if it is inside `element`. */
-function getSelectionRange(element: Element): Range | undefined {
+/** The selection, if it is inside `element`, also in shadow trees, which `getRangeAt` does not look into. */
+function getSelectionRange(element: Element): AbstractRange | undefined {
   const sel = element.ownerDocument.defaultView?.getSelection();
-  if (!sel || sel.rangeCount === 0) {
+  if (!sel) {
     return;
   }
-  const range = sel.getRangeAt(0);
-  return element.contains(range.startContainer) && element.contains(range.endContainer) ? range : undefined;
+  const shadowRoots: ShadowRoot[] = [];
+  // not `'host' in root`, as a named element of a page adds `document.host`
+  for (
+    let root = element.getRootNode();
+    root.nodeType === Node.DOCUMENT_FRAGMENT_NODE && (root as ShadowRoot).host;
+    root = (root as ShadowRoot).host.getRootNode()
+  ) {
+    shadowRoots.push(root as ShadowRoot);
+  }
+  let range: AbstractRange | undefined;
+  if (shadowRoots.length && sel.getComposedRanges) {
+    try {
+      range = sel.getComposedRanges({shadowRoots})[0];
+    } catch {
+      // Safari 18 takes the roots as arguments instead
+      const getComposedRanges = sel.getComposedRanges as unknown as (...roots: ShadowRoot[]) => StaticRange[];
+      range = getComposedRanges.apply(sel, shadowRoots)[0];
+    }
+  } else if (sel.rangeCount) {
+    range = sel.getRangeAt(0);
+  }
+  return range && element.contains(range.startContainer) && element.contains(range.endContainer) ? range : undefined;
 }
 
 /** Converts a (node, offset) DOM position within `root` into a plain-text character offset. */
@@ -204,32 +246,71 @@ function getTextOffset(root: Element, node: Node, offset: number): number {
 
 /** Sets the window selection inside `element` to the given plain-text character offsets. */
 function setContentEditableOffsets(element: Element, start: number, end: number): void {
+  const [startPos, endPos] = findPositions(element, start, end);
+  select(element, startPos, endPos);
+}
+
+function select(element: Element, startPos: {node: Node; offset: number}, endPos: {node: Node; offset: number}): void {
   const doc = element.ownerDocument;
-  const startPos = findNodeAndOffset(element, start);
-  const endPos = findNodeAndOffset(element, end);
+  const sel = doc.defaultView?.getSelection();
+  if (!sel) {
+    return;
+  }
+  // `addRange` is ignored inside a shadow tree, and only it may end next to non-editable content
+  if (element.getRootNode() !== doc) {
+    sel.setBaseAndExtent(startPos.node, startPos.offset, endPos.node, endPos.offset);
+    return;
+  }
   const range = doc.createRange();
   range.setStart(startPos.node, startPos.offset);
   range.setEnd(endPos.node, endPos.offset);
-  const sel = doc.defaultView?.getSelection();
-  sel?.removeAllRanges();
-  sel?.addRange(range);
+  sel.removeAllRanges();
+  sel.addRange(range);
 }
 
-/** Finds the (text node, offset) pair `targetOffset` plain-text characters into `root`. */
-function findNodeAndOffset(root: Element, targetOffset: number): {node: Node; offset: number} {
+/**
+ * The DOM positions of plain-text offsets: those of the selection if it is there already, as several
+ * positions have the same offset, e.g. the one in an empty line. A deletion may leave a selection of
+ * no text across elements, which is not kept.
+ */
+function findPositions(element: Element, start: number, end: number): {node: Node; offset: number}[] {
+  const range = getSelectionRange(element);
+  if (range && (start !== end || range.collapsed)) {
+    const {startContainer, startOffset, endContainer, endOffset} = range;
+    if (
+      getTextOffset(element, startContainer, startOffset) === start &&
+      getTextOffset(element, endContainer, endOffset) === end
+    ) {
+      return [
+        {node: startContainer, offset: startOffset},
+        {node: endContainer, offset: endOffset},
+      ];
+    }
+  }
+  return [findNodeAndOffset(element, start), findNodeAndOffset(element, end)];
+}
+
+/**
+ * Finds the (text node, offset) pair `targetOffset` plain-text characters into `root`.
+ * @param after Takes the start of the next node rather than the end of one.
+ */
+function findNodeAndOffset(root: Element, targetOffset: number, after = false): {node: Node; offset: number} {
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let remaining = targetOffset;
   let lastTextNode: Text | null = null;
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const textNode = node as Text;
     lastTextNode = textNode;
-    if (remaining <= textNode.length) {
+    if (remaining < textNode.length || (!after && remaining === textNode.length)) {
       return {node: textNode, offset: remaining};
     }
     remaining -= textNode.length;
   }
   // No text node reaches the target offset (e.g. the element is empty): position at its end.
-  return lastTextNode
-    ? {node: lastTextNode, offset: lastTextNode.length}
-    : {node: root, offset: root.childNodes.length};
+  if (lastTextNode) {
+    return {node: lastTextNode, offset: lastTextNode.length};
+  }
+  // before the `br` which holds an empty line open
+  const {length} = root.childNodes;
+  return {node: root, offset: root.lastChild?.nodeName === 'BR' ? length - 1 : length};
 }

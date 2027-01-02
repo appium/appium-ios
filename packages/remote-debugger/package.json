@@ -28,7 +28,8 @@
     "atoms",
     "!atoms/src/**",
     "CHANGELOG.md",
-    "docs/web-inspector-settings.md"
+    "docs/web-inspector-settings.md",
+    "docs/w3c-actions.md"
   ],
   "type": "module",
   "main": "./build/lib/index.js",

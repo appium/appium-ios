@@ -38,6 +38,11 @@ This package actually ships two differently-shaped atom sets, built by the same 
   only relays a thrown error's `.message` back to Node - `lib/rpc/automation/errors.ts` recovers
   the precise W3C error from that on the other side (see its own module docs).
 
+### W3C actions
+
+The `perform_actions` and `release_actions` atoms are described in
+[`w3c-actions.md`](./w3c-actions.md). Their implementation is in `atoms/src/webdriver/actions/`.
+
 ## Building
 
 ```bash

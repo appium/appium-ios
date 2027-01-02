@@ -230,6 +230,19 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
       assert.strictEqual(await runInjectAtom(page, 'get_attribute_value', [input, 'value']), 'ab');
     });
 
+    it('type leaves the value of range, date and color inputs on Backspace', async function () {
+      for (const [type, value] of [
+        ['range', '80'],
+        ['date', '2027-01-02'],
+        ['color', '#ff0000'],
+      ]) {
+        await page.setContent(`<input id="field" type="${type}" value="${value}">`);
+        const input = await runInjectAtom(page, 'find_element_fragment', ['id', 'field']);
+        await runInjectAtom(page, 'type', [input, ['\uE003']]);
+        assert.strictEqual(await page.inputValue('#field'), value, type);
+      }
+    });
+
     it('searches a form whose controls shadow its query methods', async function () {
       await page.evaluate(() => {
         const input = document.getElementById('submitbtn')!;
@@ -454,6 +467,12 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
       return await runInjectAtom(page, 'find_element_fragment', ['id', id, root]);
     }
 
+    it('type writes forwards into a contenteditable inside a shadow root', async function () {
+      const el = await findInShadowRoot('<div id="inner" contenteditable>xy</div>', 'inner');
+      await runInjectAtom(page, 'type', [el, 'abc']);
+      assert.strictEqual(await page.locator('#inner').textContent(), 'xyabc');
+    });
+
     it('type fires KeyboardEvent and InputEvent instances which leave a shadow root', async function () {
       await page.evaluate(() => {
         const keys: unknown[] = ((window as any).__keys = []);
@@ -553,10 +572,20 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
 
       const text = () => page.textContent('#somediv');
       const selected = () => page.evaluate(() => String(getSelection()));
-      const [backspace, shift, home, left, right, del] = [0xe003, 0xe008, 0xe011, 0xe012, 0xe014, 0xe017].map((c) =>
-        String.fromCharCode(c),
-      );
+      const [backspace, shift, end, home, left, right, del] = [
+        0xe003, 0xe008, 0xe010, 0xe011, 0xe012, 0xe014, 0xe017,
+      ].map((c) => String.fromCharCode(c));
       const cancel = (e: any) => e.preventDefault();
+
+      it('edits text next to non-editable content', async function () {
+        await page.$eval('#somediv', (div) => {
+          div.innerHTML = 'hi <span contenteditable="false">@bob</span>!?';
+          div.setAttribute('contenteditable', 'true');
+        });
+        const el = await runInjectAtom(page, 'find_element_fragment', ['id', 'somediv']);
+        await runInjectAtom(page, 'type', [el, `${backspace}${shift}${left}${shift}q`]);
+        assert.strictEqual(await text(), 'hi @bobq');
+      });
 
       it('names a forward deletion the same before and after it', async function () {
         const events = (await typeAndRecord(`${home}${del}`)) as [string, string?][];
@@ -623,6 +652,27 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
         assert.deepStrictEqual(await typeAndRecord(`${home}${backspace}`), [['beforeinput', 'deleteContentBackward']]);
         assert.strictEqual(await text(), 'ab');
       });
+
+      for (const [label, html, keys, expected] of [
+        ['Backspace across paragraphs', '<p>ab</p><p>c</p>', `${backspace}x`, '<p>ab</p><p>x</p>'],
+        ['Backspace across formatting', '<b>ab</b><i>c</i>', `${backspace}x`, '<b>ab</b><i>x</i>'],
+        ['focusing an editor of an image', '<img>', 'x', '<img>x'],
+        ['End in an editor of an image', '<img>', `${home}${end}x`, '<img>x'],
+      ]) {
+        it(`types at the end of what is left after ${label}`, async function () {
+          await page.$eval(
+            '#somediv',
+            (div, content) => {
+              div.innerHTML = content;
+              div.setAttribute('contenteditable', 'true');
+            },
+            html,
+          );
+          const el = await runInjectAtom(page, 'find_element_fragment', ['id', 'somediv']);
+          await runInjectAtom(page, 'type', [el, keys]);
+          assert.strictEqual(await page.innerHTML('#somediv'), expected);
+        });
+      }
 
       it('types on after Backspace in an emptied element', async function () {
         await typeAndRecord(`${backspace.repeat(3)}x`);
@@ -1056,6 +1106,12 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
         assert.deepStrictEqual(await run('type', enter), ['click:go', 'invalid:b']);
         // the error of the atom does not stay
         assert.strictEqual(await page.$eval('#b', (b) => (b as HTMLTextAreaElement).validationMessage), '');
+      });
+
+      it('type on Enter checks minlength of a value left by Backspace without a caret', async function () {
+        await addForm('<input id="a" type="email" minlength="10"><button id="go">go</button>');
+        const backspace = String.fromCharCode(0xe003);
+        assert.deepStrictEqual(await run('type', `ab@cd.ef${backspace}${enter}`), ['click:go', 'invalid:a']);
       });
 
       it('type on Enter ignores minlength of a value which the page set after typing', async function () {

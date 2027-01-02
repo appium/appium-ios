@@ -24,6 +24,8 @@ export interface KeyboardArgs {
   ctrlKey: boolean;
   shiftKey: boolean;
   metaKey: boolean;
+  /** The key was held down already. */
+  repeat?: boolean;
 }
 
 /** Arguments used to construct the `input` event of a text edit. */
@@ -151,6 +153,7 @@ class KeyboardEventFactory extends EventFactory {
       ctrlKey: args.ctrlKey,
       metaKey: args.metaKey,
       shiftKey: args.shiftKey,
+      repeat: args.repeat,
     });
     // not given to the constructor: WebKit acts on them, e.g. submits a form or closes a dialog
     const fields = {

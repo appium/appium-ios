@@ -1,6 +1,6 @@
 import {ArrayMap} from './array-map.js';
 import {Device, Modifier, isFormSubmitElement} from './device.js';
-import {getActiveElement, isEditable, isElement, setElementValue} from './dom.js';
+import {getActiveElement, isEditable, isElement, isTextual, setElementValue} from './dom.js';
 import {BotError, ErrorCode} from './error.js';
 import * as events from './events.js';
 import * as selection from './selection.js';
@@ -159,6 +159,26 @@ export function keyFromChar(ch: string): {key: Key; shift: boolean} {
   return keyShiftPair;
 }
 
+const LITERAL_KEYS = new ArrayMap<string, Key>();
+
+/**
+ * Returns a key which types exactly `value`, whatever the state of SHIFT, as a W3C key action
+ * does. It keeps the codes of the physical key, if there is one.
+ */
+export function literalKey(value: string): Key {
+  let key = LITERAL_KEYS.get(value);
+  if (!key) {
+    const base = value.length === 1 ? keyFromChar(value).key : undefined;
+    key = new Key(base?.code ?? 0, value);
+    const domInfo = base && KEY_TO_DOM_INFO.get(base);
+    if (domInfo) {
+      KEY_TO_DOM_INFO.set(key, domInfo);
+    }
+    LITERAL_KEYS.set(value, key);
+  }
+  return key;
+}
+
 /** Array of modifier keys. */
 export const MODIFIERS: Key[] = [Keys.ALT, Keys.CONTROL, Keys.META, Keys.SHIFT];
 
@@ -276,6 +296,9 @@ const KEY_TO_DOM_INFO = new ArrayMap<Key, DomKeyInfo>([
 /** The value used for newlines in this browser/OS combination. */
 const NEW_LINE = '\n';
 
+/** What `<input type="number">` does not take at the end of a number, e.g. of `-` or `1.`. */
+export const INCOMPLETE_NUMBER_END = /[.e+-]+$/i;
+
 /** Input types which Enter activates in a browser, without submitting their form. */
 const ENTER_ACTIVATED_TYPES = ['button', 'color', 'file', 'reset'];
 /** A form without a submit button submits on Enter only from its only input of one of these types. */
@@ -290,12 +313,12 @@ type TypedField = (HTMLInputElement | HTMLTextAreaElement) & {[TYPED_VALUE]?: st
 /** A keyboard that provides atomic typing actions. */
 export class Keyboard extends Device {
   private editable: boolean;
-  private currentPos = 0;
+  protected currentPos = 0;
   private pressed: Key[] = [];
 
   constructor() {
     super();
-    this.editable = isEditable(this.getElement());
+    this.editable = this.canEdit(this.getElement());
   }
 
   /** Whether the key is currently pressed. */
@@ -304,7 +327,7 @@ export class Keyboard extends Device {
   }
 
   /** Sets the modifier state if the given key is a modifier; always updates the pressed set. */
-  private setKeyPressed(key: Key, isPressed: boolean): void {
+  protected setKeyPressed(key: Key, isPressed: boolean): void {
     if (MODIFIERS.includes(key)) {
       const modifier = KEY_CODE_TO_MODIFIER.get(key.code) as Modifier;
       this.modifiersState.setPressed(modifier, isPressed);
@@ -323,7 +346,7 @@ export class Keyboard extends Device {
    * pressed again.
    */
   pressKey(key: Key): void {
-    if (MODIFIERS.includes(key) && this.isPressed(key)) {
+    if (this.isPressed(key) && !this.canRepeat(key)) {
       throw new BotError(ErrorCode.UNKNOWN_ERROR, 'Cannot press a modifier key that is already pressed.');
     }
 
@@ -333,13 +356,18 @@ export class Keyboard extends Device {
     if (performDefault) {
       if (!this.requiresKeyPress(key) || this.fireKeyEventInternal(events.EventType.KEYPRESS, key)) {
         this.maybeSubmitForm(key);
-        if (this.editable) {
+        if (this.editable && this.editsWith(key)) {
           this.maybeEditText(key, followedFocus);
         }
       }
     }
 
     this.setKeyPressed(key, true);
+  }
+
+  /** Whether a key which is held may be pressed again. */
+  protected canRepeat(key: Key): boolean {
+    return !MODIFIERS.includes(key);
   }
 
   /** Whether the given key currently requires a keypress event. */
@@ -442,15 +470,35 @@ export class Keyboard extends Device {
    * focus between keystrokes, which a fixed target element would miss (appium/appium#16697).
    * @return Whether the target actually changed.
    */
-  private followActiveElement(): boolean {
+  protected followActiveElement(): boolean {
     const active = getActiveElement(this.getElement());
     if (!active || active === this.getElement()) {
       return false;
     }
-    this.setElement(active);
-    this.editable = isEditable(active);
-    this.updateCurrentPos(selection.supportsSelection(active) ? selection.getStart(active) : 0);
+    this.setTarget(active);
     return true;
+  }
+
+  /** Types into `element` from now on. */
+  protected setTarget(element: Element): void {
+    this.setElement(element);
+    this.editable = this.canEdit(element);
+    this.updateCurrentPos(this.getCaret(element));
+  }
+
+  /** Whether the keys change the content of `element`. */
+  protected canEdit(element: Element): boolean {
+    return isEditable(element);
+  }
+
+  /** Whether the pressed `key` may change the content. */
+  protected editsWith(_key: Key): boolean {
+    return true;
+  }
+
+  /** Where the caret is in `element`. */
+  protected getCaret(element: Element): number {
+    return selection.supportsSelection(element) ? selection.getStart(element) : 0;
   }
 
   /** Given the current SHIFT/CAPS_LOCK state, returns the character typed by pressing `key`. */
@@ -488,9 +536,10 @@ export class Keyboard extends Device {
       }
       selection.setStart(element, newPos);
     } else if (replaceUnselectableValue) {
-      setElementValue(element, character);
+      this.setUnselectableValue(element as HTMLInputElement, character);
     } else {
-      setElementValue(element, (element as HTMLInputElement).value + character);
+      const input = element as HTMLInputElement;
+      this.setUnselectableValue(input, this.getUnselectableText(input) + character);
     }
     this.recordTypedValue();
     this.fireHtmlEvent(events.EventType.TEXTINPUT);
@@ -517,6 +566,10 @@ export class Keyboard extends Device {
   }
 
   private updateOnBackspaceOrDelete(key: Key): void {
+    if (!selection.supportsSelection(this.getElement())) {
+      this.deleteAtEnd(key);
+      return;
+    }
     // Determine what should be deleted: if text is already selected, that text is deleted; else
     // move left/right from the current cursor.
     selection.checkCanUpdateSelection(this.getElement());
@@ -555,8 +608,37 @@ export class Keyboard extends Device {
     this.updateCurrentPos(endpoints[1]);
   }
 
+  /** `email` and `number` inputs tell no caret position: as when typing, it is taken to be at the end. */
+  private deleteAtEnd(key: Key): void {
+    const element = this.getElement() as HTMLInputElement;
+    const text = key === Keys.BACKSPACE && isTextual(element) ? this.getUnselectableText(element) : '';
+    if (text) {
+      this.setUnselectableValue(element, this.trimDeleted(element, Array.from(text).slice(0, -1).join('')));
+      this.recordTypedValue();
+      this.fireHtmlEvent(events.EventType.INPUT, {inputType: 'deleteContentBackward', data: null});
+    }
+  }
+
+  /** What a deletion leaves in an input without a caret. */
+  protected trimDeleted(element: HTMLInputElement, rest: string): string {
+    // else the whole value of a number would be dropped
+    return element.type === 'number' ? rest.replace(INCOMPLETE_NUMBER_END, '') : rest;
+  }
+
+  /** The text of an input without a caret. */
+  protected getUnselectableText(element: HTMLInputElement): string {
+    return element.value;
+  }
+
+  protected setUnselectableValue(element: HTMLInputElement, text: string): void {
+    setElementValue(element, text);
+  }
+
   private updateOnLeftOrRight(key: Key): void {
-    selection.checkCanUpdateSelection(this.getElement());
+    // there is no caret to move
+    if (!selection.supportsSelection(this.getElement())) {
+      return;
+    }
     const element = this.getElement();
     const start = selection.getStart(element);
     const end = selection.getEnd(element);
@@ -609,7 +691,9 @@ export class Keyboard extends Device {
   }
 
   private updateOnHomeOrEnd(key: Key): void {
-    selection.checkCanUpdateSelection(this.getElement());
+    if (!selection.supportsSelection(this.getElement())) {
+      return;
+    }
     const element = this.getElement();
     const start = selection.getStart(element);
     const end = selection.getEnd(element);
@@ -634,8 +718,10 @@ export class Keyboard extends Device {
           selection.setStart(element, end);
         }
         selection.setEnd(element, length);
+      } else if (length) {
+        selection.setCursorPosition(element, length); // stays in an empty last line
       } else {
-        selection.setCursorPosition(element, length);
+        selection.setCursorAtEnd(element);
       }
       this.updateCurrentPos(length);
     }
@@ -647,7 +733,7 @@ export class Keyboard extends Device {
     field[TYPED_VALUE] = field.value;
   }
 
-  private updateCurrentPos(pos: number): void {
+  protected updateCurrentPos(pos: number): void {
     this.currentPos = pos;
   }
 
@@ -658,6 +744,7 @@ export class Keyboard extends Device {
       ctrlKey: this.isPressed(Keys.CONTROL),
       metaKey: this.isPressed(Keys.META),
       shiftKey: this.isPressed(Keys.SHIFT),
+      repeat: type !== events.EventType.KEYUP && this.isPressed(key),
       keyCode: key.code,
       charCode: key.character && type === events.EventType.KEYPRESS ? (this.getChar(key).codePointAt(0) as number) : 0,
       key: key.character ? this.getChar(key) : (domInfo?.key ?? 'Unidentified'),
@@ -673,13 +760,11 @@ export class Keyboard extends Device {
    */
   moveCursor(element: Element): void {
     this.setElement(element);
-    this.editable = isEditable(element);
+    this.editable = this.canEdit(element);
 
     const focusChanged = this.focusOnElement();
     if (this.editable && focusChanged) {
-      const length = selection.getLength(element);
-      selection.setCursorPosition(element, length);
-      this.updateCurrentPos(length);
+      this.updateCurrentPos(selection.setCursorAtEnd(element));
     }
   }
 }

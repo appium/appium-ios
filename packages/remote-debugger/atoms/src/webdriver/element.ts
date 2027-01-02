@@ -17,7 +17,7 @@ export function getLocationInView(elem: Element): Coordinate {
 }
 
 /** Maps JSON wire protocol key values to their `Key` counterpart. `null` means release/terminate. */
-const JSON_TO_KEY_MAP = new ArrayMap<string, BotKey | null>([
+export const JSON_TO_KEY_MAP = new ArrayMap<string, BotKey | null>([
   [Key.NULL, null],
   [Key.BACK_SPACE, BotKeys.BACKSPACE],
   [Key.TAB, BotKeys.TAB],

@@ -30,6 +30,8 @@ and maintained directly in this repository (no live Selenium clone or Bazel depe
 compiled output lives in `atoms/`. To modify or rebuild them, run `npm run build:atoms` locally.
 Full details are documented in **[docs/update-atoms.md](./docs/update-atoms.md)**.
 
+For running W3C actions inside the page, see **[W3C actions in Safari](./docs/w3c-actions.md)**.
+
 ## Test
 
 The unit tests run the atoms in [Playwright](https://playwright.dev/)'s headless WebKit, which needs to be
