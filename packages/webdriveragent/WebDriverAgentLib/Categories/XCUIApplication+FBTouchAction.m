@@ -19,6 +19,7 @@
 #import "FBMathUtils.h"
 #import "FBRunLoopSpinner.h"
 #import "FBW3CActionsSynthesizer.h"
+#import "FBW3CActionsExecutor.h"
 #import "FBXCTestDaemonsProxy.h"
 #import "XCPointerEventPath.h"
 #import "XCSynthesizedEventRecord.h"
@@ -72,43 +73,6 @@ static BOOL FBIsFinitePoint(CGPoint point)
 
 @implementation XCUIApplication (FBTouchAction)
 
-+ (BOOL)handleEventSynthesWithError:(NSError *)error
-{
-  if ([error.localizedDescription containsString:@"not visible"]) {
-    [[NSException exceptionWithName:FBElementNotVisibleException
-                             reason:error.localizedDescription
-                           userInfo:error.userInfo] raise];
-  }
-  return NO;
-}
-
-- (BOOL)fb_performActionsWithSynthesizer:(FBW3CActionsSynthesizer *)synthesizer
-                                   error:(NSError **)error
-{
-  if (synthesizer.requiresKeyRecords) {
-    return [synthesizer performKeyActionsWithError:error];
-  }
-  XCSynthesizedEventRecord *eventRecord = [synthesizer synthesizeWithError:error];
-  if (nil == eventRecord) {
-    return error && [self.class handleEventSynthesWithError:*error];
-  }
-  if (synthesizer.hasRepeatedTaps) {
-    if (![synthesizer performRepeatedTapsWithError:error]) {
-      return error && [self.class handleEventSynthesWithError:*error];
-    }
-    return YES;
-  }
-  if (eventRecord.eventPaths.count > 0 && ![synthesizer dispatchTouchRecord:eventRecord error:error]) {
-    return NO;
-  }
-  // Dispatch latency can precede the first touch. It must not consume
-  // any of the validated pause following the last event.
-  if (synthesizer.trailingPause > 0) {
-    [NSThread sleepForTimeInterval:synthesizer.trailingPause];
-  }
-  return YES;
-}
-
 - (BOOL)fb_performW3CActions:(NSArray *)actions
                 elementCache:(FBElementCache *)elementCache
                        error:(NSError **)error
@@ -117,7 +81,11 @@ static BOOL FBIsFinitePoint(CGPoint point)
                                                                            forApplication:self
                                                                              elementCache:elementCache
                                                                                     error:error];
-  if (nil == synthesizer || ![self fb_performActionsWithSynthesizer:synthesizer error:error]) {
+  if (!synthesizer) {
+    return NO;
+  }
+  FBW3CActionsExecutor *executor = [[FBW3CActionsExecutor alloc] initWithSynthesizer:synthesizer];
+  if (![executor executeWithError:error]) {
     return NO;
   }
   [self fb_waitUntilStableWithTimeout:FBConfiguration.sharedInstance.animationCoolOffTimeout];

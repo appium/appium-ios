@@ -10,18 +10,11 @@
 
 #import "FBW3CActionsHelpers.h"
 #import "FBW3CActionsSynthesizer.h"
+#import "FBW3CActionsParser.h"
+#import "FBW3CActionDoubles.h"
 #import "FBXCodeCompatibility.h"
 #import "XCPointerEvent.h"
 #import "XCPointerEventPath.h"
-
-@interface FBW3CActionsSynthesizer (FBW3CKeyActionsTests)
-
-- (nullable NSArray<XCPointerEventPath *> *)eventPathsWithKeyAction:(NSDictionary<NSString *, id> *)actionDescription
-                                                        forActionId:(NSString *)actionId
-                                                              error:(NSError **)error;
-- (nullable NSArray<NSDictionary<NSString *, id> *> *)validatedActionsWithError:(NSError **)error;
-
-@end
 
 static NSString *K(unichar code)
 {
@@ -75,8 +68,9 @@ static NSArray<NSDictionary<NSString *, id> *> *KeyActions(NSArray<NSDictionary<
 - (FBW3CActionsSynthesizer *)synthesizerWithActions:(NSArray *)actions
 {
   NSError *error;
+  FBW3CElementDouble *app = [FBW3CElementDouble doubleWithType:XCUIElementTypeApplication frame:CGRectZero];
   FBW3CActionsSynthesizer *synthesizer = [[FBW3CActionsSynthesizer alloc] initWithActions:actions
-                                                                           forApplication:(id)nil
+                                                                           forApplication:(XCUIApplication *)app
                                                                              elementCache:nil
                                                                                     error:&error];
   XCTAssertNotNil(synthesizer, @"%@", error);
@@ -331,7 +325,7 @@ static NSArray<NSDictionary<NSString *, id> *> *KeyActions(NSArray<NSDictionary<
   NSArray *duplicateFirst = @[duplicateId, keyboard];
   for (NSArray *sources in @[withDuplicateId, duplicateFirst]) {
     NSError *validationError;
-    XCTAssertNil([[self synthesizerWithActions:sources] validatedActionsWithError:&validationError]);
+    XCTAssertNil([FBW3CActionTimeline parseActions:sources error:&validationError]);
     XCTAssertTrue([validationError.localizedDescription containsString:@"is not unique"]);
   }
 
@@ -555,10 +549,8 @@ static NSArray<NSDictionary<NSString *, id> *> *KeyActions(NSArray<NSDictionary<
 - (NSArray<NSString *> *)typedTextsOf:(NSArray *)parts
 {
   NSError *error;
-  NSArray<XCPointerEventPath *> *paths = [[self synthesizerWithActions:KeyActions(Flat(parts))]
-                                          eventPathsWithKeyAction:KeyActions(Flat(parts)).firstObject
-                                          forActionId:@"keyboard"
-                                          error:&error];
+  FBW3CActionsSynthesizer *synth = [self synthesizerWithActions:KeyActions(Flat(parts))];
+  NSArray<XCPointerEventPath *> *paths = [synth synthesizeWithError:&error].eventPaths;
   XCTAssertNotNil(paths, @"%@", error);
   NSMutableArray<NSString *> *result = [NSMutableArray array];
   for (XCPointerEventPath *path in paths) {
