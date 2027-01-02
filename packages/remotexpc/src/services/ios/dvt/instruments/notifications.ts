@@ -115,18 +115,19 @@ export class Notifications extends BaseInstrument {
         const [selector, auxiliaries] = await channel.receivePlistWithAux();
 
         // Decode NSKeyedArchiver format in auxiliaries first index
-        const decodedData = auxiliaries[0];
+        const decodedData = auxiliaries?.[0];
         if (decodedData && typeof decodedData === 'object' && decodedData.$archiver === 'NSKeyedArchiver') {
+          let data: unknown;
           try {
-            const data = decodeNSKeyedArchiver(decodedData);
-            yield {
-              selector: selector as 'applicationStateNotification:' | 'memoryLevelNotification:',
-              data,
-            } as NotificationMessage;
+            data = decodeNSKeyedArchiver(decodedData);
           } catch (error) {
             log.warn('Failed to decode NSKeyedArchiver data:', error);
-            await this.stop();
+            break;
           }
+          yield {
+            selector: selector as 'applicationStateNotification:' | 'memoryLevelNotification:',
+            data,
+          } as NotificationMessage;
         }
       }
     } finally {

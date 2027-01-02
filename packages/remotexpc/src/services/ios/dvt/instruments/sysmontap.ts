@@ -46,6 +46,7 @@ export class Sysmontap extends BaseInstrument {
   private builtConfig: Record<string, unknown> | null = null;
   private started = false;
   private stopRequested = false;
+  private startInFlight: Promise<void> | null = null;
   private receiveAbortController: AbortController | null = null;
 
   /**
@@ -114,19 +115,51 @@ export class Sysmontap extends BaseInstrument {
       log.debug('sysmontap already sampling; start() is a no-op');
       return;
     }
+    if (this.startInFlight) {
+      return this.startInFlight;
+    }
+    const task = this.startSampling();
+    this.startInFlight = task;
+    try {
+      await task;
+    } finally {
+      if (this.startInFlight === task) {
+        this.startInFlight = null;
+      }
+    }
+  }
+
+  private async startSampling(): Promise<void> {
+    this.stopRequested = false;
     if (!this.builtConfig) {
       await this.configure();
     }
+    if (this.stopRequested) {
+      return;
+    }
     await this.initialize();
+    if (this.stopRequested) {
+      return;
+    }
     const channel = this.requireChannel();
 
     // setConfig must precede start so the device knows which attributes to
     // sample.
     const args = new MessageAux().appendObj(this.builtConfig);
     await channel.call('setConfig_')(args, false);
+    if (this.stopRequested) {
+      return;
+    }
 
-    this.stopRequested = false;
     await channel.call('start')(undefined, false);
+    if (this.stopRequested) {
+      try {
+        await channel.call('stop')(undefined, false);
+      } catch (error) {
+        log.debug('sysmontap stop() could not notify the device:', error instanceof Error ? error.message : error);
+      }
+      return;
+    }
     this.started = true;
     log.debug('sysmontap sampling started');
   }
@@ -137,6 +170,14 @@ export class Sysmontap extends BaseInstrument {
   async stop(): Promise<void> {
     this.stopRequested = true;
     this.receiveAbortController?.abort();
+
+    if (this.startInFlight) {
+      try {
+        await this.startInFlight;
+      } catch {
+        // start() callers receive the error; stop() just waits for teardown.
+      }
+    }
 
     if (!this.started) {
       return;
@@ -198,6 +239,9 @@ export class Sysmontap extends BaseInstrument {
         }
 
         for (const row of plist) {
+          if (this.stopRequested) {
+            break;
+          }
           if (row && typeof row === 'object') {
             yield row as SysmonSample;
           }
