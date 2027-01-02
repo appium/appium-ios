@@ -58,7 +58,6 @@ export async function publishDiscoveredTunnelEntry({registryServer, result, getU
     return false;
   }
 
-  registryServer.markTunnelPending(udid);
   log.info(`Discovering RSD services for ${udid} at ${result.tunnel.Address}:${rsdPort}...`);
 
   const services = await discoverServices(udid, result.tunnel.Address, rsdPort, result.tunnel);

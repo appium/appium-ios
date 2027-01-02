@@ -262,8 +262,6 @@ async function runReconnectAttempts({udid, maxRetries, device, watchedUdids, rec
       `Reconnecting dropped tunnel for ${udid} (attempt ${attempt}${maxRetries === 0 ? ', unlimited mode' : `/${maxRetries}`})...`,
     );
 
-    registryServer?.markTunnelPending(udid);
-
     const result = await createTunnelForDevice(device);
     if (result.success) {
       attachTunnelRegistryLifecycleWatch(requireRegistry(), [result], {

@@ -74,8 +74,10 @@ export function mapEntryToEndpoint(entry: TunnelRegistryEntry): TunnelEndpoint {
 }
 
 /** Whether a registry entry has a non-empty discovered RSD service catalog. */
-export function isTunnelEntryReady(entry: TunnelRegistryEntry): boolean {
-  return entry.services !== undefined && typeof entry.services === 'object' && Object.keys(entry.services).length > 0;
+export function isTunnelEntryReady({services}: TunnelRegistryEntry): boolean {
+  return (
+    services !== null && typeof services === 'object' && !Array.isArray(services) && Object.keys(services).length > 0
+  );
 }
 
 async function readTunnelRegistryPort(): Promise<number> {

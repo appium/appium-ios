@@ -258,7 +258,7 @@ class TunnelManagerService {
 // Create and export the singleton instance
 export const TunnelManager = new TunnelManagerService();
 export {discoverServices, servicesToCatalog} from './tunnel-rsd-discovery.js';
-export {TunnelReadinessCoordinator} from './tunnel-readiness.js';
+export {TunnelReadinessCoordinator, TunnelReadinessTimeoutError} from './tunnel-readiness.js';
 export {
   watchTunnelRegistrySockets,
   watchTunnelRegistryOnDead,

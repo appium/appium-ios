@@ -346,7 +346,6 @@ async function runAppleTvReconnectAttempts({
     log.warn(
       `Reconnecting dropped tunnel for ${udid} (attempt ${attempt}${maxRetries === 0 ? ', unlimited mode' : `/${maxRetries}`})...`,
     );
-    registryServer?.markTunnelPending(udid);
 
     try {
       const result = await tunnelService.startTunnel(undefined, udid, {

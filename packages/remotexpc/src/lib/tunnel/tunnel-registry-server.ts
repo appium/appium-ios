@@ -8,7 +8,7 @@ import {getLogger} from '../logger.js';
 import type {TunnelRegistry, TunnelRegistryEntry} from '../types.js';
 import {MAX_TUNNEL_REGISTRY_WAIT_MS, TUNNEL_REGISTRY_API_BASE_PATH, TUNNEL_REGISTRY_HOST} from './constants.js';
 import {isTunnelEntryReady} from './tunnel-availability.js';
-import {TunnelReadinessCoordinator} from './tunnel-readiness.js';
+import {TunnelReadinessCoordinator, TunnelReadinessTimeoutError} from './tunnel-readiness.js';
 import {type RouteRecord, createRouteDispatcher, getRequestPathname} from './tunnel-registry-routes.js';
 
 // Constants
@@ -70,24 +70,26 @@ export class TunnelRegistryServer {
     return this.registry;
   }
 
-  /** Publish a fully discovered tunnel entry and unblock long-poll waiters. */
+  /** Store a tunnel entry and unblock long polls only if its service catalog is ready. */
   upsertReadyEntry(udid: string, entry: TunnelRegistryEntry): void {
-    this.registry.tunnels[udid] = {
-      ...entry,
-      lastUpdated: Date.now(),
-    };
-    this.readiness.resolveReady(udid, this.registry.tunnels[udid]);
+    const stored = {...entry, lastUpdated: Date.now()};
+    this.registry.tunnels[udid] = stored;
+    if (isTunnelEntryReady(stored)) {
+      this.readiness.resolveReady(udid, stored);
+    }
   }
 
-  /** Remove a tunnel and mark readiness pending (e.g. upstream TLS death). */
+  /** Drop the old endpoint while allowing long polls to wait for a replacement. */
   removeTunnelEntry(udid: string): void {
     delete this.registry.tunnels[udid];
-    this.readiness.markPending(udid);
   }
 
-  markTunnelPending(udid: string): void {
-    this.readiness.markPending(udid);
-  }
+  /**
+   * @deprecated This method used to end active long polls early. It now has no effect,
+   * so each request keeps its original deadline.
+   * Publish the discovered catalog with {@link upsertReadyEntry}.
+   */
+  markTunnelPending(_udid: string): void {}
 
   /**
    * Get tunnels from registry
@@ -154,7 +156,7 @@ export class TunnelRegistryServer {
   }
 
   /**
-   * Stop the server
+   * Stop the server. Active long polls get 408 right away, so they do not delay the shutdown.
    */
   async stop(): Promise<void> {
     if (!this.server) {
@@ -171,6 +173,7 @@ export class TunnelRegistryServer {
             resolve();
           }
         });
+        this.readiness.cancelAll();
       });
       log.info('Tunnel Registry Server stopped');
     } catch (error) {
@@ -232,7 +235,9 @@ export class TunnelRegistryServer {
   }
 
   /**
-   * Handler for getting a tunnel by UDID (optional ?waitMs= long-poll).
+   * Handler for getting a tunnel by UDID (optional ?waitMs= long-poll). A long poll that arrives
+   * while the server is stopping gets 408 right away. A 408 also closes the connection, because an
+   * idle one would keep {@link stop} waiting.
    */
   private async getTunnelByUdid(req: http.IncomingMessage, res: http.ServerResponse, udid: string): Promise<void> {
     try {
@@ -243,7 +248,7 @@ export class TunnelRegistryServer {
         return;
       }
 
-      let tunnel = this.tunnels[udid];
+      const tunnel = this.tunnels[udid];
       if (tunnel && isTunnelEntryReady(tunnel)) {
         sendJSON(res, 200, tunnel);
         return;
@@ -256,13 +261,18 @@ export class TunnelRegistryServer {
         return;
       }
 
-      try {
-        tunnel = await this.readiness.waitForReady(udid, waitMs);
-        sendJSON(res, 200, tunnel);
-      } catch {
-        sendJSON(res, 408, {status: 'NOT_READY'});
+      if (!this.server?.listening) {
+        throw new TunnelReadinessTimeoutError();
       }
+
+      const ready = await this.readiness.waitForReady(udid, waitMs);
+      sendJSON(res, 200, ready);
     } catch (error) {
+      if (error instanceof TunnelReadinessTimeoutError) {
+        res.setHeader('Connection', 'close');
+        sendJSON(res, 408, {status: 'NOT_READY'});
+        return;
+      }
       log.error(`Error getting tunnel by UDID: ${formatError(error)}`);
       sendJSON(res, 500, {
         error: 'Failed to get tunnel',
@@ -386,11 +396,7 @@ export class TunnelRegistryServer {
         return;
       }
 
-      // Update the tunnel
-      this.registry.tunnels[udid] = {
-        ...tunnelData,
-        lastUpdated: Date.now(),
-      };
+      this.upsertReadyEntry(udid, tunnelData);
 
       sendJSON(res, 200, {
         success: true,

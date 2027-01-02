@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {describe, it} from 'node:test';
 
-import {TunnelReadinessCoordinator} from '../../../src/lib/tunnel/tunnel-readiness.js';
+import {TunnelReadinessCoordinator, TunnelReadinessTimeoutError} from '../../../src/lib/tunnel/tunnel-readiness.js';
 import type {TunnelRegistryEntry} from '../../../src/lib/types.js';
 
 function makeEntry(udid: string): TunnelRegistryEntry {
@@ -20,43 +20,86 @@ function makeEntry(udid: string): TunnelRegistryEntry {
 }
 
 describe('TunnelReadinessCoordinator', function () {
-  it('resolves waiters when resolveReady is called', async function () {
+  it('resolves only waiters for the published device', async function () {
+    const coordinator = new TunnelReadinessCoordinator();
+    const first = makeEntry('dev-1');
+    const second = makeEntry('dev-2');
+
+    const firstWait = coordinator.waitForReady(first.udid, 500);
+    const secondWait = coordinator.waitForReady(second.udid, 500);
+    coordinator.resolveReady(second.udid, second);
+    coordinator.resolveReady(first.udid, first);
+
+    assert.deepStrictEqual(await Promise.all([firstWait, secondWait]), [first, second]);
+  });
+
+  it('preserves waits when older callers still use markPending', async function () {
+    const coordinator = new TunnelReadinessCoordinator();
+    const entry = makeEntry('dev-2');
+
+    const early = coordinator.waitForReady(entry.udid, 2000);
+    coordinator.markPending(entry.udid);
+    const late = coordinator.waitForReady(entry.udid, 2000);
+    coordinator.markPending(entry.udid);
+
+    coordinator.resolveReady(entry.udid, entry);
+
+    assert.deepStrictEqual(await Promise.all([early, late]), [entry, entry]);
+  });
+
+  it('preserves each deadline when a tunnel goes pending again', async function (t) {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const coordinator = new TunnelReadinessCoordinator();
+    const entry = makeEntry('dev-3');
+    const short = coordinator.waitForReady(entry.udid, 100);
+    const long = coordinator.waitForReady(entry.udid, 2000);
+
+    t.mock.timers.tick(50);
+    coordinator.markPending(entry.udid);
+    t.mock.timers.tick(49);
+    assert.strictEqual(
+      await Promise.race([short, long, Promise.resolve(null)]),
+      null,
+      'both waits should still be pending',
+    );
+
+    t.mock.timers.tick(1);
+    coordinator.resolveReady(entry.udid, entry);
+    await assert.rejects(short, (error) => {
+      assert.ok(error instanceof TunnelReadinessTimeoutError);
+      assert.strictEqual(error.name, 'TunnelReadinessTimeoutError');
+      return true;
+    });
+    assert.strictEqual(await long, entry);
+  });
+
+  it('removes expired waiters and drops the device queue after the last timeout', async function (t) {
+    t.mock.timers.enable({apis: ['setTimeout']});
+    const coordinator = new TunnelReadinessCoordinator();
+    const udid = 'unplugged';
+    const short = coordinator.waitForReady(udid, 100);
+    const long = coordinator.waitForReady(udid, 2000);
+
+    t.mock.timers.tick(100);
+    await assert.rejects(short, TunnelReadinessTimeoutError);
+
+    t.mock.timers.tick(1900);
+    await assert.rejects(long, TunnelReadinessTimeoutError);
+    assert.deepStrictEqual(coordinator, new TunnelReadinessCoordinator());
+  });
+
+  it('cancels the waits of all devices and accepts new ones', async function () {
     const coordinator = new TunnelReadinessCoordinator();
     const entry = makeEntry('dev-1');
+    const cancelled = [entry.udid, entry.udid, 'dev-2'].map((udid) => coordinator.waitForReady(udid, 2000));
 
-    const ready = coordinator.waitForReady('dev-1', 500);
-    coordinator.resolveReady('dev-1', entry);
+    coordinator.cancelAll();
+    const next = coordinator.waitForReady(entry.udid, 2000);
+    coordinator.resolveReady(entry.udid, entry);
 
-    const result = await ready;
-    assert.strictEqual(result.udid, 'dev-1');
-  });
-
-  it('rejects waiters after markPending', async function () {
-    const coordinator = new TunnelReadinessCoordinator();
-
-    const ready = coordinator.waitForReady('dev-2', 500);
-    coordinator.markPending('dev-2');
-
-    let caught: Error | undefined;
-    try {
-      await ready;
-    } catch (err) {
-      caught = err as Error;
+    for (const wait of cancelled) {
+      await assert.rejects(wait, TunnelReadinessTimeoutError);
     }
-
-    assert.ok(caught?.message.includes('not ready'));
-  });
-
-  it('times out when resolveReady is never called', async function () {
-    const coordinator = new TunnelReadinessCoordinator();
-
-    let caught: Error | undefined;
-    try {
-      await coordinator.waitForReady('dev-3', 50);
-    } catch (err) {
-      caught = err as Error;
-    }
-
-    assert.strictEqual(caught?.message, 'NOT_READY');
+    assert.strictEqual(await next, entry);
   });
 });
