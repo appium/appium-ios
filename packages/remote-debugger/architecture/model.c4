@@ -20,7 +20,7 @@ model {
       metadata { paths 'lib/rpc/**' }
     }
     utils = component 'utils' {
-      description 'Small helpers (errors, JavaScript snippets, inspector, object).'
+      description 'Small helpers (errors, JavaScript snippets, inspector, object, W3C actions payload).'
       metadata { paths 'lib/utils/**' }
     }
     atoms = component 'atoms.ts' {

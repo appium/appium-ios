@@ -15,6 +15,8 @@ import {
   convertJavascriptEvaluationResult,
   runInBackground,
   RESPONSE_LOG_LENGTH,
+  hasPointerPress,
+  getTypedKeys,
 } from '../utils/index.js';
 import {
   getAppIdKey,
@@ -239,7 +241,8 @@ function isGestureInteraction(atom: AtomName, args: any[]): boolean {
     return true;
   }
   if (atom === 'perform_actions') {
-    return hasGestureAction(args[0]);
+    // pressing a pointer counts as a click, keys as typing of the same text
+    return hasPointerPress(args[0]) || isGestureInteraction('type', [undefined, getTypedKeys(args[0])]);
   }
   if (atom !== 'type') {
     return false;
@@ -255,19 +258,6 @@ function isGestureInteraction(atom: AtomName, args: any[]): boolean {
     (char) => char === '\n' || (char.charCodeAt(0) >= 32 && char.charCodeAt(0) !== 127),
   );
   return text.length > 0 && hasOnlyTextOrNewlines && !/[\uE000-\uE005\uE008-\uF8FF]/u.test(text);
-}
-
-/** Whether W3C actions press or release a pointer, or else type only text and newlines. */
-function hasGestureAction(sources: unknown): boolean {
-  const actions: any[] = Array.isArray(sources) ? sources.flatMap((source) => source?.actions ?? []) : [];
-  // a click fires on the release, which may come in a call of its own
-  if (actions.some((action) => action?.type === 'pointerDown' || action?.type === 'pointerUp')) {
-    return true;
-  }
-  const keys = actions
-    .filter((action) => action?.type === 'keyDown')
-    .map(({value}) => (value === '\uE006' || value === '\uE007' ? '\n' : value));
-  return isGestureInteraction('type', [undefined, keys]);
 }
 
 /**
