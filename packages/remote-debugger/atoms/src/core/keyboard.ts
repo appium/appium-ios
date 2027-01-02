@@ -344,7 +344,7 @@ export class Keyboard extends Device {
    * pressed again.
    */
   pressKey(key: Key): void {
-    if (MODIFIERS.includes(key) && this.isPressed(key)) {
+    if (this.isPressed(key) && !this.canRepeat(key)) {
       throw new BotError(ErrorCode.UNKNOWN_ERROR, 'Cannot press a modifier key that is already pressed.');
     }
 
@@ -361,6 +361,11 @@ export class Keyboard extends Device {
     }
 
     this.setKeyPressed(key, true);
+  }
+
+  /** Whether a key which is held may be pressed again. */
+  protected canRepeat(key: Key): boolean {
+    return !MODIFIERS.includes(key);
   }
 
   /** Whether the given key currently requires a keypress event. */
@@ -607,6 +612,7 @@ export class Keyboard extends Device {
     const text = key === Keys.BACKSPACE && isTextual(element) ? this.getUnselectableText(element) : '';
     if (text) {
       this.setUnselectableValue(element, this.trimDeleted(element, Array.from(text).slice(0, -1).join('')));
+      this.recordTypedValue();
       this.fireHtmlEvent(events.EventType.INPUT, {inputType: 'deleteContentBackward', data: null});
     }
   }
@@ -710,8 +716,10 @@ export class Keyboard extends Device {
           selection.setStart(element, end);
         }
         selection.setEnd(element, length);
+      } else if (length) {
+        selection.setCursorPosition(element, length); // stays in an empty last line
       } else {
-        selection.setCursorPosition(element, length);
+        selection.setCursorAtEnd(element);
       }
       this.updateCurrentPos(length);
     }
@@ -734,6 +742,7 @@ export class Keyboard extends Device {
       ctrlKey: this.isPressed(Keys.CONTROL),
       metaKey: this.isPressed(Keys.META),
       shiftKey: this.isPressed(Keys.SHIFT),
+      repeat: type !== events.EventType.KEYUP && this.isPressed(key),
       keyCode: key.code,
       charCode: key.character && type === events.EventType.KEYPRESS ? (this.getChar(key).codePointAt(0) as number) : 0,
       key: key.character ? this.getChar(key) : (domInfo?.key ?? 'Unidentified'),
@@ -753,9 +762,7 @@ export class Keyboard extends Device {
 
     const focusChanged = this.focusOnElement();
     if (this.editable && focusChanged) {
-      const length = selection.getLength(element);
-      selection.setCursorPosition(element, length);
-      this.updateCurrentPos(length);
+      this.updateCurrentPos(selection.setCursorAtEnd(element));
     }
   }
 }

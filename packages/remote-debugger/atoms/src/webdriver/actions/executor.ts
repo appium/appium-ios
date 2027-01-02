@@ -32,6 +32,12 @@ export class ActionsExecutor {
 
   /** Runs the ticks, yielding whenever time has to pass or the page has to catch up. */
   *perform(ticks: SourceAction[][]): Generator<Wait, void> {
+    // the first tick has every source
+    for (const {id, sourceType, pointerType} of ticks[0] ?? []) {
+      if (sourceType === 'pointer') {
+        this.pointers.checkPointerType(id, pointerType);
+      }
+    }
     for (const [index, tick] of ticks.entries()) {
       const duration = getTickDuration(tick);
       const start = performance.now();
@@ -155,15 +161,21 @@ export class ActionsExecutor {
     const unsnapped: Unsnapped[] = [];
     let sentX = 0;
     let sentY = 0;
+    let scroller: Element | undefined;
     const animate = (progress: number) => {
       // whole pixels which add up to the exact total
       const deltaX = (progress === 1 ? action.deltaX : Math.round(action.deltaX * progress)) - sentX;
       const deltaY = (progress === 1 ? action.deltaY : Math.round(action.deltaY * progress)) - sentY;
       sentX += deltaX;
       sentY += deltaY;
-      const hit = hitTest(point.x, point.y);
-      if (this.events.fireWheel(hit.target, hit, deltaX, deltaY)) {
-        scrollFrom(hit.target, deltaX, deltaY, unsnapped);
+      // no event for a step without a delta, unless the action has none at all
+      if (deltaX || deltaY || (progress === 1 && !action.deltaX && !action.deltaY)) {
+        const hit = hitTest(point.x, point.y);
+        // a gesture keeps scrolling what it started on, whatever moves under the point
+        scroller = scroller?.isConnected ? scroller : hit.target;
+        if (this.events.fireWheel(hit.target, hit, deltaX, deltaY)) {
+          scrollFrom(scroller, deltaX, deltaY, unsnapped);
+        }
       }
       if (progress === 1) {
         restoreSnapping(unsnapped);

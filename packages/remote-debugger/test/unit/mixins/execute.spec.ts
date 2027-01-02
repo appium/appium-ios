@@ -255,17 +255,30 @@ describe('execute', function () {
         assert.strictEqual(send.secondCall.args[1].promiseObjectId, 'promise-1');
       });
 
-      it('has no Node timer, whatever timeoutMs is', async function () {
+      it('stops waiting long after the durations of the ticks, whatever timeoutMs is', async function () {
         const clock = sinon.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
         try {
           const promise = {result: {type: 'object', className: 'Promise', objectId: 'promise-1'}};
           const {ctx, send} = makeCtx(false, promise);
-          let answer!: (value: string) => void;
-          send.onCall(1).returns(new Promise((resolve) => (answer = resolve)));
-          const result = executeAtom.call(ctx, 'perform_actions', [[]], [], {timeoutMs: 10});
-          await clock.tickAsync(60_000);
-          answer(done);
-          assert.strictEqual(await result, null);
+          send.onCall(1).returns(new Promise(() => {}));
+          // two ticks, the longer pause of each counts
+          const actions = [
+            {type: 'none', id: 'a', actions: [{type: 'pause', duration: 5000}]},
+            {
+              type: 'none',
+              id: 'b',
+              actions: [
+                {type: 'pause', duration: 1000},
+                {type: 'pause', duration: 2000},
+              ],
+            },
+          ];
+          const failures: unknown[] = [];
+          executeAtom.call(ctx, 'perform_actions', [actions], [], {timeoutMs: 10}).catch((e) => failures.push(e));
+          await clock.tickAsync(68_000);
+          assert.strictEqual(failures.length, 0);
+          await clock.tickAsync(2000);
+          assert.ok(failures[0] instanceof errors.ScriptTimeoutError, `${failures[0]}`);
         } finally {
           clock.restore();
         }

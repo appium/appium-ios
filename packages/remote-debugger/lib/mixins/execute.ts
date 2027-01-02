@@ -17,6 +17,7 @@ import {
   RESPONSE_LOG_LENGTH,
   hasPointerPress,
   getTypedKeys,
+  getTickTotals,
 } from '../utils/index.js';
 import {
   getAppIdKey,
@@ -32,24 +33,34 @@ const RPC_RESPONSE_TIMEOUT_MS = 5000;
 const MAX_PROMISE_TIMEOUT_MS = 60 * 60 * 1000;
 /* Lets the page timer, with its exact message, answer first */
 const NODE_TIMEOUT_MARGIN_MS = 1000;
+/* What actions may take besides their durations, in total and per tick */
+const ACTIONS_MARGIN_MS = 60_000;
+const ACTIONS_TICK_MARGIN_MS = 100;
 /** An atom which may return a promise. */
 interface PromiseAtom {
   /** What gets waited for, as messages name it. */
   awaited: string;
-  /** Whether `timeoutMs` limits the wait. */
-  hasTimeout: boolean;
+  /** The limit of the wait, if any; `timeoutMs` is the one of the caller. */
+  getTimeoutMs: (args: any[], timeoutMs: number | undefined) => number | undefined;
   getArgs: (args: any[], timeoutMs: number | undefined) => any[];
 }
 
 const PROMISE_ATOMS: Partial<Record<AtomName, PromiseAtom>> = {
   execute_script: {
     awaited: 'the promise returned by the script',
-    hasTimeout: true,
+    getTimeoutMs: (_args, timeoutMs) => timeoutMs,
     // stringify, default window, timeout
     getArgs: ([script, scriptArgs = []], timeoutMs) => [script, scriptArgs, true, undefined, timeoutMs],
   },
-  // W3C has no timeout for actions, and the page could not be stopped by a Node timer anyway
-  perform_actions: {awaited: 'the end of the actions', hasTimeout: false, getArgs: (args) => args},
+  perform_actions: {
+    awaited: 'the end of the actions',
+    // W3C has none, but the page timers stop if Safari gets suspended or the page process goes
+    getTimeoutMs: ([sources]) => {
+      const {durationMs, ticks} = getTickTotals(sources);
+      return durationMs + ACTIONS_MARGIN_MS + ticks * ACTIONS_TICK_MARGIN_MS;
+    },
+    getArgs: (args) => args,
+  },
 };
 
 /** Options of the promise-returning atoms of executeAtom. */
@@ -95,7 +106,7 @@ export async function executeAtom<R = any>(
   const promiseAtom = PROMISE_ATOMS[atom];
   let value: any;
   if (promiseAtom) {
-    const timeoutMs = promiseAtom.hasTimeout ? options.timeoutMs : undefined;
+    const timeoutMs = promiseAtom.getTimeoutMs(args, options.timeoutMs);
     const executor = new PromiseAtomExecutor(this, promiseAtom.awaited, {timeoutMs, emulateUserGesture});
     value = await executor.run(atom, promiseAtom.getArgs(args, timeoutMs), frames);
   } else {

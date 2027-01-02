@@ -80,6 +80,7 @@ describe('Safari remote debugger atoms', function () {
     async function () {
       await fixture.selectTestPage();
       const rd = fixture.rd();
+      await rd.navToUrl(fixture.freshUrl());
       const run = async (script: string) => await rd.executeAtom('execute_script', [script, []]);
       await run(`document.body.insertAdjacentHTML('beforeend',
       '<form id="keys"><input id="field"><button id="go">go</button></form><select id="pick"><option>a</option><option>b</option></select>' +
@@ -87,7 +88,7 @@ describe('Safari remote debugger atoms', function () {
       window.seen = [];
       document.getElementById('keys').addEventListener('submit', (e) => { e.preventDefault(); window.seen.push('submit'); });
       document.getElementById('go').addEventListener('click', () => window.seen.push('click'));
-      document.addEventListener('keypress', (e) => window.seen.push([e instanceof KeyboardEvent, e.charCode, e.which]));`);
+      document.getElementById('keys').addEventListener('keypress', (e) => window.seen.push([e instanceof KeyboardEvent, e.charCode, e.which]));`);
       const type = async (id: string, keys: string) =>
         await rd.executeAtom('type', [await rd.executeAtom('find_element_fragment', ['id', id]), [keys]]);
       const enter = String.fromCharCode(0xe007);

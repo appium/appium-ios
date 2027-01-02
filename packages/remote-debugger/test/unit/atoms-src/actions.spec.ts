@@ -910,4 +910,157 @@ describe('perform_actions and release_actions atoms', function () {
     await perform([pointer('mouse', [moveTo(x, y), DOWN, {...DOWN, button: 2}, {...UP, button: 2}, UP])]);
     assert.deepStrictEqual(await recorded(), [3]);
   });
+
+  it('should not loop over named elements which hide DOM properties', {timeout: 20_000}, async function () {
+    await page.evaluate(() =>
+      document.body.insertAdjacentHTML(
+        'afterbegin',
+        `<img name="host"><div id="editor" contenteditable style="height:40px">ab</div><form>
+        <input name="assignedSlot" hidden><input name="parentNode" hidden><input name="nodeType" hidden>
+        <input name="shadowRoot" hidden><button type="button" id="inform">b</button></form>`,
+      ),
+    );
+    await perform([tapAt(await center('#editor'))]);
+    await perform([typed('c')]);
+    assert.strictEqual(await page.locator('#editor').textContent(), 'abc');
+    await record('#inform', ['click']);
+    await perform([tapAt(await center('#inform'))]);
+    assert.deepStrictEqual(await recorded(), ['click']);
+  });
+
+  it('should type into the empty line which was pressed', async function () {
+    await page.evaluate(() =>
+      document.body.insertAdjacentHTML('afterbegin', '<div id="rich" contenteditable><p>abc</p><p><br></p></div>'),
+    );
+    await perform([tapAt(await center('#rich p:last-child'))]);
+    await perform([typed('xy')]);
+    assert.strictEqual(await page.locator('#rich').innerHTML(), '<p>abc</p><p>xy<br></p>');
+  });
+
+  it('should stay in an empty last line on End', async function () {
+    await page.evaluate(() =>
+      document.body.insertAdjacentHTML(
+        'afterbegin',
+        '<div id="rich" contenteditable><div>ab</div><div><br></div></div>',
+      ),
+    );
+    await perform([tapAt(await center('#rich div:last-child'))]);
+    await perform([typed('\ue010x')]);
+    assert.strictEqual(await page.locator('#rich').innerHTML(), '<div>ab</div><div>x<br></div>');
+  });
+
+  it('should type after the image of an editor which was pressed', async function () {
+    await page.evaluate(() =>
+      document.body.insertAdjacentHTML(
+        'afterbegin',
+        '<div id="rich" contenteditable><img width="50" height="50"></div>',
+      ),
+    );
+    await perform([tapAt(await center('#rich img'))]);
+    await perform([typed('x')]);
+    assert.strictEqual(await page.locator('#rich').innerHTML(), '<img width="50" height="50">x');
+  });
+
+  it('should keep scrolling what a wheel started on', async function () {
+    await page.evaluate(() =>
+      document.body.insertAdjacentHTML(
+        'afterbegin',
+        `<div id="inner" style="position:absolute;top:500px;left:0;width:300px;height:150px;overflow:auto">
+        <div style="height:3000px"></div></div>`,
+      ),
+    );
+    await perform([scroll({x: 200, y: 450, deltaX: 0, deltaY: 600, duration: 200})]);
+    const scrolled = await page.evaluate(() => [window.scrollY, document.getElementById('inner')!.scrollTop]);
+    assert.deepStrictEqual(scrolled, [600, 0]);
+  });
+
+  it('should fire no wheel events without a delta', async function () {
+    await page.$eval('#scroller', (el) => {
+      const seen: number[] = ((window as any).__events = []);
+      el.addEventListener('wheel', (e) => seen.push((e as WheelEvent).deltaY));
+    });
+    const {x, y} = await center('#scroller');
+    await perform([scroll({x, y, deltaX: 0, deltaY: 5, duration: 300})]);
+    const deltas: number[] = await page.evaluate(() => (window as any).__events.splice(0));
+    assert.ok(
+      deltas.every((delta) => delta > 0),
+      `${deltas}`,
+    );
+    assert.strictEqual(
+      deltas.reduce((sum, delta) => sum + delta),
+      5,
+    );
+    await perform([scroll({x, y, deltaX: 0, deltaY: 0, duration: 100})]);
+    assert.deepStrictEqual(await recorded(), [0]);
+  });
+
+  it('should stay over the ancestors of a frame which the mouse enters', async function () {
+    await page.evaluate(() => {
+      const seen: string[] = ((window as any).__events = []);
+      document.body.addEventListener('mouseleave', () => seen.push('left body'));
+      document.getElementById('frame')!.addEventListener('mouseenter', () => seen.push('entered frame'));
+      document.getElementById('frame')!.addEventListener('mouseleave', () => seen.push('left frame'));
+    });
+    const outside = await center('#target');
+    const {left, top} = await page.$eval('#frame', (el) => el.getBoundingClientRect().toJSON());
+    const inside = {x: Math.round(left) + 30, y: Math.round(top) + 30};
+    await perform([pointer('mouse', [moveTo(outside.x, outside.y), moveTo(inside.x, inside.y)])]);
+    assert.deepStrictEqual(await recorded(), ['entered frame']);
+    await perform([pointer('mouse', [moveTo(outside.x, outside.y)])]);
+    assert.deepStrictEqual(await recorded(), ['entered frame', 'left frame']);
+  });
+
+  it('should give the events over a frame the point in the document of its parent', async function () {
+    await page.$eval('#frame', (frame) => {
+      const seen: number[][] = ((window as any).__events = []);
+      frame.addEventListener('mouseenter', (e) => seen.push([(e as MouseEvent).clientX, (e as MouseEvent).clientY]));
+    });
+    const {left, top} = await page.$eval('#frame', (el) => el.getBoundingClientRect().toJSON());
+    const inside = {x: Math.round(left) + 30, y: Math.round(top) + 30};
+    await perform([pointer('mouse', [moveTo(inside.x, inside.y)])]);
+    assert.deepStrictEqual(await recorded(), [[inside.x, inside.y]]);
+  });
+
+  it('should reject another pointer type before anything is dispatched', async function () {
+    await perform([tapAt(await center('#input'), 'mouse')]);
+    const pause = {type: 'pause'};
+    const result = perform([typed('a'), pointer('touch', [pause, pause, moveTo(1, 1)], 'mouse')]);
+    await assert.rejects(result, /is a mouse pointer/);
+    assert.strictEqual(await page.locator('#input').inputValue(), '');
+  });
+
+  it('should repeat a key which is held', async function () {
+    await page.$eval('#input', (el) => {
+      const seen: [string, boolean][] = ((window as any).__events = []);
+      for (const type of ['keydown', 'keyup']) {
+        el.addEventListener(type, (e) => seen.push([(e as KeyboardEvent).key, (e as KeyboardEvent).repeat]));
+      }
+      (el as HTMLElement).focus();
+    });
+    await perform([
+      keys(['keyDown', 'a'], ['keyDown', 'a'], ['keyDown', '\uE008'], ['keyDown', '\uE008'], ['keyUp', '\uE008']),
+    ]);
+    await release();
+    assert.deepStrictEqual(await recorded(), [
+      ['a', false],
+      ['a', true],
+      ['Shift', false],
+      ['Shift', true],
+      ['Shift', false],
+      ['a', false],
+    ]);
+  });
+
+  it('should count the clicks of mousedown and mouseup', async function () {
+    await page.$eval('#target', (el) => {
+      const seen: number[] = ((window as any).__events = []);
+      for (const type of ['mousedown', 'mouseup']) {
+        el.addEventListener(type, (e) => seen.push((e as MouseEvent).detail));
+      }
+    });
+    const {x, y} = await center('#target');
+    await perform([pointer('mouse', [moveTo(x, y), DOWN, UP, DOWN, UP])]);
+    await perform([tapAt({x, y})]);
+    assert.deepStrictEqual(await recorded(), [1, 1, 2, 2, 3, 3]);
+  });
 });

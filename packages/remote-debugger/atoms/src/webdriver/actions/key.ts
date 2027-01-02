@@ -1,6 +1,6 @@
 /** W3C key values typed with the virtual keyboard of the atoms. */
 import {getActiveElement, isTextual} from '../../core/dom.js';
-import {Key, Keys, literalKey, MODIFIERS} from '../../core/keyboard.js';
+import {Key, Keys, literalKey} from '../../core/keyboard.js';
 import {JSON_TO_KEY_MAP} from '../element.js';
 import type {InputState} from './state.js';
 import {ActionsKeyboard} from './typing.js';
@@ -54,19 +54,17 @@ export class KeyInput {
     };
   }
 
-  /** @return false if the key could not be pressed again. */
+  /** @return false if the key was held already, so it only repeats. */
   down(value: string): boolean {
     const kb = this.getKeyboard();
     const key = toKey(value);
-    if (MODIFIERS.includes(key) && kb.isPressed(key)) {
-      return false;
-    }
+    const held = kb.isPressed(key);
     followFocus(kb);
     kb.pressKey(key);
     if (!this.state.pressedKeys.includes(value)) {
       this.state.pressedKeys.push(value);
     }
-    return true;
+    return !held;
   }
 
   /** Releases the key, if it is down. */

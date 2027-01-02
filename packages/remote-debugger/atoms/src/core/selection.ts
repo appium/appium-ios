@@ -83,6 +83,19 @@ export function setCursorPosition(textfield: Element, pos: number): void {
 }
 
 /**
+ * Puts the cursor at the end, wherever it is now, as several positions have that offset.
+ * @return The length of the text.
+ */
+export function setCursorAtEnd(element: Element): number {
+  if (isContentEditable(element)) {
+    element.ownerDocument.defaultView?.getSelection()?.removeAllRanges();
+  }
+  const length = getLength(element);
+  setCursorPosition(element, length);
+  return length;
+}
+
+/**
  * Sets the selected text inside a textarea, text input, or content-editable element.
  * @param deleteType The `inputType` of a content-editable deletion.
  * @return Whether the text was set: a `beforeinput` listener may cancel it.
@@ -155,8 +168,7 @@ function setContentEditableText(element: Element, text: string, deleteType: stri
   }
 
   const range = doc.createRange();
-  const startPos = findNodeAndOffset(element, start);
-  const endPos = findNodeAndOffset(element, end);
+  const [startPos, endPos] = findPositions(element, start, end);
   range.setStart(startPos.node, startPos.offset);
   range.setEnd(endPos.node, endPos.offset);
   range.deleteContents();
@@ -195,7 +207,12 @@ function getSelectedRange(element: Element): AbstractRange | undefined {
     return;
   }
   const shadowRoots: ShadowRoot[] = [];
-  for (let root = element.getRootNode(); 'host' in root; root = (root as ShadowRoot).host.getRootNode()) {
+  // not `'host' in root`, as a named element of a page adds `document.host`
+  for (
+    let root = element.getRootNode();
+    root.nodeType === Node.DOCUMENT_FRAGMENT_NODE && (root as ShadowRoot).host;
+    root = (root as ShadowRoot).host.getRootNode()
+  ) {
     shadowRoots.push(root as ShadowRoot);
   }
   if (shadowRoots.length && sel.getComposedRanges) {
@@ -221,8 +238,7 @@ function getTextOffset(root: Element, node: Node, offset: number): number {
 /** Sets the window selection inside `element` to the given plain-text character offsets. */
 function setContentEditableOffsets(element: Element, start: number, end: number): void {
   const doc = element.ownerDocument;
-  const startPos = findNodeAndOffset(element, start);
-  const endPos = findNodeAndOffset(element, end);
+  const [startPos, endPos] = findPositions(element, start, end);
   const sel = doc.defaultView?.getSelection();
   if (!sel) {
     return;
@@ -239,6 +255,33 @@ function setContentEditableOffsets(element: Element, start: number, end: number)
   sel.addRange(range);
 }
 
+/**
+ * The DOM positions of plain-text offsets: those of the selection if it is there already, as several
+ * positions have the same offset, e.g. the one in an empty line. A deletion may leave a selection of
+ * no text across elements, which is not kept.
+ */
+function findPositions(element: Element, start: number, end: number): {node: Node; offset: number}[] {
+  const range = getSelectedRange(element);
+  if (
+    range &&
+    (start !== end || range.collapsed) &&
+    element.contains(range.startContainer) &&
+    element.contains(range.endContainer)
+  ) {
+    const {startContainer, startOffset, endContainer, endOffset} = range;
+    if (
+      getTextOffset(element, startContainer, startOffset) === start &&
+      getTextOffset(element, endContainer, endOffset) === end
+    ) {
+      return [
+        {node: startContainer, offset: startOffset},
+        {node: endContainer, offset: endOffset},
+      ];
+    }
+  }
+  return [findNodeAndOffset(element, start), findNodeAndOffset(element, end)];
+}
+
 /** Finds the (text node, offset) pair `targetOffset` plain-text characters into `root`. */
 function findNodeAndOffset(root: Element, targetOffset: number): {node: Node; offset: number} {
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -253,7 +296,10 @@ function findNodeAndOffset(root: Element, targetOffset: number): {node: Node; of
     remaining -= textNode.length;
   }
   // No text node reaches the target offset (e.g. the element is empty): position at its end.
-  return lastTextNode
-    ? {node: lastTextNode, offset: lastTextNode.length}
-    : {node: root, offset: root.childNodes.length};
+  if (lastTextNode) {
+    return {node: lastTextNode, offset: lastTextNode.length};
+  }
+  // before the `br` which holds an empty line open
+  const {length} = root.childNodes;
+  return {node: root, offset: root.lastChild?.nodeName === 'BR' ? length - 1 : length};
 }

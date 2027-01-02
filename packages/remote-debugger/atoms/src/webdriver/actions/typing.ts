@@ -16,12 +16,12 @@ export interface TypingState {
 
 /** Writes only into textual fields, and no character with CONTROL or META. */
 export class ActionsKeyboard extends Keyboard {
+  /** Whether the page did not cancel the last SPACE pressed in a textual element. */
+  spacePassed = false;
   /** Moved on from an element which was typed into, and no key but modifiers was pressed since. */
   private focusMoved = false;
   /** Whether a key other than a modifier was pressed in the current element. */
   private typed = false;
-  /** Whether the page did not cancel the last SPACE pressed in a textual element. */
-  spacePassed = false;
 
   constructor(private readonly typing: TypingState) {
     super();
@@ -56,6 +56,11 @@ export class ActionsKeyboard extends Keyboard {
       this.focusMoved = false;
       this.typed = true;
     }
+  }
+
+  /** Also modifiers: a physical key which is held repeats. */
+  protected override canRepeat(_key: Key): boolean {
+    return true;
   }
 
   protected override followActiveElement(): boolean {

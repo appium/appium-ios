@@ -17,4 +17,4 @@ export {
 } from './inspector.js';
 export {RESPONSE_LOG_LENGTH, simpleStringify, convertJavascriptEvaluationResult} from './javascript.js';
 export {getModuleRoot, getModuleProperties} from './module.js';
-export {hasPointerPress, getTypedKeys} from './w3c-actions.js';
+export {hasPointerPress, getTypedKeys, getTickTotals} from './w3c-actions.js';

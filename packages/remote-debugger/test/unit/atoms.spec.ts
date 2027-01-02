@@ -572,9 +572,9 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
 
       const text = () => page.textContent('#somediv');
       const selected = () => page.evaluate(() => String(getSelection()));
-      const [backspace, shift, home, left, right, del] = [0xe003, 0xe008, 0xe011, 0xe012, 0xe014, 0xe017].map((c) =>
-        String.fromCharCode(c),
-      );
+      const [backspace, shift, end, home, left, right, del] = [
+        0xe003, 0xe008, 0xe010, 0xe011, 0xe012, 0xe014, 0xe017,
+      ].map((c) => String.fromCharCode(c));
       const cancel = (e: any) => e.preventDefault();
 
       it('edits text next to non-editable content', async function () {
@@ -652,6 +652,27 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
         assert.deepStrictEqual(await typeAndRecord(`${home}${backspace}`), [['beforeinput', 'deleteContentBackward']]);
         assert.strictEqual(await text(), 'ab');
       });
+
+      for (const [label, html, keys, expected] of [
+        ['Backspace across paragraphs', '<p>ab</p><p>c</p>', `${backspace}x`, '<p>abx</p><p></p>'],
+        ['Backspace across formatting', '<b>ab</b><i>c</i>', `${backspace}x`, '<b>abx</b><i></i>'],
+        ['focusing an editor of an image', '<img>', 'x', '<img>x'],
+        ['End in an editor of an image', '<img>', `${home}${end}x`, '<img>x'],
+      ]) {
+        it(`types at the end after ${label}`, async function () {
+          await page.$eval(
+            '#somediv',
+            (div, content) => {
+              div.innerHTML = content;
+              div.setAttribute('contenteditable', 'true');
+            },
+            html,
+          );
+          const el = await runInjectAtom(page, 'find_element_fragment', ['id', 'somediv']);
+          await runInjectAtom(page, 'type', [el, keys]);
+          assert.strictEqual(await page.innerHTML('#somediv'), expected);
+        });
+      }
 
       it('types on after Backspace in an emptied element', async function () {
         await typeAndRecord(`${backspace.repeat(3)}x`);
@@ -1024,6 +1045,12 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
         assert.deepStrictEqual(await run('type', enter), ['click:go', 'invalid:b']);
         // the error of the atom does not stay
         assert.strictEqual(await page.$eval('#b', (b) => (b as HTMLTextAreaElement).validationMessage), '');
+      });
+
+      it('type on Enter checks minlength of a value left by Backspace without a caret', async function () {
+        await addForm('<input id="a" type="email" minlength="10"><button id="go">go</button>');
+        const backspace = String.fromCharCode(0xe003);
+        assert.deepStrictEqual(await run('type', `ab@cd.ef${backspace}${enter}`), ['click:go', 'invalid:a']);
       });
 
       it('type on Enter ignores minlength of a value which the page set after typing', async function () {

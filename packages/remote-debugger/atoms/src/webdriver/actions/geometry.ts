@@ -2,6 +2,16 @@
 import {BotError, ErrorCode} from '../../core/error.js';
 import type {Origin} from './parse.js';
 
+// of the prototypes, as named controls of a form, and named elements of the document, hide them
+const getNativeGetter = <T>(proto: object, name: string): ((node: Node) => T) => {
+  const get = Object.getOwnPropertyDescriptor(proto, name)!.get!;
+  return (node) => get.call(node) as T;
+};
+const getNodeType = getNativeGetter<number>(Node.prototype, 'nodeType');
+const getParentNode = getNativeGetter<Node | null>(Node.prototype, 'parentNode');
+const getAssignedSlot = getNativeGetter<Node | null>(Element.prototype, 'assignedSlot');
+const getShadowRoot = getNativeGetter<ShadowRoot | null>(Element.prototype, 'shadowRoot');
+
 /** The element at a point, with the point in the viewport of its own document. */
 export interface Hit {
   target: Element;
@@ -12,8 +22,8 @@ export interface Hit {
 /** Finds the element at the point, descending into open shadow roots and same-origin frames. */
 export function hitTest(x: number, y: number, doc: Document = document): Hit {
   let target = doc.elementFromPoint(x, y) ?? doc.documentElement;
-  while (target.shadowRoot) {
-    const inner = target.shadowRoot.elementFromPoint(x, y);
+  for (let root = getShadowRoot(target); root; root = getShadowRoot(target)) {
+    const inner = root.elementFromPoint(x, y);
     if (!inner || inner === target) {
       break;
     }
@@ -23,13 +33,21 @@ export function hitTest(x: number, y: number, doc: Document = document): Hit {
   // null for other elements and for cross-origin frames
   const childDocument = (target as HTMLIFrameElement).contentDocument;
   if (childDocument?.documentElement) {
-    const rect = target.getBoundingClientRect();
-    const style = (doc.defaultView as Window).getComputedStyle(target);
-    const childX = x - rect.left - target.clientLeft - parseFloat(style.paddingLeft);
-    const childY = y - rect.top - target.clientTop - parseFloat(style.paddingTop);
-    return hitTest(childX, childY, childDocument);
+    const offset = getContentOffset(target);
+    return hitTest(x - offset.x, y - offset.y, childDocument);
   }
   return {target, x, y};
+}
+
+/** A point of the viewport of the atom, in the viewport of `doc`, which may be the one of a frame. */
+export function toDocumentPoint({x, y}: {x: number; y: number}, doc: Document): {x: number; y: number} {
+  const frame = doc === document ? null : doc.defaultView?.frameElement;
+  if (!frame) {
+    return {x, y};
+  }
+  const outer = toDocumentPoint({x, y}, frame.ownerDocument);
+  const offset = getContentOffset(frame);
+  return {x: outer.x - offset.x, y: outer.y - offset.y};
 }
 
 /**
@@ -66,12 +84,26 @@ export function getComposedPath(element: Element | null): Element[] {
   const path: Element[] = [];
   let node: Node | null = element;
   while (node) {
-    if (node.nodeType === Node.ELEMENT_NODE) {
+    const type = getNodeType(node);
+    if (type === Node.ELEMENT_NODE) {
       path.push(node as Element);
+      node = getAssignedSlot(node) ?? getParentNode(node);
+    } else {
+      // from a shadow root to its host; the document ends the path
+      node = type === Node.DOCUMENT_FRAGMENT_NODE ? ((node as ShadowRoot).host ?? null) : null;
     }
-    node = (node as Element).assignedSlot ?? node.parentNode ?? (node as ShadowRoot).host ?? null;
   }
   return path;
+}
+
+/** Where the viewport of a frame starts, in the viewport of the document of the frame. */
+function getContentOffset(frame: Element): {x: number; y: number} {
+  const rect = frame.getBoundingClientRect();
+  const style = (frame.ownerDocument.defaultView as Window).getComputedStyle(frame);
+  return {
+    x: rect.left + frame.clientLeft + parseFloat(style.paddingLeft),
+    y: rect.top + frame.clientTop + parseFloat(style.paddingTop),
+  };
 }
 
 /** https://w3c.github.io/webdriver/#dfn-in-view-center-point */

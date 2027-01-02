@@ -12,6 +12,9 @@ await remoteDebugger.executeAtom('release_actions', [], frames);
 `actions` is the `actions` array of a Perform Actions request, with `{ELEMENT}` handles as element
 origins. Coordinates are relative to the viewport of the current browsing context.
 
+`executeAtom` gives up with a script timeout error if the actions take 60 s, and 100 ms per tick,
+longer than the durations of their ticks, e.g. because Safari got suspended.
+
 ## Supported input
 
 | Source    | Actions                                                                |
