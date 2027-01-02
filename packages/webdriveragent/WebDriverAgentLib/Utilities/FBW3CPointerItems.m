@@ -1,0 +1,319 @@
+/**
+ * Copyright (c) 2015-present, Facebook, Inc.
+ * All rights reserved.
+ *
+ * This source code is licensed under the BSD-style license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+#import "FBW3CPointerItems.h"
+
+#if !TARGET_OS_TV && !TARGET_OS_WATCH
+
+#import "FBW3CActionsHelpers.h"
+#import "FBErrorBuilder.h"
+#import "FBLogger.h"
+#import "FBMacros.h"
+#import "FBMathUtils.h"
+#import "FBGestureCoordinateContext.h"
+#import "FBXCodeCompatibility.h"
+#import "XCUIApplication+FBHelpers.h"
+#import "XCUIDevice.h"
+#import "XCUIElement+FBUtilities.h"
+#import "XCUIElement.h"
+#import "XCPointerEvent.h"
+#import "XCUIScreen.h"
+
+static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
+
+@implementation FBW3CGestureItem {
+  FBGestureCoordinateContext *_coordinateContext;
+}
+
+- (nullable instancetype)initWithActionItem:(NSDictionary<NSString *, id> *)actionItem
+                                application:(XCUIApplication *)application
+                               previousItem:(nullable FBW3CGestureItem *)previousItem
+                          coordinateContext:(FBGestureCoordinateContext *)coordinateContext
+                                     offset:(double)offset
+                                      error:(NSError **)error
+{
+  self = [super init];
+  if (self) {
+    self.actionItem = actionItem;
+    self.application = application;
+    self.offset = offset;
+    _previousItem = previousItem;
+    _pointerLifted = [self isKindOfClass:FBPointerUpItem.class]
+      || (previousItem.pointerLifted && ![self isKindOfClass:FBPointerDownItem.class]);
+    _pointerPressed = [self isKindOfClass:FBPointerDownItem.class]
+      || (previousItem.pointerPressed && ![self isKindOfClass:FBPointerUpItem.class]);
+    _coordinateContext = coordinateContext;
+    XCUICoordinate *position = [self positionWithError:error];
+    // Only a pause can precede the first position, even if the caller ignores errors.
+    if (!position && ![self isKindOfClass:FBPointerPauseItem.class]) {
+      return nil;
+    }
+    self.atPosition = position;
+  }
+  return self;
+}
+
+- (CGPoint)screenPoint
+{
+  return self.atPosition.screenPoint;
+}
+
+- (nullable XCUICoordinate *)positionWithError:(NSError **)error
+{
+  if (!self.previousItem.atPosition) {
+    NSString *errorDescription = [NSString stringWithFormat:@"The '%@' action item must be preceded by %@ item", self.actionItem, FB_ACTION_ITEM_TYPE_POINTER_MOVE];
+    if (error) {
+      *error = [[FBErrorBuilder.builder withDescription:errorDescription] build];
+    }
+    return nil;
+  }
+  return self.previousItem.atPosition;
+}
+
+- (nullable XCUICoordinate *)hitpointWithElement:(nullable XCUIElement *)element
+                                  positionOffset:(nullable NSValue *)positionOffset
+                                           error:(NSError **)error
+{
+  if (_coordinateContext.usesWindowCoordinates) {
+    CGPoint point = nil == positionOffset ? CGPointZero : positionOffset.CGPointValue;
+    CGVector offset = CGVectorMake(point.x, point.y);
+    if (nil == element) {
+      return [_coordinateContext coordinateWithApplication:self.application offset:offset error:error];
+    }
+    if (element.elementType == XCUIElementTypeApplication) {
+      XCUIElement *application = element;
+      return [_coordinateContext coordinateWithApplicationOrigin:application offset:offset error:error];
+    }
+    // Resolve display affinity before combining element and viewport origins.
+    (void)element.frame;
+    if (element.screen.displayID != _coordinateContext.screen.displayID) {
+      [[[FBErrorBuilder builder] withDescriptionFormat:
+        @"The element origin is not on the selected display %lld", _coordinateContext.screen.displayID] buildError:error];
+      return nil;
+    }
+  }
+  // Single-display viewport and application origins retain the legacy path.
+  if (nil == element || nil == positionOffset) {
+    return [super hitpointWithElement:element positionOffset:positionOffset error:error];
+  }
+
+  // An offset relative to the element is defined.
+  if (CGRectIsEmpty(element.frame)) {
+    [FBLogger log:self.application.fb_descriptionRepresentation];
+    NSString *description = [NSString stringWithFormat:@"The element '%@' is not visible on the screen and thus is not interactable",
+                             element.description];
+    if (error) {
+      *error = [[FBErrorBuilder.builder withDescription:description] build];
+    }
+    return nil;
+  }
+
+  // W3C standard requires that relative element coordinates start at the center of the element's rectangle
+  CGVector offset = CGVectorMake(positionOffset.CGPointValue.x, positionOffset.CGPointValue.y);
+  return FBCoordinateWithAnchorOffset((XCUIElement *)element, CGVectorMake(0.5, 0.5), offset, error);
+}
+
+@end
+
+@implementation FBPointerDownItem
+
+- (nullable instancetype)initWithActionItem:(NSDictionary<NSString *, id> *)actionItem
+                                application:(XCUIApplication *)application
+                               previousItem:(nullable FBW3CGestureItem *)previousItem
+                          coordinateContext:(FBGestureCoordinateContext *)coordinateContext
+                                     offset:(double)offset
+                                      error:(NSError **)error
+{
+  self = [super initWithActionItem:actionItem application:application previousItem:previousItem coordinateContext:coordinateContext offset:offset error:error];
+  if (self) {
+    id pressure = actionItem[FB_ACTION_ITEM_KEY_PRESSURE];
+    _pressure = NSNull.null == pressure ? nil : pressure;
+  }
+  return self;
+}
+
+// A first down starts a contact at its own tick even when it carries
+// pressure. Only a subsequent down can change or release that pressure.
+- (BOOL)isForcePress
+{
+  return self.pressure != nil && self.previousItem.pointerPressed;
+}
+
+- (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
+                                         allItems:(NSArray *)allItems
+                                 currentItemIndex:(NSUInteger)currentItemIndex
+                                            error:(NSError **)error
+{
+  if (!self.isForcePress) {
+    XCPointerEventPath *result = [[XCPointerEventPath alloc] initForTouchAtPoint:self.screenPoint
+                                                                          offset:FBMillisToSeconds(self.offset)];
+    return @[result];
+  }
+
+  if (![XCUIDevice sharedDevice].supportsPressureInteraction) {
+    if (error) {
+      *error = [[FBErrorBuilder.builder withDescription:@"This device does not support force press interactions"] build];
+    }
+    return nil;
+  }
+  [eventPath pressDownWithPressure:self.pressure.doubleValue
+                          atOffset:FBMillisToSeconds(self.offset)];
+  return @[];
+}
+
+@end
+
+@implementation FBPointerMoveItem
+
+- (nullable XCUICoordinate *)positionWithError:(NSError **)error
+{
+  static NSArray<NSString *> *supportedOriginTypes;
+  static dispatch_once_t onceToken;
+  dispatch_once(&onceToken, ^{
+    supportedOriginTypes = @[FB_ORIGIN_TYPE_POINTER, FB_ORIGIN_TYPE_VIEWPORT];
+  });
+  id origin = [self.actionItem objectForKey:FB_ACTION_ITEM_KEY_ORIGIN] ?: FB_ORIGIN_TYPE_VIEWPORT;
+  BOOL isOriginAnElement = [origin isKindOfClass:XCUIElement.class] && [(XCUIElement *)origin exists];
+  if (!isOriginAnElement && ![supportedOriginTypes containsObject:origin]) {
+    NSString *description = [NSString stringWithFormat:@"Unsupported %@ type '%@' is set for '%@' action item. Supported origin types: %@ or an element instance", FB_ACTION_ITEM_KEY_ORIGIN, origin, self.actionItem, supportedOriginTypes];
+    if (error) {
+      *error = [[FBErrorBuilder.builder withDescription:description] build];
+    }
+    return nil;
+  }
+
+  XCUIElement *element = isOriginAnElement ? (XCUIElement *)origin : nil;
+  NSNumber *x = [self.actionItem objectForKey:FB_ACTION_ITEM_KEY_X];
+  NSNumber *y = [self.actionItem objectForKey:FB_ACTION_ITEM_KEY_Y];
+  BOOL isViewport = !element && [origin isEqual:FB_ORIGIN_TYPE_VIEWPORT];
+  if ((x == nil) != (y == nil) || (isViewport && !x)) {
+    NSString *errorDescription = [NSString stringWithFormat:@"Both 'x' and 'y' options should be set for '%@' action item", self.actionItem];
+    if (error) {
+      *error = [[FBErrorBuilder.builder withDescription:errorDescription] build];
+    }
+    return nil;
+  }
+
+  if (element || isViewport) {
+    NSValue *offset = x ? [NSValue valueWithCGPoint:CGPointMake(x.doubleValue, y.doubleValue)] : nil;
+    return [self hitpointWithElement:element positionOffset:offset error:error];
+  }
+
+  // origin == FB_ORIGIN_TYPE_POINTER
+  if (!self.previousItem.atPosition) {
+    NSString *errorDescription = [NSString stringWithFormat:@"There is no previous item for '%@' action item, however %@ is set to '%@'", self.actionItem, FB_ACTION_ITEM_KEY_ORIGIN, FB_ORIGIN_TYPE_POINTER];
+    if (error) {
+      *error = [[FBErrorBuilder.builder withDescription:errorDescription] build];
+    }
+    return nil;
+  }
+  XCUICoordinate *recentPosition = self.previousItem.atPosition;
+  CGVector offset = x ? CGVectorMake(x.doubleValue, y.doubleValue) : CGVectorMake(0, 0);
+  // Pointer-relative moves keep the coordinate space of their preceding position.
+  return [recentPosition coordinateWithOffset:offset];
+}
+
+// Preserve implicit touches for legacy sequences that omit pointerDown.
+- (BOOL)isFollowedByPointerDownInItems:(NSArray *)allItems
+                      currentItemIndex:(NSUInteger)currentItemIndex
+{
+  for (NSUInteger index = currentItemIndex + 1; index < allItems.count; index++) {
+    FBW3CGestureItem *item = allItems[index];
+    if ([item isKindOfClass:FBPointerDownItem.class]) {
+      return YES;
+    }
+    if ([item isKindOfClass:FBPointerUpItem.class]) {
+      return NO;
+    }
+  }
+  return NO;
+}
+
+- (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
+                                         allItems:(NSArray *)allItems
+                                 currentItemIndex:(NSUInteger)currentItemIndex
+                                            error:(NSError **)error
+{
+  if (nil == eventPath) {
+    // An earlier move that has not opened the touch has already found the pointerDown
+    if (nil != self.previousItem.atPosition
+        || [self isFollowedByPointerDownInItems:allItems currentItemIndex:currentItemIndex]) {
+      return @[];
+    }
+    return @[[[XCPointerEventPath alloc] initForTouchAtPoint:self.screenPoint
+                                                      offset:FBMillisToSeconds(self.offset + self.duration)]];
+  }
+  // Between contacts a move only updates the position and time for the next
+  // down. Appending it to the lifted XCTest path can cause an extra tap.
+  if (self.pointerLifted) {
+    return @[];
+  }
+  // Pin the previous position through idle time. Otherwise XCTest interpolates
+  // the next move across the preceding pause. Leave distinct timestamps for an
+  // instantaneous move at the end of a hold, without extending the tick.
+  double start = self.offset;
+  if (start > 0 && self.duration < DBL_EPSILON && self.tickDuration < DBL_EPSILON) {
+    start -= 1;
+  }
+  if (FBMillisToSeconds(start) > eventPath.maximumOffset) {
+    [eventPath moveToPoint:self.previousItem.screenPoint atOffset:FBMillisToSeconds(start)];
+  }
+  CGPoint target = self.screenPoint;
+  [eventPath moveToPoint:target atOffset:FBMillisToSeconds(self.offset + self.duration)];
+  if (self.duration < self.tickDuration) {
+    // An up at the end of the tick can stretch an earlier move across the
+    // whole tick. Repeat the destination to hold it. When down and move
+    // coincide, pin it again 1 ms later so XCTest keeps the instant move.
+    double hold = self.duration < DBL_EPSILON ? 1 : self.tickDuration;
+    [eventPath moveToPoint:target atOffset:FBMillisToSeconds(self.offset + hold)];
+  }
+  return @[];
+}
+
+@end
+
+@implementation FBPointerPauseItem
+
+- (nullable XCUICoordinate *)positionWithError:(NSError **)error
+{
+  // A leading pause has no position. Later pauses keep the last position.
+  return self.previousItem.atPosition;
+}
+
+- (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
+                                         allItems:(NSArray *)allItems
+                                 currentItemIndex:(NSUInteger)currentItemIndex
+                                            error:(NSError **)error
+{
+  return @[];
+}
+
+@end
+
+@implementation FBPointerUpItem
+
+- (NSArray<XCPointerEventPath *> *)addToEventPath:(XCPointerEventPath *)eventPath
+                                         allItems:(NSArray *)allItems
+                                 currentItemIndex:(NSUInteger)currentItemIndex
+                                            error:(NSError **)error
+{
+  if (nil == eventPath) {
+    NSString *description = [NSString stringWithFormat:@"Pointer Up must not be the first action in '%@'", self.actionItem];
+    if (error) {
+      *error = [[FBErrorBuilder.builder withDescription:description] build];
+    }
+    return nil;
+  }
+
+  [eventPath liftUpAtOffset:FBMillisToSeconds(self.offset)];
+  return @[];
+}
+
+@end
+
+#endif

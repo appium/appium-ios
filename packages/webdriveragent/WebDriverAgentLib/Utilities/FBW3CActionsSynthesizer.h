@@ -32,7 +32,7 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
 
 @end
 
-/** Validate W3C sources and schedule their actions on a shared tick clock. */
+/** Transform parsed W3C ticks into XCTest records without sending events. */
 @interface FBW3CActionsSynthesizer : FBBaseActionsSynthesizer
 
 /**
@@ -44,7 +44,11 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
 /** Seconds to wait after successful dispatch, or the full wait for a pause-only sequence. */
 @property (readonly, nonatomic) NSTimeInterval trailingPause;
 
-/** Whether a single active keyboard needs separate records for modifiers or special keys. */
+@end
+
+@interface FBW3CActionsSynthesizer (Keyboard)
+
+/** Whether a single active keyboard needs separate records for modifiers, special keys or repeated key downs. */
 @property (readonly, nonatomic) BOOL requiresKeyRecords;
 
 /**
@@ -52,13 +56,6 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
  idle sources. Return nil and set `error` if the key sequence is invalid.
  */
 - (nullable NSArray<FBKeyAction *> *)keyActionsWithError:(NSError **)error;
-
-/**
- Execute the keyboard plan when `requiresKeyRecords` is true. Keep modifiers
- pressed across records and attempt to release them on failure.
- Return NO and set `error` if planning or dispatch fails.
- */
-- (BOOL)performKeyActionsWithError:(NSError **)error;
 
 @end
 #endif

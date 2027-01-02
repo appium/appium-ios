@@ -25,13 +25,6 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) double offset;
 
 /**
- Get the name of the corresponding raw action item. This method is expected to be overriden in subclasses.
- 
- @return The corresponding action item key in object's raw JSON reprsentation
- */
-+ (NSString *)actionName;
-
-/**
  Add the current gesture to XCPointerEventPath instance. This method is expected to be overriden in subclasses.
  
  @param eventPath The destination XCPointerEventPath instance. If nil value is passed then a new XCPointerEventPath instance is going to be created
@@ -74,15 +67,6 @@ NS_ASSUME_NONNULL_BEGIN
 
 /*! All gesture items collected in the chain */
 @property (readonly, nonatomic) NSMutableArray *items;
-/*! Total length of all the gestures in the chain in milliseconds */
-@property (nonatomic) double durationOffset;
-
-/**
- Add a new gesture item to the current chain. The method is expected to be overriden in subclasses.
- 
- @param item The actual gesture instance to be added
- */
-- (void)addItem:(FBBaseActionItem *)item;
 
 /**
  Represents the chain as XCPointerEventPath instance.
