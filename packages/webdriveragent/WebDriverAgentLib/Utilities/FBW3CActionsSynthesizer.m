@@ -12,6 +12,7 @@
 
 #import "FBErrorBuilder.h"
 #import "FBElementCache.h"
+#import "FBW3CPen.h"
 #import "FBW3CTouchStream.h"
 #import "FBMacros.h"
 #import "FBProtocolHelpers.h"
@@ -479,6 +480,7 @@ static NSArray<FBTouchStep *> *FBJoinedHoldSteps(NSArray<XCPointerEventPath *> *
 }
 
 @interface FBW3CActionsSynthesizer ()
+@property (nonatomic, nullable) NSArray<FBW3CPenSample *> *penSamples;
 @property (nonatomic) BOOL hasMousePath;
 @property (nonatomic) BOOL hasMouseButton;
 @property (nonatomic, nullable) NSMutableArray<FBW3CTap *> *taps;
@@ -558,7 +560,7 @@ static Class FBPointerItemClass(FBW3CActionKind kind)
   double start = action.offset;
   if (allowInitialPointerOrigin && !previous.atPosition && gestureItemClass == FBPointerMoveItem.class
       && [actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isEqual:FB_ORIGIN_TYPE_POINTER]) {
-    // A new mouse starts at the viewport origin, even after leading pauses.
+    // A new mouse or pen starts at the viewport origin, even after leading pauses.
     NSMutableDictionary *initialMove = actionItem.mutableCopy;
     initialMove[FB_ACTION_ITEM_KEY_ORIGIN] = FB_ORIGIN_TYPE_VIEWPORT;
     actionItem = initialMove;
@@ -585,12 +587,13 @@ static Class FBPointerItemClass(FBW3CActionKind kind)
                                                    coordinateContext:(FBGestureCoordinateContext *)coordinateContext
                                                                error:(NSError **)error
 {
+  BOOL isPen = source.kind == FBW3CSourcePen;
   BOOL isMouse = source.kind == FBW3CSourceMouse;
   FBW3CGestureItemsChain *chain = [[FBW3CGestureItemsChain alloc] init];
   for (FBW3CAction *action in source.items) {
     FBW3CGestureItem *item = [self gestureItemForAction:action
                                               previous:chain.items.lastObject
-                             allowInitialPointerOrigin:isMouse
+                             allowInitialPointerOrigin:(isMouse || isPen)
                                      coordinateContext:coordinateContext
                                                  error:error];
     if (!item) {
@@ -602,6 +605,20 @@ static Class FBPointerItemClass(FBW3CActionKind kind)
     [chain.items addObject:item];
   }
 
+  if (isPen) {
+    NSArray *samples = [FBW3CPenSample samplesForItems:chain.items error:error];
+    if (!samples) {
+      return nil;
+    }
+    if (samples.count) {
+      if (self.penSamples) {
+        FBUnsupportedAction(@"Only one active pen source is supported per request", error);
+        return nil;
+      }
+      self.penSamples = samples;
+    }
+    return @[];
+  }
   if (isMouse) {
     NSArray *paths = [chain asMouseEventPathsWithError:error];
     if (paths.count > 0) {
@@ -696,6 +713,30 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
   }
 }
 
+// A pen cannot use the touch fallback. Finish validation and composition
+// before retaining the player used to dispatch this specific record.
+- (nullable XCSynthesizedEventRecord *)penRecordForContext:(FBGestureCoordinateContext *)context
+                                              orientation:(UIInterfaceOrientation)orientation
+                                                    error:(NSError **)error
+{
+  double durationMs = self.timeline.tickOffsets.lastObject.doubleValue;
+  if (durationMs > MAX_ACTIONS_PAUSES_MS) {
+    FBInvalidActionArgument(@"Pen actions must not exceed 300 seconds", error);
+    return nil;
+  }
+  FBW3CTouchStream *player = [FBW3CTouchStream streamForContext:context];
+  NSArray<FBW3CPenSample *> *samples = self.penSamples;
+  XCSynthesizedEventRecord *record = [player recordForPenSamples:samples orientation:orientation];
+  if (!record) {
+    FBUnsupportedAction(@"Pen input requires an iPad main display with compatible Recap and stylus APIs", error);
+    return nil;
+  }
+  _trailingPause = MAX(0, FBMillisToSeconds(durationMs) - samples.lastObject.offset);
+  self.penSamples = nil;
+  self.penStream = player;
+  return record;
+}
+
 - (nullable NSArray<XCPointerEventPath *> *)pathsForActions:(NSArray<FBW3CInputSource *> *)actions
                                                    context:(FBGestureCoordinateContext *)coordinateContext
                                                  lastEvent:(NSTimeInterval *)lastEventOffset
@@ -762,6 +803,8 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
 
 - (nullable XCSynthesizedEventRecord *)synthesizeWithError:(NSError **)error
 {
+  self.penSamples = nil;
+  self.penStream = nil;
   self.hasMousePath = NO;
   self.hasMouseButton = NO;
   self.tapGroups = @[];
@@ -791,6 +834,13 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
                                                     lastEvent:&lastEvent error:error];
   if (!paths) {
     return nil;
+  }
+  if (self.penSamples) {
+    if (paths.count) {
+      FBUnsupportedAction(@"Pen strokes cannot be combined with other active input sources", error);
+      return nil;
+    }
+    return [self penRecordForContext:coordinateContext orientation:eventRecord.interfaceOrientation error:error];
   }
   NSArray<NSArray<FBW3CTap *> *> *groups = FBGroupTaps(self.taps);
   [self prepareHoverDelayForPaths:paths];

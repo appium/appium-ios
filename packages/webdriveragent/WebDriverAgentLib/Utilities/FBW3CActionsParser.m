@@ -193,6 +193,8 @@ static BOOL FBSetSourceKind(FBW3CInputSource *source, NSDictionary *input, NSErr
       source.kind = FBW3CSourceTouch;
     } else if ([pointer isEqual:@"mouse"]) {
       source.kind = FBW3CSourceMouse;
+    } else if ([pointer isEqual:@"pen"]) {
+      source.kind = FBW3CSourcePen;
     } else {
       FBInvalidActionArgument([NSString stringWithFormat:@"Unsupported pointer type '%@' for action '%@'", pointer, source.identifier], error);
       return NO;

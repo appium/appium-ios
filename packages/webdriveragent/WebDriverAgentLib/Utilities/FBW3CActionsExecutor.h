@@ -33,8 +33,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 /**
  Send the record returned by `synthesizeWithError:` when `hasRepeatedTaps` is false.
- Prefer a Recap stream for eligible touches. Use the original XCTest paths if
- preparation fails. Return NO and set `error` on a playback failure without retrying.
+ Eligible finger gestures fall back to XCTest paths if Recap preparation fails.
+ Pen gestures require a prepared stylus stream. Return NO and set `error` on
+ a playback failure without retrying.
  */
 - (BOOL)dispatchTouchRecord:(XCSynthesizedEventRecord *)record error:(NSError **)error;
 

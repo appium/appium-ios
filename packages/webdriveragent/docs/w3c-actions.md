@@ -136,6 +136,51 @@ origin. For example, this sequence drags 80 points to the right.
   [indirect pointer events](https://developer.apple.com/documentation/bundleresources/information-property-list/uiapplicationsupportsindirectinputevents).
   These actions do not emulate a pen or a wheel.
 
+## Pen input on iPad
+
+Send `parameters.pointerType: "pen"` directly to WDA. Check whether your driver
+preserves the pointer type. A driver that rewrites it to `touch` will send a finger.
+WDA supports one active pen on the main display of an iPad running iPadOS 17
+or later when the required Recap and IOKit APIs are present.
+
+```json
+{
+  "actions": [
+    {
+      "type": "pointer",
+      "id": "stylus",
+      "parameters": {"pointerType": "pen"},
+      "actions": [
+        {"type": "pointerMove", "origin": "viewport", "x": 100, "y": 200, "duration": 0},
+        {"type": "pointerDown", "button": 0, "altitudeAngle": 0.7, "azimuthAngle": 1.1},
+        {"type": "pause", "duration": 100},
+        {"type": "pointerMove", "origin": "pointer", "x": 100, "y": 0, "duration": 300, "tiltX": 0, "tiltY": 45},
+        {"type": "pointerUp", "button": 0}
+      ]
+    }
+  ]
+}
+```
+
+- Start with a move to position the tip. Moves while lifted set the position
+  without sending hover events. Press and release button 0 in the same
+  request. A request can contain multiple strokes and idle sources for timing.
+- UIKit receives [Pencil touches](https://developer.apple.com/documentation/uikit/uitouch/touchtype/pencil).
+  Set angles on the press or during a stroke. WDA converts
+  [tilt to polar angles](https://www.w3.org/TR/pointerevents3/#converting-between-tiltx-tilty-and-altitudeangle-azimuthangle).
+  Explicit polar angles take precedence. Azimuth is relative to the app’s
+  current interface orientation at recording time. A new stroke starts upright by
+  default. WDA maps `twist` to roll where UIKit exposes it.
+- WDA writes pressure to the recording. UIKit reported zero force on both
+  the iPad mini and Simulator tested. Width, height and tangential pressure
+  are validated only.
+- WDA samples a move in contact at 60 Hz, with at least one sample even for
+  an instant move. UIKit can coalesce moves. WDA limits the request to
+  300 seconds and 4096 samples including presses and lifts.
+- Hover-only requests, other buttons, mixed active sources, unsupported
+  devices and incompatible recording APIs return `unsupported operation`.
+  WDA never substitutes a finger or retries a failed dispatch.
+
 ## Input ranges
 
 | Input | Accepted values |
@@ -143,7 +188,7 @@ origin. For example, this sequence drags 80 points to the right.
 | Pause or move duration | Whole milliseconds from 0 to 9,007,199,254,740,991. The smallest positive value is 1 ms. |
 | Press duration and gap between independent taps | Zero is allowed. Keep down and up in separate ticks even at equal timestamps. |
 | Move coordinates | Finite numbers. A pointer-relative offset may be negative. |
-| Button | Non-negative safe integer. Use 0 for a primary touch. Mouse buttons support 0, 1 and 2. |
+| Button | Non-negative safe integer. Use 0 for a primary touch or pen tip. Mouse buttons support 0, 1 and 2. |
 | Pressure | 0 through 1. WDA treats `null` as omitted. |
 | Width and height | Finite numbers greater than or equal to 0. |
 | Tangential pressure | −1 through 1. |
@@ -261,7 +306,8 @@ loads Apple's private `Recap.framework` dynamically and checks the following
 APIs. Their presence can vary across OS and XCTest builds.
 
 - `RCPSyntheticEventStream` provides `eventStreamWithEventActions:`,
-  `screenSize`, `advanceTime:`, `touchDown:`, `liftUp:` and `dataRepresentation`.
+  `screenSize`, `advanceTime:` and `dataRepresentation`. The held-finger path
+  and pen strokes also require `touchDown:` and `liftUp:`.
 - Grouped touches use `touchDownAtPoints:touchCount:` and
   `liftUpAtPoints:touchCount:`. The stationary sample uses
   `moveToPoints:touchCount:duration:` when present.
@@ -270,6 +316,12 @@ APIs. Their presence can vary across OS and XCTest builds.
   corrects IDs in the local recording before serialization using IOKit's
   `IOHIDEventGetChildren`, `IOHIDEventGetType`, `IOHIDEventGetIntegerValue`
   and `IOHIDEventSetIntegerValue`.
+- [Pen strokes](../WebDriverAgentLib/Utilities/FBW3CPen.m) require
+  `moveToPoints:touchCount:duration:`, `events` and `hidEvent`. WDA checks
+  each single-contact event and replaces its finger with a stylus before
+  serialization. This also uses `IOHIDEventGetFloatValue`, `IOHIDEventGetTimeStamp`,
+  `IOHIDEventCreateDigitizerStylusEventWithPolarOrientation`,
+  `IOHIDEventRemoveEvent` and `IOHIDEventAppendEvent`.
 - XCTest wraps the recording with `initForEventStream:frame:speed:` and
   `initWithName:displayID:interfaceOrientation:`. The test runner plays it
   through `_XCT_synthesizeEvent:implicitConfirmationInterval:completion:`.

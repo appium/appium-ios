@@ -1,10 +1,11 @@
-#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
 
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
 
 NS_ASSUME_NONNULL_BEGIN
 
 @class FBGestureCoordinateContext;
+@class FBW3CPenSample;
 @class XCPointerEventPath;
 @class XCSynthesizedEventRecord;
 
@@ -20,7 +21,7 @@ enum { FBMaxStreamFingers = 5 };
 @property (nonatomic, nullable) NSIndexSet *liftIndexes;
 @end
 
-/** Compose stationary touches with Recap and play them through XCTest. */
+/** Compose stationary touches or pen strokes with Recap and play them through XCTest. */
 @interface FBW3CTouchStream : NSObject
 
 /** Return a player for the selected main display, or nil if the runtime lacks stream support. */
@@ -37,6 +38,10 @@ enum { FBMaxStreamFingers = 5 };
  preserve tick order. Return nil if composition or contact ID validation fails.
  */
 - (nullable XCSynthesizedEventRecord *)recordForSteps:(NSArray<FBTouchStep *> *)steps;
+
+/** Compose Pencil samples in the given interface orientation. Return nil if any contact cannot be converted. */
+- (nullable XCSynthesizedEventRecord *)recordForPenSamples:(NSArray<FBW3CPenSample *> *)samples
+                                             orientation:(UIInterfaceOrientation)orientation;
 
 /**
  Send a prepared record once and wait for XCTest. On failure return NO and

@@ -20,6 +20,7 @@ typedef NS_ENUM(NSUInteger, FBW3CSourceKind) {
   FBW3CSourceKey,
   FBW3CSourceTouch,
   FBW3CSourceMouse,
+  FBW3CSourcePen,
 };
 
 typedef NS_ENUM(NSUInteger, FBW3CActionKind) {

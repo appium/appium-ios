@@ -158,6 +158,9 @@
 
 - (BOOL)dispatchTouchRecord:(XCSynthesizedEventRecord *)record error:(NSError **)error
 {
+  if (self.synthesizer.penStream) {
+    return [self.synthesizer.penStream dispatchRecord:record error:error];
+  }
   FBW3CTouchStream *player = [self.synthesizer playerForTouchRecord];
   XCSynthesizedEventRecord *stream = player ? [self.synthesizer recordForStream:player] : nil;
   return [self dispatchTouchRecord:record stream:stream player:player error:error];

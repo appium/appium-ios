@@ -63,6 +63,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable XCSynthesizedEventRecord *)hoverRecordAfterDelay:(XCSynthesizedEventRecord *)record
                                                        error:(NSError *_Nullable *_Nullable)error;
 
+@property (nonatomic, nullable) FBW3CTouchStream *penStream;
+
 /** Prepare a continuous stream only while the validated orientation still applies. */
 - (nullable FBW3CTouchStream *)playerForContinuousTaps;
 - (nullable XCSynthesizedEventRecord *)continuousRecordForPlayer:(FBW3CTouchStream *)player;
