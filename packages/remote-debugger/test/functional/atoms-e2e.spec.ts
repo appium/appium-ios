@@ -139,6 +139,16 @@ describe('Safari remote debugger atoms', function () {
     },
   );
 
+  it('should type on after Backspace at the start', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
+    await fixture.selectTestPage();
+    const rd = fixture.rd();
+    const run = async (script: string) => await rd.executeAtom('execute_script', [script, []]);
+    await run(`document.body.insertAdjacentHTML('beforeend', '<div id="short" contenteditable>ab</div>');`);
+    const editor = await rd.executeAtom('find_element_fragment', ['id', 'short']);
+    await rd.executeAtom('type', [editor, [`${String.fromCharCode(0xe003).repeat(3)}x`]]);
+    assert.strictEqual(await run('return document.getElementById("short").textContent;'), 'x');
+  });
+
   it('should keep element ids through garbage collection', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
     await fixture.selectTestPage();
     const rd = fixture.rd();

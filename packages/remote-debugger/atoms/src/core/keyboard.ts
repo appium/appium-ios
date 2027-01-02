@@ -522,7 +522,7 @@ export class Keyboard extends Device {
     const [start, end] = endpoints;
     if (start === end) {
       if (key === Keys.BACKSPACE) {
-        selection.setStart(this.getElement(), endpoints[1] - 1);
+        selection.setStart(this.getElement(), Math.max(endpoints[1] - 1, 0));
         selection.setEnd(this.getElement(), endpoints[1]);
       } else {
         selection.setEnd(this.getElement(), endpoints[1] + 1);
