@@ -54,6 +54,15 @@ NS_ASSUME_NONNULL_BEGIN
 /** Compose a stream without committing to playback. */
 - (nullable XCSynthesizedEventRecord *)recordForStream:(FBW3CTouchStream *)player;
 
+@property (nonatomic) NSTimeInterval hoverDelay;
+
+/** A lone mouse move uses a bounded confirmation interval. */
+- (BOOL)isStandaloneHover:(NSArray<XCPointerEventPath *> *)paths;
+
+/** Rebuild the hover if orientation changed during the initial delay. */
+- (nullable XCSynthesizedEventRecord *)hoverRecordAfterDelay:(XCSynthesizedEventRecord *)record
+                                                       error:(NSError *_Nullable *_Nullable)error;
+
 /** Prepare a continuous stream only while the validated orientation still applies. */
 - (nullable FBW3CTouchStream *)playerForContinuousTaps;
 - (nullable XCSynthesizedEventRecord *)continuousRecordForPlayer:(FBW3CTouchStream *)player;

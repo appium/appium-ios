@@ -138,6 +138,21 @@
   if (stream) {
     return [player dispatchRecord:stream error:error];
   }
+  // Hover does not generate the button event XCTest normally waits up to
+  // five seconds to confirm. Bound only the confirmation, never the move.
+  if ([self.synthesizer isStandaloneHover:record.eventPaths]) {
+    if (self.synthesizer.hoverDelay > 0) {
+      [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:self.synthesizer.hoverDelay]];
+      record = [self.synthesizer hoverRecordAfterDelay:record error:error];
+      if (!record) {
+        return NO;
+      }
+    }
+    id proxy = FBXCTestDaemonsProxy.eventSynthesisProxy;
+    if (proxy) {
+      return [FBXCTestDaemonsProxy synthesizeEventWithRecord:record proxy:proxy confirmationInterval:0.1 error:error];
+    }
+  }
   return [FBXCTestDaemonsProxy synthesizeEventWithRecord:record wakeOnCompletion:self.synthesizer.hasRepeatedTaps error:error];
 }
 

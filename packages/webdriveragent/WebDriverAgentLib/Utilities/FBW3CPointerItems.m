@@ -323,4 +323,141 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
 
 @end
 
+// XCTest can report successful playback without delivering any mouse events
+// on a device that lacks pointer interaction.
+static BOOL FBSupportsMouseInput(void)
+{
+  XCUIDevice *device = XCUIDevice.sharedDevice;
+  return [device respondsToSelector:@selector(supportsPointerInteraction)] && device.supportsPointerInteraction
+    && [XCPointerEventPath instancesRespondToSelector:@selector(initForMouseEventsAtLocation:)]
+    && [XCPointerEventPath instancesRespondToSelector:@selector(moveMouseToPoint:atOffset:duration:)]
+    && [XCPointerEventPath instancesRespondToSelector:@selector(dragWithButton:toPoint:atOffset:duration:)]
+    && [XCPointerEventPath instancesRespondToSelector:@selector(pressButton:atOffset:clickCount:)]
+    && [XCPointerEventPath instancesRespondToSelector:@selector(releaseButton:atOffset:clickCount:)];
+}
+
+// WebDriver numbers buttons in primary, middle, secondary order.
+// XCTest starts at one and puts secondary before middle. Zero means no button.
+static NSUInteger FBMouseButton(NSDictionary *action, NSError **error)
+{
+  switch ([action[@"button"] unsignedIntegerValue]) {
+    case 0: return 1;
+    case 1: return 3;
+    case 2: return 2;
+    default:
+      FBUnsupportedAction(@"Mouse buttons must be primary (0), middle (1) or secondary (2)", error);
+      return 0;
+  }
+}
+
+// After a touch, XCTest can report success for a single hover while UIKit
+// sees only the start and end points, or neither. Send intermediate points
+// in the same path, with each short move ending at its scheduled time.
+static void FBAppendMouseHover(XCPointerEventPath *path, CGPoint from, CGPoint to,
+                               NSTimeInterval start, NSTimeInterval duration)
+{
+  // On iPad mini, denser paths stretched playback. Keep each move under
+  // one 60 Hz frame and bound the path expansion even for very long ticks.
+  const NSTimeInterval sampleDuration = 0.015;
+  const NSUInteger samplesPerSecond = 30;
+  const NSUInteger maxSamples = 60;
+  NSUInteger count = (NSUInteger)MIN(maxSamples, floor(duration * samplesPerSecond));
+  if (count < 2 || CGPointEqualToPoint(from, to)) {
+    [path moveMouseToPoint:to atOffset:start duration:duration];
+    return;
+  }
+  for (NSUInteger i = 1; i <= count; i++) {
+    double fraction = (double)i / (double)count;
+    CGPoint point = CGPointMake((1 - fraction) * from.x + fraction * to.x,
+                                (1 - fraction) * from.y + fraction * to.y);
+    NSTimeInterval end = start + fraction * duration;
+    [path moveMouseToPoint:point atOffset:end - sampleDuration duration:sampleDuration];
+  }
+}
+
+typedef struct {
+  NSUInteger button;
+  CGPoint position;
+  NSTimeInterval end;
+} FBMouseState;
+
+static void FBAppendMouseMove(XCPointerEventPath *path, FBW3CGestureItem *item, FBMouseState *mouse)
+{
+  const NSTimeInterval minimumDuration = 0.002;
+  NSTimeInterval start = MAX(mouse->end, FBMillisToSeconds(item.offset));
+  NSTimeInterval duration = MAX(minimumDuration, FBMillisToSeconds(item.duration));
+  CGPoint target = item.screenPoint;
+  if (mouse->button) {
+    // XCTest can wait a full drag duration when a press or drag shares the
+    // next drag's start time. Separate them without moving the planned end.
+    NSTimeInterval end = FBMillisToSeconds(item.offset + item.duration);
+    start = MAX(start, mouse->end + 0.001);
+    duration = MAX(minimumDuration, end - start);
+    [path dragWithButton:mouse->button toPoint:target atOffset:start duration:duration];
+  } else if (item.previousItem.atPosition) {
+    FBAppendMouseHover(path, mouse->position, target, start, duration);
+  } else {
+    // The initial move establishes the position in the selected display.
+    [path moveMouseToPoint:target atOffset:start duration:duration];
+  }
+  mouse->position = target;
+  mouse->end = start + duration;
+}
+
+@implementation FBW3CGestureItemsChain
+
+- (nullable NSArray<XCPointerEventPath *> *)asMouseEventPathsWithError:(NSError **)error
+{
+  XCPointerEventPath *path = nil;
+  FBMouseState mouse = {0};
+  for (FBW3CGestureItem *item in self.items) {
+    if ([item isKindOfClass:FBPointerPauseItem.class]) {
+      continue;
+    }
+    if (!path) {
+      if (FBSupportsMouseInput()) {
+        path = [[XCPointerEventPath alloc] initForMouseEventsAtLocation:CGPointZero];
+      }
+      if (!path) {
+        FBUnsupportedAction(@"This device or XCTest version does not support native mouse input", error);
+        return nil;
+      }
+    }
+    if ([item isKindOfClass:FBPointerMoveItem.class]) {
+      FBAppendMouseMove(path, item, &mouse);
+      continue;
+    }
+
+    NSUInteger button = FBMouseButton(item.actionItem, error);
+    if (!button) {
+      return nil;
+    }
+    NSTimeInterval offset = MAX(mouse.end, FBMillisToSeconds(item.offset));
+    if ([item isKindOfClass:FBPointerDownItem.class]) {
+      if (mouse.button == button) {
+        continue;
+      }
+      if (mouse.button) {
+        FBUnsupportedAction(@"Simultaneous mouse buttons are not supported", error);
+        return nil;
+      }
+      [path pressButton:button atOffset:offset clickCount:1];
+      mouse.button = button;
+    } else if (mouse.button == button) {
+      [path releaseButton:button atOffset:offset clickCount:1];
+      mouse.button = 0;
+    } else {
+      continue;
+    }
+    mouse.end = offset;
+  }
+  if (mouse.button) {
+    FBUnsupportedAction(@"Release the mouse button within the same actions request", error);
+    return nil;
+  }
+  return path ? @[path] : @[];
+}
+
+@end
+
 #endif

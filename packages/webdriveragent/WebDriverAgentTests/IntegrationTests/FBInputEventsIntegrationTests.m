@@ -1,4 +1,5 @@
 #import "FBIntegrationTestCase.h"
+#import "FBW3CActionsHelpers.h"
 #import "XCUIApplication+FBTouchAction.h"
 #import "XCUIDevice+FBRotation.h"
 #import "XCUIDevice+FBHinge.h"
@@ -34,6 +35,110 @@
       @{@"type": @"pointerUp"},
     ],
   };
+}
+
+- (void)testMouseButtonsAndDrag
+{
+  [self launchApplication];
+  XCUIElementQuery *buttons = self.testedApplication.buttons;
+  [buttons[@"input-events"] tap];
+  XCUIElement *pad = buttons[@"input_pad"];
+  CGRect frame = pad.frame;
+  NSDictionary *mouse = @{
+    @"type": @"pointer", @"id": @"mouse", @"parameters": @{@"pointerType": @"mouse"},
+    @"actions": @[
+      @{@"type": @"pointerMove", @"origin": pad, @"x": @(-40), @"y": @0, @"duration": @0},
+      @{@"type": @"pointerDown", @"button": @0}, @{@"type": @"pointerUp", @"button": @0},
+      @{@"type": @"pause", @"duration": @100},
+      @{@"type": @"pointerDown", @"button": @1}, @{@"type": @"pause", @"duration": @60},
+      @{@"type": @"pointerUp", @"button": @1},
+      @{@"type": @"pause", @"duration": @100},
+      @{@"type": @"pointerDown", @"button": @2}, @{@"type": @"pause", @"duration": @60},
+      @{@"type": @"pointerUp", @"button": @2},
+      @{@"type": @"pause", @"duration": @100},
+      @{@"type": @"pointerDown", @"button": @0},
+      @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @40, @"y": @0, @"duration": @150},
+      @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @40, @"y": @0, @"duration": @150},
+      @{@"type": @"pointerUp", @"button": @0},
+    ],
+  };
+  NSError *error = nil;
+  BOOL success = [self.testedApplication fb_performW3CActions:@[mouse] elementCache:nil error:&error];
+  [buttons[@"input_read"] tap];
+  NSDictionary *report = self.report;
+  if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone) {
+    XCTAssertFalse(success);
+    XCTAssertEqualObjects(error.domain, FBW3CUnsupportedOperationDomain);
+    XCTAssertEqualObjects(report[@"eventCount"], @0);
+    return;
+  }
+  XCTAssertTrue(success, @"%@", error);
+  NSArray *contacts = [self contactsInReport:report];
+  XCTAssertEqualObjects([contacts valueForKey:@"action"], (@[@"ACTION_DOWN", @"ACTION_UP", @"ACTION_DOWN", @"ACTION_UP",
+                                                          @"ACTION_DOWN", @"ACTION_UP", @"ACTION_DOWN", @"ACTION_UP"]));
+  XCTAssertEqualObjects([contacts valueForKey:@"buttonState"], (@[@1, @1, @4, @4, @2, @2, @1, @1]));
+  XCTAssertTrue([[report[@"events"] valueForKey:@"action"] containsObject:@"ACTION_MOVE"]);
+  // Sharing a timestamp with either the press or the first drag used to
+  // make XCTest wait an extra movement duration before starting the drag.
+  XCTAssertEqualWithAccuracy([report[@"lastDurationMs"] doubleValue], 300, 65);
+  for (NSDictionary *event in report[@"events"]) {
+    XCTAssertEqualObjects(event[@"pointers"][0][@"toolType"], @(UITouchTypeIndirectPointer));
+  }
+  XCTAssertEqualWithAccuracy([contacts.firstObject[@"pointers"][0][@"x"] doubleValue], CGRectGetMidX(frame) - 40, 2);
+  XCTAssertEqualWithAccuracy([contacts.lastObject[@"pointers"][0][@"x"] doubleValue], CGRectGetMidX(frame) + 40, 2);
+  XCTAssertEqualWithAccuracy([contacts.lastObject[@"pointers"][0][@"y"] doubleValue], CGRectGetMidY(frame), 2);
+  XCTAssertEqualObjects(report[@"activePointers"], @0);
+}
+
+- (void)checkOneWayHoverAfterTapWithPause:(NSUInteger)pause duration:(NSUInteger)duration
+{
+  XCUIElementQuery *buttons = self.testedApplication.buttons;
+  XCUIElement *pad = buttons[@"input_pad"];
+  CGRect frame = pad.frame;
+  [buttons[@"input_reset"] tap];
+  NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[
+    @{@"type": @"pause", @"duration": @(pause)},
+    @{@"type": @"pointerMove", @"origin": pad, @"x": @(-50), @"y": @0, @"duration": @0},
+    @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @100, @"y": @0, @"duration": @(duration)},
+  ]};
+  NSError *error = nil;
+  NSTimeInterval started = NSProcessInfo.processInfo.systemUptime;
+  XCTAssertTrue([self.testedApplication fb_performW3CActions:@[mouse] elementCache:nil error:&error], @"%@", error);
+  XCTAssertGreaterThanOrEqual(NSProcessInfo.processInfo.systemUptime - started, (pause + duration) / 1000.0 - 0.05);
+  [buttons[@"input_read"] tap];
+  NSDictionary *report = self.report;
+  XCTAssertEqualObjects(report[@"eventCount"], @0);
+  // A hover count alone can include repeated events at the starting point.
+  NSArray<NSDictionary *> *points = report[@"mouseHoverPoints"];
+  CGFloat center = CGRectGetMidX(frame);
+  BOOL crossedPad = NO;
+  for (NSDictionary *point in points) {
+    if (fabs([point[@"x"] doubleValue] - center) < 45) {
+      crossedPad = YES;
+      break;
+    }
+  }
+  XCTAssertTrue(crossedPad, @"%@", points);
+  XCTAssertEqualWithAccuracy([points.lastObject[@"x"] doubleValue], center + 50, 2);
+  XCTAssertEqualWithAccuracy([points.lastObject[@"y"] doubleValue], CGRectGetMidY(frame), 2);
+}
+
+- (void)testMouseHoverWithoutClick
+{
+  XCTSkipIf(UIDevice.currentDevice.userInterfaceIdiom != UIUserInterfaceIdiomPad, @"Requires iPad pointer interaction");
+  [self launchApplication];
+  [self.testedApplication.buttons[@"input-events"] tap];
+  [self checkOneWayHoverAfterTapWithPause:0 duration:600];
+
+  XCUIDevice *device = XCUIDevice.sharedDevice;
+  UIDeviceOrientation original = device.orientation;
+  [self addTeardownBlock:^{
+    [device fb_setDeviceInterfaceOrientation:original];
+  }];
+  UIDeviceOrientation rotated = UIDeviceOrientationIsLandscape(original)
+    ? UIDeviceOrientationPortrait : UIDeviceOrientationLandscapeLeft;
+  XCTAssertTrue([device fb_setDeviceInterfaceOrientation:rotated]);
+  [self checkOneWayHoverAfterTapWithPause:1500 duration:1500];
 }
 
 - (void)testTwoFingerRecording

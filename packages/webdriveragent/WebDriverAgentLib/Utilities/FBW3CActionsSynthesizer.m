@@ -479,6 +479,8 @@ static NSArray<FBTouchStep *> *FBJoinedHoldSteps(NSArray<XCPointerEventPath *> *
 }
 
 @interface FBW3CActionsSynthesizer ()
+@property (nonatomic) BOOL hasMousePath;
+@property (nonatomic) BOOL hasMouseButton;
 @property (nonatomic, nullable) NSMutableArray<FBW3CTap *> *taps;
 @property (nonatomic, copy) NSArray<NSArray<FBW3CTap *> *> *tapGroups;
 @property (nonatomic, nullable) NSArray<FBTouchStep *> *joinedHoldSteps;
@@ -547,12 +549,20 @@ static Class FBPointerItemClass(FBW3CActionKind kind)
 
 - (nullable FBW3CGestureItem *)gestureItemForAction:(FBW3CAction *)action
                                           previous:(nullable FBW3CGestureItem *)previous
+                         allowInitialPointerOrigin:(BOOL)allowInitialPointerOrigin
                                  coordinateContext:(FBGestureCoordinateContext *)coordinateContext
                                              error:(NSError **)error
 {
   Class gestureItemClass = FBPointerItemClass(action.kind);
   NSDictionary *actionItem = [self itemByResolvingOrigin:action.actionItem];
   double start = action.offset;
+  if (allowInitialPointerOrigin && !previous.atPosition && gestureItemClass == FBPointerMoveItem.class
+      && [actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isEqual:FB_ORIGIN_TYPE_POINTER]) {
+    // A new mouse starts at the viewport origin, even after leading pauses.
+    NSMutableDictionary *initialMove = actionItem.mutableCopy;
+    initialMove[FB_ACTION_ITEM_KEY_ORIGIN] = FB_ORIGIN_TYPE_VIEWPORT;
+    actionItem = initialMove;
+  }
   FBW3CGestureItem *gestureItem = [[gestureItemClass alloc] initWithActionItem:actionItem
                                                                  application:self.application
                                                                 previousItem:previous
@@ -575,18 +585,36 @@ static Class FBPointerItemClass(FBW3CActionKind kind)
                                                    coordinateContext:(FBGestureCoordinateContext *)coordinateContext
                                                                error:(NSError **)error
 {
-  FBBaseActionItemsChain *chain = [FBBaseActionItemsChain new];
+  BOOL isMouse = source.kind == FBW3CSourceMouse;
+  FBW3CGestureItemsChain *chain = [[FBW3CGestureItemsChain alloc] init];
   for (FBW3CAction *action in source.items) {
     FBW3CGestureItem *item = [self gestureItemForAction:action
                                               previous:chain.items.lastObject
+                             allowInitialPointerOrigin:isMouse
                                      coordinateContext:coordinateContext
                                                  error:error];
     if (!item) {
       return nil;
     }
+    if (isMouse && [item isKindOfClass:FBPointerDownItem.class]) {
+      self.hasMouseButton = YES;
+    }
     [chain.items addObject:item];
   }
 
+  if (isMouse) {
+    NSArray *paths = [chain asMouseEventPathsWithError:error];
+    if (paths.count > 0) {
+      if (self.hasMousePath) {
+        FBUnsupportedAction(@"Only one active mouse source is supported per request", error);
+        return nil;
+      }
+      self.hasMousePath = YES;
+      // Recap tap planning only knows about fingers. Keep all sources together.
+      self.taps = nil;
+    }
+    return paths;
+  }
   if (self.taps && !FBCollectTaps(chain.items, source.identifier, self.taps)) {
     self.taps = nil;
   }
@@ -644,6 +672,30 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
   }
 }
 
+- (BOOL)isStandaloneHover:(NSArray<XCPointerEventPath *> *)paths
+{
+  return self.hasMousePath && !self.hasMouseButton && paths.count == 1;
+}
+
+// XCTest starts a lone mouse path at its first event, ignoring the initial
+// offset. Wait for that tick in WDA and give XCTest a zero-based path.
+// Other active sources must stay on the original shared clock.
+- (void)prepareHoverDelayForPaths:(NSArray<XCPointerEventPath *> *)paths
+{
+  self.hoverDelay = 0;
+  if (![self isStandaloneHover:paths]) {
+    return;
+  }
+  NSArray<XCPointerEvent *> *events = paths.firstObject.pointerEvents;
+  NSTimeInterval delay = events.firstObject.offset;
+  if (delay > 0 && [events.firstObject respondsToSelector:@selector(setOffset:)]) {
+    self.hoverDelay = delay;
+    for (XCPointerEvent *event in events) {
+      event.offset -= delay;
+    }
+  }
+}
+
 - (nullable NSArray<XCPointerEventPath *> *)pathsForActions:(NSArray<FBW3CInputSource *> *)actions
                                                    context:(FBGestureCoordinateContext *)coordinateContext
                                                  lastEvent:(NSTimeInterval *)lastEventOffset
@@ -693,9 +745,9 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
 {
   NSArray<NSNumber *> *offsets = self.timeline.tickOffsets;
   // Compare whole milliseconds so rounding XCTest offsets cannot reject a wait at the limit.
-  double trailingMs = offsets.lastObject.doubleValue - round(lastEvent * 1000.0);
-  if (trailingMs > MAX_ACTIONS_PAUSES_MS) {
-    FBInvalidActionArgument([NSString stringWithFormat:@"Trailing pauses must not exceed %@ seconds",
+  double trailingMs = MAX(0, offsets.lastObject.doubleValue - round(lastEvent * 1000.0));
+  if (trailingMs + round(self.hoverDelay * 1000.0) > MAX_ACTIONS_PAUSES_MS) {
+    FBInvalidActionArgument([NSString stringWithFormat:@"Trailing pauses and any leading hover delay must not exceed %@ seconds",
                              @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
     return NO;
   }
@@ -704,12 +756,14 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
                              @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
     return NO;
   }
-  _trailingPause = FBMillisToSeconds(MAX(0, trailingMs));
+  _trailingPause = FBMillisToSeconds(trailingMs);
   return YES;
 }
 
 - (nullable XCSynthesizedEventRecord *)synthesizeWithError:(NSError **)error
 {
+  self.hasMousePath = NO;
+  self.hasMouseButton = NO;
   self.tapGroups = @[];
   self.joinedHoldSteps = nil;
   self.holdPaths = nil;
@@ -739,6 +793,7 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
     return nil;
   }
   NSArray<NSArray<FBW3CTap *> *> *groups = FBGroupTaps(self.taps);
+  [self prepareHoverDelayForPaths:paths];
   if (groups.count == 1) {
     [self addTouchGroup:self.taps paths:paths toRecord:eventRecord];
   } else {
@@ -775,6 +830,22 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
   }
   NSArray<FBTouchStep *> *steps = self.touchSteps;
   return steps ? [stream recordForSteps:steps] : nil;
+}
+
+// No events have been sent yet. Let orientation changes settle during a
+// requested pause and refresh the resolved coordinates once if needed.
+- (nullable XCSynthesizedEventRecord *)hoverRecordAfterDelay:(XCSynthesizedEventRecord *)record
+                                                       error:(NSError **)error
+{
+  if (self.application.interfaceOrientation == record.interfaceOrientation) {
+    return record;
+  }
+  XCSynthesizedEventRecord *updated = [self synthesizeWithError:error];
+  if (updated && self.application.interfaceOrientation != updated.interfaceOrientation) {
+    [[[FBErrorBuilder builder] withDescription:@"The interface rotated again while preparing the hover"] buildError:error];
+    return nil;
+  }
+  return updated;
 }
 
 - (nullable FBW3CTouchStream *)playerForTouchRecord

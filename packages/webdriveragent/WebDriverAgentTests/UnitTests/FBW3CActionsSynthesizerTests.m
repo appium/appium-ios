@@ -84,10 +84,15 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 }
 @end
 
-@interface FBForcePressDeviceDouble : NSObject
+@interface FBInputDeviceDouble : NSObject
 @end
 
-@implementation FBForcePressDeviceDouble
+@implementation FBInputDeviceDouble
+
+- (BOOL)supportsPointerInteraction
+{
+  return YES;
+}
 
 - (BOOL)supportsPressureInteraction
 {
@@ -118,6 +123,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 
 @interface FBTouchStreamProxyDouble : NSObject
 @property (nonatomic) NSUInteger calls;
+@property (nonatomic) NSTimeInterval confirmationInterval;
 @property (nonatomic) XCSynthesizedEventRecord *record;
 @property (nonatomic) NSError *failure;
 @end
@@ -128,6 +134,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
                  completion:(void (^)(NSError *))completion
 {
   self.calls++;
+  self.confirmationInterval = interval;
   self.record = record;
   completion(self.failure);
 }
@@ -221,6 +228,301 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
   }
 }
 
+- (void)enableMouse
+{
+  [self stubClassMethod:@selector(sharedDevice) onClass:XCUIDevice.class withBlock:^id(id cls) {
+    return [FBInputDeviceDouble new];
+  }];
+}
+
+- (void)testMouseUsesSharedTicksForHoverDragAndRelease
+{
+  [self enableMouse];
+  NSDictionary *mouse = @{
+    @"type": @"pointer", @"id": @"mouse", @"parameters": @{@"pointerType": @"mouse"},
+    @"actions": @[
+      @{@"type": @"pointerMove", @"x": @40, @"y": @80},
+      @{@"type": @"pointerDown", @"button": @2},
+      @{@"type": @"pause", @"duration": @0},
+      @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @25, @"y": @(-10), @"duration": @50},
+      @{@"type": @"pointerUp", @"button": @2},
+    ],
+  };
+  NSDictionary *clock = @{@"type": @"none", @"id": @"clock", @"actions": @[
+    @{@"type": @"pause", @"duration": @100}, @{@"type": @"pause"},
+    @{@"type": @"pause", @"duration": @150}, @{@"type": @"pause", @"duration": @200}
+  ]};
+  NSError *error = nil;
+  XCSynthesizedEventRecord *record = [self synthesizeActions:@[mouse, clock] error:&error];
+  XCTAssertEqual(record.eventPaths.count, 1U, @"%@", error);
+  XCPointerEventPath *path = record.eventPaths.firstObject;
+  NSArray<XCPointerEvent *> *events = path.pointerEvents;
+  XCTAssertEqualWithAccuracy(events.firstObject.duration, 0.10, 0.0001);
+  XCTAssertEqualWithAccuracy(events.lastObject.coordinate.x, 65, 0.01);
+  XCTAssertEqualWithAccuracy(events.lastObject.coordinate.y, 70, 0.01);
+  XCTAssertEqual(events.lastObject.buttonType, 2U);
+  // XCTest stores the button on down/up and inserts timing markers after moves.
+  NSArray *moves = [events filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"duration > 0"]];
+  XCTAssertEqual(moves.count, 2U);
+  XCPointerEvent *drag = moves.lastObject;
+  XCTAssertEqualWithAccuracy(drag.offset, 0.25, 0.0001);
+  XCTAssertEqualWithAccuracy(drag.duration, 0.05, 0.0001);
+  XCTAssertEqualWithAccuracy(path.maximumOffset, 0.45, 0.0001);
+}
+
+- (void)testOneWayHoverSamplesTheSharedTickWithoutAddingTimeOrClicks
+{
+  [self enableMouse];
+  NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[
+    FBMove(100, 80), @{@"type": @"pause", @"duration": @50},
+    @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @90, @"y": @(-30)},
+  ]};
+  NSDictionary *clock = @{@"type": @"none", @"id": @"clock", @"actions": @[
+    @{@"type": @"pause"}, @{@"type": @"pause"}, @{@"type": @"pause", @"duration": @300},
+  ]};
+  NSError *error = nil;
+  XCSynthesizedEventRecord *record = [self synthesizeActions:@[mouse, clock] error:&error];
+  XCTAssertEqual(record.eventPaths.count, 1U, @"%@", error);
+  XCPointerEventPath *path = record.eventPaths.firstObject;
+  NSArray<XCPointerEvent *> *moves = [path.pointerEvents filteredArrayUsingPredicate:
+                                       [NSPredicate predicateWithFormat:@"duration > 0"]];
+  XCTAssertGreaterThan(moves.count, 2U);
+  NSTimeInterval previousEnd = 0.05;
+  for (XCPointerEvent *move in moves) {
+    if (move == moves.firstObject) {
+      continue;
+    }
+    XCTAssertGreaterThanOrEqual(move.offset, previousEnd);
+    previousEnd = move.offset + move.duration;
+    double progress = (previousEnd - 0.05) / 0.30;
+    XCTAssertEqualWithAccuracy(move.destination.x, 100 + 90 * progress, 0.01);
+    XCTAssertEqualWithAccuracy(move.destination.y, 80 - 30 * progress, 0.01);
+  }
+  XCTAssertEqualWithAccuracy(path.maximumOffset, 0.35, 0.0001);
+  for (XCPointerEvent *event in path.pointerEvents) {
+    XCTAssertEqual(event.clickCount, 0U);
+  }
+}
+
+- (void)testOnlyStandaloneHoverMovesTheLeadingWaitOutsideXCTest
+{
+  [self enableMouse];
+  NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[
+    @{@"type": @"pause"}, FBMove(10, 20), @{@"type": @"pause", @"duration": @100}, FBMove(30, 40),
+  ]};
+  NSDictionary *clock = @{@"type": @"none", @"id": @"clock",
+                          @"actions": @[@{@"type": @"pause", @"duration": @500}]};
+  NSError *error = nil;
+  FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[mouse, clock]
+                                                                   forApplication:(XCUIApplication *)self.application
+                                                                     elementCache:nil error:&error];
+  XCSynthesizedEventRecord *record = [synth synthesizeWithError:&error];
+  XCTAssertNotNil(record, @"%@", error);
+  XCPointerEventPath *path = record.eventPaths.firstObject;
+  XCPointerEvent *first = path.pointerEvents.firstObject;
+  XCTAssertEqualWithAccuracy(first.offset, 0, 0.0001);
+  XCTAssertEqualWithAccuracy(path.maximumOffset, 0.102, 0.0001);
+  XCTAssertEqualWithAccuracy(synth.trailingPause, 0.0, 0.0001);
+
+  NSDictionary *touch = FBTouchSequence(@"finger", @[FBMove(20, 20), @{@"type": @"pointerDown"}, @{@"type": @"pointerUp"}]);
+  record = [self synthesizeActions:@[mouse, clock, touch] error:&error];
+  XCTAssertEqual(record.eventPaths.count, 2U, @"%@", error);
+  path = record.eventPaths.firstObject;
+  first = path.pointerEvents.firstObject;
+  XCTAssertEqualWithAccuracy(first.offset, 0.5, 0.0001);
+
+  NSDictionary *tooLong = @{@"type": @"none", @"id": @"timer",
+                            @"actions": @[@{@"type": @"pause", @"duration": @300001}]};
+  [self verifyRejectedGestures:@[@{@"gesture": @[mouse, tooLong], @"error": @"pauses"}]];
+}
+
+- (void)testStandaloneHoverSharesOneWaitLimitBeforeAndAfterMovement
+{
+  [self enableMouse];
+  NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[
+    @{@"type": @"pause", @"duration": @200000}, FBMove(10, 20),
+    @{@"type": @"pause", @"duration": @110000},
+  ]};
+  [self verifyRejectedGestures:@[@{@"gesture": @[mouse], @"error": @"pauses"}]];
+}
+
+- (void)testRotationBeforeTheFirstHoverResolvesTheElementAgainAndDispatchesOnce
+{
+  [self enableMouse];
+  FBTouchStreamProxyDouble *proxy = [self stubTouchStreamProxy];
+  FBW3CElementDouble *pad = [FBW3CElementDouble doubleWithType:XCUIElementTypeButton
+                                                       frame:CGRectMake(10, 20, 80, 40)];
+  NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[
+    @{@"type": @"pause", @"duration": @1},
+    @{@"type": @"pointerMove", @"origin": pad, @"x": @0, @"y": @0},
+    @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @60, @"y": @0, @"duration": @300},
+  ]};
+  NSError *error = nil;
+  FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[mouse]
+                                                                   forApplication:(XCUIApplication *)self.application
+                                                                     elementCache:nil error:&error];
+  XCSynthesizedEventRecord *record = [synth synthesizeWithError:&error];
+  XCTAssertNotNil(record, @"%@", error);
+  self.application.stubOrientation = UIInterfaceOrientationLandscapeRight;
+  pad.stubFrame = CGRectMake(200, 140, 80, 40);
+  XCTAssertTrue([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] dispatchTouchRecord:record error:&error], @"%@", error);
+  XCTAssertEqual(proxy.calls, 1U);
+  XCTAssertEqual(proxy.record.interfaceOrientation, UIInterfaceOrientationLandscapeRight);
+  XCPointerEventPath *path = proxy.record.eventPaths.firstObject;
+  XCPointerEvent *last = path.pointerEvents.lastObject;
+  XCTAssertEqualWithAccuracy(last.coordinate.x, 300, 0.01);
+  XCTAssertEqualWithAccuracy(last.coordinate.y, 160, 0.01);
+}
+
+- (void)testLongHoverBoundsTheSampleCountAndKeepsTheDestination
+{
+  [self enableMouse];
+  NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[
+    FBMove(10, 20), @{@"type": @"pointerMove", @"x": @250, @"y": @120, @"duration": @60000},
+  ]};
+  NSError *error = nil;
+  XCSynthesizedEventRecord *record = [self synthesizeActions:@[mouse] error:&error];
+  XCPointerEventPath *path = record.eventPaths.firstObject;
+  NSArray<XCPointerEvent *> *moves = [path.pointerEvents filteredArrayUsingPredicate:
+                                       [NSPredicate predicateWithFormat:@"duration > 0"]];
+  XCTAssertEqual(moves.count, 61U, @"%@", error);
+  XCTAssertEqualWithAccuracy(moves.lastObject.destination.x, 250, 0.01);
+  XCTAssertEqualWithAccuracy(moves.lastObject.destination.y, 120, 0.01);
+  XCTAssertEqualWithAccuracy(path.maximumOffset, 60.002, 0.0001);
+}
+
+- (void)testAdjacentMouseDragsStartAfterThePreviousEventAndKeepTheirDeadlines
+{
+  [self enableMouse];
+  NSDictionary *drag = @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @30, @"y": @0, @"duration": @150};
+  NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[
+    FBMove(10, 20), @{@"type": @"pointerDown"}, drag, drag, @{@"type": @"pointerUp"},
+  ]};
+  NSError *error = nil;
+  XCSynthesizedEventRecord *record = [self synthesizeActions:@[mouse] error:&error];
+  XCPointerEventPath *path = record.eventPaths.firstObject;
+  NSArray<XCPointerEvent *> *moves = [path.pointerEvents filteredArrayUsingPredicate:
+                                       [NSPredicate predicateWithFormat:@"duration > 0"]];
+  XCTAssertEqual(moves.count, 3U, @"%@", error);
+  if (moves.count != 3) {
+    return;
+  }
+  XCTAssertEqualWithAccuracy(moves[0].offset, 0, 0.0001);
+  XCTAssertEqualWithAccuracy(moves[1].offset, 0.003, 0.0001);
+  XCTAssertEqualWithAccuracy(moves[1].offset + moves[1].duration, 0.150, 0.0001);
+  XCTAssertEqualWithAccuracy(moves[2].offset, 0.151, 0.0001);
+  XCTAssertEqualWithAccuracy(moves[2].offset + moves[2].duration, 0.300, 0.0001);
+  XCTAssertEqualWithAccuracy(path.maximumOffset, 0.300, 0.0001);
+}
+
+- (void)testDefaultMouseHoverAndInstantClick
+{
+  [self enableMouse];
+  NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[
+    @{@"type": @"pause", @"duration": @0},
+    @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @10, @"y": @20, @"duration": @1},
+    @{@"type": @"pointerDown"}, @{@"type": @"pointerDown"},
+    @{@"type": @"pointerUp"}, @{@"type": @"pointerUp"},
+  ]};
+  NSError *error = nil;
+  XCSynthesizedEventRecord *record = [self synthesizeActions:@[mouse] error:&error];
+  XCTAssertEqual(record.eventPaths.count, 1U, @"%@", error);
+  XCPointerEventPath *path = record.eventPaths.firstObject;
+  XCTAssertEqualWithAccuracy(path.maximumOffset, 0.002, 0.0001);
+  NSArray<XCPointerEvent *> *events = path.pointerEvents;
+  XCTAssertEqualWithAccuracy(events.firstObject.duration, 0.002, 0.0001);
+  XCTAssertEqual(events.lastObject.buttonType, 1U);
+  XCTAssertEqualWithAccuracy(events.lastObject.coordinate.x, 10, 0.01);
+  XCTAssertEqualWithAccuracy(events.lastObject.coordinate.y, 20, 0.01);
+  NSArray *buttons = [events filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"clickCount == 1"]];
+  XCTAssertEqual(buttons.count, 2U);
+}
+
+- (void)testHoverLimitsConfirmationAndNeverRetriesFailedPlayback
+{
+  [self enableMouse];
+  FBTouchStreamProxyDouble *proxy = [self stubTouchStreamProxy];
+  proxy.failure = [NSError errorWithDomain:@"test" code:1 userInfo:nil];
+  NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[FBMove(12, 34)]};
+  NSError *error = nil;
+  FBW3CActionsSynthesizer *synth = [[FBW3CActionsSynthesizer alloc] initWithActions:@[mouse]
+                                                                   forApplication:(XCUIApplication *)self.application
+                                                                     elementCache:nil error:&error];
+  XCSynthesizedEventRecord *record = [synth synthesizeWithError:&error];
+  XCTAssertNotNil(record, @"%@", error);
+  XCTAssertFalse([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] dispatchTouchRecord:record error:&error]);
+  XCTAssertEqualObjects(error, proxy.failure);
+  XCTAssertEqual(proxy.record, record);
+  XCTAssertEqual(proxy.calls, 1U);
+  XCTAssertEqualWithAccuracy(proxy.confirmationInterval, 0.1, 0.001);
+}
+
+- (void)testPauseOnlyMouseDoesNotRequirePointerInteraction
+{
+  [self stubClassMethod:@selector(sharedDevice) onClass:XCUIDevice.class withBlock:^id(id cls) {
+    return [NSObject new];
+  }];
+  NSDictionary *idle = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[
+    @{@"type": @"pause", @"duration": @100}
+  ]};
+  NSDictionary *touch = FBTouchSequence(@"finger", @[FBMove(20, 20), @{@"type": @"pointerDown"}, @{@"type": @"pointerUp"}]);
+  [self verifySequences:@[idle, touch] synthesizeTouches:@[@[@[@20, @20, @100], @[@20, @20, @100]]]];
+}
+
+- (void)testUnsupportedMouseDoesNotDiscardOtherSourcesOrBecomeTouch
+{
+  [self stubClassMethod:@selector(sharedDevice) onClass:XCUIDevice.class withBlock:^id(id cls) {
+    return [NSObject new];
+  }];
+  NSDictionary *touch = FBTouchSequence(@"finger", @[FBMove(20, 20), @{@"type": @"pointerDown"}, @{@"type": @"pointerUp"}]);
+  NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": @[FBMove(30, 40)]};
+  NSError *error = nil;
+  XCTAssertNil([self synthesizeActions:(@[touch, mouse]) error:&error]);
+  XCTAssertEqualObjects(error.domain, FBW3CUnsupportedOperationDomain);
+}
+
+- (void)testTwoActiveMouseSourcesCannotShareTheCursor
+{
+  [self enableMouse];
+  NSDictionary *first = @{@"type": @"pointer", @"id": @"one", @"actions": @[FBMove(10, 20)]};
+  NSDictionary *second = @{@"type": @"pointer", @"id": @"two", @"actions": @[FBMove(30, 40)]};
+  NSError *error = nil;
+  XCTAssertNil([self synthesizeActions:(@[first, second]) error:&error]);
+  XCTAssertEqualObjects(error.domain, FBW3CUnsupportedOperationDomain);
+}
+
+- (void)testUnsupportedMouseButtonsFailBeforeDispatch
+{
+  [self enableMouse];
+  for (NSArray *actions in @[
+    @[FBMove(10, 20), @{@"type": @"pointerDown", @"button": @5}],
+    @[FBMove(10, 20), @{@"type": @"pointerDown"}, @{@"type": @"pointerDown", @"button": @2}],
+    @[FBMove(10, 20), @{@"type": @"pointerDown"}, @{@"type": @"pointerUp", @"button": @2}],
+  ]) {
+    NSDictionary *mouse = @{@"type": @"pointer", @"id": @"mouse", @"actions": actions};
+    NSError *error = nil;
+    XCTAssertNil([self synthesizeActions:@[mouse] error:&error]);
+    XCTAssertEqualObjects(error.domain, FBW3CUnsupportedOperationDomain);
+  }
+}
+
+- (void)testParserClassifiesNativePointerSourcesBeforeSynthesis
+{
+  NSArray *pause = @[@{@"type": @"pause"}];
+  NSArray *sources = @[
+    @{@"id": @"default", @"type": @"pointer", @"actions": pause},
+    @{@"id": @"mouse", @"type": @"pointer", @"parameters": @{@"pointerType": @"mouse"}, @"actions": pause},
+    FBTouchSequence(@"touch", pause),
+  ];
+  NSError *error;
+  FBW3CActionTimeline *timeline = [FBW3CActionTimeline parseActions:sources error:&error];
+  XCTAssertNotNil(timeline, @"%@", error);
+  // Direct WDA requests follow the protocol default. The driver supplies touch explicitly.
+  XCTAssertEqual(timeline.sources[0].kind, FBW3CSourceMouse);
+  XCTAssertEqual(timeline.sources[1].kind, FBW3CSourceMouse);
+  XCTAssertEqual(timeline.sources[2].kind, FBW3CSourceTouch);
+}
+
 - (void)testParserSchedulesUnresolvedMovesAndPreservesExplicitZero
 {
   NSDictionary *move = @{@"type": @"pointerMove", @"origin": @"element-id", @"x": @0, @"y": @0};
@@ -288,12 +590,10 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
     // Chain element with unsupported type
     @{@"gesture": @[@{@"type": @"key", @"id": @"finger1", @"parameters": @{@"pointerType": @"touch"}, @"actions": @[FBMove(100, 100)]}],
       @"error": @"supported"},
-    // Chain element with unsupported pointerType (default)
-    @{@"gesture": @[@{@"type": @"pointer", @"id": @"finger1", @"actions": @[FBMove(100, 100)]}],
-      @"error": @"Only pointer type 'touch' is supported"},
-    // Chain element with unsupported pointerType (non-default)
-    @{@"gesture": @[@{@"type": @"pointer", @"id": @"finger1", @"parameters": @{@"pointerType": @"pen"}, @"actions": @[FBMove(100, 100)]}],
-      @"error": @"Only pointer type 'touch' is supported"},
+    @{@"gesture": @[@{@"type": @"pointer", @"id": @"pointer", @"parameters": NSNull.null, @"actions": @[FBMove(100, 100)]}],
+      @"error": @"parameters must be an object"},
+    @{@"gesture": @[@{@"type": @"pointer", @"id": @"pen", @"parameters": @{@"pointerType": @"pen"}, @"actions": @[FBMove(100, 100)]}],
+      @"error": @"Unsupported pointer type 'pen'"},
     // Action item without type
     @{@"gesture": @[touchWith(@[@{@"duration": @0, @"x": @1, @"y": @1}])],
       @"error": @"property is mandatory to set"},
@@ -1909,7 +2209,7 @@ static NSDictionary<NSString *, id> *FBMove(NSInteger x, NSInteger y)
 - (void)testZeroPressureEndsAForcePressInTheSameTouch
 {
   [self stubClassMethod:@selector(sharedDevice) onClass:XCUIDevice.class withBlock:^id(id cls) {
-    return [[FBForcePressDeviceDouble alloc] init];
+    return [[FBInputDeviceDouble alloc] init];
   }];
   NSArray *actions = @[
     FBMove(100, 200),

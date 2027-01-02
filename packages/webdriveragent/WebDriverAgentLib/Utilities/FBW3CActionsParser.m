@@ -184,13 +184,19 @@ static BOOL FBSetSourceKind(FBW3CInputSource *source, NSDictionary *input, NSErr
     source.kind = FBW3CSourceKey;
   } else if ([type isEqual:@"pointer"]) {
     NSDictionary *parameters = input[@"parameters"];
-    id pointer = [parameters isKindOfClass:NSDictionary.class] ? parameters[@"pointerType"] : nil;
-    if (![pointer isEqual:@"touch"]) {
-      [[FBErrorBuilder.builder withDescriptionFormat:@"Only pointer type 'touch' is supported. '%@' is given instead for action with id '%@'",
-        pointer ?: @"mouse", source.identifier] buildError:error];
+    if (parameters && ![parameters isKindOfClass:NSDictionary.class]) {
+      FBInvalidActionArgument(@"Pointer parameters must be an object", error);
       return NO;
     }
-    source.kind = FBW3CSourceTouch;
+    NSString *pointer = parameters[@"pointerType"] ?: @"mouse";
+    if ([pointer isEqual:@"touch"]) {
+      source.kind = FBW3CSourceTouch;
+    } else if ([pointer isEqual:@"mouse"]) {
+      source.kind = FBW3CSourceMouse;
+    } else {
+      FBInvalidActionArgument([NSString stringWithFormat:@"Unsupported pointer type '%@' for action '%@'", pointer, source.identifier], error);
+      return NO;
+    }
   } else {
     [[FBErrorBuilder.builder withDescriptionFormat:@"Only actions of '%@' types are supported. '%@' is given instead for action with id '%@'",
       @[@"pointer", @"key", @"none"], type, source.identifier] buildError:error];

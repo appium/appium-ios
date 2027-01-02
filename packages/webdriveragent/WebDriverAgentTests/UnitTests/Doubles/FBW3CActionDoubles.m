@@ -66,6 +66,7 @@
   FBW3CElementDouble *element = [self alloc];
   element.stubType = type;
   element.stubFrame = frame;
+  element.stubOrientation = UIInterfaceOrientationPortrait;
   return element;
 }
 
@@ -96,7 +97,7 @@
 
 - (UIInterfaceOrientation)interfaceOrientation
 {
-  return UIInterfaceOrientationPortrait;
+  return self.stubOrientation;
 }
 
 - (XCUICoordinate *)coordinateWithNormalizedOffset:(CGVector)normalizedOffset

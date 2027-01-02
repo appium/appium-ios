@@ -12,6 +12,11 @@ NS_ASSUME_NONNULL_BEGIN
 
 /*! Validation failures which the actions endpoint reports as invalid argument. */
 FOUNDATION_EXPORT NSErrorDomain const FBW3CInvalidArgumentDomain;
+/** A valid action that this device or XCTest runtime cannot reproduce. */
+FOUNDATION_EXPORT NSErrorDomain const FBW3CUnsupportedOperationDomain;
+/** Set an unsupported operation error when an error pointer is supplied. */
+void FBUnsupportedAction(NSString *message, NSError **_Nullable error);
+
 /** Set `error` to a validation failure in `FBW3CInvalidArgumentDomain` when supplied. */
 void FBInvalidActionArgument(NSString *message, NSError **_Nullable error);
 

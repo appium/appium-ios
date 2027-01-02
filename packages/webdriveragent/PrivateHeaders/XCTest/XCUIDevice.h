@@ -61,6 +61,7 @@
 - (_Bool)configuredForUITesting;
 - (_Bool)performDeviceEvent:(id)event error:(id *)error;
 - (_Bool)supportsPressureInteraction;
+- (_Bool)supportsPointerInteraction;
 - (_Bool)supportsContinuityDisplay;
 - (void)screensWithCompletion:(id /* block */)completion;
 - (id)screensOrError:(id *)error;
