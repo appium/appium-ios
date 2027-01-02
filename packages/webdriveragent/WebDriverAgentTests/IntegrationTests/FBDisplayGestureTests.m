@@ -25,6 +25,7 @@
 #import "FBElementCache.h"
 #import "FBW3CPointerItems.h"
 #import "FBW3CActionsSynthesizer.h"
+#import "FBW3CActionsExecutor.h"
 #import "FBMathUtils.h"
 #import "XCUIElement+FBWebDriverAttributes.h"
 
@@ -734,7 +735,7 @@ static NSString *const FBHostedAppBundleID = @"io.appium.test.DuoHostedApp";
   XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
   XCTAssertTrue(synth.hasRepeatedTaps);
   XCTAssertTrue([XCUIDevice.sharedDevice fb_setDeviceInterfaceOrientation:UIDeviceOrientationLandscapeLeft]);
-  XCTAssertTrue([synth performRepeatedTapsWithError:&error], @"%@", error);
+  XCTAssertTrue([[[FBW3CActionsExecutor alloc] initWithSynthesizer:synth] performRepeatedTapsWithError:&error], @"%@", error);
   NSDictionary *result = [self measurement];
   NSArray<NSNumber *> *frame = result[@"canvasWindowRect"];
   XCTAssertEqualObjects(result[@"count"], @2);
