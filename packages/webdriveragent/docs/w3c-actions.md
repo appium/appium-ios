@@ -111,17 +111,40 @@ reference and stops without replaying earlier taps.
 
 On iOS and iPadOS 17.0 or later WDA prefers a Recap stream for explicit
 stationary touches on the main display. This includes single taps, long
-presses, simultaneous touches and staggered touches.
+presses, simultaneous touches, staggered touches and rapid repeated taps.
+XCTest plays the stream as one record, avoiding an extra round trip between
+taps. A group starts with the first press and ends with the last lift.
 
 | Gesture | Conditions for one stream |
 | --- | --- |
 | Single group | 1–5 fingers at distinct active positions. The last lift must occur within 5,000 ms of the record start. |
+| Repeated groups | Each planning batch contains at most 10 groups, 1–5 fingers per group. Each group lasts at most 2,000 ms. From the last lift to the next press the gap is 0–1,000 ms. The first press to final lift spans at most 5,000 ms. |
+| Staggered presses or lifts across repeated groups | All fingers press before the first lift in each group. Synchronized and staggered groups use separate batches. A later element lookup starts a new record. |
 | Overlapping contacts | With 3–5 fingers, up to 10 contacts in a single group if later fingers lift first. A tick containing both a press and a lift uses ordinary paths. |
 | Earlier finger lifts first | 2–5 fingers, each pressing once per group, all before the first lift. WDA preserves each active contact ID until lift. It resets the mapping after the last lift. |
 | One finger held while a second taps | 1–10 taps strictly inside one hold ending within 300,000 ms of record start. Leave at least 1 ms after the first press, between taps and before the final lift. A tap itself may last 0 ms. |
 
-Drags, force presses, implicit
-touches and mixed keyboard and pointer sequences use ordinary XCTest paths.
+WDA can join multiple planning batches on one Recap timeline within a
+single Actions command. Each contact must have one viewport move (the
+default when `origin` is omitted). The initial wait and each gap between
+groups must be at most 250 ms. Two cases can share a timeline.
+
+- For short taps, all fingers in a group press together and lift together
+  after 1–250 ms. Each batch ends with all fingers up.
+- For repeated groups with a multi-finger hold longer than 250 ms, each
+  contact must have a positive duration. WDA can join up to 512 contacts
+  over 90,000 ms when releases do not require indexed lifts.
+
+WDA preserves the original tick offsets across
+boundaries and checks the orientation before sending the complete stream.
+Use a stable layout. Longer recordings take more memory and preparation
+time, and WDA cannot retarget them during playback.
+
+These are WDA scheduling limits. A sequence that exceeds a batching limit
+can still run as separate records. WDA tries Recap independently for each
+eligible group if composing the batch fails. Drags, force presses, implicit
+touches and keyboard input use ordinary XCTest paths. Send active keyboard
+and pointer input in separate commands.
 Held touches do not persist across requests.
 
 ### Timing and fallback

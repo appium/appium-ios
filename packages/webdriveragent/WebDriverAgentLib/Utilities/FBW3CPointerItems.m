@@ -151,7 +151,8 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
                                             error:(NSError **)error
 {
   if (!self.isForcePress) {
-    XCPointerEventPath *result = [[XCPointerEventPath alloc] initForTouchAtPoint:self.screenPoint
+    CGPoint point = self.validationPoint ? self.validationPoint.CGPointValue : self.screenPoint;
+    XCPointerEventPath *result = [[XCPointerEventPath alloc] initForTouchAtPoint:point
                                                                           offset:FBMillisToSeconds(self.offset)];
     return @[result];
   }

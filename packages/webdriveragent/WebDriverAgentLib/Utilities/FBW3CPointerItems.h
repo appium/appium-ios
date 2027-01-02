@@ -43,6 +43,8 @@ static NSString *const FB_ACTION_ITEM_KEY_Y = @"y";
 @end
 
 @interface FBPointerDownItem : FBW3CGestureItem
+/** Resolved viewport point for the initial validation path only. */
+@property (nonatomic, nullable) NSValue *validationPoint;
 @property (nullable, readonly, nonatomic) NSNumber *pressure;
 /** Whether the pressure changes the active contact instead of starting a regular touch. */
 @property (readonly, nonatomic) BOOL isForcePress;

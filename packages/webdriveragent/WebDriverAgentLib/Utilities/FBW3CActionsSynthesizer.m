@@ -97,10 +97,41 @@ static CGAffineTransform FBScreenAxes(UIInterfaceOrientation orientation)
 @implementation FBW3CTap
 @end
 
+// Omitted origin has the same meaning as an explicit viewport move.
+// No move at all instead reuses the previous pointer position.
+static BOOL FBIsViewportMove(FBPointerMoveItem *move)
+{
+  id origin = move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN];
+  return move && (!origin || [origin isEqual:FB_ORIGIN_TYPE_VIEWPORT]);
+}
+
+// XCTest can snapshot the window on every screenPoint read. Resolve each
+// absolute point once per source during validation. Playback resolves it
+// independently, including after an orientation change.
+static void FBResolveValidationPoints(NSArray<FBW3CGestureItem *> *items,
+                                      NSArray<FBW3CTap *> *taps, NSUInteger first)
+{
+  NSMutableDictionary<NSValue *, NSValue *> *points = [NSMutableDictionary dictionary];
+  for (NSUInteger i = first; i < taps.count; i++) {
+    FBW3CTap *press = taps[i];
+    NSDictionary *move = press.moves.lastObject.actionItem;
+    if (!FBIsViewportMove(press.moves.lastObject)) {
+      continue;
+    }
+    NSValue *key = [NSValue valueWithCGPoint:FBMoveOffset(move)];
+    FBPointerDownItem *down = (FBPointerDownItem *)items[press.down];
+    if (!points[key]) {
+      points[key] = [NSValue valueWithCGPoint:down.screenPoint];
+    }
+    down.validationPoint = points[key];
+  }
+}
+
 // Only split ordinary taps. Keep drags, force presses, implicit touches and
 // incomplete sequences on the original XCTest path.
 static BOOL FBCollectTaps(NSArray<FBW3CGestureItem *> *items, NSString *source, NSMutableArray<FBW3CTap *> *taps)
 {
+  NSUInteger first = taps.count;
   FBW3CTap *tap = nil;
   NSMutableArray<FBPointerMoveItem *> *moves = [NSMutableArray array];
   for (NSUInteger i = 0; i < items.count; i++) {
@@ -128,7 +159,13 @@ static BOOL FBCollectTaps(NSArray<FBW3CGestureItem *> *items, NSString *source, 
       tap = nil;
     }
   }
-  return nil == tap && moves.count == 0;
+  if (tap || moves.count) {
+    return NO;
+  }
+  if (taps.count - first > 1) {
+    FBResolveValidationPoints(items, taps, first);
+  }
+  return YES;
 }
 
 static NSArray<NSArray<FBW3CTap *> *> *FBGroupTaps(NSArray<FBW3CTap *> *taps)
@@ -268,7 +305,14 @@ static NSArray<XCPointerEventPath *> *FBAddEventPaths(XCSynthesizedEventRecord *
 
 // Keep ticks separate even if a pause is zero. Within a tick XCTest
 // needs all simultaneous presses (or lifts) in one Recap event.
+static const double FBMaxTapGapMs = 1000;
+static const double FBMaxTapHoldMs = 2000;
 static const double FBMaxTapStreamMs = 5000;
+static const NSUInteger FBMaxJoinedHoldContacts = 512;
+static const double FBMaxJoinedTimelineMs = 90000;
+static const double FBMaxJoinedGapMs = 250;
+// Longer presses may need an extra stationary sample before lift.
+static const double FBMaxJoinedHoldMs = 250;
 
 // The indexed lift API compacts the active array. The next event reuses
 // the vacated digitizer IDs, even for fingers that have never lifted.
@@ -305,7 +349,7 @@ static NSArray<FBTouchStep *> *FBIndexedTouchSteps(NSArray<FBTouchStep *> *steps
   return active.count == 0 ? steps : nil;
 }
 
-static NSArray<FBTouchStep *> *FBTouchSteps(NSArray<XCPointerEventPath *> *paths, NSArray<FBW3CTap *> *taps)
+static NSArray<FBTouchStep *> *FBTouchSteps(NSArray<XCPointerEventPath *> *paths, NSArray<FBW3CTap *> *taps, double maxDurationMs)
 {
   if (paths.count != taps.count || taps.count == 0) {
     return nil;
@@ -340,7 +384,7 @@ static NSArray<FBTouchStep *> *FBTouchSteps(NSArray<XCPointerEventPath *> *paths
   NSMutableArray<FBTouchStep *> *result = [NSMutableArray arrayWithCapacity:ticks.count];
   for (NSNumber *tick in ticks) {
     FBTouchStep *step = steps[tick];
-    if (step.offset < result.lastObject.offset || step.offset > FBMillisToSeconds(FBMaxTapStreamMs)) {
+    if (step.offset < result.lastObject.offset || step.offset > FBMillisToSeconds(maxDurationMs)) {
       return nil;
     }
     [result addObject:step];
@@ -390,12 +434,54 @@ static NSArray<FBTouchStep *> *FBStationaryTouchSteps(NSArray<XCPointerEventPath
   if (sources.count > FBMaxStreamFingers || (sources.count == 2 && taps.count > 2)) {
     return nil;
   }
-  return FBTouchSteps(paths, taps);
+  return FBTouchSteps(paths, taps, FBMaxTapStreamMs);
+}
+
+// A held contact can span multiple taps. Each group then has more than
+// two steps, so the synchronized batch planner cannot retime it by pairs.
+// Keep original path offsets and only join fixed viewport coordinates.
+static NSArray<FBTouchStep *> *FBJoinedHoldSteps(NSArray<XCPointerEventPath *> *paths,
+                                               NSArray<FBW3CTap *> *taps,
+                                               NSArray<NSArray<FBW3CTap *> *> *groups,
+                                               NSArray<NSNumber *> *offsets)
+{
+  // Bound speculative composition. Larger requests retain separate dispatch.
+  if (taps.count > FBMaxJoinedHoldContacts || paths.count != taps.count) {
+    return nil;
+  }
+  double previousLift = 0;
+  BOOL hasHold = NO;
+  for (NSArray<FBW3CTap *> *group in groups) {
+    FBW3CTap *first = group.firstObject;
+    double start = offsets[first.down].doubleValue;
+    if (start - previousLift > FBMaxJoinedGapMs) {
+      return nil;
+    }
+    for (FBW3CTap *tap in group) {
+      double down = offsets[tap.down].doubleValue;
+      double up = offsets[tap.up].doubleValue;
+      if (up <= down || tap.moves.count != 1
+          || !FBIsViewportMove(tap.moves.firstObject)) {
+        return nil;
+      }
+      if (group.count > 1 && up - down > FBMaxJoinedHoldMs) {
+        hasHold = YES;
+      }
+      previousLift = MAX(previousLift, up);
+    }
+  }
+  if (!hasHold) {
+    return nil;
+  }
+  NSArray<FBTouchStep *> *steps = FBTouchSteps(paths, taps, FBMaxJoinedTimelineMs);
+  // Indexed releases cannot safely insert stationary samples.
+  return steps.lastObject.liftIndexes ? nil : steps;
 }
 
 @interface FBW3CActionsSynthesizer ()
 @property (nonatomic, nullable) NSMutableArray<FBW3CTap *> *taps;
 @property (nonatomic, copy) NSArray<NSArray<FBW3CTap *> *> *tapGroups;
+@property (nonatomic, nullable) NSArray<FBTouchStep *> *joinedHoldSteps;
 @property (nonatomic) FBGestureCoordinateContext *tapContext;
 @property (nonatomic) UIInterfaceOrientation tapOrientation;
 @property (nonatomic, nullable) NSArray<XCPointerEventPath *> *holdPaths;
@@ -625,6 +711,7 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
 - (nullable XCSynthesizedEventRecord *)synthesizeWithError:(NSError **)error
 {
   self.tapGroups = @[];
+  self.joinedHoldSteps = nil;
   self.holdPaths = nil;
   self.touchSteps = nil;
   FBW3CActionTimeline *timeline = [self timelineWithError:error];
@@ -632,6 +719,7 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
     return nil;
   }
   NSArray<FBW3CInputSource *> *actions = timeline.sources;
+  NSArray<NSNumber *> *offsets = timeline.tickOffsets;
   _trailingPause = 0;
   self.taps = [NSMutableArray array];
   // A fresh context owns routing and anchors for every pointer source in this command.
@@ -658,6 +746,9 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
     for (XCPointerEventPath *path in paths) {
       [eventRecord addPointerEventPath:path];
     }
+  }
+  if (groups.count > 1) {
+    self.joinedHoldSteps = FBJoinedHoldSteps(paths, self.taps, groups, offsets);
   }
   self.taps = nil;
   self.tapContext = coordinateContext;
@@ -698,34 +789,64 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
 
 #pragma mark - Repeated taps
 
-// XCTest needs distinct offsets for back-to-back taps at the same tick time.
-- (NSUInteger)instantTapCountAtIndex:(NSUInteger)index
+// Bound how far ahead positions are committed to XCTest. A longer wait
+// or a fresh element lookup needs a new record and a new orientation check.
+static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup, BOOL *staggered)
+{
+  // Groups are sorted by press tick. All fingers must press before
+  // any of them lifts, but the first finger need not lift last.
+  NSUInteger lastLift = 0;
+  *staggered = NO;
+  for (FBW3CTap *tap in group) {
+    if (tap.up <= group.lastObject.down) {
+      return NSNotFound;
+    }
+    *staggered |= tap.down != group.firstObject.down || tap.up != group.firstObject.up;
+    lastLift = MAX(lastLift, tap.up);
+    // A preceding tap may have moved the target.
+    if (!firstGroup) {
+      for (FBPointerMoveItem *move in tap.moves) {
+        if ([move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isKindOfClass:XCUIElement.class]) {
+          return NSNotFound;
+        }
+      }
+    }
+  }
+  return lastLift;
+}
+
+- (NSUInteger)tapGroupCountForRecordAtIndex:(NSUInteger)index usingStream:(BOOL)usingStream
 {
   NSUInteger fingers = self.tapGroups[index].count;
-  if (fingers > 2) {
+  if (fingers > (usingStream ? FBMaxStreamFingers : 2)) {
     return 1;
   }
   double start = self.timeline.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
+  double previous = start;
+  BOOL batchStaggered = NO;
   NSUInteger count = 0;
   NSUInteger limit = MIN(self.tapGroups.count - index, FBMaxTapGroupsPerRecord);
   for (; count < limit; count++) {
     NSArray<FBW3CTap *> *group = self.tapGroups[index + count];
-    if (group.count != fingers) {
+    if (group.count > FBMaxStreamFingers) {
       break;
     }
-    for (FBW3CTap *tap in group) {
-      if (tap.down != group.firstObject.down || tap.up != group.firstObject.up
-          || self.timeline.tickOffsets[tap.up].doubleValue > start) {
-        return MAX(count, 1u);
-      }
-      if (count > 0) {
-        for (FBPointerMoveItem *move in tap.moves) {
-          if ([move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isKindOfClass:XCUIElement.class]) {
-            return count;
-          }
-        }
-      }
+    BOOL staggered;
+    NSUInteger lastLift = FBLastBatchedLift(group, count == 0, &staggered);
+    // Indexed lifts expect one event per step. Synchronized long presses
+    // can add a stationary sample, so keep their streams separate.
+    if (lastLift == NSNotFound || (!usingStream && staggered) || (count > 0 && staggered != batchStaggered)) {
+      break;
     }
+    double down = self.timeline.tickOffsets[group.firstObject.down].doubleValue;
+    double up = self.timeline.tickOffsets[lastLift].doubleValue;
+    if ((!usingStream && (group.count != fingers || up > start))
+        || down - previous > FBMaxTapGapMs || up - down > FBMaxTapHoldMs
+        || up - start > FBMaxTapStreamMs) {
+      break;
+    }
+    batchStaggered = staggered;
+    previous = up;
   }
   return MAX(count, 1u);
 }
@@ -860,8 +981,9 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
 - (nullable XCSynthesizedEventRecord *)tapRecordAtIndex:(NSUInteger)index
                                                  count:(NSUInteger)count
                                               deadline:(NSTimeInterval)deadline
-                                              playback:(id<FBW3CTapPlayback>)playback
+                                              playback:(nullable id<FBW3CTapPlayback>)playback
                                                  start:(double)start
+                                           usingStream:(BOOL)usingStream
                                                  error:(NSError **)error
 {
   // The command already validated the selected display. Avoid another
@@ -876,7 +998,8 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
     }
     [self updateTapOrientation:record.interfaceOrientation];
     BOOL rotated = NO;
-    BOOL instantFallback = count > 1;
+    BOOL instantFallback = count > 1 && !usingStream;
+    NSMutableArray<FBW3CTap *> *batch = usingStream && count > 1 ? [NSMutableArray array] : nil;
     for (NSUInteger i = 0; i < count; i++) {
       NSArray<FBW3CTap *> *group = self.tapGroups[index + i];
       NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray arrayWithCapacity:group.count];
@@ -889,6 +1012,8 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
           rotated = YES;
           break;
         }
+        // Only ordinary XCTest paths need 1 ms between simultaneous
+        // edges. A Recap stream preserves their order at equal offsets.
         double down = instantFallback ? 2 * (double)i : self.timeline.tickOffsets[tap.down].doubleValue - start;
         double up = instantFallback ? down + 1 : self.timeline.tickOffsets[tap.up].doubleValue - start;
         XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTouchAtPoint:position.CGPointValue
@@ -902,6 +1027,9 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
       if (count == 1) {
         [self addTouchGroup:group paths:paths toRecord:record];
       } else {
+        // A stream requires the original press order. The ordinary
+        // multi-group fallback contains synchronized instant taps only.
+        [batch addObjectsFromArray:group];
         for (XCPointerEventPath *path in paths) {
           [record addPointerEventPath:path];
         }
@@ -913,12 +1041,114 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
     }
     // Retry only the unsent record, without replaying relative moves.
     if (!rotated) {
+      if (batch) {
+        self.holdPaths = nil;
+        self.touchSteps = FBTouchSteps(record.eventPaths, batch, FBMaxTapStreamMs);
+      }
       return record;
     }
   }
   [[[FBErrorBuilder builder] withDescription:@"The interface kept rotating while resolving tap coordinates"]
     buildError:error];
   return nil;
+}
+
+// A live element, a relative move or a long rest needs the usual per-record
+// lookup. Only short, synchronized viewport taps can share a fixed timeline.
+- (BOOL)canJoinViewportBatches
+{
+  if (!self.hasRepeatedTaps
+      || [self tapGroupCountForRecordAtIndex:0 usingStream:YES] == self.tapGroups.count) {
+    return NO;
+  }
+  double previousLift = 0;
+  for (NSArray<FBW3CTap *> *group in self.tapGroups) {
+    FBW3CTap *first = group.firstObject;
+    double down = self.timeline.tickOffsets[first.down].doubleValue;
+    double up = self.timeline.tickOffsets[first.up].doubleValue;
+    double gap = down - previousLift;
+    double hold = up - down;
+    if (group.count > FBMaxStreamFingers || gap < 0 || gap > FBMaxJoinedGapMs
+        || hold <= 0 || hold > FBMaxJoinedHoldMs) {
+      return NO;
+    }
+    for (FBW3CTap *tap in group) {
+      if (tap.down != first.down || tap.up != first.up || tap.moves.count != 1
+          || !FBIsViewportMove(tap.moves.firstObject)) {
+        return NO;
+      }
+    }
+    previousLift = up;
+  }
+  return YES;
+}
+
+// Each eligible tap has one absolute move. Share its screen lookup only
+// within this attempt. The fallback resolves each tap again at dispatch.
+- (void)prepareViewportPositions
+{
+  NSMutableDictionary<NSValue *, FBW3CTapPosition *> *positions = [NSMutableDictionary dictionary];
+  for (NSArray<FBW3CTap *> *group in self.tapGroups) {
+    for (FBW3CTap *tap in group) {
+      FBPointerMoveItem *move = tap.moves.firstObject;
+      CGPoint point = FBMoveOffset(move.actionItem);
+      NSValue *key = [NSValue valueWithCGPoint:point];
+      FBW3CTapPosition *position = positions[key];
+      if (!position) {
+        position = [FBW3CTapPosition new];
+        position.viewportOrigin = move;
+        position.point = point;
+        positions[key] = position;
+      }
+      tap.position = position;
+    }
+  }
+}
+
+- (nullable FBW3CTouchStream *)playerForContinuousTaps
+{
+  return (self.joinedHoldSteps || [self canJoinViewportBatches]) ? self.touchStream : nil;
+}
+
+// Keep each batch's normal path validation, but use the original tick
+// timestamps for playback. Summing rounded offsets can turn a zero gap
+// into a negative delay at a batch boundary.
+- (nullable XCSynthesizedEventRecord *)composeContinuousRecordForPlayer:(FBW3CTouchStream *)player
+{
+  NSArray<FBTouchStep *> *holdSteps = self.joinedHoldSteps;
+  if (holdSteps) {
+    return [player recordForSteps:holdSteps];
+  }
+  UIInterfaceOrientation orientation = self.application.interfaceOrientation;
+  [self updateTapOrientation:orientation];
+  [self prepareViewportPositions];
+  NSMutableArray<FBTouchStep *> *timeline = [NSMutableArray array];
+  for (NSUInteger index = 0; index < self.tapGroups.count;) {
+    @autoreleasepool {
+      NSUInteger count = [self tapGroupCountForRecordAtIndex:index usingStream:YES];
+      double start = self.timeline.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
+      XCSynthesizedEventRecord *record = [self tapRecordAtIndex:index count:count deadline:0 playback:nil start:start
+                                                   usingStream:YES error:NULL];
+      NSArray<FBTouchStep *> *steps = self.touchSteps;
+      if (!record || self.tapOrientation != orientation || steps.count != 2 * count) {
+        return nil;
+      }
+      for (NSUInteger i = 0; i < count; i++) {
+        FBW3CTap *first = self.tapGroups[index + i].firstObject;
+        steps[2 * i].offset = FBMillisToSeconds(self.timeline.tickOffsets[first.down].doubleValue);
+        steps[2 * i + 1].offset = FBMillisToSeconds(self.timeline.tickOffsets[first.up].doubleValue);
+      }
+      [timeline addObjectsFromArray:steps];
+      index += count;
+    }
+  }
+  return [player recordForSteps:timeline];
+}
+
+- (nullable XCSynthesizedEventRecord *)continuousRecordForPlayer:(FBW3CTouchStream *)player
+{
+  XCSynthesizedEventRecord *record = [self composeContinuousRecordForPlayer:player];
+  return self.application.interfaceOrientation == self.tapOrientation ? record : nil;
 }
 
 - (BOOL)enumerateTapRecordsWithPlayback:(id<FBW3CTapPlayback>)playback error:(NSError **)error
@@ -928,14 +1158,18 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
   NSMutableDictionary<NSString *, FBW3CTapPosition *> *positions = [NSMutableDictionary dictionary];
   NSTimeInterval base = playback.currentTime;
   NSUInteger index = 0;
+  BOOL splitBatch = NO;
   while (index < self.tapGroups.count) {
-    NSUInteger count = [self instantTapCountAtIndex:index];
-    FBW3CTouchStream *player = count == 1 ? self.touchStream : nil;
+    FBW3CTouchStream *player = self.touchStream;
+    NSUInteger count = splitBatch ? 1 : [self tapGroupCountForRecordAtIndex:index usingStream:player != nil];
+    BOOL batch = player && count > 1;
+    // Keep speculative positions local until we have composed the stream.
+    NSMutableDictionary *nextPositions = batch ? [NSMutableDictionary dictionary] : positions;
     double start = self.timeline.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
     for (NSUInteger i = 0; i < count; i++) {
       for (FBW3CTap *tap in self.tapGroups[index + i]) {
         tap.position = [self positionForTap:tap
-                                   previous:positions[tap.source]
+                                   previous:nextPositions[tap.source] ?: positions[tap.source]
                                        base:base
                                  groupStart:start
                                    playback:playback
@@ -943,7 +1177,7 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
         if (nil == tap.position) {
           return NO;
         }
-        positions[tap.source] = tap.position;
+        nextPositions[tap.source] = tap.position;
       }
     }
     XCSynthesizedEventRecord *record = [self tapRecordAtIndex:index
@@ -951,11 +1185,22 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
                                                     deadline:base + FBMillisToSeconds(start)
                                                     playback:playback
                                                        start:start
+                                                 usingStream:player != nil
                                                        error:error];
     if (nil == record) {
       return NO;
     }
     XCSynthesizedEventRecord *stream = player ? [self recordForStream:player] : nil;
+    if (batch && !stream) {
+      // No events were sent. Retry the first group in isolation from
+      // committed positions, then resume batching at the next group.
+      splitBatch = YES;
+      continue;
+    }
+    if (batch) {
+      [positions addEntriesFromDictionary:nextPositions];
+    }
+    splitBatch = NO;
     index += count;
     if (![playback dispatchTouchRecord:record stream:stream player:player error:error]) {
       return NO;

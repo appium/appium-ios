@@ -150,7 +150,11 @@
 
 - (BOOL)performRepeatedTapsWithError:(NSError **)error
 {
-  BOOL sent = [self.synthesizer enumerateTapRecordsWithPlayback:self error:error];
+  FBW3CTouchStream *player = [self.synthesizer playerForContinuousTaps];
+  XCSynthesizedEventRecord *stream = player ? [self.synthesizer continuousRecordForPlayer:player] : nil;
+  // A rejected dispatch could already have delivered events. Never retry it.
+  BOOL sent = stream ? [player dispatchRecord:stream error:error]
+                     : [self.synthesizer enumerateTapRecordsWithPlayback:self error:error];
   if (sent) {
     [self waitForTrailingPause];
   }

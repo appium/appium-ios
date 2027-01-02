@@ -54,6 +54,10 @@ NS_ASSUME_NONNULL_BEGIN
 /** Compose a stream without committing to playback. */
 - (nullable XCSynthesizedEventRecord *)recordForStream:(FBW3CTouchStream *)player;
 
+/** Prepare a continuous stream only while the validated orientation still applies. */
+- (nullable FBW3CTouchStream *)playerForContinuousTaps;
+- (nullable XCSynthesizedEventRecord *)continuousRecordForPlayer:(FBW3CTouchStream *)player;
+
 
 @property (nonatomic, nullable) FBW3CActionTimeline *timeline;
 
