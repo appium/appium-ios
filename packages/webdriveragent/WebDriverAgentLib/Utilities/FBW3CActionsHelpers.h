@@ -10,40 +10,10 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-static NSString *const FB_KEY_TYPE = @"type";
-static NSString *const FB_ACTION_ITEM_TYPE_PAUSE = @"pause";
-static NSString *const FB_KEY_ID = @"id";
-static NSString *const FB_KEY_ACTIONS = @"actions";
-
 /*! Validation failures which the actions endpoint reports as invalid argument. */
 FOUNDATION_EXPORT NSErrorDomain const FBW3CInvalidArgumentDomain;
 /** Set `error` to a validation failure in `FBW3CInvalidArgumentDomain` when supplied. */
 void FBInvalidActionArgument(NSString *message, NSError **_Nullable error);
-
-/**
- Validate the properties of a move (`isMove` is YES) or a press or lift.
- Return NO and set `error` for an invalid property before sending any events.
- */
-BOOL FBValidatePointerProperties(NSDictionary<NSString *, id> *item, BOOL isMove, NSError **_Nullable error);
-
-/**
- * Return the first composed character from a key action’s nonempty value.
- *
- * @param actionItem Action item dictionary
- * @param error Receives the validation error on failure.
- * @returns Either the extracted value or nil in case of failure
- */
-NSString *_Nullable FBRequireValue(NSDictionary<NSString *, id> *actionItem, NSError **error);
-
-/**
- * Read the action duration as a non-negative safe integer in milliseconds.
- *
- * @param actionItem Action item dictionary
- * @param defaultValue The default duration value if it is not present. If nil then the error will be set
- * @param error Receives the validation error on failure.
- * @returns Either the extracted value or nil in case of failure
- */
-NSNumber *_Nullable FBOptDuration(NSDictionary<NSString *, id> *actionItem, NSNumber *_Nullable defaultValue, NSError **_Nullable error);
 
 /**
  * Map WebDriver special characters to their XCTest equivalents.
