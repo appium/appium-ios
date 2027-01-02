@@ -83,42 +83,38 @@ export function type(element: Element, keys: string[] | string | number): void {
   let current: Array<string | BotKey> = [];
   const sequences = [current];
 
-  // `keys` is normally a string or string[] built from the WebDriver wire protocol, but callers
-  // (e.g. xcuitest-driver's setValue/sendKeys, which accept a raw number) can also pass a bare
-  // number straight through. Numbers aren't iterable, so `for (const sequence of keys)` below
-  // would throw "keys is not iterable" instead of typing; stringify it first, same as a string
-  // input (each of its characters becomes its own single-character sequence, same as today).
-  const normalizedKeys = typeof keys === 'number' ? String(keys) : keys;
+  // Callers such as xcuitest-driver may pass a bare number, which isn't iterable. Array items are
+  // joined, as they may split a surrogate pair.
+  const text = typeof keys === 'number' ? String(keys) : Array.isArray(keys) ? keys.join('') : keys;
 
-  for (const sequence of normalizedKeys) {
-    for (const key of sequence.split('')) {
-      if (isWebDriverKey(key)) {
-        const webdriverKey = JSON_TO_KEY_MAP.get(key);
-        if (webdriverKey === null) {
-          // bot.action.type doesn't support a "null" key
-          current = [];
-          sequences.push(current);
-        } else if (webdriverKey !== undefined) {
-          current.push(webdriverKey);
-        } else {
-          throw new Error(`Unsupported WebDriver key: \\u${key.charCodeAt(0).toString(16)}`);
-        }
+  // by code point, to keep surrogate pairs together
+  for (const key of text) {
+    if (isWebDriverKey(key)) {
+      const webdriverKey = JSON_TO_KEY_MAP.get(key);
+      if (webdriverKey === null) {
+        // bot.action.type doesn't support a "null" key
+        current = [];
+        sequences.push(current);
+      } else if (webdriverKey !== undefined) {
+        current.push(webdriverKey);
       } else {
-        // Handle common aliases.
-        switch (key) {
-          case '\n':
-            current.push(BotKeys.ENTER);
-            break;
-          case '\t':
-            current.push(BotKeys.TAB);
-            break;
-          case '\b':
-            current.push(BotKeys.BACKSPACE);
-            break;
-          default:
-            current.push(key);
-            break;
-        }
+        throw new Error(`Unsupported WebDriver key: \\u${key.charCodeAt(0).toString(16)}`);
+      }
+    } else {
+      // Handle common aliases.
+      switch (key) {
+        case '\n':
+          current.push(BotKeys.ENTER);
+          break;
+        case '\t':
+          current.push(BotKeys.TAB);
+          break;
+        case '\b':
+          current.push(BotKeys.BACKSPACE);
+          break;
+        default:
+          current.push(key);
+          break;
       }
     }
   }

@@ -159,7 +159,10 @@ function hasNativeSelectionSupport(el: Element): boolean {
 function setContentEditableText(element: Element, text: string, deleteType: string): boolean {
   const doc = element.ownerDocument;
   const [start, end] = getContentEditableOffsets(element);
-  setContentEditableOffsets(element, start, end);
+  // not re-added if it's already there, which would lose its direction
+  if (!getSelectionRange(element)) {
+    setContentEditableOffsets(element, start, end);
+  }
 
   // Fire (and check) `beforeinput` before mutating, so a listener's preventDefault() can cancel it.
   const args = text.length > 0 ? {inputType: 'insertText', data: text} : {inputType: deleteType, data: null};
@@ -187,11 +190,8 @@ function setContentEditableText(element: Element, text: string, deleteType: stri
 
 /** Reads the current selection's start/end offsets as plain-text character offsets from the start of `element`. */
 function getContentEditableOffsets(element: Element): [number, number] {
-  const range = getSelectedRange(element);
+  const range = getSelectionRange(element);
   if (!range) {
-    return [0, 0];
-  }
-  if (!element.contains(range.startContainer) || !element.contains(range.endContainer)) {
     return [0, 0];
   }
   return [
@@ -200,8 +200,8 @@ function getContentEditableOffsets(element: Element): [number, number] {
   ];
 }
 
-/** The selection, also inside shadow trees, which `getRangeAt` does not look into. */
-function getSelectedRange(element: Element): AbstractRange | undefined {
+/** The selection, if it is inside `element`, also in shadow trees, which `getRangeAt` does not look into. */
+function getSelectionRange(element: Element): AbstractRange | undefined {
   const sel = element.ownerDocument.defaultView?.getSelection();
   if (!sel) {
     return;
@@ -215,16 +215,19 @@ function getSelectedRange(element: Element): AbstractRange | undefined {
   ) {
     shadowRoots.push(root as ShadowRoot);
   }
+  let range: AbstractRange | undefined;
   if (shadowRoots.length && sel.getComposedRanges) {
     try {
-      return sel.getComposedRanges({shadowRoots})[0];
+      range = sel.getComposedRanges({shadowRoots})[0];
     } catch {
       // Safari 18 takes the roots as arguments instead
       const getComposedRanges = sel.getComposedRanges as unknown as (...roots: ShadowRoot[]) => StaticRange[];
-      return getComposedRanges.apply(sel, shadowRoots)[0];
+      range = getComposedRanges.apply(sel, shadowRoots)[0];
     }
+  } else if (sel.rangeCount) {
+    range = sel.getRangeAt(0);
   }
-  return sel.rangeCount ? sel.getRangeAt(0) : undefined;
+  return range && element.contains(range.startContainer) && element.contains(range.endContainer) ? range : undefined;
 }
 
 /** Converts a (node, offset) DOM position within `root` into a plain-text character offset. */
@@ -261,13 +264,8 @@ function setContentEditableOffsets(element: Element, start: number, end: number)
  * no text across elements, which is not kept.
  */
 function findPositions(element: Element, start: number, end: number): {node: Node; offset: number}[] {
-  const range = getSelectedRange(element);
-  if (
-    range &&
-    (start !== end || range.collapsed) &&
-    element.contains(range.startContainer) &&
-    element.contains(range.endContainer)
-  ) {
+  const range = getSelectionRange(element);
+  if (range && (start !== end || range.collapsed)) {
     const {startContainer, startOffset, endContainer, endOffset} = range;
     if (
       getTextOffset(element, startContainer, startOffset) === start &&
