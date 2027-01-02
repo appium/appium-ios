@@ -323,12 +323,12 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
                              @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
     return NO;
   }
-  _trailingPause = FBMillisToSeconds(MAX(0, trailingMs));
   if (groups.count > 1 && FBIdleTimeBetweenTapRecords(groups, offsets) > MAX_ACTIONS_PAUSES_MS) {
     FBInvalidActionArgument([NSString stringWithFormat:@"Total waits between tap records must not exceed %@ seconds",
                              @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
     return NO;
   }
+  _trailingPause = FBMillisToSeconds(MAX(0, trailingMs));
   return YES;
 }
 
@@ -454,7 +454,7 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
   // synthesizeWithError: has already validated every input, including the
   // last element origin. Re-resolve later element moves after prior taps.
   NSMutableDictionary<NSString *, NSValue *> *positions = [NSMutableDictionary dictionary];
-  NSTimeInterval base = NSProcessInfo.processInfo.systemUptime;
+  NSTimeInterval base = playback.currentTime;
   for (NSUInteger index = 0; index < self.tapGroups.count; index++) {
     double start = self.timeline.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
     for (FBW3CTap *tap in self.tapGroups[index]) {
@@ -475,7 +475,7 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
     // The callback does not tell us when XCTest started injecting input.
     // Count the full idle gap from completion, just like a trailing pause.
     NSUInteger lift = FBLastLiftInGroup(self.tapGroups[index]);
-    base = NSProcessInfo.processInfo.systemUptime - FBMillisToSeconds(self.timeline.tickOffsets[lift].doubleValue);
+    base = playback.currentTime - FBMillisToSeconds(self.timeline.tickOffsets[lift].doubleValue);
   }
   return YES;
 }
