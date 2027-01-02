@@ -759,12 +759,12 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
                              @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
     return NO;
   }
-  _trailingPause = FBMillisToSeconds(trailingMs);
   if (groups.count > 1 && FBIdleTimeBetweenTapRecords(groups, offsets) > MAX_ACTIONS_PAUSES_MS) {
     FBInvalidActionArgument([NSString stringWithFormat:@"Total waits between tap records must not exceed %@ seconds",
                              @(MAX_ACTIONS_PAUSES_MS / 1000)], error);
     return NO;
   }
+  _trailingPause = FBMillisToSeconds(trailingMs);
   return YES;
 }
 
@@ -1005,7 +1005,7 @@ static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup,
   position.point = point;
   // Use the idle part of a gap for the window lookup. Dispatch checks
   // orientation again in case it changes during the remaining wait.
-  if (!position.viewportOrigin || base + FBMillisToSeconds(start) <= NSProcessInfo.processInfo.systemUptime) {
+  if (!position.viewportOrigin || base + FBMillisToSeconds(start) <= playback.currentTime) {
     return position;
   }
   [self updateTapOrientation:self.application.interfaceOrientation];
@@ -1193,7 +1193,7 @@ static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup,
   // synthesizeWithError: has already validated every input, including the
   // last element origin. Re-resolve later element moves after prior taps.
   NSMutableDictionary<NSString *, FBW3CTapPosition *> *positions = [NSMutableDictionary dictionary];
-  NSTimeInterval base = NSProcessInfo.processInfo.systemUptime;
+  NSTimeInterval base = playback.currentTime;
   NSUInteger index = 0;
   BOOL splitBatch = NO;
   while (index < self.tapGroups.count) {
@@ -1245,7 +1245,7 @@ static NSUInteger FBLastBatchedLift(NSArray<FBW3CTap *> *group, BOOL firstGroup,
     // The callback does not tell us when XCTest started injecting input.
     // Count the full idle gap from completion, just like a trailing pause.
     NSUInteger lift = FBLastLiftInGroup(self.tapGroups[index - 1]);
-    base = NSProcessInfo.processInfo.systemUptime - FBMillisToSeconds(self.timeline.tickOffsets[lift].doubleValue);
+    base = playback.currentTime - FBMillisToSeconds(self.timeline.tickOffsets[lift].doubleValue);
   }
   return YES;
 }

@@ -146,7 +146,10 @@ function hasNativeSelectionSupport(el: Element): boolean {
 function setContentEditableText(element: Element, text: string, deleteType: string): boolean {
   const doc = element.ownerDocument;
   const [start, end] = getContentEditableOffsets(element);
-  setContentEditableOffsets(element, start, end);
+  // not re-added if it's already there, which would lose its direction
+  if (!getSelectionRange(element)) {
+    setContentEditableOffsets(element, start, end);
+  }
 
   // Fire (and check) `beforeinput` before mutating, so a listener's preventDefault() can cancel it.
   const args = text.length > 0 ? {inputType: 'insertText', data: text} : {inputType: deleteType, data: null};
@@ -171,19 +174,24 @@ function setContentEditableText(element: Element, text: string, deleteType: stri
 
 /** Reads the current selection's start/end offsets as plain-text character offsets from the start of `element`. */
 function getContentEditableOffsets(element: Element): [number, number] {
-  const view = element.ownerDocument.defaultView;
-  const sel = view?.getSelection();
-  if (!sel || sel.rangeCount === 0) {
-    return [0, 0];
-  }
-  const range = sel.getRangeAt(0);
-  if (!element.contains(range.startContainer) || !element.contains(range.endContainer)) {
+  const range = getSelectionRange(element);
+  if (!range) {
     return [0, 0];
   }
   return [
     getTextOffset(element, range.startContainer, range.startOffset),
     getTextOffset(element, range.endContainer, range.endOffset),
   ];
+}
+
+/** The window selection, if it is inside `element`. */
+function getSelectionRange(element: Element): Range | undefined {
+  const sel = element.ownerDocument.defaultView?.getSelection();
+  if (!sel || sel.rangeCount === 0) {
+    return;
+  }
+  const range = sel.getRangeAt(0);
+  return element.contains(range.startContainer) && element.contains(range.endContainer) ? range : undefined;
 }
 
 /** Converts a (node, offset) DOM position within `root` into a plain-text character offset. */

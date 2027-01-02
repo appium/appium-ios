@@ -62,12 +62,18 @@
   if (eventRecord.eventPaths.count > 0 && ![self dispatchTouchRecord:eventRecord error:error]) {
     return NO;
   }
-  // Dispatch latency can precede the first touch. It must not consume
-  // any of the validated pause following the last event.
-  if (synthesizer.trailingPause > 0) {
-    [NSThread sleepForTimeInterval:synthesizer.trailingPause];
-  }
+  [self waitForTrailingPause];
   return YES;
+}
+
+// Only successful playback starts the final pause. A pause-only request
+// spends the entire sequence here without sending an empty XCTest record.
+- (void)waitForTrailingPause
+{
+  NSTimeInterval pause = self.synthesizer.trailingPause;
+  if (pause > 0) {
+    [self waitUntil:self.currentTime + pause];
+  }
 }
 
 - (BOOL)performKeyActionsWithError:(NSError **)error
@@ -107,9 +113,14 @@
 
 #pragma mark - Deferred taps
 
+- (NSTimeInterval)currentTime
+{
+  return NSProcessInfo.processInfo.systemUptime;
+}
+
 - (BOOL)waitUntil:(NSTimeInterval)deadline
 {
-  NSTimeInterval remaining = deadline - NSProcessInfo.processInfo.systemUptime;
+  NSTimeInterval remaining = deadline - self.currentTime;
   if (remaining <= 0) {
     return NO;
   }
@@ -159,8 +170,8 @@
   // A rejected dispatch could already have delivered events. Never retry it.
   BOOL sent = stream ? [player dispatchRecord:stream error:error]
                      : [self.synthesizer enumerateTapRecordsWithPlayback:self error:error];
-  if (sent && self.synthesizer.trailingPause > 0) {
-    [NSThread sleepForTimeInterval:self.synthesizer.trailingPause];
+  if (sent) {
+    [self waitForTrailingPause];
   }
   return sent;
 }
