@@ -175,6 +175,93 @@ static double FBIdleTimeBetweenTapRecords(NSArray<NSArray<FBW3CTap *> *> *groups
   return idleMs + (offsets.lastObject.doubleValue - offsets[lastUp].doubleValue);
 }
 
+// Return the held path followed by the later presses in time order.
+// Both the initial plan and a repeated tap group keep each source's
+// presses in order. The held path can be first or last.
+static NSArray<XCPointerEventPath *> *FBPathsForPressesDuringHold(NSArray<XCPointerEventPath *> *paths,
+                                                                 NSArray<FBW3CTap *> *taps,
+                                                                 BOOL *hasInstantTap)
+{
+  NSUInteger heldIndex = taps.firstObject.down < taps.lastObject.down ? 0 : paths.count - 1;
+  NSUInteger first = heldIndex == 0 ? 1 : 0;
+  NSUInteger end = heldIndex == 0 ? paths.count : heldIndex;
+  XCPointerEventPath *held = paths[heldIndex];
+  XCPointerEvent *start = held.pointerEvents.firstObject;
+  NSTimeInterval previousUp = start.offset;
+  for (NSUInteger i = first; i < end; i++) {
+    XCPointerEvent *down = paths[i].pointerEvents.firstObject;
+    NSTimeInterval up = paths[i].maximumOffset;
+    if (![taps[i].source isEqualToString:taps[first].source]
+        || down.offset <= previousUp || up < down.offset || up >= held.maximumOffset) {
+      return nil;
+    }
+    if (up <= down.offset) {
+      *hasInstantTap = YES;
+    }
+    previousUp = up;
+  }
+  if (heldIndex == 0) {
+    return paths;
+  }
+  NSMutableArray *ordered = paths.mutableCopy;
+  [ordered removeLastObject];
+  [ordered insertObject:held atIndex:0];
+  return ordered;
+}
+
+static NSArray<XCPointerEventPath *> *FBOrderedHoldPaths(NSArray<XCPointerEventPath *> *hold)
+{
+  if (hold.count == 2) {
+    return hold;
+  }
+  NSMutableArray *ordered = hold.mutableCopy;
+  [ordered removeObjectAtIndex:0];
+  [ordered insertObject:hold[0] atIndex:2];
+  return ordered;
+}
+
+static const NSUInteger FBMaxTapGroupsPerRecord = 10;
+static const NSUInteger FBMaxTapsDuringHold = 10;
+
+// For stationary contacts starting together, XCTest can move a held
+// finger into a released finger's slot. On iOS 26 and 27 the stable
+// release order is path 2, then 1, then 3 (when present). Keep equal
+// lifts in source order. Do not extrapolate to larger groups or drags.
+static NSArray<XCPointerEventPath *> *FBPathsForSimultaneousPresses(NSArray<XCPointerEventPath *> *paths)
+{
+  NSMutableArray<XCPointerEventPath *> *ordered = paths.mutableCopy;
+  [ordered sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(XCPointerEventPath *a, XCPointerEventPath *b) {
+    return [@(a.maximumOffset) compare:@(b.maximumOffset)];
+  }];
+  if (ordered[0].maximumOffset < ordered[1].maximumOffset) {
+    [ordered exchangeObjectAtIndex:0 withObjectAtIndex:1];
+  }
+  return ordered;
+}
+
+// Register paths in the order XCTest expects without changing their timing.
+static void FBAddEventPaths(XCSynthesizedEventRecord *record,
+                            NSArray<XCPointerEventPath *> *paths,
+                            NSArray<FBW3CTap *> *taps)
+{
+  BOOL stationary = paths.count == taps.count && paths.count >= 2;
+  if (stationary && paths.count <= 3 && taps[0].down == taps[1].down && taps[0].down == taps.lastObject.down) {
+    paths = FBPathsForSimultaneousPresses(paths);
+  } else if (stationary && paths.count <= 1 + FBMaxTapsDuringHold) {
+    BOOL hasInstantTap = NO;
+    NSArray<XCPointerEventPath *> *hold = FBPathsForPressesDuringHold(paths, taps, &hasInstantTap);
+    // With separate paths XCTest keeps the held touch in slot 1 for
+    // one later press and slot 3 for several. Do not reorder instant
+    // taps on this fallback path, which can send a touch to (0, 0).
+    if (hold && !hasInstantTap) {
+      paths = FBOrderedHoldPaths(hold);
+    }
+  }
+  for (XCPointerEventPath *path in paths) {
+    [record addPointerEventPath:path];
+  }
+}
+
 @interface FBW3CActionsSynthesizer ()
 @property (nonatomic, nullable) NSMutableArray<FBW3CTap *> *taps;
 @property (nonatomic, copy) NSArray<NSArray<FBW3CTap *> *> *tapGroups;
@@ -416,8 +503,13 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
     return nil;
   }
   NSArray<NSArray<FBW3CTap *> *> *groups = FBGroupTaps(self.taps);
-  for (XCPointerEventPath *path in paths) {
-    [eventRecord addPointerEventPath:path];
+  if (groups.count == 1) {
+    FBAddEventPaths(eventRecord, paths, self.taps);
+  } else {
+    // Validate timing now. Independent groups are rebuilt at dispatch.
+    for (XCPointerEventPath *path in paths) {
+      [eventRecord addPointerEventPath:path];
+    }
   }
   self.taps = nil;
   self.tapContext = coordinateContext;
@@ -437,6 +529,38 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
 }
 
 #pragma mark - Repeated taps
+
+// XCTest needs distinct offsets for back-to-back taps at the same tick time.
+- (NSUInteger)instantTapCountAtIndex:(NSUInteger)index
+{
+  NSUInteger fingers = self.tapGroups[index].count;
+  if (fingers > 2) {
+    return 1;
+  }
+  double start = self.timeline.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
+  NSUInteger count = 0;
+  NSUInteger limit = MIN(self.tapGroups.count - index, FBMaxTapGroupsPerRecord);
+  for (; count < limit; count++) {
+    NSArray<FBW3CTap *> *group = self.tapGroups[index + count];
+    if (group.count != fingers) {
+      break;
+    }
+    for (FBW3CTap *tap in group) {
+      if (tap.down != group.firstObject.down || tap.up != group.firstObject.up
+          || self.timeline.tickOffsets[tap.up].doubleValue > start) {
+        return MAX(count, 1u);
+      }
+      if (count > 0) {
+        for (FBPointerMoveItem *move in tap.moves) {
+          if ([move.actionItem[FB_ACTION_ITEM_KEY_ORIGIN] isKindOfClass:XCUIElement.class]) {
+            return count;
+          }
+        }
+      }
+    }
+  }
+  return MAX(count, 1u);
+}
 
 // For an explicit center offset, the normalized anchor is independent of
 // the element size. A fresh snapshot checks existence and a nonempty frame
@@ -566,6 +690,7 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
 }
 
 - (nullable XCSynthesizedEventRecord *)tapRecordAtIndex:(NSUInteger)index
+                                                 count:(NSUInteger)count
                                               deadline:(NSTimeInterval)deadline
                                               playback:(id<FBW3CTapPlayback>)playback
                                                  start:(double)start
@@ -583,21 +708,36 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
     }
     [self updateTapOrientation:record.interfaceOrientation];
     BOOL rotated = NO;
-    for (FBW3CTap *tap in self.tapGroups[index]) {
-      if (![self resolveTapPosition:tap.position error:error]) {
-        return nil;
+    BOOL instantFallback = count > 1;
+    for (NSUInteger i = 0; i < count; i++) {
+      NSArray<FBW3CTap *> *group = self.tapGroups[index + i];
+      NSMutableArray<XCPointerEventPath *> *paths = [NSMutableArray arrayWithCapacity:group.count];
+      for (FBW3CTap *tap in group) {
+        if (![self resolveTapPosition:tap.position error:error]) {
+          return nil;
+        }
+        NSValue *position = tap.position.screenPoint;
+        if (!position) {
+          rotated = YES;
+          break;
+        }
+        double down = instantFallback ? 2 * (double)i : self.timeline.tickOffsets[tap.down].doubleValue - start;
+        double up = instantFallback ? down + 1 : self.timeline.tickOffsets[tap.up].doubleValue - start;
+        XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTouchAtPoint:position.CGPointValue
+                                                                           offset:FBMillisToSeconds(down)];
+        [path liftUpAtOffset:FBMillisToSeconds(up)];
+        [paths addObject:path];
       }
-      NSValue *position = tap.position.screenPoint;
-      if (!position) {
-        rotated = YES;
+      if (rotated) {
         break;
       }
-      double down = self.timeline.tickOffsets[tap.down].doubleValue - start;
-      double up = self.timeline.tickOffsets[tap.up].doubleValue - start;
-      XCPointerEventPath *path = [[XCPointerEventPath alloc] initForTouchAtPoint:position.CGPointValue
-                                                                         offset:FBMillisToSeconds(down)];
-      [path liftUpAtOffset:FBMillisToSeconds(up)];
-      [record addPointerEventPath:path];
+      if (count == 1) {
+        FBAddEventPaths(record, paths, group);
+      } else {
+        for (XCPointerEventPath *path in paths) {
+          [record addPointerEventPath:path];
+        }
+      }
     }
     // Build during the pause, then recheck the orientation if we had to wait.
     if (!rotated && [playback waitUntil:deadline]) {
@@ -619,16 +759,26 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
   // last element origin. Re-resolve later element moves after prior taps.
   NSMutableDictionary<NSString *, FBW3CTapPosition *> *positions = [NSMutableDictionary dictionary];
   NSTimeInterval base = playback.currentTime;
-  for (NSUInteger index = 0; index < self.tapGroups.count; index++) {
+  NSUInteger index = 0;
+  while (index < self.tapGroups.count) {
+    NSUInteger count = [self instantTapCountAtIndex:index];
     double start = self.timeline.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
-    for (FBW3CTap *tap in self.tapGroups[index]) {
-      tap.position = [self positionForTap:tap previous:positions[tap.source] base:base groupStart:start playback:playback error:error];
-      if (nil == tap.position) {
-        return NO;
+    for (NSUInteger i = 0; i < count; i++) {
+      for (FBW3CTap *tap in self.tapGroups[index + i]) {
+        tap.position = [self positionForTap:tap
+                                   previous:positions[tap.source]
+                                       base:base
+                                 groupStart:start
+                                   playback:playback
+                                      error:error];
+        if (nil == tap.position) {
+          return NO;
+        }
+        positions[tap.source] = tap.position;
       }
-      positions[tap.source] = tap.position;
     }
     XCSynthesizedEventRecord *record = [self tapRecordAtIndex:index
+                                                       count:count
                                                     deadline:base + FBMillisToSeconds(start)
                                                     playback:playback
                                                        start:start
@@ -636,12 +786,13 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
     if (nil == record) {
       return NO;
     }
+    index += count;
     if (![playback dispatchTapRecord:record error:error]) {
       return NO;
     }
     // The callback does not tell us when XCTest started injecting input.
     // Count the full idle gap from completion, just like a trailing pause.
-    NSUInteger lift = FBLastLiftInGroup(self.tapGroups[index]);
+    NSUInteger lift = FBLastLiftInGroup(self.tapGroups[index - 1]);
     base = playback.currentTime - FBMillisToSeconds(self.timeline.tickOffsets[lift].doubleValue);
   }
   return YES;

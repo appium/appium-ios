@@ -216,9 +216,9 @@
   NSError *error = nil;
   XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
   NSMutableArray *points = [NSMutableArray array];
-  [self stubClassMethod:@selector(synthesizeEventWithRecord:error:)
+  [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:)
                 onClass:FBXCTestDaemonsProxy.class
-              withBlock:^BOOL(id receiver, XCSynthesizedEventRecord *record, NSError **outError) {
+              withBlock:^BOOL(id receiver, XCSynthesizedEventRecord *record, BOOL wake, NSError **outError) {
     XCPointerEventPath *path = record.eventPaths.firstObject;
     XCPointerEvent *press = path.pointerEvents.firstObject;
     CGPoint point = press.coordinate;
@@ -392,9 +392,9 @@
   XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
   remaining = changes;
   NSMutableArray *points = [NSMutableArray array];
-  [self stubClassMethod:@selector(synthesizeEventWithRecord:error:)
+  [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:)
                 onClass:FBXCTestDaemonsProxy.class
-              withBlock:^BOOL(id receiver, XCSynthesizedEventRecord *record, NSError **outError) {
+              withBlock:^BOOL(id receiver, XCSynthesizedEventRecord *record, BOOL wake, NSError **outError) {
     for (XCPointerEventPath *path in record.eventPaths) {
       XCPointerEvent *press = path.pointerEvents.firstObject;
       [points addObject:@[@(press.coordinate.x), @(press.coordinate.y)]];
@@ -449,9 +449,9 @@
   NSError *error = nil;
   XCTAssertNotNil([synth synthesizeWithError:&error], @"%@", error);
   __block NSUInteger dispatches = 0;
-  [self stubClassMethod:@selector(synthesizeEventWithRecord:error:)
+  [self stubClassMethod:@selector(synthesizeEventWithRecord:wakeOnCompletion:error:)
                 onClass:FBXCTestDaemonsProxy.class
-              withBlock:^BOOL(id receiver, XCSynthesizedEventRecord *record, NSError **outError) {
+              withBlock:^BOOL(id receiver, XCSynthesizedEventRecord *record, BOOL wake, NSError **outError) {
     dispatches++;
     app.stubFrame = CGRectMake(0, 0, 800, 400);
     return YES;

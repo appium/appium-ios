@@ -23,6 +23,12 @@ typedef __nullable id (^FBRunLoopSpinnerObjectBlock)(void);
 + (void)spinUntilCompletion:(void (^)(void(^completion)(void)))block;
 
 /**
+ Process events on the current run loop until the supplied completion block
+ signals it to wake. The caller must arrange for completion on every path.
+ */
++ (void)spinUntilSignaled:(void (^)(void(^completion)(void)))block;
+
+/**
  Updates the error message to print in the event of a timeout.
 
  @param timeoutErrorMessage the Error Message to print.

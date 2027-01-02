@@ -129,7 +129,7 @@
 
 - (BOOL)dispatchTapRecord:(XCSynthesizedEventRecord *)record error:(NSError **)error
 {
-  return [FBXCTestDaemonsProxy synthesizeEventWithRecord:record error:error];
+  return [FBXCTestDaemonsProxy synthesizeEventWithRecord:record wakeOnCompletion:YES error:error];
 }
 
 - (BOOL)performRepeatedTapsWithError:(NSError **)error

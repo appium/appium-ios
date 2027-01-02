@@ -106,6 +106,10 @@ When a later tap needs a fresh lookup, an earlier tap may already have
 changed the UI. If the target disappeared, WDA reports a stale element
 reference and stops without replaying earlier taps.
 
+Up to ten instantaneous taps with the same timestamp and one or two
+synchronized fingers can share an XCTest record unless a later move needs
+a fresh element lookup. WDA spaces their presses and lifts 1 ms apart.
+
 For separate records, WDA waits the full requested gap after XCTest reports
 completion. This adds dispatch latency and can prevent double-tap recognition.
 

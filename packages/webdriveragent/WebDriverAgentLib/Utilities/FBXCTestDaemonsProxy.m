@@ -105,22 +105,32 @@ static void swizzledLaunchApp(id self, SEL _cmd, NSString *path, NSString *bundl
 
 + (BOOL)synthesizeEventWithRecord:(XCSynthesizedEventRecord *)record error:(NSError *__autoreleasing*)error
 {
+  return [self synthesizeEventWithRecord:record wakeOnCompletion:NO error:error];
+}
+
++ (BOOL)synthesizeEventWithRecord:(XCSynthesizedEventRecord *)record
+                 wakeOnCompletion:(BOOL)wakeOnCompletion
+                            error:(NSError *__autoreleasing*)error
+{
+  id<XCUIEventSynthesizing> synthesizer = XCUIDevice.sharedDevice.eventSynthesizer;
+  if (!synthesizer) {
+    return [[FBErrorBuilder.builder withDescription:@"XCTest event synthesis is unavailable"] buildError:error];
+  }
   __block NSError *innerError = nil;
-  [FBRunLoopSpinner spinUntilCompletion:^(void(^completion)(void)){
-    void (^errorHandler)(NSError *) = ^(NSError *invokeError) {
-      if (nil != invokeError) {
-        innerError = invokeError;
+  void (^synthesize)(void (^)(void)) = ^(void (^completion)(void)) {
+    [synthesizer synthesizeEvent:record completion:^(BOOL success, NSError *invokeError) {
+      innerError = invokeError;
+      if (!success && !innerError) {
+        innerError = [[FBErrorBuilder.builder withDescription:@"XCTest failed to synthesize the event"] build];
       }
       completion();
-    };
-
-    void (^handlerBlock)(XCSynthesizedEventRecord *, NSError *) = ^(XCSynthesizedEventRecord *innerRecord, NSError *invokeError) {
-      errorHandler(invokeError);
-    };
-    [[XCUIDevice.sharedDevice eventSynthesizer] synthesizeEvent:record completion:(id)^(BOOL result, NSError *invokeError) {
-      handlerBlock(record, invokeError);
     }];
-  }];
+  };
+  if (wakeOnCompletion) {
+    [FBRunLoopSpinner spinUntilSignaled:synthesize];
+  } else {
+    [FBRunLoopSpinner spinUntilCompletion:synthesize];
+  }
   if (nil != innerError) {
     if (error) {
       *error = innerError;
