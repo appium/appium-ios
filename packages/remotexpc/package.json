@@ -85,6 +85,7 @@
     "test:testmanagerd": "node --enable-source-maps --test --test-timeout=120000 \"build/test/integration/testmanagerd.spec.js\"",
     "test:tunnel": "node --enable-source-maps --test --test-timeout=60000 \"build/test/integration/tunnel.spec.js\"",
     "test:unit": "NODE_ENV=test node --enable-source-maps --experimental-test-module-mocks --test --test-timeout=60000 \"build/test/unit/**/*.spec.js\"",
+    "test:coverage": "NODE_ENV=test node --enable-source-maps --experimental-test-module-mocks --test --test-timeout=60000 --experimental-test-coverage \"--test-coverage-include=src/**\" \"--test-coverage-include=build/src/**\" \"build/test/unit/**/*.spec.js\"",
     "test:webinspector": "node --enable-source-maps --test --test-timeout=60000 \"build/test/integration/webinspector.spec.js\"",
     "test:zipconduit-install": "node --enable-source-maps --test --test-timeout=600000 \"build/test/integration/zipconduit-install.spec.js\"",
     "test": "npm run test:unit",

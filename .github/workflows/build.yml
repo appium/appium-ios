@@ -54,6 +54,7 @@ jobs:
       matrix:
         node-version: ${{ fromJSON(needs.prepare_matrix.outputs.versions) }}
     runs-on: macos-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - name: Setup, install and build
@@ -69,11 +70,11 @@ jobs:
           # packages/detox-plugin must be installed to be built; otherwise its test run finds no compiled specs.
           install-command: npm ci --workspace=packages/xcode --workspace=packages/uicatalog --workspace=packages/simulator --workspace=packages/devicectl --workspace=packages/simctl --workspace=packages/webdriveragent --workspace=packages/detox-plugin --include-workspace-root --foreground-scripts
           run-build: 'true'
-      - name: Run unit tests
+      - name: Run unit tests with coverage
         env:
           EVENT_NAME: ${{ github.event_name }}
           UNIT_PACKAGES: ${{ needs.prepare_affected_packages.outputs.unit_packages }}
-        run: node scripts/run-unit-tests.mjs
+        run: node scripts/run-unit-tests.mjs --coverage
 
   test-e2e:
     needs:
