@@ -12,6 +12,7 @@
 
 #import "FBErrorBuilder.h"
 #import "FBElementCache.h"
+#import "FBW3CTouchStream.h"
 #import "FBMacros.h"
 #import "FBProtocolHelpers.h"
 #import "FBGestureCoordinateContext.h"
@@ -262,11 +263,66 @@ static void FBAddEventPaths(XCSynthesizedEventRecord *record,
   }
 }
 
+// Keep ticks separate even if a pause is zero. Within a tick XCTest
+// needs all simultaneous presses (or lifts) in one Recap event.
+static const double FBMaxTapStreamMs = 5000;
+
+static NSArray<FBTouchStep *> *FBTouchSteps(NSArray<XCPointerEventPath *> *paths, NSArray<FBW3CTap *> *taps)
+{
+  if (paths.count != taps.count || taps.count == 0) {
+    return nil;
+  }
+  NSMutableDictionary<NSNumber *, FBTouchStep *> *steps = [NSMutableDictionary dictionary];
+  for (NSUInteger i = 0; i < taps.count; i++) {
+    FBW3CTap *tap = taps[i];
+    XCPointerEvent *down = paths[i].pointerEvents.firstObject;
+    NSValue *point = [NSValue valueWithCGPoint:down.coordinate];
+    for (NSNumber *tick in @[@(tap.down), @(tap.up)]) {
+      BOOL lift = tick.unsignedIntegerValue == tap.up;
+      NSTimeInterval offset = lift ? paths[i].maximumOffset : down.offset;
+      FBTouchStep *step = steps[tick];
+      if (!step) {
+        step = [FBTouchStep new];
+        step.points = [NSMutableArray array];
+        step.offset = offset;
+        step.lift = lift;
+        steps[tick] = step;
+      } else if (step.lift != lift) {
+        // Do not invent an order for a shared press and lift.
+        return nil;
+      }
+      if (step.points.count >= FBMaxStreamFingers) {
+        return nil;
+      }
+      [step.points addObject:point];
+    }
+  }
+  NSArray *ticks = [steps.allKeys sortedArrayUsingSelector:@selector(compare:)];
+  NSMutableArray<FBTouchStep *> *result = [NSMutableArray arrayWithCapacity:ticks.count];
+  for (NSNumber *tick in ticks) {
+    FBTouchStep *step = steps[tick];
+    [result addObject:step];
+  }
+  // Only a single synchronized press and lift can share this stream.
+  if (result.count != 2) {
+    return nil;
+  }
+  FBTouchStep *press = result[0];
+  FBTouchStep *lift = result[1];
+  if (lift.offset > FBMillisToSeconds(FBMaxTapStreamMs)
+      || ![press.points isEqualToArray:lift.points]
+      || [NSSet setWithArray:press.points].count != taps.count) {
+    return nil;
+  }
+  return result;
+}
+
 @interface FBW3CActionsSynthesizer ()
 @property (nonatomic, nullable) NSMutableArray<FBW3CTap *> *taps;
 @property (nonatomic, copy) NSArray<NSArray<FBW3CTap *> *> *tapGroups;
 @property (nonatomic) FBGestureCoordinateContext *tapContext;
 @property (nonatomic) UIInterfaceOrientation tapOrientation;
+@property (nonatomic, nullable) NSArray<FBTouchStep *> *touchSteps;
 @end
 
 @implementation FBW3CActionsSynthesizer
@@ -412,6 +468,16 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
                                  interfaceOrientation:self.application.interfaceOrientation];
 }
 
+// The fallback may reorder paths by lift time. Build the stream from
+// the original path/tap pairs, whether this group stands alone or repeats.
+- (void)addTouchGroup:(NSArray<FBW3CTap *> *)taps
+                paths:(NSArray<XCPointerEventPath *> *)paths
+             toRecord:(XCSynthesizedEventRecord *)record
+{
+  FBAddEventPaths(record, paths, taps);
+  self.touchSteps = FBTouchSteps(paths, taps);
+}
+
 - (nullable NSArray<XCPointerEventPath *> *)pathsForActions:(NSArray<FBW3CInputSource *> *)actions
                                                    context:(FBGestureCoordinateContext *)coordinateContext
                                                  lastEvent:(NSTimeInterval *)lastEventOffset
@@ -479,6 +545,7 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
 - (nullable XCSynthesizedEventRecord *)synthesizeWithError:(NSError **)error
 {
   self.tapGroups = @[];
+  self.touchSteps = nil;
   FBW3CActionTimeline *timeline = [self timelineWithError:error];
   if (!timeline) {
     return nil;
@@ -504,7 +571,7 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
   }
   NSArray<NSArray<FBW3CTap *> *> *groups = FBGroupTaps(self.taps);
   if (groups.count == 1) {
-    FBAddEventPaths(eventRecord, paths, self.taps);
+    [self addTouchGroup:self.taps paths:paths toRecord:eventRecord];
   } else {
     // Validate timing now. Independent groups are rebuilt at dispatch.
     for (XCPointerEventPath *path in paths) {
@@ -521,6 +588,22 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
     self.tapOrientation = eventRecord.interfaceOrientation;
   }
   return eventRecord;
+}
+
+- (nullable FBW3CTouchStream *)touchStream
+{
+  return [FBW3CTouchStream streamForContext:self.tapContext];
+}
+
+- (nullable XCSynthesizedEventRecord *)recordForStream:(FBW3CTouchStream *)stream
+{
+  NSArray<FBTouchStep *> *steps = self.touchSteps;
+  return steps ? [stream recordForSteps:steps] : nil;
+}
+
+- (nullable FBW3CTouchStream *)playerForTouchRecord
+{
+  return self.touchSteps ? self.touchStream : nil;
 }
 
 - (BOOL)hasRepeatedTaps
@@ -732,7 +815,7 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
         break;
       }
       if (count == 1) {
-        FBAddEventPaths(record, paths, group);
+        [self addTouchGroup:group paths:paths toRecord:record];
       } else {
         for (XCPointerEventPath *path in paths) {
           [record addPointerEventPath:path];
@@ -762,6 +845,7 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
   NSUInteger index = 0;
   while (index < self.tapGroups.count) {
     NSUInteger count = [self instantTapCountAtIndex:index];
+    FBW3CTouchStream *player = count == 1 ? self.touchStream : nil;
     double start = self.timeline.tickOffsets[self.tapGroups[index].firstObject.down].doubleValue;
     for (NSUInteger i = 0; i < count; i++) {
       for (FBW3CTap *tap in self.tapGroups[index + i]) {
@@ -786,8 +870,9 @@ static BOOL FBRequiresDisplay(NSArray<FBW3CInputSource *> *sources)
     if (nil == record) {
       return NO;
     }
+    XCSynthesizedEventRecord *stream = player ? [self recordForStream:player] : nil;
     index += count;
-    if (![playback dispatchTapRecord:record error:error]) {
+    if (![playback dispatchTouchRecord:record stream:stream player:player error:error]) {
       return NO;
     }
     // The callback does not tell us when XCTest started injecting input.

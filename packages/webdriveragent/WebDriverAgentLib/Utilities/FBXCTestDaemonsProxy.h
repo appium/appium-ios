@@ -24,6 +24,21 @@ NS_ASSUME_NONNULL_BEGIN
 /** Return the current runner connection to the XCTest daemon. */
 + (id<XCTMessagingChannel_RunnerToDaemon>)testRunnerProxy;
 
+#if !TARGET_OS_TV && !TARGET_OS_WATCH
+/** Return a runner proxy that supports direct playback with a configurable confirmation interval, or nil. */
++ (nullable id)eventSynthesisProxy;
+
+/**
+ Send a record through a previously checked eventSynthesisProxy. The interval
+ limits the wait for implicit confirmation after playback, in seconds.
+ Return NO and set error on failure. The record may already have been delivered.
+ */
++ (BOOL)synthesizeEventWithRecord:(XCSynthesizedEventRecord *)record
+                            proxy:(id)proxy
+             confirmationInterval:(NSTimeInterval)interval
+                            error:(NSError **)error;
+#endif
+
 /** Send a record and wait for XCTest. Return NO and set `error` if synthesis fails. */
 + (BOOL)synthesizeEventWithRecord:(XCSynthesizedEventRecord *)record
                             error:(NSError *__autoreleasing*)error;

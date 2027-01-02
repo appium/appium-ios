@@ -31,6 +31,13 @@ NS_ASSUME_NONNULL_BEGIN
  */
 - (BOOL)performRepeatedTapsWithError:(NSError **)error;
 
+/**
+ Send the record returned by `synthesizeWithError:` when `hasRepeatedTaps` is false.
+ Prefer a Recap stream for eligible touches. Use the original XCTest paths if
+ preparation fails. Return NO and set `error` on a playback failure without retrying.
+ */
+- (BOOL)dispatchTouchRecord:(XCSynthesizedEventRecord *)record error:(NSError **)error;
+
 @end
 
 NS_ASSUME_NONNULL_END

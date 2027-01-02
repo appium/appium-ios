@@ -13,6 +13,7 @@
 #import "FBExceptions.h"
 #import "FBW3CActionsSynthesizer-Private.h"
 #import "FBXCTestDaemonsProxy.h"
+#import "FBW3CTouchStream.h"
 
 @interface FBW3CActionsExecutor () <FBW3CTapPlayback>
 @property (nonatomic, readonly) FBW3CActionsSynthesizer *synthesizer;
@@ -58,7 +59,7 @@
     }
     return YES;
   }
-  if (eventRecord.eventPaths.count > 0 && ![FBXCTestDaemonsProxy synthesizeEventWithRecord:eventRecord error:error]) {
+  if (eventRecord.eventPaths.count > 0 && ![self dispatchTouchRecord:eventRecord error:error]) {
     return NO;
   }
   [self waitForTrailingPause];
@@ -127,9 +128,24 @@
   return YES;
 }
 
-- (BOOL)dispatchTapRecord:(XCSynthesizedEventRecord *)record error:(NSError **)error
+// The only playback decision. A rejected dispatch may already have
+// delivered touches, so fallback must happen before calling XCTest.
+- (BOOL)dispatchTouchRecord:(XCSynthesizedEventRecord *)record
+                     stream:(XCSynthesizedEventRecord *)stream
+                     player:(nullable FBW3CTouchStream *)player
+                      error:(NSError **)error
 {
-  return [FBXCTestDaemonsProxy synthesizeEventWithRecord:record wakeOnCompletion:YES error:error];
+  if (stream) {
+    return [player dispatchRecord:stream error:error];
+  }
+  return [FBXCTestDaemonsProxy synthesizeEventWithRecord:record wakeOnCompletion:self.synthesizer.hasRepeatedTaps error:error];
+}
+
+- (BOOL)dispatchTouchRecord:(XCSynthesizedEventRecord *)record error:(NSError **)error
+{
+  FBW3CTouchStream *player = [self.synthesizer playerForTouchRecord];
+  XCSynthesizedEventRecord *stream = player ? [self.synthesizer recordForStream:player] : nil;
+  return [self dispatchTouchRecord:record stream:stream player:player error:error];
 }
 
 - (BOOL)performRepeatedTapsWithError:(NSError **)error

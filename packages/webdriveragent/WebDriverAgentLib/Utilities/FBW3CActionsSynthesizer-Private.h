@@ -26,6 +26,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+@class FBW3CTouchStream;
+
 /** Playback stays synchronous so the next element can be resolved after the previous lift. */
 @protocol FBW3CTapPlayback <NSObject>
 /** Monotonic seconds on the same clock used for playback deadlines. */
@@ -34,14 +36,24 @@ NS_ASSUME_NONNULL_BEGIN
 /** Wait only for the remaining time. Return YES if the clock had to advance. */
 - (BOOL)waitUntil:(NSTimeInterval)deadline;
 
-/** Send one prepared group. Stop the sequence on failure. */
-- (BOOL)dispatchTapRecord:(XCSynthesizedEventRecord *)record error:(NSError *_Nullable *_Nullable)error;
+/** Dispatch the prepared stream if available, otherwise use the original paths. */
+- (BOOL)dispatchTouchRecord:(XCSynthesizedEventRecord *)record
+                     stream:(nullable XCSynthesizedEventRecord *)stream
+                     player:(nullable FBW3CTouchStream *)player
+                      error:(NSError *_Nullable *_Nullable)error;
 @end
 
 @interface FBW3CActionsSynthesizer ()
 
 /** Yield records in order, resolving each group against the current UI. */
 - (BOOL)enumerateTapRecordsWithPlayback:(id<FBW3CTapPlayback>)playback error:(NSError *_Nullable *_Nullable)error;
+
+/** Select a player only for touch groups eligible for a stream. */
+- (nullable FBW3CTouchStream *)playerForTouchRecord;
+
+/** Compose a stream without committing to playback. */
+- (nullable XCSynthesizedEventRecord *)recordForStream:(FBW3CTouchStream *)player;
+
 
 @property (nonatomic, nullable) FBW3CActionTimeline *timeline;
 

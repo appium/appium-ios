@@ -18,6 +18,7 @@
 #import "FBScreenRecordingPromise.h"
 #import "FBScreenRecordingRequest.h"
 #import "XCTestDriver.h"
+#import "XCTMessagingRole_ForcePressureSupportQuerying-Protocol.h"
 #import "XCTRunnerDaemonSession.h"
 #import "XCUIApplication.h"
 #import "XCUIDevice.h"
@@ -102,6 +103,32 @@ static void swizzledLaunchApp(id self, SEL _cmd, NSString *path, NSString *bundl
 {
   return ((XCTRunnerDaemonSession *)[XCTRunnerDaemonSession sharedSession]).daemonProxy;
 }
+
+#if !TARGET_OS_TV && !TARGET_OS_WATCH
++ (nullable id)eventSynthesisProxy
+{
+  id proxy = self.testRunnerProxy;
+  return [proxy respondsToSelector:@selector(_XCT_synthesizeEvent:implicitConfirmationInterval:completion:)] ? proxy : nil;
+}
+
++ (BOOL)synthesizeEventWithRecord:(XCSynthesizedEventRecord *)record
+                            proxy:(id)proxy
+             confirmationInterval:(NSTimeInterval)interval
+                            error:(NSError **)error
+{
+  __block NSError *failure = nil;
+  [FBRunLoopSpinner spinUntilSignaled:^(void (^done)(void)) {
+    [proxy _XCT_synthesizeEvent:record implicitConfirmationInterval:interval completion:^(NSError *err) {
+      failure = err;
+      done();
+    }];
+  }];
+  if (failure && error) {
+    *error = failure;
+  }
+  return failure == nil;
+}
+#endif
 
 + (BOOL)synthesizeEventWithRecord:(XCSynthesizedEventRecord *)record error:(NSError *__autoreleasing*)error
 {
