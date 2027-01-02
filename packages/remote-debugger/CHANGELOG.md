@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.3.15](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.14...appium-remote-debugger@19.3.15) (2027-01-02)
+
+### Bug Fixes
+
+* **remote-debugger:** don't fail on Backspace at the start of a contenteditable ([#418](https://github.com/appium/appium-ios/issues/418)) ([abfbffc](https://github.com/appium/appium-ios/commit/abfbffc7bc20a5e0bbc6a944dad85c234d39ad23))
+
+
 ## [19.3.14](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.13...appium-remote-debugger@19.3.14) (2027-01-02)
 
 ### Bug Fixes
