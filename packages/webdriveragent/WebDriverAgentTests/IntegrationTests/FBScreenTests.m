@@ -19,6 +19,7 @@
 #import "XCUIElement+FBFind.h"
 #import "XCUIElement+FBUtilities.h"
 #import "FBDisplayGeometry.h"
+#import "FBXPath.h"
 #import "FBRunLoopSpinner.h"
 #import "XCUIDevice+FBRotation.h"
 #import "XCUIDevice+FBHinge.h"
@@ -36,6 +37,13 @@
 #import "FBSession.h"
 #import "FBResponsePayload.h"
 #import "RouteResponse.h"
+
+@interface XCUIApplication (FBSourceDisplayTesting)
++ (NSDictionary *)dictionaryForElement:(id<FBXCElementSnapshot>)snapshot
+                      displaySnapshots:(nullable FBDisplaySnapshotMap *)displaySnapshots
+                             recursive:(BOOL)recursive
+                    excludedAttributes:(nullable NSSet<NSString *> *)excludedAttributes;
+@end
 
 @interface FBCustomCommands (FBScreenInfoTesting)
 + (id<FBResponsePayload>)handleGetScreen:(FBRouteRequest *)request;
@@ -397,6 +405,93 @@
 @end
 
 @implementation FBScreenLookupTests
+
+- (void)testSpringBoardSourceExcludesOtherDisplayWindows
+{
+  XCUIDevice *device = XCUIDevice.sharedDevice;
+  XCTSkipIf(!device.fb_canAttemptSimulatedHingeAngleInjection, @"Requires a foldable simulator");
+  NSNumber *angle = [device fb_getSimulatedHingeAngle:nil];
+  [self addTeardownBlock:^{
+    if (angle != nil) { [device fb_setSimulatedHingeAngle:angle.doubleValue error:nil]; }
+  }];
+  XCTAssertTrue([device fb_setSimulatedHingeAngle:180 error:nil]);
+  XCTAssertTrue([device fb_goToHomescreenWithError:nil]);
+  XCUIApplication *app = XCUIApplication.fb_systemApplication;
+  id<FBXCElementSnapshot> tree = [app fb_standardSnapshot];
+  NSMutableSet<NSNumber *> *displays = [NSMutableSet new];
+  for (id<FBXCElementSnapshot> child in tree.children) {
+    if (child.elementType == XCUIElementTypeWindow && child.displayID != 0) {
+      [displays addObject:@(child.displayID)];
+    }
+  }
+  XCTAssertGreaterThan(displays.count, 1u);
+  for (NSNumber *display in displays) {
+    FBConfiguration.sharedInstance.currentDisplayId = display;
+    NSArray<id<FBXCElementSnapshot>> *windows = [FBXPath matchesWithRootElement:(id)tree
+      forQuery:@"./XCUIElementTypeWindow"];
+    XCTAssertGreaterThan(windows.count, 0u);
+    NSDictionary *json = [XCUIApplication dictionaryForElement:tree
+      displaySnapshots:FBDisplaySnapshotsForTree(tree, NO) recursive:YES
+      excludedAttributes:[NSSet setWithArray:@[@"visible", @"customActions"]]];
+    NSArray *jsonWindows = [json[@"children"] filteredArrayUsingPredicate:
+      [NSPredicate predicateWithFormat:@"type == 'Window'"]];
+    XCTAssertEqual(jsonWindows.count, windows.count, @"JSON and XML/XPath must filter the same windows");
+    for (id<FBXCElementSnapshot> window in windows) {
+      XCTAssertTrue(window.displayID == 0 || window.displayID == display.longLongValue,
+                    @"Source included display %lld while selecting %@", window.displayID, display);
+    }
+  }
+}
+
+- (void)testSourceDisplayFilteringPreservesUnknownWindowsAndScopes
+{
+  FBGeometrySnapshotDouble *root = [FBGeometrySnapshotDouble new];
+  root.elementType = XCUIElementTypeApplication;
+  root.accessibilityElement = [XCUIApplication.fb_systemApplication fb_standardSnapshot].accessibilityElement;
+  FBGeometrySnapshotDouble *(^window)(long long) = ^(long long display) {
+    FBGeometrySnapshotDouble *node = [FBGeometrySnapshotDouble new];
+    node.elementType = XCUIElementTypeWindow;
+    node.displayID = display;
+    return node;
+  };
+  FBGeometrySnapshotDouble *cover = window(1);
+  FBGeometrySnapshotDouble *inner = window(3);
+  FBGeometrySnapshotDouble *unknown = window(0);
+  FBGeometrySnapshotDouble *other = window(1);
+  other.elementType = XCUIElementTypeOther;
+  root.children = @[cover, unknown, inner, other];
+  inner.children = @[cover]; // Scoped roots must retain their original children.
+  NSArray *originalChildren = root.children;
+  Method hingeMethod = class_getInstanceMethod(XCUIDevice.class, @selector(fb_supportsHingeAngleReading));
+  __block BOOL hinged = YES;
+  IMP replacementHinge = imp_implementationWithBlock(^BOOL(id device) { return hinged; });
+  IMP originalHinge = method_setImplementation(hingeMethod, replacementHinge);
+  Method displayMethod = class_getClassMethod(FBScreen.class, @selector(displayID));
+  IMP replacementDisplay = imp_implementationWithBlock(^long long(id receiver) { return 3; });
+  IMP originalDisplay = method_setImplementation(displayMethod, replacementDisplay);
+  @try {
+    for (NSNumber *selection in @[@0, @3, @1]) {
+      FBConfiguration.sharedInstance.currentDisplayId = selection.longLongValue == 0 ? nil : selection;
+      NSArray *expected = selection.longLongValue == 1 ? @[cover, unknown, other] : @[unknown, inner, other];
+      XCTAssertEqualObjects(FBSourceChildrenForDisplay((id)root), expected);
+      XCTAssertEqualObjects(root.children, originalChildren);
+      XCTAssertEqualObjects(FBSourceChildrenForDisplay((id)inner), inner.children);
+    }
+    FBConfiguration.sharedInstance.currentDisplayId = @99;
+    XCTAssertEqualObjects(FBSourceChildrenForDisplay((id)root), originalChildren);
+    FBConfiguration.sharedInstance.currentDisplayId = @3;
+    hinged = NO;
+    XCTAssertEqualObjects(FBSourceChildrenForDisplay((id)root), originalChildren);
+    hinged = YES;
+    root.accessibilityElement = nil; // A non-SpringBoard process must remain unfiltered.
+    XCTAssertEqualObjects(FBSourceChildrenForDisplay((id)root), originalChildren);
+  } @finally {
+    method_setImplementation(hingeMethod, originalHinge);
+    method_setImplementation(displayMethod, originalDisplay);
+    imp_removeBlock(replacementHinge);
+    imp_removeBlock(replacementDisplay);
+  }
+}
 
 - (void)testLandscapeGeometryInheritsNearestDisplay
 {

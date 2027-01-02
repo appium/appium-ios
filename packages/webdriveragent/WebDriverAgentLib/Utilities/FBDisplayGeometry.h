@@ -17,6 +17,11 @@ id<FBXCElementSnapshot> FBSnapshotForDisplayGeometry(XCUIElement *element, BOOL 
 /** Geometry counterparts for one source traversal, keyed by original snapshot identity. */
 FBDisplaySnapshotMap *_Nullable FBDisplaySnapshotsForTree(id<FBXCElementSnapshot> root, BOOL includeVisibility);
 
+/** Source children on hinged SpringBoard: omit only windows known to belong to another display.
+ * Preserve the original tree when the selected display has no known window.
+ */
+NSArray<id<FBXCElementSnapshot>> *_Nullable FBSourceChildrenForDisplay(id<FBXCElementSnapshot> snapshot);
+
 /** On hinged devices read SpringBoard visibility without dismissing its overlays. */
 NSNumber *_Nullable FBSpringBoardDisplayVisibility(id<FBXCElementSnapshot> snapshot);
 
