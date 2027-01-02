@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.3.16](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.15...appium-remote-debugger@19.3.16) (2027-01-02)
+
+### Bug Fixes
+
+* **remote-debugger:** keep selection direction and surrogate pairs while typing ([#420](https://github.com/appium/appium-ios/issues/420)) ([54140cf](https://github.com/appium/appium-ios/commit/54140cfc5ab01c0db1636da38a9df397194637ed))
+
+
 ## [19.3.15](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.14...appium-remote-debugger@19.3.15) (2027-01-02)
 
 ### Bug Fixes
