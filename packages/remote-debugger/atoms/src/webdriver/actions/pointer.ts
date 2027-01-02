@@ -2,7 +2,7 @@
 import {getActiveElement, isContentEditable, isEditable, isFocusable} from '../../core/dom.js';
 import {BotError, ErrorCode} from '../../core/error.js';
 import * as selection from '../../core/selection.js';
-import {fireClickEvent, fireMouseEvent, firePointerEvent, fireTouchEvent, type TouchPoint} from './events.js';
+import type {EventDispatcher, TouchPoint} from './events.js';
 import {getComposedPath, hitTest, isOrphaned, type Hit} from './geometry.js';
 import type {PointerProperties, PointerType} from './parse.js';
 import {allowsPan, restoreSnapping, scrollFrom} from './scroll.js';
@@ -13,254 +13,308 @@ const TAP_SLOP_PX = 10;
 const DOUBLE_CLICK_MS = 500;
 const DISABLED_CONTROLS = 'button:disabled, input:disabled, select:disabled, textarea:disabled';
 
-/**
- * The pointer of the input source `id`, created on first use.
- * @throws {BotError} `invalid argument` if it has another `pointerType`.
- */
-export function getPointer(state: InputState, id: string, pointerType: PointerType): Pointer {
-  const pointer = (state.pointers[id] ??= {
-    pointerType,
-    pointerId: pointerType === 'mouse' ? 1 : state.nextPointerId++,
-    isPrimary: true,
-    x: 0,
-    y: 0,
-    buttons: [],
-    over: null,
-    targets: Object.create(null),
-    press: null,
-  });
-  if (pointer.pointerType !== pointerType) {
-    throw new BotError(ErrorCode.INVALID_ARGUMENT, `The input source '${id}' is a ${pointer.pointerType} pointer`);
-  }
-  return pointer;
-}
+/** The pointer sources: mouse, pen and touch input. */
+export class PointerInput {
+  constructor(
+    private readonly state: InputState,
+    private readonly events: EventDispatcher,
+  ) {}
 
-/** Moves to a point of the viewport, hovering or dragging. */
-export function move(
-  state: InputState,
-  pointer: Pointer,
-  x: number,
-  y: number,
-  properties: PointerProperties = {},
-): void {
-  const moved = x !== pointer.x || y !== pointer.y;
-  pointer.x = x;
-  pointer.y = y;
-  if (pointer.pointerType !== 'mouse') {
-    // a finger does not hover
-    if (moved && pointer.press) {
-      drag(state, pointer, pointer.press, properties);
+  /**
+   * The pointer of the input source `id`, created on first use.
+   * @throws {BotError} `invalid argument` if it has another `pointerType`.
+   */
+  getPointer(id: string, pointerType: PointerType): Pointer {
+    const pointer = (this.state.pointers[id] ??= {
+      pointerType,
+      pointerId: pointerType === 'mouse' ? 1 : this.state.nextPointerId++,
+      isPrimary: true,
+      x: 0,
+      y: 0,
+      buttons: [],
+      over: null,
+      targets: Object.create(null),
+      press: null,
+    });
+    if (pointer.pointerType !== pointerType) {
+      throw new BotError(ErrorCode.INVALID_ARGUMENT, `The input source '${id}' is a ${pointer.pointerType} pointer`);
     }
-    return;
+    return pointer;
   }
 
-  const hit = hitTest(x, y);
-  if (!moved && pointer.over === hit.target) {
-    return;
-  }
-  hoverPointer(state, pointer, hit);
-  firePointerEvent(state, pointer, 'pointermove', hit.target, hit, {properties});
-  if (!pointer.press?.pointerPrevented) {
-    fireMouseEvent(state, pointer, 'mousemove', hit.target, hit);
-  }
-}
-
-/** @return false if the button was already pressed. */
-export function down(state: InputState, pointer: Pointer, button: number, properties: PointerProperties = {}): boolean {
-  if (pointer.buttons.includes(button)) {
-    return false;
-  }
-  const hit = hitTest(pointer.x, pointer.y);
-  const first = pointer.buttons.length === 0;
-  pointer.buttons.push(button);
-  pointer.targets[button] = hit.target;
-  if (first) {
-    pointer.press = {
-      target: hit.target,
-      offsetX: pointer.x - hit.x,
-      offsetY: pointer.y - hit.y,
-      startX: pointer.x,
-      startY: pointer.y,
-      lastX: pointer.x,
-      lastY: pointer.y,
-      moved: false,
-      panning: false,
-      pointerPrevented: false,
-      touchPrevented: false,
-      multiTouch: false,
-      unsnapped: [],
-    };
+  /** Moves to a point of the viewport, hovering or dragging. */
+  move(pointer: Pointer, x: number, y: number, properties: PointerProperties = {}): void {
+    const moved = x !== pointer.x || y !== pointer.y;
+    pointer.x = x;
+    pointer.y = y;
     if (pointer.pointerType !== 'mouse') {
-      const others = getOtherContacts(state, pointer);
-      pointer.isPrimary = !others.some((other) => other.pointerType === pointer.pointerType);
-      for (const other of others) {
-        pointer.press.multiTouch = true;
-        (other.press as Press).multiTouch = true;
+      // a finger does not hover
+      if (moved && pointer.press) {
+        this.drag(pointer, pointer.press, properties);
       }
+      return;
     }
-  }
-  const press = pointer.press as Press;
 
-  if (pointer.pointerType === 'mouse') {
-    hoverPointer(state, pointer, hit);
-    // further buttons of a pressed pointer only move it
-    if (first) {
-      press.pointerPrevented = !firePointerEvent(state, pointer, 'pointerdown', hit.target, hit, {button, properties});
-    } else {
-      firePointerEvent(state, pointer, 'pointermove', hit.target, hit, {button, properties});
+    const hit = hitTest(x, y);
+    if (!moved && pointer.over === hit.target) {
+      return;
     }
-    if (!press.pointerPrevented && !isDisabled(hit.target)) {
-      if (fireMouseEvent(state, pointer, 'mousedown', hit.target, hit, {button, detail: 1})) {
-        focus(hit.target);
-      }
+    this.hoverPointer(pointer, hit);
+    this.events.firePointer(pointer, 'pointermove', hit.target, hit, {properties});
+    if (!pointer.press?.pointerPrevented) {
+      this.events.fireMouse(pointer, 'mousemove', hit.target, hit);
     }
-    if (button === 2) {
-      fireClickEvent(state, pointer, 'contextmenu', hit.target, hit, {button});
-    }
-  } else if (first) {
-    hoverPointer(state, pointer, hit);
-    press.pointerPrevented = !firePointerEvent(state, pointer, 'pointerdown', hit.target, hit, {button, properties});
-    press.touchPrevented = !fireTouch(state, pointer, press, 'touchstart');
-  }
-  return true;
-}
-
-/** Releases the button, which clicks unless the pointer panned or went elsewhere. */
-export function up(state: InputState, pointer: Pointer, button: number, properties: PointerProperties = {}): void {
-  if (!pointer.buttons.includes(button)) {
-    return;
-  }
-  pointer.buttons = pointer.buttons.filter((pressed) => pressed !== button);
-  const last = pointer.buttons.length === 0;
-  const press = pointer.press as Press;
-  const downTarget = pointer.targets[button];
-  delete pointer.targets[button];
-  if (last) {
-    pointer.press = null;
   }
 
-  if (pointer.pointerType === 'mouse') {
+  /** @return false if the button was already pressed. */
+  down(pointer: Pointer, button: number, properties: PointerProperties = {}): boolean {
+    if (pointer.buttons.includes(button)) {
+      return false;
+    }
     const hit = hitTest(pointer.x, pointer.y);
-    hoverPointer(state, pointer, hit);
-    firePointerEvent(state, pointer, last ? 'pointerup' : 'pointermove', hit.target, hit, {button, properties});
-    if (!press.pointerPrevented && !isDisabled(hit.target)) {
-      fireMouseEvent(state, pointer, 'mouseup', hit.target, hit, {button, detail: 1});
-    }
-    const ancestors = getComposedPath(downTarget);
-    const clicked = getComposedPath(hit.target).find((element) => ancestors.includes(element));
-    if (clicked) {
-      click(state, pointer, clicked, hit, button);
-    }
-    return;
-  }
-
-  if (!last) {
-    return;
-  }
-  const point = {x: pointer.x - press.offsetX, y: pointer.y - press.offsetY};
-  if (!press.panning) {
-    firePointerEvent(state, pointer, 'pointerup', press.target, point, {button, properties});
-    leavePointer(state, pointer, point);
-  }
-  const touchEndPrevented = !fireTouch(state, pointer, press, 'touchend', !press.panning);
-  if (!press.moved && !press.multiTouch && !press.touchPrevented && !touchEndPrevented) {
-    tap(state, pointer, press, hitTest(pointer.x, pointer.y), button);
-  }
-  restoreSnapping(press.unsnapped);
-}
-
-/** Cancels the press, as when the system takes the touch over. */
-export function cancel(state: InputState, pointer: Pointer): void {
-  const press = pointer.press;
-  pointer.buttons = [];
-  pointer.targets = Object.create(null);
-  pointer.press = null;
-  if (!press) {
-    return;
-  }
-  const point = {x: pointer.x - press.offsetX, y: pointer.y - press.offsetY};
-  if (!press.panning) {
-    firePointerEvent(state, pointer, 'pointercancel', press.target, point);
-    leavePointer(state, pointer, point);
-  }
-  if (pointer.pointerType !== 'mouse') {
-    fireTouch(state, pointer, press, 'touchcancel');
-  }
-  restoreSnapping(press.unsnapped);
-}
-
-/** A moving contact: pointer and touch events, or a pan which scrolls. */
-function drag(state: InputState, pointer: Pointer, press: Press, properties: PointerProperties): void {
-  const point = {x: pointer.x - press.offsetX, y: pointer.y - press.offsetY};
-  if (!press.panning) {
-    firePointerEvent(state, pointer, 'pointermove', press.target, point, {properties});
-  }
-  const prevented = !fireTouch(state, pointer, press, 'touchmove', !press.panning);
-
-  const totalX = pointer.x - press.startX;
-  const totalY = pointer.y - press.startY;
-  if (!press.moved && Math.hypot(totalX, totalY) > TAP_SLOP_PX) {
-    press.moved = true;
-    const axis = Math.abs(totalX) > Math.abs(totalY) ? 'x' : 'y';
-    if (
-      !press.touchPrevented &&
-      !prevented &&
-      !getOtherContacts(state, pointer).length &&
-      allowsPan(press.target, axis)
-    ) {
-      press.panning = true;
-      firePointerEvent(state, pointer, 'pointercancel', press.target, point);
-      leavePointer(state, pointer, point);
-    }
-  }
-  if (press.panning) {
-    // content follows the finger; whole pixels, as fractions get lost
-    const deltaX = allowsPan(press.target, 'x') ? Math.round(press.lastX) - Math.round(pointer.x) : 0;
-    const deltaY = allowsPan(press.target, 'y') ? Math.round(press.lastY) - Math.round(pointer.y) : 0;
-    scrollFrom(press.target, deltaX, deltaY, press.unsnapped);
-    press.lastX = pointer.x;
-    press.lastY = pointer.y;
-  }
-}
-
-/** The mouse events which follow a tap. */
-function tap(state: InputState, pointer: Pointer, press: Press, hit: Hit, button: number): void {
-  boundary(state.mouseOver, hit.target, (type, target, relatedTarget) =>
-    fireMouseEvent(state, null, `mouse${type}`, target, hit, {relatedTarget}),
-  );
-  state.mouseOver = hit.target;
-  if (!isDisabled(hit.target)) {
-    fireMouseEvent(state, null, 'mousemove', hit.target, hit);
-    if (!press.pointerPrevented) {
-      if (fireMouseEvent(state, null, 'mousedown', hit.target, hit, {button, detail: 1})) {
-        focus(hit.target);
+    const first = pointer.buttons.length === 0;
+    pointer.buttons.push(button);
+    pointer.targets[button] = hit.target;
+    if (first) {
+      pointer.press = {
+        target: hit.target,
+        offsetX: pointer.x - hit.x,
+        offsetY: pointer.y - hit.y,
+        startX: pointer.x,
+        startY: pointer.y,
+        lastX: pointer.x,
+        lastY: pointer.y,
+        moved: false,
+        panning: false,
+        pointerPrevented: false,
+        touchPrevented: false,
+        multiTouch: false,
+        unsnapped: [],
+      };
+      if (pointer.pointerType !== 'mouse') {
+        const others = this.getOtherContacts(pointer);
+        pointer.isPrimary = !others.some((other) => other.pointerType === pointer.pointerType);
+        for (const other of others) {
+          pointer.press.multiTouch = true;
+          (other.press as Press).multiTouch = true;
+        }
       }
-      fireMouseEvent(state, null, 'mouseup', hit.target, hit, {button, detail: 1});
+    }
+    const press = pointer.press as Press;
+
+    if (pointer.pointerType === 'mouse') {
+      this.hoverPointer(pointer, hit);
+      // further buttons of a pressed pointer only move it
+      if (first) {
+        press.pointerPrevented = !this.events.firePointer(pointer, 'pointerdown', hit.target, hit, {
+          button,
+          properties,
+        });
+      } else {
+        this.events.firePointer(pointer, 'pointermove', hit.target, hit, {button, properties});
+      }
+      if (!press.pointerPrevented && !isDisabled(hit.target)) {
+        if (this.events.fireMouse(pointer, 'mousedown', hit.target, hit, {button, detail: 1})) {
+          focus(hit.target);
+        }
+      }
+      if (button === 2) {
+        this.events.fireClick(pointer, 'contextmenu', hit.target, hit, {button});
+      }
+    } else if (first) {
+      this.hoverPointer(pointer, hit);
+      press.pointerPrevented = !this.events.firePointer(pointer, 'pointerdown', hit.target, hit, {button, properties});
+      press.touchPrevented = !this.fireTouch(pointer, press, 'touchstart');
+    }
+    return true;
+  }
+
+  /** Releases the button, which clicks unless the pointer panned or went elsewhere. */
+  up(pointer: Pointer, button: number, properties: PointerProperties = {}): void {
+    if (!pointer.buttons.includes(button)) {
+      return;
+    }
+    pointer.buttons = pointer.buttons.filter((pressed) => pressed !== button);
+    const last = pointer.buttons.length === 0;
+    const press = pointer.press as Press;
+    const downTarget = pointer.targets[button];
+    delete pointer.targets[button];
+    if (last) {
+      pointer.press = null;
+    }
+
+    if (pointer.pointerType === 'mouse') {
+      const hit = hitTest(pointer.x, pointer.y);
+      this.hoverPointer(pointer, hit);
+      this.events.firePointer(pointer, last ? 'pointerup' : 'pointermove', hit.target, hit, {button, properties});
+      if (!press.pointerPrevented && !isDisabled(hit.target)) {
+        this.events.fireMouse(pointer, 'mouseup', hit.target, hit, {button, detail: 1});
+      }
+      const ancestors = getComposedPath(downTarget);
+      const clicked = getComposedPath(hit.target).find((element) => ancestors.includes(element));
+      if (clicked) {
+        this.click(pointer, clicked, hit, button);
+      }
+      return;
+    }
+
+    if (!last) {
+      return;
+    }
+    const point = {x: pointer.x - press.offsetX, y: pointer.y - press.offsetY};
+    if (!press.panning) {
+      this.events.firePointer(pointer, 'pointerup', press.target, point, {button, properties});
+      this.leavePointer(pointer, point);
+    }
+    const touchEndPrevented = !this.fireTouch(pointer, press, 'touchend', !press.panning);
+    if (!press.moved && !press.multiTouch && !press.touchPrevented && !touchEndPrevented) {
+      this.tap(pointer, press, hitTest(pointer.x, pointer.y), button);
+    }
+    restoreSnapping(press.unsnapped);
+  }
+
+  /** Cancels the press, as when the system takes the touch over. */
+  cancel(pointer: Pointer): void {
+    const press = pointer.press;
+    pointer.buttons = [];
+    pointer.targets = Object.create(null);
+    pointer.press = null;
+    if (!press) {
+      return;
+    }
+    const point = {x: pointer.x - press.offsetX, y: pointer.y - press.offsetY};
+    if (!press.panning) {
+      this.events.firePointer(pointer, 'pointercancel', press.target, point);
+      this.leavePointer(pointer, point);
+    }
+    if (pointer.pointerType !== 'mouse') {
+      this.fireTouch(pointer, press, 'touchcancel');
+    }
+    restoreSnapping(press.unsnapped);
+  }
+
+  /** A moving contact: pointer and touch events, or a pan which scrolls. */
+  private drag(pointer: Pointer, press: Press, properties: PointerProperties): void {
+    const point = {x: pointer.x - press.offsetX, y: pointer.y - press.offsetY};
+    if (!press.panning) {
+      this.events.firePointer(pointer, 'pointermove', press.target, point, {properties});
+    }
+    const prevented = !this.fireTouch(pointer, press, 'touchmove', !press.panning);
+
+    const totalX = pointer.x - press.startX;
+    const totalY = pointer.y - press.startY;
+    if (!press.moved && Math.hypot(totalX, totalY) > TAP_SLOP_PX) {
+      press.moved = true;
+      const axis = Math.abs(totalX) > Math.abs(totalY) ? 'x' : 'y';
+      if (
+        !press.touchPrevented &&
+        !prevented &&
+        !this.getOtherContacts(pointer).length &&
+        allowsPan(press.target, axis)
+      ) {
+        press.panning = true;
+        this.events.firePointer(pointer, 'pointercancel', press.target, point);
+        this.leavePointer(pointer, point);
+      }
+    }
+    if (press.panning) {
+      // content follows the finger; whole pixels, as fractions get lost
+      const deltaX = allowsPan(press.target, 'x') ? Math.round(press.lastX) - Math.round(pointer.x) : 0;
+      const deltaY = allowsPan(press.target, 'y') ? Math.round(press.lastY) - Math.round(pointer.y) : 0;
+      scrollFrom(press.target, deltaX, deltaY, press.unsnapped);
+      press.lastX = pointer.x;
+      press.lastY = pointer.y;
     }
   }
-  click(state, pointer, hit.target, hit, button);
-}
 
-/** Dispatching `click` also runs the activation behaviour: links, checkboxes, submit buttons. */
-function click(state: InputState, pointer: Pointer, target: Element, hit: Hit, button: number): void {
-  if (isDisabled(target)) {
-    return;
+  /** The mouse events which follow a tap. */
+  private tap(pointer: Pointer, press: Press, hit: Hit, button: number): void {
+    boundary(this.state.mouseOver, hit.target, (type, target, relatedTarget) =>
+      this.events.fireMouse(null, `mouse${type}`, target, hit, {relatedTarget}),
+    );
+    this.state.mouseOver = hit.target;
+    if (!isDisabled(hit.target)) {
+      this.events.fireMouse(null, 'mousemove', hit.target, hit);
+      if (!press.pointerPrevented) {
+        if (this.events.fireMouse(null, 'mousedown', hit.target, hit, {button, detail: 1})) {
+          focus(hit.target);
+        }
+        this.events.fireMouse(null, 'mouseup', hit.target, hit, {button, detail: 1});
+      }
+    }
+    this.click(pointer, hit.target, hit, button);
   }
-  if (button !== 0) {
-    fireClickEvent(state, pointer, 'auxclick', target, hit, {button, detail: 1});
-    return;
+
+  /** Dispatching `click` also runs the activation behaviour: links, checkboxes, submit buttons. */
+  private click(pointer: Pointer, target: Element, hit: Hit, button: number): void {
+    if (isDisabled(target)) {
+      return;
+    }
+    if (button !== 0) {
+      this.events.fireClick(pointer, 'auxclick', target, hit, {button, detail: 1});
+      return;
+    }
+    const time = performance.now();
+    const last = this.state.lastClick;
+    const repeated =
+      last?.target === target &&
+      time - last.time <= DOUBLE_CLICK_MS &&
+      Math.hypot(hit.x - last.x, hit.y - last.y) <= TAP_SLOP_PX;
+    const count = repeated ? last.count + 1 : 1;
+    this.state.lastClick = {target, time, x: hit.x, y: hit.y, count};
+    this.events.fireClick(pointer, 'click', target, hit, {button, detail: count});
+    if (count === 2) {
+      this.events.fireMouse(null, 'dblclick', target, hit, {button, detail: count});
+    }
   }
-  const time = performance.now();
-  const last = state.lastClick;
-  const repeated =
-    last?.target === target &&
-    time - last.time <= DOUBLE_CLICK_MS &&
-    Math.hypot(hit.x - last.x, hit.y - last.y) <= TAP_SLOP_PX;
-  const count = repeated ? last.count + 1 : 1;
-  state.lastClick = {target, time, x: hit.x, y: hit.y, count};
-  fireClickEvent(state, pointer, 'click', target, hit, {button, detail: count});
-  if (count === 2) {
-    fireMouseEvent(state, null, 'dblclick', target, hit, {button, detail: count});
+
+  private fireTouch(pointer: Pointer, press: Press, type: string, cancelable: boolean = true): boolean {
+    const toTouch = (other: Pointer, {target, offsetX, offsetY}: Press): TouchPoint => ({
+      id: other.pointerId,
+      target,
+      x: other.x - offsetX,
+      y: other.y - offsetY,
+    });
+    const active = Object.values(this.state.pointers)
+      .filter((other) => other !== pointer && other.pointerType !== 'mouse' && other.press)
+      .map((other) => toTouch(other, other.press as Press));
+    const changed = toTouch(pointer, press);
+    if (type !== 'touchend' && type !== 'touchcancel') {
+      active.push(changed);
+    }
+    return this.events.fireTouch(type, changed, active, cancelable);
+  }
+
+  private getOtherContacts(pointer: Pointer): Pointer[] {
+    return Object.values(this.state.pointers).filter(
+      (other) => other !== pointer && other.pointerType !== 'mouse' && other.press,
+    );
+  }
+
+  /** Fires the pointer, and for a mouse also the mouse, events of moving over another element. */
+  private hoverPointer(pointer: Pointer, hit: Hit): void {
+    const previous = pointer.over;
+    pointer.over = hit.target;
+    boundary(previous, hit.target, (type, target, relatedTarget) =>
+      this.events.firePointer(pointer, `pointer${type}`, target, hit, {relatedTarget}),
+    );
+    if (pointer.pointerType === 'mouse') {
+      boundary(previous, hit.target, (type, target, relatedTarget) =>
+        this.events.fireMouse(pointer, `mouse${type}`, target, hit, {relatedTarget}),
+      );
+    }
+  }
+
+  /** A lifted or cancelled contact leaves what it was over. */
+  private leavePointer(pointer: Pointer, point: {x: number; y: number}): void {
+    if (pointer.pointerType === 'mouse') {
+      return;
+    }
+    const previous = pointer.over;
+    pointer.over = null;
+    boundary(previous, null, (type, target, relatedTarget) =>
+      this.events.firePointer(pointer, `pointer${type}`, target, point, {relatedTarget}),
+    );
   }
 }
 
@@ -304,61 +358,6 @@ function isInEditor(element: Element): boolean {
     element !== element.ownerDocument.body &&
     isContentEditable(parent) &&
     !element.matches('button, input, select, textarea')
-  );
-}
-
-function fireTouch(
-  state: InputState,
-  pointer: Pointer,
-  press: Press,
-  type: string,
-  cancelable: boolean = true,
-): boolean {
-  const toTouch = (other: Pointer, {target, offsetX, offsetY}: Press): TouchPoint => ({
-    id: other.pointerId,
-    target,
-    x: other.x - offsetX,
-    y: other.y - offsetY,
-  });
-  const active = Object.values(state.pointers)
-    .filter((other) => other !== pointer && other.pointerType !== 'mouse' && other.press)
-    .map((other) => toTouch(other, other.press as Press));
-  const changed = toTouch(pointer, press);
-  if (type !== 'touchend' && type !== 'touchcancel') {
-    active.push(changed);
-  }
-  return fireTouchEvent(state, type, changed, active, cancelable);
-}
-
-function getOtherContacts(state: InputState, pointer: Pointer): Pointer[] {
-  return Object.values(state.pointers).filter(
-    (other) => other !== pointer && other.pointerType !== 'mouse' && other.press,
-  );
-}
-
-/** Fires the pointer, and for a mouse also the mouse, events of moving over another element. */
-function hoverPointer(state: InputState, pointer: Pointer, hit: Hit): void {
-  const previous = pointer.over;
-  pointer.over = hit.target;
-  boundary(previous, hit.target, (type, target, relatedTarget) =>
-    firePointerEvent(state, pointer, `pointer${type}`, target, hit, {relatedTarget}),
-  );
-  if (pointer.pointerType === 'mouse') {
-    boundary(previous, hit.target, (type, target, relatedTarget) =>
-      fireMouseEvent(state, pointer, `mouse${type}`, target, hit, {relatedTarget}),
-    );
-  }
-}
-
-/** A lifted or cancelled contact leaves what it was over. */
-function leavePointer(state: InputState, pointer: Pointer, point: {x: number; y: number}): void {
-  if (pointer.pointerType === 'mouse') {
-    return;
-  }
-  const previous = pointer.over;
-  pointer.over = null;
-  boundary(previous, null, (type, target, relatedTarget) =>
-    firePointerEvent(state, pointer, `pointer${type}`, target, point, {relatedTarget}),
   );
 }
 

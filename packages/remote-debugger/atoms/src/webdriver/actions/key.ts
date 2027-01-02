@@ -31,76 +31,82 @@ const EXTRA_KEYS: Record<string, Key> = {
 /** A key of the private use area which has no physical counterpart, and types nothing. */
 const UNIDENTIFIED_KEY = new Key(0);
 
-/** The keyboard of this call, with the keys which earlier calls left down. */
-let keyboard: ActionsKeyboard | undefined;
+/** The key sources: types the W3C key values, also with the keys which earlier calls left down. */
+export class KeyInput {
+  /** Created on first use. */
+  private keyboard: ActionsKeyboard | undefined;
 
-/** Drops the keyboard after a press, so a focus the pointer moved is not taken as the page's doing. */
-export function forgetTarget(): void {
-  keyboard = undefined;
-}
+  constructor(private readonly state: InputState) {}
 
-/** The modifier flags of an event. */
-export function getModifiers(state: InputState) {
-  const kb = getKeyboard(state);
-  return {
-    altKey: kb.isPressed(Keys.ALT),
-    ctrlKey: kb.isPressed(Keys.CONTROL),
-    metaKey: kb.isPressed(Keys.META),
-    shiftKey: kb.isPressed(Keys.SHIFT),
-  };
-}
-
-/** @return false if the key could not be pressed again. */
-export function keyDown(state: InputState, value: string): boolean {
-  const kb = getKeyboard(state);
-  const key = toKey(value);
-  if (MODIFIERS.includes(key) && kb.isPressed(key)) {
-    return false;
+  /** Drops the keyboard after a press, so a focus the pointer moved is not taken as the page's doing. */
+  forgetTarget(): void {
+    this.keyboard = undefined;
   }
-  followFocus(kb);
-  kb.pressKey(key);
-  if (!state.pressedKeys.includes(value)) {
-    state.pressedKeys.push(value);
-  }
-  return true;
-}
 
-/** Releases the key, if it is down. */
-export function keyUp(state: InputState, value: string): void {
-  const kb = getKeyboard(state);
-  const key = toKey(value);
-  if (kb.isPressed(key)) {
+  /** The modifier flags of an event. */
+  getModifiers() {
+    const kb = this.getKeyboard();
+    return {
+      altKey: kb.isPressed(Keys.ALT),
+      ctrlKey: kb.isPressed(Keys.CONTROL),
+      metaKey: kb.isPressed(Keys.META),
+      shiftKey: kb.isPressed(Keys.SHIFT),
+    };
+  }
+
+  /** @return false if the key could not be pressed again. */
+  down(value: string): boolean {
+    const kb = this.getKeyboard();
+    const key = toKey(value);
+    if (MODIFIERS.includes(key) && kb.isPressed(key)) {
+      return false;
+    }
     followFocus(kb);
-    kb.releaseKey(key);
-    // also other values of the same key, e.g. RETURN and ENTER
-    state.pressedKeys = state.pressedKeys.filter((pressed) => toKey(pressed) !== key);
-  }
-}
-
-/** Whether releasing `value` may activate something, which a space within a text does not. */
-export function mayActivate(value: string): boolean {
-  // also a newline of a textarea or an editor, which may send and clear the text
-  if (['\uE006', '\uE007', '\n', '\r'].includes(value)) {
+    kb.pressKey(key);
+    if (!this.state.pressedKeys.includes(value)) {
+      this.state.pressedKeys.push(value);
+    }
     return true;
   }
-  if (value !== ' ' && value !== '\uE00D') {
-    return false;
-  }
-  const focused = getFocusedElement();
-  // a page which cancels the key may do the same
-  return !focused || !isTextual(focused) || !keyboard?.spacePassed;
-}
 
-function getKeyboard({pressedKeys, typing}: InputState): ActionsKeyboard {
-  if (!keyboard) {
-    keyboard = new ActionsKeyboard(typing);
-    for (const value of pressedKeys) {
-      keyboard.restorePressed(toKey(value));
+  /** Releases the key, if it is down. */
+  up(value: string): void {
+    const kb = this.getKeyboard();
+    const key = toKey(value);
+    if (kb.isPressed(key)) {
+      followFocus(kb);
+      kb.releaseKey(key);
+      // also other values of the same key, e.g. RETURN and ENTER
+      this.state.pressedKeys = this.state.pressedKeys.filter((pressed) => toKey(pressed) !== key);
     }
-    followFocus(keyboard);
-    keyboard.acceptTarget();
   }
-  return keyboard;
+
+  /** Whether releasing `value` may activate something, which a space within a text does not. */
+  mayActivate(value: string): boolean {
+    // also a newline of a textarea or an editor, which may send and clear the text
+    if (['\uE006', '\uE007', '\n', '\r'].includes(value)) {
+      return true;
+    }
+    if (value !== ' ' && value !== '\uE00D') {
+      return false;
+    }
+    const focused = getFocusedElement();
+    // a page which cancels the key may do the same
+    return !focused || !isTextual(focused) || !this.keyboard?.spacePassed;
+  }
+
+  private getKeyboard(): ActionsKeyboard {
+    const {pressedKeys, typing} = this.state;
+    if (!this.keyboard) {
+      this.keyboard = new ActionsKeyboard(typing);
+      for (const value of pressedKeys) {
+        this.keyboard.restorePressed(toKey(value));
+      }
+      followFocus(this.keyboard);
+      this.keyboard.acceptTarget();
+    }
+    return this.keyboard;
+  }
 }
 
 function toKey(value: string): Key {

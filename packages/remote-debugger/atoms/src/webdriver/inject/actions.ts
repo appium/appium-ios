@@ -1,7 +1,7 @@
 import {BotError, ErrorCode} from '../../core/error.js';
 import * as inject from '../../core/inject.js';
+import {ActionsExecutor, type Wait} from '../actions/executor.js';
 import {parseActions} from '../actions/parse.js';
-import {performTicks, release, type Wait} from '../actions/perform.js';
 
 /**
  * Performs W3C actions. Returns the response at once if there is nothing to wait for, as a click may
@@ -11,7 +11,9 @@ export function performActions(actions: unknown): string | Promise<string> {
   let steps: Generator<Wait, void>;
   let first: IteratorResult<Wait, void>;
   try {
-    steps = performTicks(parseActions(inject.unwrapValue(actions, document)));
+    // parsed first, as the executor creates the input state
+    const ticks = parseActions(inject.unwrapValue(actions, document));
+    steps = new ActionsExecutor().perform(ticks);
     first = steps.next();
   } catch (ex) {
     return toResponse(inject.wrapError(ex));
@@ -22,7 +24,7 @@ export function performActions(actions: unknown): string | Promise<string> {
 /** Releases the pressed keys and buttons, and forgets the input state. */
 export function releaseActions(): string {
   try {
-    release();
+    new ActionsExecutor().release();
     return toResponse(inject.wrapResponse(null));
   } catch (ex) {
     return toResponse(inject.wrapError(ex));
