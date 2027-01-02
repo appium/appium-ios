@@ -6,6 +6,7 @@ import {TimeoutError, withTimeout} from 'asyncbox';
 import {
   pageArrayFromDict,
   checkParams,
+  convertJavascriptEvaluationResult,
   appInfoFromDict,
   deepEqual,
   defaults,
@@ -109,7 +110,7 @@ describe('utils', function () {
       assert.strictEqual(result, 'undefined');
     });
 
-    it('falls back safely when structuredClone fails', function () {
+    it('leaves out functions', function () {
       const value = {
         name: 'example',
         fn() {},
@@ -117,6 +118,17 @@ describe('utils', function () {
       const result = simpleStringify(value);
       assert.strictEqual(typeof result, 'string');
       assert.strictEqual(result, '{"name":"example"}');
+    });
+
+    it('keeps every key which is not a function', function () {
+      assert.strictEqual(simpleStringify({width: 390, scale: 3}), '{"width":390,"scale":3}');
+    });
+  });
+
+  describe('convertJavascriptEvaluationResult', function () {
+    it('keeps every key of a returned object', function () {
+      const value = {width: 390, scale: 3, round: 2, floor: 7, ceil: 1, clone: 'c', toString: 't'};
+      assert.deepStrictEqual(convertJavascriptEvaluationResult(JSON.stringify({status: 0, value})), value);
     });
   });
 

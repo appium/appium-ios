@@ -30,8 +30,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 /** Playback stays synchronous so the next element can be resolved after the previous lift. */
 @protocol FBW3CTapPlayback <NSObject>
+/** Monotonic seconds on the same clock used for playback deadlines. */
+@property (nonatomic, readonly) NSTimeInterval currentTime;
+
 /** Wait only for the remaining time. Return YES if the clock had to advance. */
 - (BOOL)waitUntil:(NSTimeInterval)deadline;
+
 /** Dispatch the prepared stream if available, otherwise use the original paths. */
 - (BOOL)dispatchTouchRecord:(XCSynthesizedEventRecord *)record
                      stream:(nullable XCSynthesizedEventRecord *)stream
