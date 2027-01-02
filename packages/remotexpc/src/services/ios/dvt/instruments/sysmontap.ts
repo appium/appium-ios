@@ -47,6 +47,7 @@ export class Sysmontap extends BaseInstrument {
   private started = false;
   private stopRequested = false;
   private startInFlight: Promise<void> | null = null;
+  private startCommandInFlight: Promise<void> | null = null;
   private receiveAbortController: AbortController | null = null;
 
   /**
@@ -151,17 +152,27 @@ export class Sysmontap extends BaseInstrument {
       return;
     }
 
-    await channel.call('start')(undefined, false);
-    if (this.stopRequested) {
-      try {
-        await channel.call('stop')(undefined, false);
-      } catch (error) {
-        log.debug('sysmontap stop() could not notify the device:', error instanceof Error ? error.message : error);
+    const startCmd = (async () => {
+      await channel.call('start')(undefined, false);
+      if (this.stopRequested) {
+        try {
+          await channel.call('stop')(undefined, false);
+        } catch (error) {
+          log.debug('sysmontap stop() could not notify the device:', error instanceof Error ? error.message : error);
+        }
+        return;
       }
-      return;
+      this.started = true;
+      log.debug('sysmontap sampling started');
+    })();
+    this.startCommandInFlight = startCmd;
+    try {
+      await startCmd;
+    } finally {
+      if (this.startCommandInFlight === startCmd) {
+        this.startCommandInFlight = null;
+      }
     }
-    this.started = true;
-    log.debug('sysmontap sampling started');
   }
 
   /**
@@ -171,9 +182,11 @@ export class Sysmontap extends BaseInstrument {
     this.stopRequested = true;
     this.receiveAbortController?.abort();
 
-    if (this.startInFlight) {
+    // Only wait for an in-flight device `start` command (and its compensating
+    // `stop` write); never block teardown on a silent configure()/initialize().
+    if (this.startCommandInFlight) {
       try {
-        await this.startInFlight;
+        await this.startCommandInFlight;
       } catch {
         // start() callers receive the error; stop() just waits for teardown.
       }

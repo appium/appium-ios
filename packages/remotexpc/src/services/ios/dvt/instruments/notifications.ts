@@ -73,13 +73,16 @@ export type NotificationMessage = ApplicationStateNotification | MemoryLevelNoti
  *
  * @example
  * ```typescript
- * for await (const msg of dvtService.notifications.messages()) {
- *   if (!msg) continue;
- *
- *   if (msg.selector === 'applicationStateNotification:') {
- *     const app = msg.data;
- *     console.log(`${app.appName}: ${app.state_description}`);
+ * const {notification, dvtService} = await Services.startDVTService(udid);
+ * try {
+ *   for await (const msg of notification.messages()) {
+ *     if (msg.selector === 'applicationStateNotification:') {
+ *       const app = msg.data;
+ *       console.log(`${app.appName}: ${app.state_description}`);
+ *     }
  *   }
+ * } finally {
+ *   await dvtService.close();
  * }
  * ```
  */
@@ -103,7 +106,12 @@ export class Notifications extends BaseInstrument {
   }
 
   /**
-   * Yields notification messages from the iOS device
+   * Yields notification messages from the iOS device.
+   *
+   * Frames whose first auxiliary is missing, not an `NSKeyedArchiver` payload,
+   * or decodes to something other than a decoded dictionary (e.g. `null`, an
+   * array, or a raw undecoded archive) are skipped. The stream ends if decoding
+   * throws or if the underlying channel closes/errors.
    */
   async *messages(): AsyncGenerator<NotificationMessage, void, undefined> {
     log.debug('Network monitoring has started');
@@ -123,6 +131,16 @@ export class Notifications extends BaseInstrument {
           } catch (error) {
             log.warn('Failed to decode NSKeyedArchiver data:', error);
             break;
+          }
+          if (
+            !data ||
+            typeof data !== 'object' ||
+            Array.isArray(data) ||
+            Buffer.isBuffer(data) ||
+            '$archiver' in data
+          ) {
+            log.warn('Skipping invalid decoded NSKeyedArchiver notification payload');
+            continue;
           }
           yield {
             selector: selector as 'applicationStateNotification:' | 'memoryLevelNotification:',

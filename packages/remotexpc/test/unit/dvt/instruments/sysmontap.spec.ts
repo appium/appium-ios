@@ -157,43 +157,98 @@ describe('Sysmontap', function () {
     );
   });
 
-  it('should wait to send stop on device when stop() runs while channel.call("start") is in flight', async function () {
-    let sysmontap!: Sysmontap;
-    let stopPromise: Promise<void> | undefined;
-    let releaseStart!: () => void;
-    let startSent = false;
+  it('should deduplicate concurrent start() calls', async function () {
+    const configEntered = Promise.withResolvers<void>();
+    const releaseConfig = Promise.withResolvers<void>();
     const {dvt, calls} = createDvt([], {
       onCall: async (selector) => {
-        if (selector === 'start') {
-          startSent = true;
-          stopPromise = sysmontap.stop();
-          await new Promise<void>((resolve) => {
-            releaseStart = resolve;
-          });
+        if (selector === 'setConfig_') {
+          configEntered.resolve();
+          await releaseConfig.promise;
         }
       },
     });
-    sysmontap = new Sysmontap(dvt);
+    const sysmontap = new Sysmontap(dvt);
+    await sysmontap.configure({processAttributes: ['pid'], systemAttributes: ['cpuCount']});
+
+    const first = sysmontap.start();
+    const second = sysmontap.start();
+    await configEntered.promise;
+    releaseConfig.resolve();
+    await Promise.all([first, second]);
+
+    assert.deepStrictEqual(
+      calls.map((c) => c.selector),
+      ['setConfig_', 'start'],
+    );
+  });
+
+  it('should wait for the compensating stop write when stop() runs while start is in flight', async function () {
+    const startEntered = Promise.withResolvers<void>();
+    const releaseStart = Promise.withResolvers<void>();
+    const stopEntered = Promise.withResolvers<void>();
+    const releaseStop = Promise.withResolvers<void>();
+    const {dvt, calls} = createDvt([], {
+      onCall: async (selector) => {
+        if (selector === 'start') {
+          startEntered.resolve();
+          await releaseStart.promise;
+        } else if (selector === 'stop') {
+          stopEntered.resolve();
+          await releaseStop.promise;
+        }
+      },
+    });
+    const sysmontap = new Sysmontap(dvt);
     await sysmontap.configure({processAttributes: ['pid'], systemAttributes: ['cpuCount']});
 
     const startPromise = sysmontap.start();
-    while (!startSent) {
-      await new Promise<void>((resolve) => setImmediate(resolve));
-    }
-    let stopResolvedEarly = false;
-    void stopPromise!.then(() => {
-      stopResolvedEarly = true;
+    await startEntered.promise;
+    const stopPromise = sysmontap.stop();
+    let stopResolved = false;
+    void stopPromise.then(() => {
+      stopResolved = true;
     });
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    assert.strictEqual(stopResolvedEarly, false);
 
-    releaseStart();
+    releaseStart.resolve();
+    await stopEntered.promise;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.strictEqual(stopResolved, false);
+
+    releaseStop.resolve();
     await Promise.all([startPromise, stopPromise]);
 
     assert.deepStrictEqual(
       calls.map((c) => c.selector),
       ['setConfig_', 'start', 'stop'],
     );
+  });
+
+  it('should resolve stop() immediately when the peer is silent during configure() or initialize()', async function () {
+    const never = new Promise<never>(() => {});
+    const silentChannelDvt = {makeChannel: () => never} as any;
+    const sysmontap1 = new Sysmontap(silentChannelDvt);
+    await sysmontap1.configure({processAttributes: ['pid'], systemAttributes: ['cpuCount']});
+    const start1 = sysmontap1.start();
+    await sysmontap1.stop();
+    // Unsettled start1 is expected when the peer never replies.
+    void start1;
+
+    const silentDeviceInfoDvt = {
+      makeChannel: async (identifier: string) => {
+        if (identifier === DeviceInfo.IDENTIFIER) {
+          return {
+            call: () => async () => 1,
+            receiveReply: () => never,
+          };
+        }
+        return never;
+      },
+    } as any;
+    const sysmontap2 = new Sysmontap(silentDeviceInfoDvt);
+    const start2 = sysmontap2.start();
+    await sysmontap2.stop();
+    void start2;
   });
 
   it('should end the stream without throwing on unexpected read errors', async function () {
