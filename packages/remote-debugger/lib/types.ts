@@ -215,6 +215,13 @@ export type RemoteCommand = RemoteCommandTemplated<Buffer>;
  */
 export type TargetType = 'page' | 'service-worker' | 'worker' | 'frame';
 
+/** Opt in to selecting an attached page again while a new page finishes initialization. */
+export interface PageSelectionFallback {
+  pageIdKey: PageIdKey;
+  /** Recheck this predicate immediately before selecting the fallback page. */
+  onTargetBound: (canReturn: () => boolean) => void;
+}
+
 export interface TargetInfo {
   targetId: string;
   type: TargetType;

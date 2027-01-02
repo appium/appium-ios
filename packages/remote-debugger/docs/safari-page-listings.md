@@ -142,6 +142,64 @@ the background that was still blank at 500 ms. Updating just one component
 preserved the earlier behavior. All pairs selected the 17 ordinary children
 on the first listing. Replay checks the decision path, not wall-clock latency.
 
+## Returning to the opener during attachment
+
+The fourth argument of [selectPage](../lib/mixins/connect.ts) is optional.
+A client selecting a blank page can supply the previous page's ID as
+`pageIdKey` and an `onTargetBound(canReturn)` callback. The callback supplies
+a live predicate. Check it immediately before reselecting the opener.
+A true result only covers routing. The caller must also check the latest
+listing, the extension URL and whether automatic selection still owns the
+context. The selection promise still tracks attachment. Observe its eventual
+outcome even after returning to the opener.
+
+[RpcClient](../lib/rpc/rpc-client.ts) serializes selections per page but
+shares one pending target notification. Even selecting an already attached
+page replaces that notification. In a transport simulation, reselecting the
+opener before the child's `Target.targetCreated` mapped the child target to
+the opener. A connection identifier in a listing alone cannot prevent this.
+The callback therefore waits for a regular, unpaused page target. Its guard
+checks both target lifetimes and the current selection. Initialization,
+including readiness checks, continues under the original page lock.
+Closing the Inspector connection is unnecessary and would require attaching
+again for later explicit selection.
+
+### Controlled iPhone SE 2 comparison
+
+On iOS 27.2 and Safari 27.2 over USB we compared the earlier drafts
+(`ea24357b` and driver `0d80b1109`) with both changes. Both driver builds
+included the same local [coordinate changes](https://github.com/appium/appium-xcuitest-driver/pull/3251).
+For each run, start a fresh Inspector connection on a local tab. Present one
+existing background to the driver as a new blank with an unconfirmed name.
+Allow the real 500 ms deadline to expire and deliver the confirmed listing
+just after sending `Debugger.enable`. Only the listing timing and initial
+classification are controlled. Inspector responses come from the phone.
+
+Times below start at delivery of the confirmed listing. The second column
+measures completion of the opener selection. The third measures a successful
+`location.href` read on the opener. Each row covers three alternating trials.
+
+| Pair | Selection median | JavaScript median | JavaScript samples |
+| --- | ---: | ---: | --- |
+| Earlier drafts | 55.4 ms | 59.4 ms | 61.6, 51.1, 59.4 ms |
+| Updated drafts | 0.4 ms | 7.1 ms | 9.4, 6.2, 7.1 ms |
+
+With both updates, the opener answered before background initialization
+finished in all three runs. The driver's context event reported only the
+opener. We verified the opener again after initialization, explicitly
+selected the background and returned to the opener. Each mixed pair still
+waited for attachment in a separate trial. When we delivered the URL before
+the target, selection waited for the binding and the opener answered
+12.0 ms after the URL. These small samples measure recovery under controlled
+ordering. They exclude the initial deadline and HTTP overhead.
+
+In a separate run with unmodified notifications a lone blank resolved to
+an extension after 342 ms. The driver kept the opener without attaching to
+the background. We did not reproduce the earlier 1,464 ms delay naturally.
+Replaying that timeline with a virtual clock and stubbed attachment moved
+the decision to return from 4,064 ms to 1,464 ms. This estimates potential
+savings for that trace only.
+
 ## Replay of the earlier iPad listings
 
 We replayed the two unseen extension timelines, the known extension and all

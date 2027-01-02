@@ -748,45 +748,29 @@ describe('rpc-client', function () {
       // across separate connections), WebKit never re-emits a "target created" event for it, so
       // the internal ON_PAGE_INITIALIZED_EVENT this waits on never fires either. The fallback
       // timeout must still fire and let the wait continue rather than hang indefinitely.
-      const {selectPage} = RpcClient.prototype;
-      const mockRpcClient = {
-        _pageSelectionLock: new AsyncLock(),
-        _pageSelectionMonitor: new EventEmitter(),
-        _provisionedPages: new Set(),
-        _pendingTargetNotification: null,
-        _targetCreationTimeoutMs: 50,
-        getTarget: sinon.stub().returns(undefined),
-        send: sinon.stub().resolves(),
-      };
+      const client = connectedClient({targetCreationTimeoutMs: 50});
+      sinon.stub(client, 'send').resolves();
 
-      await selectPage.call(mockRpcClient as any, 'appId', 'pageKey');
+      await client.selectPage('appId', 'pageKey');
       // Resolving at all (rather than timing out this test) is the assertion.
     });
 
     it('should resolve immediately once the matching page-initialized event fires', async function () {
-      const {selectPage} = RpcClient.prototype;
-      const mockRpcClient = {
-        _pageSelectionLock: new AsyncLock(),
-        _pageSelectionMonitor: new EventEmitter(),
-        _provisionedPages: new Set(),
-        _pendingTargetNotification: null,
-        _targetCreationTimeoutMs: 10 * 60 * 1000,
-        getTarget: sinon.stub().returns(undefined),
-        send: sinon.stub().resolves(),
-      };
+      const client = connectedClient({targetCreationTimeoutMs: 10 * 60 * 1000});
+      sinon.stub(client, 'send').resolves();
 
       const listenerAttached = new Promise<void>((resolve) => {
-        mockRpcClient._pageSelectionMonitor.once('newListener', (event) => {
+        (client as any)._pageSelectionMonitor.once('newListener', (event: string) => {
           if (event === 'onPageInitialized') {
             resolve();
           }
         });
       });
-      const selectPagePromise = selectPage.call(mockRpcClient as any, 'appId', 'pageKey');
+      const selectPagePromise = client.selectPage('appId', 'pageKey');
       await listenerAttached;
       // A non-matching event first, to confirm it's ignored rather than resolving early.
-      mockRpcClient._pageSelectionMonitor.emit('onPageInitialized', 'otherApp', 'otherPage');
-      mockRpcClient._pageSelectionMonitor.emit('onPageInitialized', 'appId', 'pageKey');
+      (client as any)._pageSelectionMonitor.emit('onPageInitialized', 'otherApp', 'otherPage');
+      (client as any)._pageSelectionMonitor.emit('onPageInitialized', 'appId', 'pageKey');
       await selectPagePromise;
     });
   });

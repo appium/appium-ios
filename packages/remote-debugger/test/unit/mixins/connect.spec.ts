@@ -6,12 +6,90 @@ import sinon from 'sinon';
 import {disconnect, getPossibleDebuggerAppKeys} from '../../../lib/mixins/connect.js';
 import {RemoteDebugger} from '../../../lib/remote-debugger.js';
 import type {AppInfo} from '../../../lib/types.js';
+import {connectedClient, deferred} from '../helpers/page-settings.js';
 
 describe('connect', function () {
   let rd: RemoteDebugger;
 
   beforeEach(function () {
     rd = new RemoteDebugger();
+  });
+
+  describe('selectPage fallback', function () {
+    const app = 'PID:42';
+    const page = {type: 'page' as const, isProvisional: false, isPaused: false};
+
+    async function pendingSelection() {
+      const client = connectedClient();
+      (rd as any)._rpcClient = client;
+      sinon.stub(client, 'send').resolves();
+      const listen = () =>
+        new Promise<void>((resolve) => {
+          (client as any)._pageSelectionMonitor.once('newListener', () => resolve());
+        });
+      const parentReady = listen();
+      const parent = rd.selectPage('42', 1, true);
+      await parentReady;
+      await client.addTarget(undefined, app, {...page, targetId: 'parent'});
+      await parent;
+      const waiting = listen();
+      const gate = deferred();
+      sinon.stub(client, '_initializePage' as any).callsFake(async () => {
+        await gate.promise;
+        return true;
+      });
+      const onTargetBound = sinon.spy();
+      const selection = rd.selectPage('42', 2, true, {pageIdKey: '1', onTargetBound});
+      await waiting;
+      sinon.assert.notCalled(onTargetBound);
+      return {client, selection, onTargetBound, gate};
+    }
+
+    it('can select the opener during initialization and keeps it after completion', async function () {
+      const {client, selection, onTargetBound, gate} = await pendingSelection();
+      const initializing = client.addTarget(undefined, app, {...page, targetId: 'child'});
+      sinon.assert.calledOnce(onTargetBound);
+      const canReturn = onTargetBound.firstCall.args[0];
+      assert.equal(canReturn(), true);
+      await rd.selectPage('42', 1);
+      assert.equal(canReturn(), false);
+      gate.resolve();
+      await Promise.all([initializing, selection]);
+      assert.equal((rd as any)._pageIdKey, 1);
+      assert.equal(client.getTarget(app, 1), 'parent');
+      assert.equal(client.getTarget(app, 2), 'child');
+      assert.deepEqual((client as any)._pageSelectionMonitor.eventNames(), []);
+    });
+
+    for (const reason of ['parent', 'child', 'connection', 'finished']) {
+      it(`invalidates the guard when losing the binding: ${reason}`, async function () {
+        const {client, selection, onTargetBound, gate} = await pendingSelection();
+        const initializing = client.addTarget(undefined, app, {...page, targetId: 'child'});
+        const canReturn = onTargetBound.firstCall.args[0];
+        assert.equal(canReturn(), true);
+        if (reason === 'connection') {
+          client.isConnected = false;
+          client.isConnected = true;
+        } else if (reason !== 'finished') {
+          await client.removeTarget(undefined, app, {...page, targetId: reason});
+        }
+        if (reason !== 'finished') {
+          assert.equal(canReturn(), false);
+        }
+        gate.resolve();
+        await Promise.all([initializing, selection]);
+        assert.equal(canReturn(), false);
+      });
+    }
+
+    it('waits for provisional and paused targets', async function () {
+      const {client, selection, onTargetBound, gate} = await pendingSelection();
+      gate.resolve();
+      await client.addTarget(undefined, app, {...page, targetId: 'child', isProvisional: true});
+      await client.addTarget(undefined, app, {...page, targetId: 'child', isPaused: true});
+      await selection;
+      sinon.assert.notCalled(onTargetBound);
+    });
   });
 
   describe('disconnect', function () {
