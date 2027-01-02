@@ -318,6 +318,18 @@ describe('perform_actions and release_actions atoms', function () {
     assert.strictEqual(await scrollTop(), 101);
   });
 
+  it('should give the page the deltas of a wheel', async function () {
+    await page.$eval('#scroller', (el) => {
+      const seen: number[][] = ((window as any).__events = []);
+      el.addEventListener('wheel', (e: any) =>
+        seen.push([e.deltaX, e.deltaY, e.wheelDeltaX, e.wheelDeltaY, e.wheelDelta]),
+      );
+    });
+    const {x, y} = await center('#scroller');
+    await perform([scroll({x, y, deltaX: 0, deltaY: 101})]);
+    assert.deepStrictEqual(await recorded(), [[0, 101, 0, -101, -101]]);
+  });
+
   it('should scroll the page from an element which cannot scroll', async function () {
     await perform([scroll({x: 10, y: 10, deltaX: 0, deltaY: 30})]);
     assert.strictEqual(await page.evaluate(() => window.scrollY), 30);

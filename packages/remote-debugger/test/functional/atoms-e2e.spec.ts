@@ -180,6 +180,30 @@ describe('Safari remote debugger atoms', function () {
     assert.strictEqual(await run('return window.editor.textContent;'), 'xyabcd');
   });
 
+  it('should not let WebKit scroll by a wheel too', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
+    await fixture.selectTestPage();
+    const rd = fixture.rd();
+    await rd.navToUrl(fixture.freshUrl());
+    const run = async (script: string) => await rd.executeAtom('execute_script', [script, []]);
+    // without the `scrollTo` of the atom, only WebKit itself could move the box
+    await run(`const box = document.body.appendChild(document.createElement('div'));
+      box.style.cssText = 'position:fixed;top:100px;left:10px;width:200px;height:120px;overflow:auto';
+      box.innerHTML = '<div style="height:1000px">wheel</div>';
+      box.addEventListener('wheel', () => {});
+      box.scrollTo = () => {};
+      window.box = box;
+      return box.scrollTop;`);
+    const wheel = {type: 'wheel', id: 'wheel', actions: [{type: 'scroll', x: 60, y: 150, deltaX: 0, deltaY: 101}]};
+    const scrollTop = async () => {
+      await rd.executeAtom('perform_actions', [[wheel]]);
+      // WebKit of iOS 27 scrolls after the call at times
+      return await run('return new Promise((resolve) => setTimeout(() => resolve(window.box.scrollTop), 150));');
+    };
+    assert.strictEqual(await scrollTop(), 0);
+    await run('delete window.box.scrollTo;');
+    assert.strictEqual(await scrollTop(), 101);
+  });
+
   it('should keep element ids through garbage collection', {timeout: SELECT_TEST_PAGE_TIMEOUT_MS}, async function () {
     await fixture.selectTestPage();
     const rd = fixture.rd();

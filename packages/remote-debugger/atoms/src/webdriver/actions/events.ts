@@ -135,9 +135,20 @@ export class EventDispatcher {
   /** @return false if a listener called `preventDefault`. */
   fireWheel(target: Element, point: Point, deltaX: number, deltaY: number): boolean {
     const view = getView(target);
-    return target.dispatchEvent(
-      new view.WheelEvent('wheel', {...this.getInit(target, 'wheel', point, {}), deltaX, deltaY, deltaMode: 0}),
-    );
+    const event = new view.WheelEvent('wheel', {...this.getInit(target, 'wheel', point, {}), deltaMode: 0});
+    // Only page scripts get the deltas, as WebKit of iOS 27 scrolls by itself for those of the event.
+    // `0 -` avoids -0.
+    const deltas = {
+      deltaX,
+      deltaY,
+      wheelDeltaX: 0 - deltaX,
+      wheelDeltaY: 0 - deltaY,
+      wheelDelta: 0 - (deltaY || deltaX),
+    };
+    for (const [name, value] of Object.entries(deltas)) {
+      Object.defineProperty(event, name, {value});
+    }
+    return target.dispatchEvent(event);
   }
 
   private getInit(target: Element, type: string, point: Point, options: EventOptions) {
