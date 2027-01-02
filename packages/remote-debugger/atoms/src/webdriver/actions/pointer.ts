@@ -3,7 +3,16 @@ import {getActiveElement, isContentEditable, isEditable, isFocusable} from '../.
 import {BotError, ErrorCode} from '../../core/error.js';
 import * as selection from '../../core/selection.js';
 import type {EventDispatcher, TouchPoint} from './events.js';
-import {getComposedPath, hitTest, isOrphaned, toDocumentPoint, type Hit} from './geometry.js';
+import {
+  getComposedPath,
+  getFrameElement,
+  getOwnerDocument,
+  getView,
+  hitTest,
+  isOrphaned,
+  toDocumentPoint,
+  type Hit,
+} from './geometry.js';
 import type {PointerProperties, PointerType} from './parse.js';
 import {allowsPan, restoreSnapping, scrollFrom} from './scroll.js';
 import type {InputState, Pointer, Press} from './state.js';
@@ -46,8 +55,9 @@ export class PointerInput {
       x: 0,
       y: 0,
       buttons: [],
-      over: null,
+      over: [],
       targets: Object.create(null),
+      clickCounts: Object.create(null),
       press: null,
     });
     return pointer;
@@ -67,7 +77,7 @@ export class PointerInput {
     }
 
     const hit = hitTest(x, y);
-    if (!moved && pointer.over === hit.target) {
+    if (!moved && pointer.over[pointer.over.length - 1] === hit.target) {
       return;
     }
     this.hoverPointer(pointer, hit);
@@ -124,8 +134,8 @@ export class PointerInput {
       } else {
         this.events.firePointer(pointer, 'pointermove', hit.target, hit, {button, properties});
       }
+      const detail = (pointer.clickCounts[button] = this.getClickCount(hit.target, hit, button));
       if (!press.pointerPrevented && !isDisabled(hit.target)) {
-        const detail = this.getClickCount(hit.target, hit, button);
         if (this.events.fireMouse(pointer, 'mousedown', hit.target, hit, {button, detail})) {
           focus(hit.target);
         }
@@ -151,6 +161,8 @@ export class PointerInput {
     const press = pointer.press as Press;
     const downTarget = pointer.targets[button];
     delete pointer.targets[button];
+    const detail = pointer.clickCounts[button];
+    delete pointer.clickCounts[button];
     if (last) {
       pointer.press = null;
     }
@@ -160,13 +172,12 @@ export class PointerInput {
       this.hoverPointer(pointer, hit);
       this.events.firePointer(pointer, last ? 'pointerup' : 'pointermove', hit.target, hit, {button, properties});
       if (!press.pointerPrevented && !isDisabled(hit.target)) {
-        const detail = this.getClickCount(hit.target, hit, button);
         this.events.fireMouse(pointer, 'mouseup', hit.target, hit, {button, detail});
       }
       const ancestors = getComposedPath(downTarget);
       const clicked = getComposedPath(hit.target).find((element) => ancestors.includes(element));
       if (clicked) {
-        this.click(pointer, clicked, hit, button);
+        this.click(pointer, clicked, hit, button, detail);
       }
       return;
     }
@@ -242,26 +253,27 @@ export class PointerInput {
 
   /** The mouse events which follow a tap. */
   private tap(pointer: Pointer, press: Press, hit: Hit, button: number): void {
-    boundary(this.state.mouseOver, hit.target, (type, target, relatedTarget) =>
-      this.events.fireMouse(null, `mouse${type}`, target, toDocumentPoint(pointer, target.ownerDocument), {
+    const previous = this.state.mouseOver;
+    this.state.mouseOver = getFrameChain(hit.target);
+    boundary(previous, this.state.mouseOver, (type, target, relatedTarget) =>
+      this.events.fireMouse(null, `mouse${type}`, target, toDocumentPoint(pointer, getOwnerDocument(target)), {
         relatedTarget,
       }),
     );
-    this.state.mouseOver = hit.target;
+    const detail = this.getClickCount(hit.target, hit, button);
     if (!isDisabled(hit.target)) {
       this.events.fireMouse(null, 'mousemove', hit.target, hit);
       if (!press.pointerPrevented) {
-        const detail = this.getClickCount(hit.target, hit, button);
         if (this.events.fireMouse(null, 'mousedown', hit.target, hit, {button, detail})) {
           focus(hit.target);
         }
         this.events.fireMouse(null, 'mouseup', hit.target, hit, {button, detail});
       }
     }
-    this.click(pointer, hit.target, hit, button);
+    this.click(pointer, hit.target, hit, button, detail);
   }
 
-  /** Which click of a series a press on `target` belongs to. */
+  /** Which click of a series a press on `target` belongs to, decided when it starts. */
   private getClickCount(target: Element, hit: Hit, button: number): number {
     const last = this.state.lastClick;
     const repeated =
@@ -273,7 +285,7 @@ export class PointerInput {
   }
 
   /** Dispatching `click` also runs the activation behaviour: links, checkboxes, submit buttons. */
-  private click(pointer: Pointer, target: Element, hit: Hit, button: number): void {
+  private click(pointer: Pointer, target: Element, hit: Hit, button: number, count: number): void {
     if (isDisabled(target)) {
       return;
     }
@@ -281,7 +293,6 @@ export class PointerInput {
       this.events.fireClick(pointer, 'auxclick', target, hit, {button, detail: 1});
       return;
     }
-    const count = this.getClickCount(target, hit, button);
     this.state.lastClick = {target, time: performance.now(), x: hit.x, y: hit.y, count};
     this.events.fireClick(pointer, 'click', target, hit, {button, detail: count});
     if (count === 2) {
@@ -315,15 +326,16 @@ export class PointerInput {
   /** Fires the pointer, and for a mouse also the mouse, events of moving over another element. */
   private hoverPointer(pointer: Pointer, hit: Hit): void {
     const previous = pointer.over;
-    pointer.over = hit.target;
-    boundary(previous, hit.target, (type, target, relatedTarget) =>
-      this.events.firePointer(pointer, `pointer${type}`, target, toDocumentPoint(pointer, target.ownerDocument), {
+    const over = getFrameChain(hit.target);
+    pointer.over = over;
+    boundary(previous, over, (type, target, relatedTarget) =>
+      this.events.firePointer(pointer, `pointer${type}`, target, toDocumentPoint(pointer, getOwnerDocument(target)), {
         relatedTarget,
       }),
     );
     if (pointer.pointerType === 'mouse') {
-      boundary(previous, hit.target, (type, target, relatedTarget) =>
-        this.events.fireMouse(pointer, `mouse${type}`, target, toDocumentPoint(pointer, target.ownerDocument), {
+      boundary(previous, over, (type, target, relatedTarget) =>
+        this.events.fireMouse(pointer, `mouse${type}`, target, toDocumentPoint(pointer, getOwnerDocument(target)), {
           relatedTarget,
         }),
       );
@@ -336,9 +348,9 @@ export class PointerInput {
       return;
     }
     const previous = pointer.over;
-    pointer.over = null;
-    boundary(previous, null, (type, target, relatedTarget) =>
-      this.events.firePointer(pointer, `pointer${type}`, target, toDocumentPoint(pointer, target.ownerDocument), {
+    pointer.over = [];
+    boundary(previous, [], (type, target, relatedTarget) =>
+      this.events.firePointer(pointer, `pointer${type}`, target, toDocumentPoint(pointer, getOwnerDocument(target)), {
         relatedTarget,
       }),
     );
@@ -351,7 +363,7 @@ function focus(target: Element): void {
     return;
   }
   // a press in a frame moves the focus to that frame
-  const view = target.ownerDocument.defaultView as Window;
+  const view = getView(target) as Window;
   if (view.frameElement && view.parent.document.activeElement !== view.frameElement) {
     view.focus();
   }
@@ -389,22 +401,19 @@ function isInEditor(element: Element): boolean {
   );
 }
 
-/** `out`, `leave`, `over` and `enter` of moving from one element to another, also between frames. */
-function boundary(from: Element | null, to: Element | null, fire: FireBoundary): void {
+/** `out`, `leave`, `over` and `enter` of moving between what two frame chains end with. */
+function boundary(from: Element[], to: Element[], fire: FireBoundary): void {
   // in the document of a frame's parent, the pointer is over the frame
-  const fromFrames = getFrameChain(from);
-  const toFrames = getFrameChain(to);
-  for (let level = 0; level < Math.max(fromFrames.length, toFrames.length); level++) {
-    documentBoundary(fromFrames[level] ?? null, toFrames[level] ?? null, fire);
+  for (let level = 0; level < Math.max(from.length, to.length); level++) {
+    documentBoundary(from[level] ?? null, to[level] ?? null, fire);
   }
 }
 
 /** The element, after the frames which hold it, up to the document of the atom. */
-function getFrameChain(element: Element | null): Element[] {
+function getFrameChain(element: Element): Element[] {
   const chain: Element[] = [];
-  while (element) {
-    chain.unshift(element);
-    element = element.ownerDocument === document ? null : (element.ownerDocument.defaultView?.frameElement ?? null);
+  for (let next: Element | null = element; next; next = getFrameElement(getOwnerDocument(next))) {
+    chain.unshift(next);
   }
   return chain;
 }
@@ -417,7 +426,7 @@ function documentBoundary(from: Element | null, to: Element | null, fire: FireBo
   const toPath = getComposedPath(to);
   // no relatedTarget across documents
   const related = (other: Element | null, target: Element) =>
-    other?.ownerDocument === target.ownerDocument ? other : null;
+    other && getOwnerDocument(other) === getOwnerDocument(target) ? other : null;
   if (from?.isConnected) {
     fire('out', from, related(to, from));
     for (const element of fromPath.filter((el) => !toPath.includes(el))) {

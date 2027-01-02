@@ -172,19 +172,25 @@ function setContentEditableText(element: Element, text: string, deleteType: stri
 
   const range = doc.createRange();
   const [startPos, endPos] = findPositions(element, start, end);
-  range.setStart(startPos.node, startPos.offset);
+  // what replaces text goes into its node, e.g. an emptied line, but for Delete the caret stays
+  const from =
+    start < end && deleteType !== 'deleteContentForward' ? findNodeAndOffset(element, start, true) : startPos;
+  range.setStart(from.node, from.offset);
   range.setEnd(endPos.node, endPos.offset);
   range.deleteContents();
-  const {startContainer, startOffset} = range;
-  if (text.length > 0 && startContainer.nodeType === Node.TEXT_NODE) {
+  // where the edit happened, as the plain-text offset of the caret may stand for another line
+  const caret = {node: range.startContainer, offset: range.startOffset};
+  if (text.length > 0 && caret.node.nodeType === Node.TEXT_NODE) {
     // extends the node, as a node per typed character makes typing quadratic and worse
-    (startContainer as Text).insertData(startOffset, text);
+    (caret.node as Text).insertData(caret.offset, text);
+    caret.offset += text.length;
   } else if (text.length > 0) {
-    range.insertNode(doc.createTextNode(text));
+    caret.node = doc.createTextNode(text);
+    range.insertNode(caret.node);
+    caret.offset = text.length;
   }
 
-  const newOffset = start + text.length;
-  setContentEditableOffsets(element, newOffset, newOffset);
+  select(element, caret, caret);
   return true;
 }
 
@@ -240,8 +246,12 @@ function getTextOffset(root: Element, node: Node, offset: number): number {
 
 /** Sets the window selection inside `element` to the given plain-text character offsets. */
 function setContentEditableOffsets(element: Element, start: number, end: number): void {
-  const doc = element.ownerDocument;
   const [startPos, endPos] = findPositions(element, start, end);
+  select(element, startPos, endPos);
+}
+
+function select(element: Element, startPos: {node: Node; offset: number}, endPos: {node: Node; offset: number}): void {
+  const doc = element.ownerDocument;
   const sel = doc.defaultView?.getSelection();
   if (!sel) {
     return;
@@ -280,15 +290,18 @@ function findPositions(element: Element, start: number, end: number): {node: Nod
   return [findNodeAndOffset(element, start), findNodeAndOffset(element, end)];
 }
 
-/** Finds the (text node, offset) pair `targetOffset` plain-text characters into `root`. */
-function findNodeAndOffset(root: Element, targetOffset: number): {node: Node; offset: number} {
+/**
+ * Finds the (text node, offset) pair `targetOffset` plain-text characters into `root`.
+ * @param after Takes the start of the next node rather than the end of one.
+ */
+function findNodeAndOffset(root: Element, targetOffset: number, after = false): {node: Node; offset: number} {
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   let remaining = targetOffset;
   let lastTextNode: Text | null = null;
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const textNode = node as Text;
     lastTextNode = textNode;
-    if (remaining <= textNode.length) {
+    if (remaining < textNode.length || (!after && remaining === textNode.length)) {
       return {node: textNode, offset: remaining};
     }
     remaining -= textNode.length;

@@ -1,5 +1,5 @@
 /** Constructors of the pointer, mouse, touch and wheel events of the actions. */
-import {isOrphaned} from './geometry.js';
+import {getOwnerDocument, getView, isOrphaned} from './geometry.js';
 import type {KeyInput} from './key.js';
 import type {PointerProperties} from './parse.js';
 import type {Pointer} from './state.js';
@@ -39,7 +39,7 @@ export class EventDispatcher {
     if (isOrphaned(target)) {
       return true;
     }
-    const view = getView(target);
+    const view = getView(target)!;
     const buttons = getButtonMask(pointer.buttons);
     return target.dispatchEvent(
       new view.PointerEvent(type, {
@@ -61,7 +61,7 @@ export class EventDispatcher {
     if (isOrphaned(target)) {
       return true;
     }
-    const view = getView(target);
+    const view = getView(target)!;
     const buttons = getButtonMask(pointer?.buttons ?? []);
     return target.dispatchEvent(
       new view.MouseEvent(type, {
@@ -84,7 +84,7 @@ export class EventDispatcher {
     if (isOrphaned(target)) {
       return true;
     }
-    const view = getView(target);
+    const view = getView(target)!;
     return target.dispatchEvent(
       new view.PointerEvent(type, {
         ...this.getInit(target, type, point, options),
@@ -103,9 +103,9 @@ export class EventDispatcher {
     if (isOrphaned(target)) {
       return true;
     }
-    const view = getView(target);
+    const view = getView(target)!;
     // WebKit has no `Touch` constructor
-    const doc = target.ownerDocument as unknown as {
+    const doc = getOwnerDocument(target) as unknown as {
       createTouch(...args: unknown[]): unknown;
       createTouchList(...touches: unknown[]): unknown;
     };
@@ -114,7 +114,7 @@ export class EventDispatcher {
         ...points
           .filter((point) => !isOrphaned(point.target))
           .map(({id, target: el, x, y}) => {
-            const win = getView(el);
+            const win = getView(el)!;
             return doc.createTouch(win, el, id, x + win.scrollX, y + win.scrollY, x, y);
           }),
       );
@@ -134,7 +134,7 @@ export class EventDispatcher {
 
   /** @return false if a listener called `preventDefault`. */
   fireWheel(target: Element, point: Point, deltaX: number, deltaY: number): boolean {
-    const view = getView(target);
+    const view = getView(target)!;
     const event = new view.WheelEvent('wheel', {...this.getInit(target, 'wheel', point, {}), deltaMode: 0});
     // Only page scripts get the deltas, as WebKit of iOS 27 scrolls by itself for those of the event.
     // `0 -` avoids -0.
@@ -158,7 +158,7 @@ export class EventDispatcher {
       bubbles,
       cancelable: options.cancelable ?? (bubbles && type !== 'pointercancel'),
       composed: bubbles,
-      view: getView(target),
+      view: getView(target)!,
       // screen coordinates are not strictly right, but keep relative positions
       screenX: point.x,
       screenY: point.y,
@@ -172,8 +172,4 @@ export class EventDispatcher {
 /** The `buttons` of an event. */
 function getButtonMask(buttons: number[]): number {
   return buttons.reduce((mask, button) => mask | (BUTTON_MASKS[button] ?? 0), 0);
-}
-
-function getView(element: Element): Window & typeof globalThis {
-  return element.ownerDocument.defaultView as Window & typeof globalThis;
 }

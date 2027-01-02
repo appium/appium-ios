@@ -11,6 +11,18 @@ const getNodeType = getNativeGetter<number>(Node.prototype, 'nodeType');
 const getParentNode = getNativeGetter<Node | null>(Node.prototype, 'parentNode');
 const getAssignedSlot = getNativeGetter<Node | null>(Element.prototype, 'assignedSlot');
 const getShadowRoot = getNativeGetter<ShadowRoot | null>(Element.prototype, 'shadowRoot');
+export const getOwnerDocument = getNativeGetter<Document>(Node.prototype, 'ownerDocument');
+const getDefaultView = getNativeGetter<(Window & typeof globalThis) | null>(Document.prototype, 'defaultView');
+
+/** The window of the document of the element, null if that is gone. */
+export function getView(element: Element): (Window & typeof globalThis) | null {
+  return getDefaultView(getOwnerDocument(element));
+}
+
+/** The `iframe` or `frame` which shows `doc`, up to the document of the atom. */
+export function getFrameElement(doc: Document): Element | null {
+  return doc === document ? null : (getDefaultView(doc)?.frameElement ?? null);
+}
 
 /** The element at a point, with the point in the viewport of its own document. */
 export interface Hit {
@@ -41,11 +53,11 @@ export function hitTest(x: number, y: number, doc: Document = document): Hit {
 
 /** A point of the viewport of the atom, in the viewport of `doc`, which may be the one of a frame. */
 export function toDocumentPoint({x, y}: {x: number; y: number}, doc: Document): {x: number; y: number} {
-  const frame = doc === document ? null : doc.defaultView?.frameElement;
+  const frame = getFrameElement(doc);
   if (!frame) {
     return {x, y};
   }
-  const outer = toDocumentPoint({x, y}, frame.ownerDocument);
+  const outer = toDocumentPoint({x, y}, getOwnerDocument(frame));
   const offset = getContentOffset(frame);
   return {x: outer.x - offset.x, y: outer.y - offset.y};
 }
@@ -76,7 +88,7 @@ export function resolvePoint(
 
 /** Whether the element is in a document of a frame which was removed or navigated. */
 export function isOrphaned(element: Element): boolean {
-  return !element.ownerDocument.defaultView;
+  return !getView(element);
 }
 
 /** The element and its ancestors in the flat tree, innermost first: also slots and shadow hosts. */
@@ -99,7 +111,7 @@ export function getComposedPath(element: Element | null): Element[] {
 /** Where the viewport of a frame starts, in the viewport of the document of the frame. */
 function getContentOffset(frame: Element): {x: number; y: number} {
   const rect = frame.getBoundingClientRect();
-  const style = (frame.ownerDocument.defaultView as Window).getComputedStyle(frame);
+  const style = (getView(frame) as Window).getComputedStyle(frame);
   return {
     x: rect.left + frame.clientLeft + parseFloat(style.paddingLeft),
     y: rect.top + frame.clientTop + parseFloat(style.paddingTop),

@@ -1,5 +1,5 @@
 /** The scrolling which browsers do by themselves for trusted wheel and touch input only. */
-import {getComposedPath} from './geometry.js';
+import {getComposedPath, getFrameElement, getOwnerDocument, getView} from './geometry.js';
 
 const SCROLLABLE_OVERFLOW = ['auto', 'scroll', 'overlay'];
 
@@ -12,14 +12,29 @@ export interface Unsnapped {
   priority: string;
 }
 
+/** What a gesture on `target` starts to scroll: a scroll container, else the root of its document. */
+export function getScrollContainer(target: Element, deltaX: number, deltaY: number): Element {
+  const view = getView(target) as Window;
+  const root = getOwnerDocument(target).documentElement;
+  const viewport = getViewportElement(getOwnerDocument(target));
+  const container = getComposedPath(target).find((element) => {
+    if (element === root || element === viewport) {
+      return false;
+    }
+    const style = view.getComputedStyle(element);
+    return (deltaX && isScrollable(element, style, 'x')) || (deltaY && isScrollable(element, style, 'y'));
+  });
+  return container ?? root;
+}
+
 /**
  * Scrolls the nearest scrollable ancestors of `target`, chaining what is left to the outer ones.
  * Their snapping gets suspended: pass `unsnapped` to `restoreSnapping` when the gesture ends.
  */
 export function scrollFrom(target: Element, deltaX: number, deltaY: number, unsnapped: Unsnapped[]): void {
   const left = {x: deltaX, y: deltaY};
-  const doc = target.ownerDocument;
-  const view = doc.defaultView;
+  const doc = getOwnerDocument(target);
+  const view = getView(target);
   if (!view) {
     return;
   }
@@ -55,8 +70,9 @@ export function scrollFrom(target: Element, deltaX: number, deltaY: number, unsn
   left.y -= view.scrollY - before.y;
 
   // null for the top window and for a cross-origin parent
-  if ((left.x || left.y) && view.frameElement) {
-    scrollFrom(view.frameElement, left.x, left.y, unsnapped);
+  const frame = getFrameElement(doc);
+  if ((left.x || left.y) && frame) {
+    scrollFrom(frame, left.x, left.y, unsnapped);
   }
 }
 
@@ -77,7 +93,7 @@ export function restoreSnapping(unsnapped: Unsnapped[]): void {
 
 /** Whether `touch-action` allows panning along the axis, up to the nearest scroll container. */
 export function allowsPan(target: Element, axis: Axis): boolean {
-  const view = target.ownerDocument.defaultView;
+  const view = getView(target);
   if (!view) {
     return true;
   }
@@ -98,7 +114,7 @@ export function allowsPan(target: Element, axis: Axis): boolean {
 /** The element whose `overflow` applies to the viewport: `body`, unless the root has its own. */
 function getViewportElement(doc: Document): Element {
   const root = doc.documentElement;
-  const style = (doc.defaultView as Window).getComputedStyle(root);
+  const style = (getView(root) as Window).getComputedStyle(root);
   return style.overflowX === 'visible' && style.overflowY === 'visible' ? (doc.body ?? root) : root;
 }
 
@@ -110,7 +126,7 @@ function isScrollable(element: Element, style: CSSStyleDeclaration, axis: Axis):
 
 /** Else every small step of a gesture snaps back. */
 function unsnap(element: HTMLElement, unsnapped: Unsnapped[]): void {
-  const snapType = element.ownerDocument.defaultView?.getComputedStyle(element).scrollSnapType;
+  const snapType = getView(element)?.getComputedStyle(element).scrollSnapType;
   if (!snapType || snapType === 'none' || unsnapped.some((other) => other.element === element)) {
     return;
   }

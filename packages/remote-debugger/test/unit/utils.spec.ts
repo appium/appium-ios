@@ -10,6 +10,7 @@ import {
   deepEqual,
   defaults,
   simpleStringify,
+  getTickTotals,
 } from '../../lib/utils/index.js';
 
 describe('utils', function () {
@@ -117,6 +118,13 @@ describe('utils', function () {
       const result = simpleStringify(value);
       assert.strictEqual(typeof result, 'string');
       assert.strictEqual(result, '{"name":"example"}');
+    });
+  });
+
+  describe('getTickTotals', function () {
+    it('only counts actions which are an array', function () {
+      const sources = [{actions: {length: 1e10}}, {actions: [{type: 'pause', duration: 5}]}];
+      assert.deepStrictEqual(getTickTotals(sources), {durationMs: 5, ticks: 1});
     });
   });
 

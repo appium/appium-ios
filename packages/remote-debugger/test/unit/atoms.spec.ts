@@ -654,12 +654,12 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
       });
 
       for (const [label, html, keys, expected] of [
-        ['Backspace across paragraphs', '<p>ab</p><p>c</p>', `${backspace}x`, '<p>abx</p><p></p>'],
-        ['Backspace across formatting', '<b>ab</b><i>c</i>', `${backspace}x`, '<b>abx</b><i></i>'],
+        ['Backspace across paragraphs', '<p>ab</p><p>c</p>', `${backspace}x`, '<p>ab</p><p>x</p>'],
+        ['Backspace across formatting', '<b>ab</b><i>c</i>', `${backspace}x`, '<b>ab</b><i>x</i>'],
         ['focusing an editor of an image', '<img>', 'x', '<img>x'],
         ['End in an editor of an image', '<img>', `${home}${end}x`, '<img>x'],
       ]) {
-        it(`types at the end after ${label}`, async function () {
+        it(`types at the end of what is left after ${label}`, async function () {
           await page.$eval(
             '#somediv',
             (div, content) => {

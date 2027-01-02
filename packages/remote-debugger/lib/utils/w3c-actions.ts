@@ -15,7 +15,10 @@ export function getTypedKeys(sources: unknown): unknown[] {
 
 /** How long the ticks take at least, and how many there are. */
 export function getTickTotals(sources: unknown): {durationMs: number; ticks: number} {
-  const perSource = Array.isArray(sources) ? sources.map((source) => source?.actions ?? []) : [];
+  // only arrays, as the atom has not validated the payload yet: a huge `length` would block Node
+  const perSource: any[][] = Array.isArray(sources)
+    ? sources.map((source) => (Array.isArray(source?.actions) ? source.actions : []))
+    : [];
   const ticks = perSource.reduce((max, actions) => Math.max(max, actions.length), 0);
   let durationMs = 0;
   for (let tick = 0; tick < ticks; tick++) {

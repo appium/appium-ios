@@ -1,10 +1,10 @@
 /** Dispatches the ticks of a W3C Actions payload in the page. */
 import {EventDispatcher} from './events.js';
-import {hitTest, resolvePoint} from './geometry.js';
+import {hitTest, isOrphaned, resolvePoint} from './geometry.js';
 import {KeyInput} from './key.js';
 import {getTickDuration, type Action, type SourceAction} from './parse.js';
 import {PointerInput} from './pointer.js';
-import {restoreSnapping, scrollFrom, type Unsnapped} from './scroll.js';
+import {getScrollContainer, restoreSnapping, scrollFrom, type Unsnapped} from './scroll.js';
 import {clearState, getState, type InputState, type Pointer, type Pressed} from './state.js';
 
 /** The delay between the steps of a move or a scroll which takes time. */
@@ -171,8 +171,10 @@ export class ActionsExecutor {
       // no event for a step without a delta, unless the action has none at all
       if (deltaX || deltaY || (progress === 1 && !action.deltaX && !action.deltaY)) {
         const hit = hitTest(point.x, point.y);
-        // a gesture keeps scrolling what it started on, whatever moves under the point
-        scroller = scroller?.isConnected ? scroller : hit.target;
+        // a gesture keeps scrolling what it started to, whatever moves under the point
+        if (!scroller?.isConnected || isOrphaned(scroller)) {
+          scroller = getScrollContainer(hit.target, action.deltaX, action.deltaY);
+        }
         if (this.events.fireWheel(hit.target, hit, deltaX, deltaY)) {
           scrollFrom(scroller, deltaX, deltaY, unsnapped);
         }

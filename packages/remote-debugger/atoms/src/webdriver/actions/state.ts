@@ -34,10 +34,12 @@ export interface Pointer {
   y: number;
   /** The pressed `button` numbers. */
   buttons: number[];
-  /** What the pointer is over. */
-  over: Element | null;
+  /** What the pointer is over, after the frames which hold it. */
+  over: Element[];
   /** What each pressed button went down on. */
   targets: Record<number, Element>;
+  /** Which click of a series each pressed button belongs to. */
+  clickCounts: Record<number, number>;
   press: Press | null;
 }
 
@@ -52,8 +54,8 @@ export interface InputState {
   pointers: Record<string, Pointer>;
   pressed: Pressed[];
   nextPointerId: number;
-  /** Where the emulated mouse events of touch input are. */
-  mouseOver: Element | null;
+  /** Where the emulated mouse events of touch input are, as `over` of a pointer. */
+  mouseOver: Element[];
   lastClick: {target: Element; time: number; x: number; y: number; count: number} | null;
 }
 
@@ -70,7 +72,7 @@ export function getState(): InputState {
     pressed: [],
     // 1 is the mouse
     nextPointerId: 2,
-    mouseOver: null,
+    mouseOver: [],
     lastClick: null,
   });
 }

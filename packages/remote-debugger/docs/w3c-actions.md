@@ -13,7 +13,8 @@ await remoteDebugger.executeAtom('release_actions', [], frames);
 origins. Coordinates are relative to the viewport of the current browsing context.
 
 `executeAtom` gives up with a script timeout error if the actions take 60 s, and 100 ms per tick,
-longer than the durations of their ticks, e.g. because Safari got suspended.
+longer than the durations of their ticks, e.g. because Safari got suspended. It never waits longer
+than an hour, even for actions which take longer: the page goes on running them.
 
 ## Supported input
 

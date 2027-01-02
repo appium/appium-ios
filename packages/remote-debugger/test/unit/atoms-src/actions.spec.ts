@@ -1063,4 +1063,84 @@ describe('perform_actions and release_actions atoms', function () {
     await perform([tapAt({x, y})]);
     assert.deepStrictEqual(await recorded(), [1, 1, 2, 2, 3, 3]);
   });
+
+  it('should decide the click count when a press starts', async function () {
+    await page.$eval('#target', (el) => {
+      const seen: [string, number][] = ((window as any).__events = []);
+      for (const type of ['mousedown', 'mouseup', 'click']) {
+        el.addEventListener(type, (e) => seen.push([type, (e as MouseEvent).detail]));
+      }
+    });
+    const {x, y} = await center('#target');
+    const hold = {type: 'pause', duration: 600};
+    await perform([pointer('mouse', [moveTo(x, y), DOWN, UP, DOWN, hold, UP])]);
+    assert.deepStrictEqual((await recorded()).slice(3), [
+      ['mousedown', 2],
+      ['mouseup', 2],
+      ['click', 2],
+    ]);
+  });
+
+  it('should not enter again what holds a frame which navigated', async function () {
+    await page.evaluate(() => {
+      const seen: string[] = ((window as any).__events = []);
+      document.body.addEventListener('mouseenter', () => seen.push('body'));
+      document.getElementById('frame')!.addEventListener('mouseenter', () => seen.push('frame'));
+    });
+    const {left, top} = await page.$eval('#frame', (el) => el.getBoundingClientRect().toJSON());
+    const inside = {x: Math.round(left) + 30, y: Math.round(top) + 30};
+    await perform([pointer('mouse', [moveTo(inside.x, inside.y)])]);
+    await page.$eval('#frame', async (frame: any) => {
+      const loaded = new Promise((resolve) => frame.addEventListener('load', resolve, {once: true}));
+      frame.srcdoc = "<body style='margin:0'><button style='width:100px;height:40px'>next</button></body>";
+      await loaded;
+    });
+    await perform([pointer('mouse', [moveTo(inside.x + 1, inside.y)])]);
+    assert.deepStrictEqual(await recorded(), ['body', 'frame']);
+  });
+
+  it('should move over a frame whose document hides defaultView', {timeout: 30_000}, async function () {
+    await page.$eval('#frame', (frame: any) => {
+      frame.contentDocument.body.innerHTML = '<iframe name="defaultView" style="width:10px;height:10px"></iframe>';
+    });
+    const {left, top} = await page.$eval('#frame', (el) => el.getBoundingClientRect().toJSON());
+    await record('#target', ['pointerover']);
+    await perform([pointer('mouse', [moveTo(Math.round(left) + 100, Math.round(top) + 30)])]);
+    await perform([pointer('mouse', [moveTo(20, 20)])]);
+    assert.deepStrictEqual(await recorded(), ['pointerover']);
+  });
+
+  it('should keep scrolling the container when what a wheel started on goes', async function () {
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML(
+        'afterbegin',
+        `<div id="inner" style="position:absolute;top:400px;left:0;width:300px;height:150px;overflow:auto">
+        <div style="height:3000px"></div></div>
+        <div id="placeholder" style="position:absolute;top:400px;left:0;width:300px;height:150px"></div>`,
+      );
+      const placeholder = document.getElementById('placeholder')!;
+      placeholder.addEventListener('wheel', () => placeholder.remove());
+    });
+    await perform([scroll({x: 100, y: 450, deltaX: 0, deltaY: 600, duration: 200})]);
+    const scrolled = await page.evaluate(() => [window.scrollY, document.getElementById('inner')!.scrollTop]);
+    assert.deepStrictEqual(scrolled, [600, 0]);
+  });
+
+  it('should scroll on after the frame which a wheel started on goes', async function () {
+    await page.$eval('#frame', (frame: any) => {
+      frame.contentDocument.addEventListener('wheel', () => frame.remove());
+    });
+    const {x, y} = await center('#frame');
+    await perform([scroll({x, y, deltaX: 0, deltaY: 60, duration: 200})]);
+    assert.ok((await page.evaluate(() => window.scrollY)) > 0);
+  });
+
+  it('should retype in an empty line after Backspace', async function () {
+    await page.evaluate(() =>
+      document.body.insertAdjacentHTML('afterbegin', '<div id="rich" contenteditable><p>abc</p><p><br></p></div>'),
+    );
+    await perform([tapAt(await center('#rich p:last-child'))]);
+    await perform([typed('x\ue003y')]);
+    assert.strictEqual(await page.locator('#rich').innerHTML(), '<p>abc</p><p>y<br></p>');
+  });
 });
