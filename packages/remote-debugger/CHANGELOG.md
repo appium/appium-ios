@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.3.17](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.16...appium-remote-debugger@19.3.17) (2027-01-02)
+
+### Bug Fixes
+
+* **remote-debugger:** keep all keys of the objects returned by scripts ([#422](https://github.com/appium/appium-ios/issues/422)) ([f69d507](https://github.com/appium/appium-ios/commit/f69d5077c5cac449eec4de3bdfcae558b91e9473))
+
+
 ## [19.3.16](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.15...appium-remote-debugger@19.3.16) (2027-01-02)
 
 ### Bug Fixes
