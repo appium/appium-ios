@@ -1,8 +1,11 @@
 import {getAncestor, isElement} from './dom-core.js';
-import {getActiveElement, getDocumentScroll, isFocusable, isInteractable, isSelectable, isSelected} from './dom.js';
+import {getActiveElement, isFocusable, isInteractable, isSelected} from './dom.js';
 import {BotError, ErrorCode} from './error.js';
 import * as events from './events.js';
 import type {Coordinate} from './types.js';
+
+/** The `button` of an event which the primary button fires, and of one which no button fires. */
+const PRIMARY_BUTTON = 0;
 
 /** An enum for the various modifier keys (keycode-independent). */
 export enum Modifier {
@@ -13,7 +16,7 @@ export enum Modifier {
 }
 
 /** Stores the state of modifier keys. */
-export class ModifiersState {
+class ModifiersState {
   private pressedModifiers = 0;
 
   isPressed(modifier: Modifier): boolean {
@@ -45,25 +48,6 @@ export class ModifiersState {
   }
 }
 
-/** Fires events; a driver can replace this with a custom implementation. */
-export class EventEmitter {
-  fireHtmlEvent(target: Element, type: events.EventTypeValue): boolean {
-    return events.fire(target, type);
-  }
-
-  fireKeyboardEvent(target: Element, type: events.EventTypeValue, args: events.KeyboardArgs): boolean {
-    return events.fire(target, type, args);
-  }
-
-  fireMouseEvent(target: Element, type: events.EventTypeValue, args: events.MouseArgs): boolean {
-    return events.fire(target, type, args);
-  }
-
-  fireTouchEvent(target: Element, type: events.EventTypeValue, args: events.TouchArgs): boolean {
-    return events.fire(target, type, args);
-  }
-}
-
 /** Finds the FORM element that is an ancestor of (or is) the given node. */
 export function findAncestorForm(node: Node): Element | null {
   return getAncestor(node, isForm, /* includeNode */ true) as Element | null;
@@ -90,15 +74,14 @@ export function isFormSubmitElement(element: Node): boolean {
 }
 
 /**
- * A Device class providing common functionality for input devices (mouse, keyboard, touchscreen).
+ * A Device class providing common functionality for input devices (mouse, keyboard).
  */
 export class Device {
   private el: Element;
   private select: Element | null = null;
-  protected modifiersState: ModifiersState;
-  protected eventEmitter: EventEmitter;
+  protected modifiersState = new ModifiersState();
 
-  constructor(modifiersState?: ModifiersState, eventEmitter?: EventEmitter) {
+  constructor() {
     this.el = document.documentElement;
 
     // If there is an active element, make that the current element instead.
@@ -106,9 +89,6 @@ export class Device {
     if (activeElement) {
       this.setElement(activeElement);
     }
-
-    this.modifiersState = modifiersState || new ModifiersState();
-    this.eventEmitter = eventEmitter || new EventEmitter();
   }
 
   /** Returns the element with which the device is interacting. */
@@ -127,96 +107,39 @@ export class Device {
   }
 
   /** Fires an HTML event given the state of the device. */
-  fireHtmlEvent(type: events.EventTypeValue): boolean {
-    return this.eventEmitter.fireHtmlEvent(this.el, type);
+  fireHtmlEvent(type: events.EventTypeValue, args?: events.InputArgs): boolean {
+    return events.fire(this.el, type, args);
   }
 
   /** Fires a keyboard event given the state of the device and the given arguments. */
   fireKeyboardEvent(type: events.EventTypeValue, args: events.KeyboardArgs): boolean {
-    return this.eventEmitter.fireKeyboardEvent(this.el, type, args);
+    return events.fire(this.el, type, args);
   }
 
-  /** Fires a mouse event given the state of the device and the given arguments. */
+  /** Fires a mouse event of the primary button, or of no button. */
   fireMouseEvent(
     type: events.EventTypeValue,
     coord: Coordinate,
-    button: number,
     relatedTarget: Element | null = null,
-    wheelDelta: number = 0,
     force: boolean = false,
   ): boolean {
     if (!force && !isInteractable(this.el)) {
       return false;
     }
 
-    if (relatedTarget && !(type === events.EventType.MOUSEOVER || type === events.EventType.MOUSEOUT)) {
-      throw new BotError(ErrorCode.INVALID_ELEMENT_STATE, `Event type does not allow related target: ${type}`);
-    }
-
     const args: events.MouseArgs = {
       clientX: coord.x,
       clientY: coord.y,
-      button,
+      button: PRIMARY_BUTTON,
       altKey: this.modifiersState.isAltPressed(),
       ctrlKey: this.modifiersState.isControlPressed(),
       shiftKey: this.modifiersState.isShiftPressed(),
       metaKey: this.modifiersState.isMetaPressed(),
-      wheelDelta,
       relatedTarget,
     };
 
     const target: Element | null = this.select ? this.getTargetOfOptionMouseEvent(type) : this.el;
-    return target ? this.eventEmitter.fireMouseEvent(target, type, args) : true;
-  }
-
-  /** Fires a touch event given the state of the device and the given arguments. */
-  fireTouchEvent(
-    type: events.EventTypeValue,
-    id: number,
-    coord: Coordinate,
-    id2?: number,
-    coord2?: Coordinate,
-  ): boolean {
-    const args: events.TouchArgs = {
-      touches: [],
-      targetTouches: [],
-      changedTouches: [],
-      altKey: this.modifiersState.isAltPressed(),
-      ctrlKey: this.modifiersState.isControlPressed(),
-      shiftKey: this.modifiersState.isShiftPressed(),
-      metaKey: this.modifiersState.isMetaPressed(),
-      relatedTarget: null,
-      scale: 0,
-      rotation: 0,
-      clientX: coord.x,
-      clientY: coord.y,
-    };
-    const pageOffset = getDocumentScroll(this.el.ownerDocument);
-
-    const addTouch = (identifier: number, coords: Coordinate) => {
-      const touch: events.TouchInfo = {
-        identifier,
-        screenX: coords.x,
-        screenY: coords.y,
-        clientX: coords.x,
-        clientY: coords.y,
-        pageX: coords.x + pageOffset.x,
-        pageY: coords.y + pageOffset.y,
-      };
-
-      args.changedTouches.push(touch);
-      if (type === events.EventType.TOUCHSTART || type === events.EventType.TOUCHMOVE) {
-        args.touches.push(touch);
-        args.targetTouches.push(touch);
-      }
-    };
-
-    addTouch(id, coord);
-    if (id2 !== undefined && coord2 !== undefined) {
-      addTouch(id2, coord2);
-    }
-
-    return this.eventEmitter.fireTouchEvent(this.el, type, args);
+    return target ? events.fire(target, type, args) : true;
   }
 
   /**
@@ -236,31 +159,14 @@ export class Device {
     }
   }
 
-  /**
-   * Shared by the mouse and touchscreen devices: fires click events for the current element.
-   */
-  clickElement(coord: Coordinate, button: number, force: boolean = false): void {
+  /** Fires click events for the current element. */
+  clickElement(coord: Coordinate, force: boolean = false): void {
     if (!force && !isInteractable(this.el)) {
       return;
     }
 
-    // When an element is toggled as the result of a click, the toggling and the change event
-    // happen before the click event on some browsers. On radio buttons and checkboxes, though,
-    // the click handler can prevent the toggle from happening, so the click must be fired first
-    // to see if it is cancelled.
-    const isRadioOrCheckbox = !this.select && isSelectable(this.el);
-    const wasChecked = isRadioOrCheckbox && isSelected(this.el);
-
-    const performDefault = this.fireMouseEvent(events.EventType.CLICK, coord, button, null, 0, force);
-    if (!performDefault) {
-      return;
-    }
-
-    // WebKit follows link/form-submit navigation as a native result of the click event itself, so
-    // (unlike Selenium's IE/Gecko paths) there's no manual href-following needed here.
-    if (isRadioOrCheckbox) {
-      this.toggleRadioButtonOrCheckbox(wasChecked);
-    }
+    // WebKit toggles checkboxes and radio buttons, and follows links and submit buttons, itself.
+    this.fireMouseEvent(events.EventType.CLICK, coord, null, force);
   }
 
   /**
@@ -282,14 +188,6 @@ export class Device {
     if (!select.multiple) {
       events.fire(select, events.EventType.CHANGE);
     }
-  }
-
-  /**
-   * Toggles the checked state of a radio button or checkbox. No-op: WebKit toggles the element
-   * natively as a result of a click.
-   */
-  private toggleRadioButtonOrCheckbox(_wasChecked: boolean): void {
-    // Intentional no-op on WebKit — see above.
   }
 
   /**

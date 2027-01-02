@@ -905,9 +905,10 @@ static NSArray<NSString *> *FBLookupLabels(XCUIElement *root, NSString *query)
     XCTAssertEqual(ancestors.firstObject.elementType, XCUIElementTypeApplication);
     XCTAssertEqualObjects(ancestors.lastObject.label, @"MainView");
     XCTAssertEqualObjects(FBLookupLabels(app, [prefix stringByAppendingString:@">XCUIElementTypeButton"]),
-                          (@[@"Scrolling", @"Touch", @"DeepHierarchy", @"Coordinate Probe"]));
+                          (@[@"Scrolling", @"Touch", @"DeepHierarchy", @"Coordinate Probe",
+                             @"Touch Event Recorder", @"Gesture Timing"]));
     XCTAssertEqualObjects(FBLookupLabels(app, [prefix stringByAppendingString:@"<XCUIElementTypeButton[1]"]), @[@"Deadlock app"]);
-    XCTAssertEqualObjects(FBLookupLabels(app, [prefix stringByAppendingString:@"~XCUIElementTypeButton[-1]"]), @[@"Coordinate Probe"]);
+    XCTAssertEqualObjects(FBLookupLabels(app, [prefix stringByAppendingString:@"~XCUIElementTypeButton[-1]"]), @[FBMainViewButtonLabels.lastObject]);
     XCTAssertEqualObjects(FBLookupLabels(app, @"**/XCUIElementTypeButton[3]/>XCUIElementTypeButton[1]"), @[@"Scrolling"]);
     XCTAssertEqualObjects(FBLookupLabels(app, [prefix stringByAppendingString:@"../XCUIElementTypeButton[`label == 'Touch'`]"]), @[@"Touch"]);
     XCTAssertEqual([app fb_descendantsMatchingClassChain:[prefix stringByAppendingString:@">XCUIElementTypeButton[20]"] shouldReturnAfterFirstMatch:NO].count, 0);

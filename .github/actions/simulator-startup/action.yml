@@ -15,6 +15,10 @@ inputs:
   version:
     description: 'Runtime version, e.g. 26.5'
     required: true
+  open-ui:
+    description: 'Whether to open Simulator.app (DeviceHub.app since Xcode 27)'
+    required: false
+    default: 'true'
 
 outputs:
   udid:
@@ -30,13 +34,14 @@ runs:
     - name: List Runtimes
       run: xcrun simctl list runtimes
       shell: bash
-    - uses: appium/appium-workflows/.github/actions/slim-simulator@a79fde8f9c6e8a20476eea9bf91cfa44df25d2f7 # main
+    - uses: appium/appium-workflows/.github/actions/slim-simulator@6ae4dcdce5f1f5a88c3fcd48e6e50e23d8e79e39 # main
       if: inputs.platform == 'iOS'
       with:
         platform: iOS
         model: ${{ inputs.model }}
         version: ${{ inputs.version }}
     - name: Start Simulator UI
+      if: inputs.open-ui == 'true'
       # After slim-simulator: Simulator.app may boot a device on its own, and the slimming only applies to boots after it
       # Xcode 27 replaced Simulator.app with DeviceHub.app, one directory level up from
       # Simulator.app's location (Contents/Applications instead of Contents/Developer/Applications).

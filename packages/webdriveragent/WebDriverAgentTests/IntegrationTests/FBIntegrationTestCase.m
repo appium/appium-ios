@@ -35,6 +35,8 @@ NSArray<NSString *> *const FBMainViewButtonLabels = @[
   @"Touch",
   @"DeepHierarchy",
   @"Coordinate Probe",
+  @"Touch Event Recorder",
+  @"Gesture Timing",
 ];
 
 @interface FBIntegrationTestCase ()

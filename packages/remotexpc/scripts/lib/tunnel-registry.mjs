@@ -15,13 +15,15 @@ export function createEmptyTunnelRegistry() {
 }
 
 /**
+ * Concurrent refreshes of the same registry entry share one RSD lookup.
+ *
  * @param {string} udid
  * @param {import('appium-ios-remotexpc').TunnelRegistryEntry} entry
  * @param {{info: (message: string) => void}} log
  */
 export async function refreshServiceCatalog(udid, entry, log) {
   log.info(`Refreshing RSD service catalog for ${udid}...`);
-  const services = await discoverServices(udid, entry.address, entry.rsdPort);
+  const services = await discoverServices(udid, entry.address, entry.rsdPort, entry);
   const now = Date.now();
   return {
     ...entry,
@@ -32,6 +34,9 @@ export async function refreshServiceCatalog(udid, entry, log) {
 }
 
 /**
+ * Discover services for the tunnel being published. Its connection object
+ * isolates the lookup from an earlier tunnel that used the same endpoint.
+ *
  * @template T
  * @param {object} opts
  * @param {import('appium-ios-remotexpc').TunnelRegistryServer | null} opts.registryServer
@@ -56,7 +61,7 @@ export async function publishDiscoveredTunnelEntry({registryServer, result, getU
   registryServer.markTunnelPending(udid);
   log.info(`Discovering RSD services for ${udid} at ${result.tunnel.Address}:${rsdPort}...`);
 
-  const services = await discoverServices(udid, result.tunnel.Address, rsdPort);
+  const services = await discoverServices(udid, result.tunnel.Address, rsdPort, result.tunnel);
   const now = Date.now();
   const registry = registryServer.getRegistry();
   const entry = buildEntry(result, registry.tunnels[udid], now);

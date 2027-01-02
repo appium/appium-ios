@@ -115,7 +115,9 @@ export class TunnelApiClient {
   }
 
   /**
-   * Ask tunnel-creation to re-run RSD discover-and-close and return the updated entry.
+   * Ask the registry to refresh the RSD catalog. If the tunnel is replaced during
+   * discovery, the response can contain the replacement's address and services.
+   * A 404 returns `null` even in strict mode.
    */
   async refreshServiceCatalog(udid: string): Promise<TunnelRegistryEntry | null> {
     try {

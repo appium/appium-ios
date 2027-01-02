@@ -10,6 +10,7 @@
       "IntegrationTests_3": [
         "FBDisplayGestureTests",
         "FBForceTouchTests",
+        "FBInputEventsIntegrationTests",
         "FBScreenLookupTests",
         "FBW3CMultiTouchActionsIntegrationTests",
         "FBW3CTouchActionsIntegrationTestsPart1"

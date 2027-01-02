@@ -247,6 +247,9 @@ static id<FBResponsePayload> FBRunWithValidBundleId(FBRouteRequest *request,
   return FBResponseWithObject(
     @{
       @"ready" : @YES,
+#if !TARGET_OS_TV && !TARGET_OS_WATCH
+      @"supportsW3CActionTicks" : @YES,
+#endif
       @"message" : @"WebDriverAgent is ready to accept commands",
       @"state" : @"success",
       @"os" :

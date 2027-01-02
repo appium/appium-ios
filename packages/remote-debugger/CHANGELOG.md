@@ -3,6 +3,79 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [19.3.13](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.12...appium-remote-debugger@19.3.13) (2027-01-01)
+
+### Bug Fixes
+
+* **remote-debugger:** send real KeyboardEvent and InputEvent from the atoms ([#411](https://github.com/appium/appium-ios/issues/411)) ([6d0691b](https://github.com/appium/appium-ios/commit/6d0691b817a84ae7be09bf81fa847eb4eaff77a6))
+
+
+## [19.3.12](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.11...appium-remote-debugger@19.3.12) (2026-12-31)
+
+**Note:** Version bump only for package appium-remote-debugger
+
+
+
+
+
+## [19.3.11](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.10...appium-remote-debugger@19.3.11) (2026-12-31)
+
+### Bug Fixes
+
+* **remote-debugger:** let the atoms' mouse events leave a shadow root ([#408](https://github.com/appium/appium-ios/issues/408)) ([a760ad8](https://github.com/appium/appium-ios/commit/a760ad8c9f0431c9108c25051548b31e9c40294c))
+
+
+## [19.3.10](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.9...appium-remote-debugger@19.3.10) (2026-12-31)
+
+### Bug Fixes
+
+* **remote-debugger:** use native DOM APIs in the atoms and fix id, name and tag name lookups in shadow roots ([#404](https://github.com/appium/appium-ios/issues/404)) ([8b2e918](https://github.com/appium/appium-ios/commit/8b2e91834865aa0ec1cd3324c22a1fd84117e390))
+
+
+## [19.3.9](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.8...appium-remote-debugger@19.3.9) (2026-12-31)
+
+### Code Refactoring
+
+* **remote-debugger:** move page scripts into type-checked TypeScript functions ([#407](https://github.com/appium/appium-ios/issues/407)) ([1a8061a](https://github.com/appium/appium-ios/commit/1a8061a502afaed0e8f06d3f10c6b17baed3b65d))
+
+
+## [19.3.8](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.7...appium-remote-debugger@19.3.8) (2026-12-31)
+
+### Code Refactoring
+
+* **remote-debugger:** remove dead code from the atoms and target ES2022 ([#386](https://github.com/appium/appium-ios/issues/386)) ([a9205fc](https://github.com/appium/appium-ios/commit/a9205fc9b40cd23eb644eed4bf6db0a255cb73a2))
+
+
+## [19.3.7](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.6...appium-remote-debugger@19.3.7) (2026-12-31)
+
+### Bug Fixes
+
+* **remote-debugger:** fix class name, SVG attribute, date, click and async script atoms ([#385](https://github.com/appium/appium-ios/issues/385)) ([2ec46a9](https://github.com/appium/appium-ios/commit/2ec46a9b1d486731a5d19f031b13118b8c229848))
+
+
+## [19.3.6](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.5...appium-remote-debugger@19.3.6) (2026-12-31)
+
+**Note:** Version bump only for package appium-remote-debugger
+
+
+
+
+
+## [19.3.5](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.4...appium-remote-debugger@19.3.5) (2026-12-30)
+
+**Note:** Version bump only for package appium-remote-debugger
+
+
+
+
+
+## [19.3.4](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.3...appium-remote-debugger@19.3.4) (2026-12-29)
+
+### Bug Fixes
+
+* **remote-debugger:** release listing listeners when the automation handshake fails ([#366](https://github.com/appium/appium-ios/issues/366)) ([b764c9c](https://github.com/appium/appium-ios/commit/b764c9cd14da8b2b59e7a4e47d46138a22cfff73))
+
+
 ## [19.3.3](https://github.com/appium/appium-ios/compare/appium-remote-debugger@19.3.2...appium-remote-debugger@19.3.3) (2026-12-29)
 
 **Note:** Version bump only for package appium-remote-debugger
