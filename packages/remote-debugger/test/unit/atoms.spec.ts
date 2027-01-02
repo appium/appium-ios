@@ -944,6 +944,56 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
         });
       }
 
+      for (const [behavior, controls, text, expected] of [
+        [
+          'does not submit a typed value shorter than minlength',
+          '<input id="a" minlength="3"><input><button id="go">go</button>',
+          'ab',
+          ['click:go', 'invalid:a'],
+        ],
+        ['does not submit it without a button', '<input id="a" minlength="3">', 'ab', ['invalid:a']],
+        [
+          'submits a typed value of minlength',
+          '<input id="a" minlength="3"><button id="go">go</button>',
+          'abc',
+          ['click:go', 'submit:go'],
+        ],
+        [
+          'skips minlength for a default button with formnovalidate',
+          '<input id="a" minlength="3"><button id="go" formnovalidate>go</button>',
+          'ab',
+          ['click:go', 'submit:go'],
+        ],
+        [
+          'ignores minlength of a value which was not typed',
+          '<input id="a"><input value="x" minlength="3"><button id="go">go</button>',
+          '',
+          ['click:go', 'submit:go'],
+        ],
+      ] as const) {
+        it(`type on Enter ${behavior}`, async function () {
+          await addForm(controls);
+          assert.deepStrictEqual(await run('type', `${text}${enter}`), expected);
+        });
+      }
+
+      it('type on Enter checks minlength of a value typed by an earlier call', async function () {
+        await addForm('<input id="a"><textarea id="b" minlength="3"></textarea><button id="go">go</button>');
+        const textarea = await runInjectAtom(page, 'find_element_fragment', ['id', 'b']);
+        await runInjectAtom(page, 'type', [textarea, 'ab']);
+        assert.deepStrictEqual(await run('type', enter), ['click:go', 'invalid:b']);
+        // the error of the atom does not stay
+        assert.strictEqual(await page.$eval('#b', (b) => (b as HTMLTextAreaElement).validationMessage), '');
+      });
+
+      it('type on Enter ignores minlength of a value which the page set after typing', async function () {
+        await addForm('<input id="a" minlength="3"><button id="go">go</button>');
+        await page.$eval('#a', (input) => {
+          input.addEventListener('input', () => ((input as HTMLInputElement).value = 'x'), {once: true});
+        });
+        assert.deepStrictEqual(await run('type', `a${enter}`), ['click:go', 'submit:go']);
+      });
+
       it('submit does not validate the form', async function () {
         await addForm('<input id="a" required>');
         assert.deepStrictEqual(await run('submit'), ['synthetic submit:null']);
