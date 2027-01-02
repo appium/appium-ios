@@ -36,6 +36,58 @@ It leaves the WDA process and session state intact. Repeated calls are safe.
 The next `launch()` creates fresh connection pools. `quit()` already releases
 the proxies as part of shutdown.
 
+## Reading multiple attributes of a cached element
+
+Send a single WDA request with an element ID from the current session.
+
+```http
+POST /session/:sessionId/wda/element/:uuid/attributes
+Content-Type: application/json
+
+{"attributes":["rect","name","nativeAccessibilityElement"]}
+```
+
+An example response body is
+
+```json
+{"value":{"rect":{"x":10,"y":20,"width":100,"height":44},"name":"Continue","nativeAccessibilityElement":true}}
+```
+
+Use a nonempty array of names from the WebDriverAgent element attribute API.
+Aliases such as `name` and `wdName` retain their requested keys. Duplicate keys
+appear once. Invalid names or an invalid array return HTTP 400. An expired
+element ID returns the usual stale element error.
+
+Absent values are JSON `null`, including an unavailable native accessibility flag.
+Use `rect` for numeric coordinates. The `frame` and `nativeFrame` attributes
+are CGRect strings. The native flag describes accessibility. It does not guarantee window focus.
+
+WDA reuses compatible snapshots within the request. For an element bound by
+accessibility, a subset of the three attributes above can use one shallow AX
+snapshot when its identity and fields are available and display correction
+and forced custom snapshots are off. Other requests use the same snapshot
+selection as individual reads. Mixing attributes such as `rect`, `value` and
+`hittable` can require multiple snapshots, so the result is not atomic.
+
+### Reading multiple cached elements
+
+```http
+POST /session/:sessionId/wda/elements/attributes
+Content-Type: application/json
+
+{"elements":[{"id":"a","attributes":["rect"]},{"id":"b","attributes":["name","enabled"]}]}
+```
+
+```json
+{"value":{"a":{"rect":{"x":10,"y":20,"width":100,"height":44}},"b":{"name":"Continue","enabled":true}}}
+```
+
+Supply a nonempty array with unique cached element IDs. Each entry follows the
+single-element attribute rules above. WDA validates all entries before lookup
+and returns HTTP 400 for invalid input. A stale ID fails the entire request.
+WDA reads elements sequentially in request order, so they can reflect different
+points in time even though they share one HTTP response.
+
 ## Multiple displays
 
 See [Multiple displays](docs/multiple-displays.md) for display selection, capture,
