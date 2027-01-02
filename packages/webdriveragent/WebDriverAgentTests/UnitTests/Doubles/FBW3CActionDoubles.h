@@ -10,6 +10,13 @@
 
 #if !TARGET_OS_TV && !TARGET_OS_WATCH
 
+#import "FBW3CActionsExecutor.h"
+
+/** Advance the playback clock without sleeping or changing the system clock. */
+@interface FBTapClockExecutor : FBW3CActionsExecutor
+@property (nonatomic) NSTimeInterval now;
+@end
+
 /** Coordinate that resolves to a fixed screen point and composes offsets without touching XCTest. */
 @interface FBW3CPointCoordinate : XCUICoordinate
 + (instancetype)coordinateWithPoint:(CGPoint)point;
