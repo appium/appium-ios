@@ -74,6 +74,7 @@ for zero milliseconds, but the clock source delays the lift by 100 ms.
 | Input | Accepted values |
 | --- | --- |
 | Pause or move duration | Whole milliseconds from 0 to 9,007,199,254,740,991. The smallest positive value is 1 ms. |
+| Press duration and gap between independent taps | Zero is allowed. Keep down and up in separate ticks even at equal timestamps. |
 | Move coordinates | Finite numbers. A pointer-relative offset may be negative. |
 | Button | Non-negative safe integer. Use 0 for a primary touch. |
 | Pressure | 0 through 1. WDA treats `null` as omitted. |
@@ -90,4 +91,20 @@ force without lifting the finger.
 
 WDA validates pointer properties before sending touches. Validation does
 not emulate pen hardware or enable pressure interaction on unsupported
-devices. WDA limits trailing waits and total pauses per key source to 300,000 ms each.
+devices. WDA limits trailing waits, total idle time around repeated tap
+groups and total pauses per key source to 300,000 ms each.
+
+## Repeated taps
+
+WDA validates every action before dispatch. It can resolve later element
+moves again at their move ticks only when the entire pointer sequence
+consists of complete, stationary taps or holds. A drag, a force change or a
+move after a source's final lift disables this behavior for the whole request.
+In that case WDA uses the coordinates resolved before playback.
+
+When a later tap needs a fresh lookup, an earlier tap may already have
+changed the UI. If the target disappeared, WDA reports a stale element
+reference and stops without replaying earlier taps.
+
+For separate records, WDA waits the full requested gap after XCTest reports
+completion. This adds dispatch latency and can prevent double-tap recognition.

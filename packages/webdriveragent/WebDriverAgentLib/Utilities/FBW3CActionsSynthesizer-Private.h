@@ -26,7 +26,22 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
+/** Playback stays synchronous so the next element can be resolved after the previous lift. */
+@protocol FBW3CTapPlayback <NSObject>
+/** Monotonic seconds on the same clock used for playback deadlines. */
+@property (nonatomic, readonly) NSTimeInterval currentTime;
+
+/** Wait only for the remaining time. Return YES if the clock had to advance. */
+- (BOOL)waitUntil:(NSTimeInterval)deadline;
+
+/** Send one prepared group. Stop the sequence on failure. */
+- (BOOL)dispatchTapRecord:(XCSynthesizedEventRecord *)record error:(NSError *_Nullable *_Nullable)error;
+@end
+
 @interface FBW3CActionsSynthesizer ()
+
+/** Yield records in order, resolving each group against the current UI. */
+- (BOOL)enumerateTapRecordsWithPlayback:(id<FBW3CTapPlayback>)playback error:(NSError *_Nullable *_Nullable)error;
 
 @property (nonatomic, nullable) FBW3CActionTimeline *timeline;
 

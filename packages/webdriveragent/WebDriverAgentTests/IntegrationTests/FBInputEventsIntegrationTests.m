@@ -149,6 +149,66 @@
   XCTAssertEqualObjects(self.report[@"eventCount"], @0);
 }
 
+- (NSDictionary *)recordSequence:(NSArray *)items withClock:(NSArray *)pauses
+{
+  NSMutableDictionary *source = [self finger:@"finger" offset:@0].mutableCopy;
+  source[@"actions"] = items;
+  NSMutableArray *actions = [NSMutableArray arrayWithObject:source];
+  if (pauses.count > 0) {
+    [actions addObject:@{@"type": @"none", @"id": @"timer", @"actions": pauses}];
+  }
+  NSError *error = nil;
+  XCTAssertTrue([self.testedApplication fb_performW3CActions:actions elementCache:nil error:&error], @"%@", error);
+  [self.testedApplication.buttons[@"input_read"] tap];
+  NSDictionary *report = self.report;
+  XCTAssertEqualObjects(report[@"activePointers"], @0);
+  return report;
+}
+
+- (void)testRepeatedTapsKeepGapsAndPointerPosition
+{
+  [self launchApplication];
+  XCUIElementQuery *buttons = self.testedApplication.buttons;
+  [buttons[@"input-events"] tap];
+  NSDictionary *move = [self finger:@"finger" offset:@(-50)][@"actions"][0];
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSDictionary *zero = @{@"type": @"pause", @"duration": @0};
+  NSDictionary *right = @{@"type": @"pointerMove", @"origin": @"pointer", @"x": @100, @"y": @0};
+  NSArray *clock = @[zero, zero, zero, @{@"type": @"pause", @"duration": @1000}];
+  NSDictionary *report = [self recordSequence:@[move, down, up, zero, down, up, right, down, up] withClock:clock];
+  NSArray *events = [self contactsInReport:report];
+  XCTAssertEqualObjects(report[@"clicks"], @3);
+  XCTAssertEqualObjects([events valueForKey:@"action"], (@[@"ACTION_DOWN", @"ACTION_UP", @"ACTION_DOWN",
+                                                            @"ACTION_UP", @"ACTION_DOWN", @"ACTION_UP"]));
+  if (events.count == 6) {
+    double startX = [events[0][@"pointers"][0][@"x"] doubleValue];
+    XCTAssertEqualWithAccuracy([events[2][@"pointers"][0][@"x"] doubleValue], startX, 1);
+    XCTAssertEqualWithAccuracy([events[4][@"pointers"][0][@"x"] doubleValue], startX + 100, 1);
+    long long gap = [events[2][@"eventTime"] longLongValue] - [events[1][@"eventTime"] longLongValue];
+    XCTAssertGreaterThanOrEqual(gap, 900);
+  }
+}
+
+- (void)testSecondTapResolvesMovedElementAfterFirstTap
+{
+  [self launchApplication];
+  XCUIElementQuery *buttons = self.testedApplication.buttons;
+  [buttons[@"gesture-timing"] tap];
+  XCUIElement *target = buttons[@"input_target"];
+  CGFloat startX = CGRectGetMidX(target.frame);
+  NSDictionary *(^move)(XCUIElement *) = ^(XCUIElement *button) {
+    return @{@"type": @"pointerMove", @"origin": button, @"x": @0, @"y": @0};
+  };
+  NSDictionary *down = @{@"type": @"pointerDown"};
+  NSDictionary *up = @{@"type": @"pointerUp"};
+  NSArray *items = @[move(buttons[@"input_shift"]), down, up, move(target), down, up];
+  NSDictionary *report = [self recordSequence:items withClock:@[]];
+  XCTAssertGreaterThan(CGRectGetMidX(target.frame), startX);
+  XCTAssertEqualObjects(report[@"clicks"], @2);
+  XCTAssertEqualObjects(report[@"lastClicked"], @"input_target");
+}
+
 - (void)testRightwardDragStaysOnRecorder
 {
   [self launchApplication];

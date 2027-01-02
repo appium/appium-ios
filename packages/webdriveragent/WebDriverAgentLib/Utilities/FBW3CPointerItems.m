@@ -12,6 +12,7 @@
 
 #import "FBW3CActionsHelpers.h"
 #import "FBErrorBuilder.h"
+#import "FBExceptions.h"
 #import "FBLogger.h"
 #import "FBMacros.h"
 #import "FBMathUtils.h"
@@ -178,7 +179,12 @@ static NSString *const FB_ACTION_ITEM_KEY_PRESSURE = @"pressure";
     supportedOriginTypes = @[FB_ORIGIN_TYPE_POINTER, FB_ORIGIN_TYPE_VIEWPORT];
   });
   id origin = [self.actionItem objectForKey:FB_ACTION_ITEM_KEY_ORIGIN] ?: FB_ORIGIN_TYPE_VIEWPORT;
-  BOOL isOriginAnElement = [origin isKindOfClass:XCUIElement.class] && [(XCUIElement *)origin exists];
+  BOOL isOriginAnElement = [origin isKindOfClass:XCUIElement.class];
+  if (isOriginAnElement && ![(XCUIElement *)origin exists]) {
+    @throw [NSException exceptionWithName:FBStaleElementException
+                                   reason:@"The pointer origin is no longer present in the current view"
+                                 userInfo:nil];
+  }
   if (!isOriginAnElement && ![supportedOriginTypes containsObject:origin]) {
     NSString *description = [NSString stringWithFormat:@"Unsupported %@ type '%@' is set for '%@' action item. Supported origin types: %@ or an element instance", FB_ACTION_ITEM_KEY_ORIGIN, origin, self.actionItem, supportedOriginTypes];
     if (error) {

@@ -14,7 +14,7 @@
 #import "FBW3CActionsSynthesizer-Private.h"
 #import "FBXCTestDaemonsProxy.h"
 
-@interface FBW3CActionsExecutor ()
+@interface FBW3CActionsExecutor () <FBW3CTapPlayback>
 @property (nonatomic, readonly) FBW3CActionsSynthesizer *synthesizer;
 @end
 
@@ -52,15 +52,27 @@
   if (nil == eventRecord) {
     return error && [self.class handleSynthesisError:*error];
   }
+  if (synthesizer.hasRepeatedTaps) {
+    if (![self performRepeatedTapsWithError:error]) {
+      return error && [self.class handleSynthesisError:*error];
+    }
+    return YES;
+  }
   if (eventRecord.eventPaths.count > 0 && ![FBXCTestDaemonsProxy synthesizeEventWithRecord:eventRecord error:error]) {
     return NO;
   }
-  // Dispatch latency can precede the first touch. It must not consume
-  // any of the validated pause following the last event.
-  if (synthesizer.trailingPause > 0) {
-    [NSThread sleepForTimeInterval:synthesizer.trailingPause];
-  }
+  [self waitForTrailingPause];
   return YES;
+}
+
+// Only successful playback starts the final pause. A pause-only request
+// spends the entire sequence here without sending an empty XCTest record.
+- (void)waitForTrailingPause
+{
+  NSTimeInterval pause = self.synthesizer.trailingPause;
+  if (pause > 0) {
+    [self waitUntil:self.currentTime + pause];
+  }
 }
 
 - (BOOL)performKeyActionsWithError:(NSError **)error
@@ -96,6 +108,37 @@
       }
     }
   }
+}
+
+#pragma mark - Deferred taps
+
+- (NSTimeInterval)currentTime
+{
+  return NSProcessInfo.processInfo.systemUptime;
+}
+
+- (BOOL)waitUntil:(NSTimeInterval)deadline
+{
+  NSTimeInterval remaining = deadline - self.currentTime;
+  if (remaining <= 0) {
+    return NO;
+  }
+  [NSThread sleepForTimeInterval:remaining];
+  return YES;
+}
+
+- (BOOL)dispatchTapRecord:(XCSynthesizedEventRecord *)record error:(NSError **)error
+{
+  return [FBXCTestDaemonsProxy synthesizeEventWithRecord:record error:error];
+}
+
+- (BOOL)performRepeatedTapsWithError:(NSError **)error
+{
+  BOOL sent = [self.synthesizer enumerateTapRecordsWithPlayback:self error:error];
+  if (sent) {
+    [self waitForTrailingPause];
+  }
+  return sent;
 }
 
 @end

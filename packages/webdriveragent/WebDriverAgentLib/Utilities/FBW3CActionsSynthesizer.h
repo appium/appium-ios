@@ -37,12 +37,16 @@ typedef NS_ENUM(NSUInteger, FBKeyActionKind) {
 
 /**
  Validate all sources and prepare their XCTest paths without dispatching events.
+ After success, check `hasRepeatedTaps` to choose the playback method.
  Return nil and set `error` if validation or coordinate resolution fails.
  */
 - (nullable XCSynthesizedEventRecord *)synthesizeWithError:(NSError **)error;
 
 /** Seconds to wait after successful dispatch, or the full wait for a pause-only sequence. */
 @property (readonly, nonatomic) NSTimeInterval trailingPause;
+
+/*! Whether the validated sequence contains independent groups of taps. */
+@property (readonly, nonatomic) BOOL hasRepeatedTaps;
 
 @end
 

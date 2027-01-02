@@ -24,6 +24,13 @@ NS_ASSUME_NONNULL_BEGIN
 /** Prepare and play the request once. Stop at the first failed record. */
 - (BOOL)executeWithError:(NSError *_Nullable *_Nullable)error;
 
+/**
+ Send the groups prepared by `synthesizeWithError:` when `hasRepeatedTaps` is true.
+ Resolve later element targets at their move ticks and honor trailing waits.
+ Return NO and set `error` on the first failure. Earlier groups may already have run.
+ */
+- (BOOL)performRepeatedTapsWithError:(NSError **)error;
+
 @end
 
 NS_ASSUME_NONNULL_END
