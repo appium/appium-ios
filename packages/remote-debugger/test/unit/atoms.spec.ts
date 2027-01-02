@@ -810,6 +810,196 @@ describe('atoms (green path, WebKit, mobile Safari)', function () {
       });
     });
 
+    describe('form submission', function () {
+      const enter = String.fromCharCode(0xe007);
+
+      /** Puts a form of `controls` in the page, and records its events. */
+      async function addForm(controls: string): Promise<void> {
+        await page.$eval(
+          '#somediv',
+          (div, html) => {
+            div.innerHTML = `<form id="f">${html}</form>`;
+            const events: string[] = ((window as any).__events = []);
+            div.addEventListener('click', (e) => events.push(`click:${(e.target as Element).id}`));
+            div.addEventListener('submit', (e: any) => {
+              const native = e instanceof SubmitEvent && e.isTrusted ? '' : 'synthetic ';
+              events.push(`${native}submit:${e.submitter?.id ?? null}`);
+              e.preventDefault();
+            });
+            // does not bubble
+            div.addEventListener('invalid', (e) => events.push(`invalid:${(e.target as Element).id}`), true);
+          },
+          controls,
+        );
+      }
+
+      async function run(atom: 'type' | 'submit', ...args: unknown[]): Promise<unknown> {
+        const el = await runInjectAtom(page, 'find_element_fragment', ['id', 'a']);
+        await runInjectAtom(page, atom, [el, ...args]);
+        return await page.evaluate('window.__events');
+      }
+
+      for (const [behavior, controls, expected] of [
+        ['clicks the default button', '<input id="a"><input><button id="go">go</button>', ['click:go', 'submit:go']],
+        [
+          'does nothing if the default button is disabled',
+          '<input id="a"><input type="submit" disabled><button>other</button>',
+          [],
+        ],
+        [
+          'skips validation for a default button with formnovalidate',
+          '<input id="a" required><input id="go" type="submit" formnovalidate>',
+          ['click:go', 'submit:go'],
+        ],
+        [
+          'finds a default button outside the form',
+          '<input id="a"></form><button form="f" id="go">go</button>',
+          ['click:go', 'submit:go'],
+        ],
+        ['submits the form which owns the input', '</form><input id="a" form="f">', ['submit:null']],
+        [
+          'activates a focused submit button rather than the default one',
+          '<input type="submit"><input type="submit" id="a">',
+          ['click:a', 'submit:a'],
+        ],
+        ['does not submit from a button input', '<input type="button" id="a"><input type="submit">', []],
+        [
+          'submits a form without a button from its only text field',
+          '<input id="a"><input type="checkbox">',
+          ['submit:null'],
+        ],
+        ['does not submit a form without a button and two text fields', '<input id="a"><input type="number">', []],
+        ['does not submit a form without a button from a checkbox', '<input type="checkbox" id="a"><input>', []],
+        ['submits a form with a control named requestSubmit', '<input id="a" name="requestSubmit">', ['submit:null']],
+        [
+          'does not call a requestSubmit of the page',
+          '<input id="a" name="requestSubmit"><input type="hidden" name="requestSubmit">',
+          ['submit:null'],
+        ],
+        ['clicks an image default button', '<input id="a"><input type="image" id="go">', ['click:go', 'submit:go']],
+        [
+          'does nothing if a fieldset disables the default button',
+          '<input id="a"><fieldset disabled><button>go</button></fieldset>',
+          [],
+        ],
+        ['activates a submit button outside any form', '</form><input type="submit" id="a">', ['click:a']],
+      ] as const) {
+        it(`type on Enter ${behavior}`, async function () {
+          await addForm(controls);
+          assert.deepStrictEqual(await run('type', enter), expected);
+        });
+      }
+
+      it('type does not submit an invalid form on Enter, and types on in the invalid field', async function () {
+        await addForm('<input id="a"><input id="b" required><input id="go" type="submit">');
+        assert.deepStrictEqual(await run('type', `${enter}x`), ['click:go', 'invalid:b']);
+        assert.strictEqual(await page.inputValue('#b'), 'x');
+      });
+
+      for (const modifier of [0xe009, 0xe00a, 0xe03d]) {
+        it(`type on Enter does not submit with modifier U+${modifier.toString(16)}`, async function () {
+          await addForm('<input id="a"><button>go</button>');
+          assert.deepStrictEqual(await run('type', `${String.fromCharCode(modifier)}${enter}`), []);
+        });
+      }
+
+      it('type on Enter clicks the default button of a form in a shadow root', async function () {
+        await page.evaluate(() => ((window as any).__events = []));
+        const el = await findInShadowRoot('<form><input id="inner"><input><button>go</button></form>', 'inner');
+        await page.$eval('#somediv', (host) => {
+          host.shadowRoot!.querySelector('form')!.addEventListener('submit', (e) => {
+            (window as any).__events.push('submit');
+            e.preventDefault();
+          });
+        });
+        await runInjectAtom(page, 'type', [el, enter]);
+        assert.deepStrictEqual(await page.evaluate('window.__events'), ['submit']);
+      });
+
+      for (const [change, removes, expected] of [
+        ['removes the disabled default button', true, []],
+        ['enables and clicks the default button', false, ['click:save', 'submit:save']],
+      ] as const) {
+        it(`type on Enter does not click later if the page ${change}`, async function () {
+          await addForm('<input id="a"><button id="save" disabled>save</button><button id="del">delete</button>');
+          await page.$eval(
+            '#a',
+            (input, remove) => {
+              const save = document.querySelector('#save') as HTMLButtonElement;
+              input.addEventListener('keyup', () => {
+                if (remove) {
+                  save.remove();
+                } else {
+                  save.disabled = false;
+                  save.click();
+                }
+              });
+            },
+            removes,
+          );
+          await run('type', enter);
+          // lets any deferred work of the atom run
+          await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)));
+          assert.deepStrictEqual(await page.evaluate('window.__events'), expected);
+        });
+      }
+
+      for (const [behavior, controls, text, expected] of [
+        [
+          'does not submit a typed value shorter than minlength',
+          '<input id="a" minlength="3"><input><button id="go">go</button>',
+          'ab',
+          ['click:go', 'invalid:a'],
+        ],
+        ['does not submit it without a button', '<input id="a" minlength="3">', 'ab', ['invalid:a']],
+        [
+          'submits a typed value of minlength',
+          '<input id="a" minlength="3"><button id="go">go</button>',
+          'abc',
+          ['click:go', 'submit:go'],
+        ],
+        [
+          'skips minlength for a default button with formnovalidate',
+          '<input id="a" minlength="3"><button id="go" formnovalidate>go</button>',
+          'ab',
+          ['click:go', 'submit:go'],
+        ],
+        [
+          'ignores minlength of a value which was not typed',
+          '<input id="a"><input value="x" minlength="3"><button id="go">go</button>',
+          '',
+          ['click:go', 'submit:go'],
+        ],
+      ] as const) {
+        it(`type on Enter ${behavior}`, async function () {
+          await addForm(controls);
+          assert.deepStrictEqual(await run('type', `${text}${enter}`), expected);
+        });
+      }
+
+      it('type on Enter checks minlength of a value typed by an earlier call', async function () {
+        await addForm('<input id="a"><textarea id="b" minlength="3"></textarea><button id="go">go</button>');
+        const textarea = await runInjectAtom(page, 'find_element_fragment', ['id', 'b']);
+        await runInjectAtom(page, 'type', [textarea, 'ab']);
+        assert.deepStrictEqual(await run('type', enter), ['click:go', 'invalid:b']);
+        // the error of the atom does not stay
+        assert.strictEqual(await page.$eval('#b', (b) => (b as HTMLTextAreaElement).validationMessage), '');
+      });
+
+      it('type on Enter ignores minlength of a value which the page set after typing', async function () {
+        await addForm('<input id="a" minlength="3"><button id="go">go</button>');
+        await page.$eval('#a', (input) => {
+          input.addEventListener('input', () => ((input as HTMLInputElement).value = 'x'), {once: true});
+        });
+        assert.deepStrictEqual(await run('type', `a${enter}`), ['click:go', 'submit:go']);
+      });
+
+      it('submit does not validate the form', async function () {
+        await addForm('<input id="a" required>');
+        assert.deepStrictEqual(await run('submit'), ['synthetic submit:null']);
+      });
+    });
+
     it('submit does not throw for a form element', async function () {
       const el = await runInjectAtom(page, 'find_element_fragment', ['css selector', '#theform']);
       await assert.doesNotReject(runInjectAtom(page, 'submit', [el]));
