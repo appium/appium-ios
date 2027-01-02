@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [17.9.1](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.9.0...appium-webdriveragent@17.9.1) (2027-01-02)
+
+### Code Refactoring
+
+* **wda:** separate W3C action parsing, event synthesis and playback ([#392](https://github.com/appium/appium-ios/issues/392)) ([dd093fb](https://github.com/appium/appium-ios/commit/dd093fb96d85162fdf728546f60b50ee6ed88a6f))
+
+
 ## [17.9.0](https://github.com/appium/appium-ios/compare/appium-webdriveragent@17.8.3...appium-webdriveragent@17.9.0) (2027-01-01)
 
 ### Features
