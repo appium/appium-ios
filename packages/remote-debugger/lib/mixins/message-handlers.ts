@@ -42,17 +42,18 @@ export async function onPageChange(
     return;
   }
 
-  const currentPages = pageArrayFromDict(pageDict);
+  const app = getAppDict(this)[appIdKey];
+  const currentPages = pageArrayFromDict(pageDict, app);
   // save the page dict for this app
-  if (getAppDict(this)[appIdKey]) {
-    const previousPages = getAppDict(this)[appIdKey].pageArray;
+  if (app) {
+    const previousPages = app.pageArray;
     // we have a pre-existing pageDict
     if (previousPages && deepEqual(previousPages, currentPages)) {
       this.log.debug(`Received page change notice for app '${appIdKey}' but the listing has not changed. Ignoring.`);
       return;
     }
     // keep track of the page dictionary
-    getAppDict(this)[appIdKey].pageArray = currentPages;
+    app.pageArray = currentPages;
     this.log.debug(
       `Pages changed for ${appIdKey}: ${JSON.stringify(previousPages)} -> ${JSON.stringify(currentPages)}`,
     );
@@ -143,7 +144,7 @@ export async function onAppUpdate(
   dict: StringRecord,
 ): Promise<void> {
   this.log.debug(`Notified that an application has been updated`);
-  updateAppsWithDict.bind(this)(dict);
+  updateAppsWithDict.call(this, dict, true);
 }
 
 /**
@@ -255,15 +256,17 @@ export function getDebuggerAppKey(this: RemoteDebugger, bundleId: string): strin
  *
  * @param dict - Dictionary containing application information to add or update.
  */
-function updateAppsWithDict(this: RemoteDebugger, dict: StringRecord): void {
+function updateAppsWithDict(this: RemoteDebugger, dict: StringRecord, isUpdate = false): void {
   // get the dictionary entry into a nice form, and add it to the
   // application dictionary
   const [id, entry] = appInfoFromDict(dict);
-  if (getAppDict(this)[id]?.pageArray) {
-    // preserve the page dictionary for this entry
-    entry.pageArray = getAppDict(this)[id].pageArray;
+  const previous = getAppDict(this)[id];
+  if (previous?.pageArray) {
+    entry.pageArray = previous.pageArray;
   }
-  getAppDict(this)[id] = entry;
+  // Only metadata updates retain the app identity used for Inspector name matching.
+  getAppDict(this)[id] =
+    isUpdate && previous && previous.bundleId === entry.bundleId ? Object.assign(previous, entry) : entry;
 
   // try to get the app id from our connected apps
   if (!getAppIdKey(this)) {

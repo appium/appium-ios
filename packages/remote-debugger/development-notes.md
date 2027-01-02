@@ -12,6 +12,9 @@ Although the WebKit inspector protocol is similar to CDP, there are a couple of 
 differences that are not documented; they can only be found by reading the WebKit source
 code at [github.com/WebKit/WebKit](https://github.com/WebKit/WebKit).
 
+See [Safari page listings before navigation](docs/safari-page-listings.md) for
+device observations, WebKit source links and a way to reproduce ambiguous blank pages.
+
 ### Codebase overview
 
 - **Language / build**: TypeScript; compile with `npm run build` (watch: `npm run dev`).

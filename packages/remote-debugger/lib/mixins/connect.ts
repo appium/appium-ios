@@ -3,7 +3,7 @@ import {retryInterval, waitForCondition} from 'asyncbox';
 
 import type {RemoteDebugger} from '../remote-debugger.js';
 import {NEW_APP_CONNECTED_ERROR, EMPTY_PAGE_DICTIONARY_ERROR} from '../rpc/rpc-client.js';
-import type {AppDict, Page, AppIdKey, PageIdKey, AppPage} from '../types.js';
+import type {AppDict, Page, AppIdKey, PageIdKey, PageSelectionFallback, AppPage} from '../types.js';
 import {pageArrayFromDict, WEB_CONTENT_BUNDLE_ID, SAFARI_BUNDLE_ID, appIdsForBundle} from '../utils/index.js';
 import {events} from './events.js';
 import {
@@ -11,6 +11,7 @@ import {
   getAppDict,
   getAppIdKey,
   getAutomationSession,
+  getPageIdKey,
   setPageIdKey,
   getRcpClient,
   getIsSafari,
@@ -193,14 +194,36 @@ export async function selectApp(
  * @param skipReadyCheck - If true, skips the page readiness check. Defaults to false.
  *                         When false, the method will wait for the page to be ready
  *                         according to the configured page load strategy.
+ * @param fallback - Optional observer for returning to the previous page during attachment.
  */
 export async function selectPage(
   this: RemoteDebugger,
   appIdKey: AppIdKey,
   pageIdKey: PageIdKey,
   skipReadyCheck: boolean = false,
+  fallback?: PageSelectionFallback,
 ): Promise<void> {
   const fullAppIdKey = `${appIdKey}`.startsWith('PID:') ? `${appIdKey}` : `PID:${appIdKey}`;
+  const client = this.requireRpcClient();
+  const previous = getPageIdKey(this);
+  const watch =
+    fallback &&
+    getAppIdKey(this) === fullAppIdKey &&
+    previous != null &&
+    String(previous) === String(fallback.pageIdKey) &&
+    String(previous) !== String(pageIdKey)
+      ? {
+          pageIdKey: previous,
+          onTargetBound: (canReturn: () => boolean) =>
+            fallback.onTargetBound(
+              () =>
+                getRcpClient(this) === client &&
+                getAppIdKey(this) === fullAppIdKey &&
+                getPageIdKey(this) === pageIdKey &&
+                canReturn(),
+            ),
+        }
+      : undefined;
   setAppIdKey(this, fullAppIdKey);
   setPageIdKey(this, pageIdKey);
 
@@ -214,7 +237,7 @@ export async function selectPage(
         timeoutMs: this.pageLoadMs,
         readinessDetector: (readyState: string) => this.isPageLoadingCompleted(readyState),
       };
-  await this.requireRpcClient().selectPage(fullAppIdKey, pageIdKey, pageReadinessDetector);
+  await client.selectPage(fullAppIdKey, pageIdKey, pageReadinessDetector, watch);
 
   this.log.debug(`Selected page after ${timer.getDuration().asMilliSeconds.toFixed(0)}ms`);
 }
@@ -321,7 +344,8 @@ async function searchForApp(
         );
 
         // save the page array for this app
-        getAppDict(this)[appIdKey].pageArray = pageArrayFromDict(pageDict);
+        const app = getAppDict(this)[appIdKey];
+        app.pageArray = pageArrayFromDict(pageDict, app);
 
         // if we are looking for a particular url, make sure we
         // have the right page. Ignore empty or undefined urls.

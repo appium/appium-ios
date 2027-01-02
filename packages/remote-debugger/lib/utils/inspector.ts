@@ -55,25 +55,61 @@ export function appInfoFromDict(dict: Record<string, any>): [string, AppInfo] {
   return [id, entry];
 }
 
+// App entries are replaced on reconnect and discarded on disconnect. Keep Inspector
+// names outside the serializable app dictionary, including its debug logs.
+const extensionNames = new WeakMap<AppInfo, Map<string, boolean>>();
+
 /**
- * Takes a dictionary from the remote debugger and converts it into an array
- * of Page objects with understandable keys. Filters out non-web pages.
- *
- * @param pageDict - Dictionary from the remote debugger containing page information.
- * @returns An array of Page objects representing the available pages.
+ * Convert a listing to pages, optionally matching Safari's blank pages against
+ * Inspector names from earlier listings for this app.
  */
-export function pageArrayFromDict(pageDict: StringRecord): Page[] {
-  return (
-    Object.values(pageDict)
-      // count only WIRTypeWeb pages and ignore all others (WIRTypeJavaScript etc)
-      .filter((dict) => dict.WIRTypeKey === undefined || ACCEPTED_PAGE_TYPES.includes(dict.WIRTypeKey))
-      .map((dict) => ({
-        id: dict.WIRPageIdentifierKey,
-        title: dict.WIRTitleKey,
-        url: dict.WIRURLKey,
-        isKey: dict.WIRConnectionIdentifierKey !== undefined,
-      }))
+export function pageArrayFromDict(pageDict: StringRecord, app?: AppInfo): Page[] {
+  const entries = Object.values(pageDict).filter(
+    (dict) => dict.WIRTypeKey === undefined || ACCEPTED_PAGE_TYPES.includes(dict.WIRTypeKey),
   );
+  const pages: Page[] = entries.map((dict) => ({
+    id: dict.WIRPageIdentifierKey,
+    title: dict.WIRTitleKey,
+    url: dict.WIRURLKey,
+    isKey: dict.WIRConnectionIdentifierKey !== undefined,
+  }));
+  if (app?.bundleId !== SAFARI_BUNDLE_ID) {
+    return pages;
+  }
+
+  const names = extensionNames.get(app) ?? new Map<string, boolean>();
+  extensionNames.set(app, names);
+  const confirmed: string[] = [];
+  const blanks = new Map<Page, string>();
+  for (const [index, page] of pages.entries()) {
+    const name = entries[index].WIROverrideNameKey;
+    if (typeof name !== 'string' || !name.trim() || !page.url) {
+      continue;
+    }
+    if (page.url === 'about:blank') {
+      blanks.set(page, name);
+    } else if (/^safari-web-extension:/i.test(page.url)) {
+      confirmed.push(name);
+    } else {
+      // A name used by an ordinary page is ambiguous for the rest of this connection.
+      names.set(name, false);
+    }
+  }
+  // Apply conflicts first and learn new names last, regardless of listing order.
+  for (const [page, name] of blanks) {
+    const known = names.get(name);
+    if (known === true) {
+      page.matchesKnownExtensionName = true;
+    } else if (known === undefined) {
+      page.hasUnconfirmedInspectorName = true;
+    }
+  }
+  for (const name of confirmed) {
+    if (!names.has(name)) {
+      names.set(name, true);
+    }
+  }
+  return pages;
 }
 
 /**

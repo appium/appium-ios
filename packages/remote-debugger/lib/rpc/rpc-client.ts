@@ -10,6 +10,7 @@ import {toPageOverrides, type PageOverride} from '../page-overrides.js';
 import type {
   AppIdKey,
   PageIdKey,
+  PageSelectionFallback,
   TargetId,
   TargetInfo,
   ProvisionalTargetInfo,
@@ -72,6 +73,7 @@ interface PageInitialization {
 
 /** Details about a pending page target notification. */
 interface PendingPageTargetDetails {
+  onBound?: (target: PageTarget) => void;
   appIdKey: AppIdKey;
   pageIdKey: PageIdKey;
   pageReadinessDetector?: PageReadinessDetector;
@@ -688,6 +690,9 @@ export class RpcClient {
         log.debug(`There is already a target for app '${appIdKey}' and page '${pageIdKey}'`);
       }
       this.targets[appIdKey][pageIdKey] = target.targetId;
+      if (!isPaused && !err) {
+        pendingPageTargetDetails.onBound?.(target);
+      }
       try {
         await this.send('Target.setPauseOnStart', {pauseOnStart: true, appIdKey, pageIdKey}, false, signal);
       } catch (e: any) {
@@ -785,6 +790,38 @@ export class RpcClient {
     return target && typeof target === 'string' ? target : undefined;
   }
 
+  private currentPageTarget(app: AppIdKey, page: PageIdKey): PageTarget | undefined {
+    const id = this.getTarget(app, page);
+    const target = id && this.pageTargets.get(toPageTargetKey(app, id));
+    return target && String(target.pageIdKey) === String(page) ? target : undefined;
+  }
+
+  // Selecting even an attached page replaces the pending target notification.
+  // Only allow it after targetCreated has bound this request to its own target.
+  private watchPageBinding(pending: PendingPageTargetDetails, fallback: PageSelectionFallback): void {
+    const {appIdKey, pageIdKey} = pending;
+    const previous = this.currentPageTarget(appIdKey, fallback.pageIdKey);
+    if (!previous) {
+      return;
+    }
+    pending.onBound = (target) => {
+      try {
+        fallback.onTargetBound(
+          () =>
+            this.isConnected &&
+            this._pendingTargetNotification === pending &&
+            !!pending.onBound &&
+            !this.targets[appIdKey]?.provisional &&
+            target !== previous &&
+            this.currentPageTarget(appIdKey, pageIdKey) === target &&
+            this.currentPageTarget(appIdKey, fallback.pageIdKey) === previous,
+        );
+      } catch (e: any) {
+        log.warn(`Page binding callback failed: ${e.message}`);
+      }
+    };
+  }
+
   /**
    * Selects a page within an application, setting up the Web Inspector session
    * and waiting for the page to be initialized. Mimics the steps that Desktop
@@ -793,14 +830,17 @@ export class RpcClient {
    * @param appIdKey - The application identifier key.
    * @param pageIdKey - The page identifier key.
    * @param pageReadinessDetector - Optional detector for determining when the page is ready.
+   * @param fallback - Optional observer for returning to an attached page during initialization.
    */
   async selectPage(
     appIdKey: AppIdKey,
     pageIdKey: PageIdKey,
     pageReadinessDetector?: PageReadinessDetector,
+    fallback?: PageSelectionFallback,
   ): Promise<void> {
     await this._pageSelectionLock.acquire(toPageSelectionKey(appIdKey, pageIdKey), async () => {
-      this._pendingTargetNotification = {appIdKey, pageIdKey, pageReadinessDetector};
+      const pending: PendingPageTargetDetails = {appIdKey, pageIdKey, pageReadinessDetector};
+      this._pendingTargetNotification = pending;
       this._provisionedPages.clear();
 
       if (this.getTarget(appIdKey, pageIdKey)) {
@@ -808,72 +848,83 @@ export class RpcClient {
         return;
       }
 
-      // go through the steps that the Desktop Safari system
-      // goes through to initialize the Web Inspector session
+      if (fallback) {
+        this.watchPageBinding(pending, fallback);
+      }
+      try {
+        await this.attachPage(appIdKey, pageIdKey);
+      } finally {
+        delete pending.onBound;
+      }
+    });
+  }
 
-      const sendOpts = {
-        appIdKey,
-        pageIdKey,
-      };
+  private async attachPage(appIdKey: AppIdKey, pageIdKey: PageIdKey): Promise<void> {
+    // go through the steps that the Desktop Safari system
+    // goes through to initialize the Web Inspector session
 
-      const timeoutMs = Math.trunc(this._targetCreationTimeoutMs * 1.2);
-      const timer = new timing.Timer().start();
+    const sendOpts = {
+      appIdKey,
+      pageIdKey,
+    };
 
-      const setupWebview = async () => {
-        // highlight and then un-highlight the webview
-        for (const enabled of [true, false]) {
-          await this.send(
-            'indicateWebView',
-            Object.assign(
-              {
-                enabled,
-              },
-              sendOpts,
-            ),
-            false,
+    const timeoutMs = Math.trunc(this._targetCreationTimeoutMs * 1.2);
+    const timer = new timing.Timer().start();
+
+    const setupWebview = async () => {
+      // highlight and then un-highlight the webview
+      for (const enabled of [true, false]) {
+        await this.send(
+          'indicateWebView',
+          Object.assign(
+            {
+              enabled,
+            },
+            sendOpts,
+          ),
+          false,
+        );
+      }
+      await this.send('setSenderKey', sendOpts);
+    };
+    await withTimeout(
+      setupWebview(),
+      timeoutMs,
+      `Cannot set up page '${pageIdKey}' for app '${appIdKey}' within ${timeoutMs}ms`,
+    );
+
+    const msLeft = Math.max(timeoutMs - Math.trunc(timer.getDuration().asMilliSeconds), 1000);
+    log.debug(`Waiting up to ${msLeft}ms for page '${pageIdKey}' of app '${appIdKey}' to be selected`);
+    await new Promise<void>((resolve) => {
+      const onPageInitialized = (notifiedAppIdKey: AppIdKey, notifiedPageIdKey: PageIdKey) => {
+        if (notifiedAppIdKey === appIdKey && notifiedPageIdKey === pageIdKey) {
+          clearTimeout(timeoutHandler);
+          this._pageSelectionMonitor.off(ON_PAGE_INITIALIZED_EVENT, onPageInitialized);
+          log.debug(`Selected the page ${pageIdKey}@${appIdKey} after ${timer.getDuration().asMilliSeconds}ms`);
+          resolve();
+        } else {
+          log.debug(
+            `Got notified that page ${notifiedPageIdKey}@${notifiedAppIdKey} is initialized, ` +
+              `but we are waiting for ${pageIdKey}@${appIdKey}. Continuing to wait`,
           );
         }
-        await this.send('setSenderKey', sendOpts);
       };
-      await withTimeout(
-        setupWebview(),
-        timeoutMs,
-        `Cannot set up page '${pageIdKey}' for app '${appIdKey}' within ${timeoutMs}ms`,
-      );
 
-      const msLeft = Math.max(timeoutMs - Math.trunc(timer.getDuration().asMilliSeconds), 1000);
-      log.debug(`Waiting up to ${msLeft}ms for page '${pageIdKey}' of app '${appIdKey}' to be selected`);
-      await new Promise<void>((resolve) => {
-        const onPageInitialized = (notifiedAppIdKey: AppIdKey, notifiedPageIdKey: PageIdKey) => {
-          if (notifiedAppIdKey === appIdKey && notifiedPageIdKey === pageIdKey) {
-            clearTimeout(timeoutHandler);
-            this._pageSelectionMonitor.off(ON_PAGE_INITIALIZED_EVENT, onPageInitialized);
-            log.debug(`Selected the page ${pageIdKey}@${appIdKey} after ${timer.getDuration().asMilliSeconds}ms`);
-            resolve();
-          } else {
-            log.debug(
-              `Got notified that page ${notifiedPageIdKey}@${notifiedAppIdKey} is initialized, ` +
-                `but we are waiting for ${pageIdKey}@${appIdKey}. Continuing to wait`,
-            );
-          }
-        };
+      // Armed unconditionally, not from inside onPageInitialized: if this page's target was
+      // already created earlier (e.g. a Safari process/page reused across test runs), no
+      // page-initialized event ever fires for it at all, and a timeout that only gets
+      // scheduled once some (any) page-initialized event arrives would never get scheduled -
+      // hanging this wait forever instead of just continuing on.
+      const timeoutHandler = setTimeout(() => {
+        this._pageSelectionMonitor.off(ON_PAGE_INITIALIZED_EVENT, onPageInitialized);
+        log.warn(
+          `Page '${pageIdKey}' for app '${appIdKey}' has not been selected ` +
+            `within ${timer.getDuration().asMilliSeconds}ms. Continuing anyway`,
+        );
+        resolve();
+      }, msLeft);
 
-        // Armed unconditionally, not from inside onPageInitialized: if this page's target was
-        // already created earlier (e.g. a Safari process/page reused across test runs), no
-        // page-initialized event ever fires for it at all, and a timeout that only gets
-        // scheduled once some (any) page-initialized event arrives would never get scheduled -
-        // hanging this wait forever instead of just continuing on.
-        const timeoutHandler = setTimeout(() => {
-          this._pageSelectionMonitor.off(ON_PAGE_INITIALIZED_EVENT, onPageInitialized);
-          log.warn(
-            `Page '${pageIdKey}' for app '${appIdKey}' has not been selected ` +
-              `within ${timer.getDuration().asMilliSeconds}ms. Continuing anyway`,
-          );
-          resolve();
-        }, msLeft);
-
-        this._pageSelectionMonitor.on(ON_PAGE_INITIALIZED_EVENT, onPageInitialized);
-      });
+      this._pageSelectionMonitor.on(ON_PAGE_INITIALIZED_EVENT, onPageInitialized);
     });
   }
 

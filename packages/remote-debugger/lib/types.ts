@@ -50,6 +50,10 @@ export interface Page {
   title: string;
   id: PageIdKey;
   isKey: boolean;
+  /** A blank Safari page matches a previously confirmed extension's Inspector name. */
+  matchesKnownExtensionName?: boolean;
+  /** A blank Safari page has an Inspector override not yet classified by a resolved URL. */
+  hasUnconfirmedInspectorName?: boolean;
   bundleId?: string;
 }
 
@@ -210,6 +214,13 @@ export type RemoteCommand = RemoteCommandTemplated<Buffer>;
  * https://github.com/WebKit/WebKit/blob/06f8ad1a5a66f9ffaa33696a5b9fba4f4c65070b/Source/JavaScriptCore/inspector/protocol/Target.json#L12
  */
 export type TargetType = 'page' | 'service-worker' | 'worker' | 'frame';
+
+/** Opt in to selecting an attached page again while a new page finishes initialization. */
+export interface PageSelectionFallback {
+  pageIdKey: PageIdKey;
+  /** Recheck this predicate immediately before selecting the fallback page. */
+  onTargetBound: (canReturn: () => boolean) => void;
+}
 
 export interface TargetInfo {
   targetId: string;
